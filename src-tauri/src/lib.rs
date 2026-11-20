@@ -1,0 +1,313 @@
+mod commands;
+mod runtime;
+
+use commands::{
+    auth, cache, clipboard, crash_report, dependency, file, notification, system, update, window
+};
+use std::sync::atomic::{AtomicBool, Ordering};
+use tauri::{
+    menu::{Menu, MenuItem, PredefinedMenuItem, Submenu},
+    tray::TrayIconBuilder,
+    Emitter,
+    Listener,
+    Manager,
+};
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
+            let _ = app.get_webview_window("main").and_then(|w| {
+                // 窗口可能是「关闭后隐藏到托盘」的状态，先按最小化/隐藏复位再显示，
+                // 否则 show() 在最小化状态下不会把窗口带到前台。
+                let _ = w.unminimize();
+                let _ = w.show();
+                let _ = w.set_focus();
+                Some(())
+            });
+        }))
+        .plugin(tauri_plugin_http::init())
+        .plugin(tauri_plugin_store::Builder::default().build())
+        .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_process::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_log::Builder::new()
+            .max_file_size(10 * 1024 * 1024)
+            .rotation_strategy(tauri_plugin_log::RotationStrategy::KeepSome(7))
+            .build())
+
+        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
+        .plugin(tauri_plugin_clipboard_manager::init())
+        .plugin(tauri_plugin_fs::init())
+
+        .menu(|app| {
+            let file_menu = Submenu::with_items(app, "文件", true, &[
+                &MenuItem::with_id(app, "new-strategy", "新建策略", true, None::<&str>)?,
+                &PredefinedMenuItem::separator(app)?,
+                &MenuItem::with_id(app, "import", "导入策略...", true, None::<&str>)?,
+                &MenuItem::with_id(app, "export", "导出...", true, None::<&str>)?,
+                &PredefinedMenuItem::separator(app)?,
+                &MenuItem::with_id(app, "quit", "退出", true, None::<&str>)?,
+            ])?;
+
+            let view_menu = Submenu::with_items(app, "视图", true, &[
+                &MenuItem::with_id(app, "toggle-sidebar", "切换侧边栏", true, None::<&str>)?,
+                &MenuItem::with_id(app, "toggle-theme", "切换主题", true, None::<&str>)?,
+                &PredefinedMenuItem::separator(app)?,
+                &MenuItem::with_id(app, "mode-pro", "专业模式", true, None::<&str>)?,
+                &MenuItem::with_id(app, "mode-simple", "简洁模式", true, None::<&str>)?,
+            ])?;
+
+            let window_menu = Submenu::with_items(app, "窗口", true, &[
+                &MenuItem::with_id(app, "minimize", "最小化", true, None::<&str>)?,
+                &MenuItem::with_id(app, "zoom", "缩放", true, None::<&str>)?,
+                &PredefinedMenuItem::separator(app)?,
+                &MenuItem::with_id(app, "bring-to-front", "前置所有窗口", true, None::<&str>)?,
+            ])?;
+
+            let help_menu = Submenu::with_items(app, "帮助", true, &[
+                &MenuItem::with_id(app, "check-update", "检查更新...", true, None::<&str>)?,
+                &MenuItem::with_id(app, "about", "关于 KK量化", true, None::<&str>)?,
+            ])?;
+
+            Menu::with_items(app, &[&file_menu, &view_menu, &window_menu, &help_menu])
+        })
+        .on_menu_event(|app, event| match event.id.as_ref() {
+            "quit" => app.exit(0),
+            "minimize" => {
+                let _ = app.get_webview_window("main").and_then(|w| w.minimize().ok());
+            }
+            "check-update" => {
+                let _ = app.emit("menu:check-update", ());
+            }
+            "toggle-theme" => {
+                let _ = app.emit("menu:toggle-theme", ());
+            }
+            "mode-pro" => {
+                let _ = app.emit("menu:ui-mode", "PRO");
+            }
+            "mode-simple" => {
+                let _ = app.emit("menu:ui-mode", "STANDARD");
+            }
+            _ => {}
+        })
+
+        // 关闭主窗口 = 隐藏到托盘，而不是销毁窗口后再让进程变成"僵尸"：
+        // 之前的实现里点关闭按钮会把 main 窗口销毁，进程仍在跑但
+        // get_webview_window("main") 永远返回 None —— 再点桌面图标既不会退出
+        // 也唤不回窗口，只能杀进程。托盘菜单「退出」才是真的退出。
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                if window.label() == "main" {
+                    api.prevent_close();
+                    let _ = window.hide();
+                }
+            }
+        })
+
+        .setup(|app| {
+            let show_item = MenuItem::with_id(app, "show", "显示主窗口", true, None::<&str>)?;
+            let quit_item = MenuItem::with_id(app, "quit", "退出", true, None::<&str>)?;
+            let menu = Menu::with_items(app, &[&show_item, &quit_item])?;
+
+            let icon = app.default_window_icon()
+                .ok_or("默认窗口图标不存在")?
+                .clone();
+
+            app.manage(AtomicBool::new(false));
+            app.manage(file::DialogPathRegistry::default());
+            app.manage(update::UpdateCache::default());
+            app.manage(runtime::LocalRuntime::default());
+            crash_report::register_panic_hook(app.package_info().version.to_string());
+
+            TrayIconBuilder::with_id("main-tray")
+                .icon(icon)
+                .tooltip("KK量化")
+                .menu(&menu)
+                .on_menu_event(|app, event| match event.id.as_ref() {
+                    "show" => {
+                        if let Some(window) = app.get_webview_window("main") {
+                            let _ = window.show();
+                            let _ = window.set_focus();
+                        }
+                    }
+                    "quit" => {
+                        app.exit(0);
+                    }
+                    _ => {}
+                })
+                .on_tray_icon_event(|tray, event| {
+                    let app = tray.app_handle();
+                    match event {
+                        tauri::tray::TrayIconEvent::Click {
+                            button: tauri::tray::MouseButton::Left,
+                            button_state: tauri::tray::MouseButtonState::Up,
+                            ..
+                        } => {
+                            if let Some(window) = app.get_webview_window("main") {
+                                let _ = window.show();
+                                let _ = window.set_focus();
+                            }
+                        }
+                        tauri::tray::TrayIconEvent::Enter { position, .. } => {
+                            if let Some(flag) = app.try_state::<AtomicBool>() {
+                                flag.store(false, Ordering::SeqCst);
+                            }
+                            if let Some(popover) = app.get_webview_window("tray-popover") {
+                                // 以前写死 x-320 / y-210：窗口一改尺寸（加了外部依赖区块）
+                                // 弹窗就会盖住鼠标或跑到屏幕外。这里按窗口真实尺寸算，
+                                // 并把左上角夹到所在显示器工作区内。
+                                let size = popover
+                                    .outer_size()
+                                    .unwrap_or(tauri::PhysicalSize::new(340, 240));
+                                let mut x = position.x - size.width as f64;
+                                let mut y = position.y - size.height as f64 - 8.0;
+                                if let Ok(Some(monitor)) = popover.current_monitor() {
+                                    let origin = monitor.position();
+                                    x = x.max(origin.x as f64);
+                                    y = y.max(origin.y as f64);
+                                }
+                                let _ = popover.set_position(tauri::PhysicalPosition::new(x, y));
+                                let _ = popover.show();
+                            }
+                        }
+                        tauri::tray::TrayIconEvent::Leave { .. } => {
+                            if let Some(flag) = app.try_state::<AtomicBool>() {
+                                flag.store(true, Ordering::SeqCst);
+                                let app_clone = app.clone();
+                                std::thread::spawn(move || {
+                                    std::thread::sleep(std::time::Duration::from_millis(200));
+                                    if let Some(flag) = app_clone.try_state::<AtomicBool>() {
+                                        if flag.load(Ordering::SeqCst) {
+                                            if let Some(popover) = app_clone.get_webview_window("tray-popover") {
+                                                let _ = popover.hide();
+                                            }
+                                        }
+                                    }
+                                });
+                            }
+                        }
+                        _ => {}
+                    }
+                })
+                .build(app)?;
+
+            let app_handle = app.handle().clone();
+            app.listen("app:ready", move |_| {
+                if let Some(main) = app_handle.get_webview_window("main") {
+                    let _ = main.show();
+                    let _ = main.set_focus();
+                }
+                if let Some(splash) = app_handle.get_webview_window("splash") {
+                    let _ = splash.close();
+                }
+            });
+
+            // 兜底：前端因异常未能发出 app:ready 时，超时后也要显示主窗口并收起 splash，
+            // 否则用户只能看到一个 400x300 的透明小窗（表现为“启动后空白”）。
+            let fallback_handle = app.handle().clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_secs(8));
+                if let Some(main) = fallback_handle.get_webview_window("main") {
+                    if !main.is_visible().unwrap_or(false) {
+                        let _ = main.show();
+                        let _ = main.set_focus();
+                    }
+                }
+                if let Some(splash) = fallback_handle.get_webview_window("splash") {
+                    let _ = splash.close();
+                }
+            });
+
+            // A：启动期就把本机引擎拉起来。
+            // 之前 start_local_runtime 只注册成 command、没人调用，引擎永远不起，
+            // 前端所有 /api/advice、/api/health 都是"连接被拒"，被包成"本机量化引擎未连接"。
+            // 这里放到后台线程：首次运行要建 venv、装依赖，不能卡住窗口显示。
+            {
+                let boot_handle = app.handle().clone();
+                std::thread::spawn(move || {
+                    let state = boot_handle.state::<runtime::LocalRuntime>();
+                    // 在线模式默认吃云端算力：启动期不白起一个本机引擎（省内存/CPU，
+                    // 也让"在线全云"这条路真的不起本机进程）。用户要本机跑策略时由
+                    // start_local_runtime 按需拉起。单机模式默认 true，照旧必起。
+                    let auto = state
+                        .auto_start
+                        .lock()
+                        .map(|g| *g)
+                        .unwrap_or(true);
+                    if !auto {
+                        eprintln!("[runtime] 在线模式：跳过启动期自动拉起引擎（按需再起）");
+                        return;
+                    }
+                    match runtime::start_local_runtime(boot_handle.clone(), state) {
+                        Ok(text) => eprintln!("[runtime] 自动启动：{text}"),
+                        Err(text) => eprintln!("[runtime] 自动启动失败：{text}"),
+                    }
+                });
+            }
+
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            window::save_window_state,
+            window::get_window_state,
+            window::check_window_visible,
+            window::create_preview_window,
+            cache::set_cache,
+            cache::get_cache,
+            cache::delete_cache,
+            cache::set_cache_batch,
+            auth::save_token,
+            auth::get_token,
+            auth::clear_token,
+            auth::save_secret,
+            auth::get_secret,
+            auth::delete_secret,
+            file::open_dialog,
+            file::write_file,
+            file::write_binary_file,
+            file::read_file,
+            notification::send_notification,
+            notification::update_tray_status,
+            notification::send_tray_notification,
+            notification::emit_tray_status,
+            dependency::dependency_snapshot,
+            clipboard::write_clipboard,
+            clipboard::read_clipboard,
+            update::check_update,
+            update::download_and_install,
+            system::get_app_version,
+            system::get_system_info,
+            runtime::get_local_ai_token,
+            runtime::local_ai_port,
+            runtime::start_local_runtime,
+            runtime::stop_local_runtime,
+            runtime::configure_local_runtime,
+            runtime::local_runtime_status,
+            runtime::diagnose_local_runtime,
+            runtime::get_python_choice,
+            runtime::probe_python_interpreter,
+            runtime::set_python_choice,
+            runtime::install_local_runtime,
+            runtime::list_installed_packages,
+            runtime::list_bundled_wheels,
+            runtime::pip_install_packages,
+            runtime::pip_uninstall_package,
+            runtime::repair_local_runtime
+        ])
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application")
+        .run(|app_handle, event| {
+            // 真退出（托盘「退出」/ 进程结束）时把自己拉起的 uvicorn 一并收掉，
+            // 否则下次启动会撞上"18788 已被占用"，用户只看到引擎连不上。
+            if let tauri::RunEvent::Exit = event {
+                if let Some(state) = app_handle.try_state::<runtime::LocalRuntime>() {
+                    if let Some(mut child) = state.child.lock().unwrap().take() {
+                        let _ = child.kill();
+                        let _ = child.wait();
+                    }
+                }
+            }
+        });
+}

@@ -1,0 +1,249 @@
+/* 新手体验（docs/demo/新手友好重构）统一视觉：黑金主题 + 渐进披露
+ * 四个页面（向导 / 看板 / 对话优先 / 核心链路）共用这里的 token 与通用组件类。
+ * 只在该模块内使用，类名统一 bk- 前缀，避免污染既有页面。 */
+
+.bk-scope {
+  --bk-ink-0: #0e1116;
+  --bk-ink-1: #141821;
+  --bk-ink-2: #1a1f29;
+  --bk-ink-3: #0f131a;
+  --bk-line: rgba(255, 255, 255, 0.075);
+  --bk-line-2: rgba(255, 255, 255, 0.14);
+  --bk-text: #e7e9ec;
+  --bk-muted: #98a0ac;
+  --bk-faint: #6c7480;
+  --bk-accent: #d8a24a;
+  --bk-accent-soft: rgba(216, 162, 74, 0.12);
+  --bk-accent-line: rgba(216, 162, 74, 0.34);
+  --bk-up: #e5484d;
+  --bk-down: #2e9e6b;
+  --bk-warn: #d8a24a;
+  --bk-sans: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
+  --bk-mono: ui-monospace, "SFMono-Regular", "Cascadia Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+
+  color: var(--bk-text);
+  font-family: var(--bk-sans);
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.bk-mono {
+  font-family: var(--bk-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 按钮 */
+.bk-btn {
+  font-family: inherit;
+  font-size: 14px;
+  border-radius: 10px;
+  min-height: 44px;
+  padding: 0 20px;
+  cursor: pointer;
+  border: 1px solid var(--bk-line-2);
+  background: var(--bk-ink-2);
+  color: var(--bk-text);
+  transition: border-color 0.15s, background 0.15s, opacity 0.15s;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+.bk-btn:hover {
+  border-color: var(--bk-line-2);
+  background: #202634;
+}
+.bk-btn.primary {
+  background: var(--bk-accent);
+  border-color: var(--bk-accent);
+  color: #1b1405;
+  font-weight: 600;
+}
+.bk-btn.primary:hover {
+  background: #e3b063;
+}
+.bk-btn.ghost {
+  background: transparent;
+  color: var(--bk-muted);
+}
+.bk-btn.ghost:hover {
+  color: var(--bk-text);
+  background: rgba(255, 255, 255, 0.04);
+}
+.bk-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.bk-btn.sm {
+  min-height: 36px;
+  padding: 0 13px;
+  font-size: 12.5px;
+  border-radius: 8px;
+}
+
+/* 状态 chip */
+.bk-chips {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.bk-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  color: var(--bk-muted);
+  border: 1px solid var(--bk-line);
+  border-radius: 999px;
+  padding: 5px 11px;
+  background: rgba(255, 255, 255, 0.02);
+}
+.bk-chip i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--bk-down);
+}
+.bk-chip.warn i {
+  background: var(--bk-warn);
+}
+.bk-chip.off i {
+  background: var(--bk-faint);
+}
+
+/* 卡片 */
+.bk-card {
+  background: var(--bk-ink-2);
+  border: 1px solid var(--bk-line);
+  border-radius: 14px;
+}
+
+/* 术语提示 */
+.bk-tip {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 15px;
+  height: 15px;
+  border: 1px solid var(--bk-line-2);
+  border-radius: 50%;
+  font-size: 10px;
+  color: var(--bk-faint);
+  cursor: help;
+  margin-left: 3px;
+  vertical-align: middle;
+}
+.bk-tip:hover {
+  border-color: var(--bk-accent-line);
+  color: var(--bk-accent);
+}
+.bk-tip .bk-tip-pop {
+  position: absolute;
+  bottom: 140%;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 210px;
+  background: var(--bk-ink-3);
+  border: 1px solid var(--bk-line-2);
+  border-radius: 10px;
+  padding: 10px 12px;
+  font-size: 12px;
+  color: var(--bk-muted);
+  line-height: 1.55;
+  z-index: 20;
+  display: none;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+  text-align: left;
+  white-space: normal;
+}
+.bk-tip:hover .bk-tip-pop {
+  display: block;
+}
+
+/* 折叠区 */
+.bk-fold {
+  border: 1px solid var(--bk-line);
+  border-radius: 12px;
+  background: var(--bk-ink-1);
+  margin-top: 12px;
+  overflow: hidden;
+}
+.bk-fold summary {
+  cursor: pointer;
+  list-style: none;
+  padding: 14px 18px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 13px;
+  color: var(--bk-muted);
+}
+.bk-fold summary::-webkit-details-marker {
+  display: none;
+}
+.bk-fold summary b {
+  color: var(--bk-text);
+  font-weight: 600;
+}
+.bk-fold summary .bk-chev {
+  margin-left: auto;
+  color: var(--bk-faint);
+  transition: transform 0.15s;
+}
+.bk-fold[open] summary .bk-chev {
+  transform: rotate(180deg);
+}
+.bk-fold .bk-fold-body {
+  border-top: 1px solid var(--bk-line);
+  padding: 16px 18px;
+}
+
+/* ── 亮色主题（html.light）────────────────────────────────────────────
+ * 客户端支持 亮 / 暗 / ink 三套主题（themeManager 挂 html.light 或 html.dark）。
+ * 新手页默认按 ink 黑金设计，切到亮色后不能继续留一块黑底，这里换一整套浅色 token，
+ * 结构与间距不变，只换色；金色在浅底上压深以保住对比度。
+ */
+html.light .bk-scope {
+  --bk-ink-0: #f4f5f7;
+  --bk-ink-1: #ffffff;
+  --bk-ink-2: #f8f9fb;
+  --bk-ink-3: #f1f2f6;
+  --bk-line: rgba(16, 22, 32, 0.08);
+  --bk-line-2: rgba(16, 22, 32, 0.16);
+  --bk-text: #1a1d23;
+  --bk-muted: #5b626e;
+  --bk-faint: #8a919c;
+  --bk-accent: #a9761a;
+  --bk-accent-soft: rgba(169, 118, 26, 0.1);
+  --bk-accent-line: rgba(169, 118, 26, 0.3);
+  --bk-up: #cf3236;
+  --bk-down: #1f8560;
+  --bk-warn: #a9761a;
+}
+html.light .bk-btn {
+  background: var(--bk-ink-2);
+}
+html.light .bk-btn:hover {
+  background: #eceef2;
+}
+html.light .bk-btn.primary {
+  /* 特异性要盖过上面那条 html.light .bk-btn，否则主按钮会被刷成浅底、金字看不见 */
+  background: var(--bk-accent);
+  border-color: var(--bk-accent);
+  color: #ffffff;
+}
+html.light .bk-btn.primary:hover {
+  background: #b9801f;
+}
+html.light .bk-tip .bk-tip-pop {
+  box-shadow: 0 10px 30px rgba(16, 22, 32, 0.16);
+}
+/* 向导页的 48px 网格底纹在浅底上要用深线 */
+html.light .bk-scope.wizard-page {
+  background-image: linear-gradient(rgba(16, 22, 32, 0.035) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(16, 22, 32, 0.035) 1px, transparent 1px);
+}
+html.light .bk-scope.wizard-page .wizard-frame {
+  box-shadow: 0 20px 50px rgba(16, 22, 32, 0.1);
+}

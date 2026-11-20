@@ -1,0 +1,173 @@
+@use './tokens.scss';
+
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+// ============================================================
+// 原生控件 reset — 关键！
+// 不重置的话 WebKit 默认按钮样式（border: 2px outset + ButtonFace 底色）
+// 会透出来，导致所有手写 <button> 呈现土灰色立体描边（浅色/深色主题都丑）
+// Element Plus 组件类名优先级更高，不受此 reset 影响
+// ============================================================
+button {
+  border: none;
+  background: none;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+html,
+body,
+#app {
+  height: 100%;
+  width: 100%;
+}
+
+// ============================================================
+// 细滚动条（WebKit / Firefox），使用 tokens 里的滚动条色
+// 仅在有溢出时出现，不抢占布局宽度
+// ============================================================
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--kk-scroll-thumb);
+  border-radius: var(--kk-radius-pill);
+  border: 2px solid transparent;
+  background-clip: padding-box;
+  &:hover {
+    background: var(--kk-text-tertiary);
+    background-clip: padding-box;
+  }
+}
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--kk-scroll-thumb) transparent;
+}
+
+body {
+  font-family: var(--font-family-base);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  background-color: var(--bg-window);
+  // 极光氛围层：让毛玻璃面板背后有可被模糊的内容（否则 blur 对纯色无效）
+  background-image:
+    radial-gradient(720px 560px at 8% -8%, var(--kk-aurora-1), transparent 60%),
+    radial-gradient(640px 540px at 104% 4%, var(--kk-aurora-2), transparent 58%),
+    radial-gradient(900px 720px at 50% 124%, var(--kk-aurora-3), transparent 60%);
+  background-attachment: fixed;
+  color: var(--text-primary);
+  transition: background-color var(--transition-base), color var(--transition-base);
+}
+
+// 黑金主题（个人端）：不用极光光斑，改用 demo 的 48px 网格纹理，
+// 让深色底有"交易终端"的坐标感而不是一整块纯黑。
+html.ink body,
+body.ink {
+  background-image:
+    linear-gradient(rgba(255, 255, 255, 0.018) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.018) 1px, transparent 1px);
+  background-size: 48px 48px, 48px 48px;
+}
+
+// 等宽数字：金融数据表格、价格、数量等
+.font-numeric {
+  font-family: var(--font-family-numeric);
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: 'tnum';
+}
+
+// 表格数字列自动等宽
+.el-table .cell.is-numeric,
+.el-table td.is-numeric .cell {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: 'tnum';
+}
+
+a {
+  text-decoration: none;
+  color: inherit;
+}
+
+// 全局滚动条
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--border-divider);
+  border-radius: 4px;
+  transition: background var(--transition-base);
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--text-tertiary);
+}
+
+// 关键帧动画（全局可用）
+@keyframes fadeInUp {
+  from { opacity: 0; transform: translateY(12px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+@keyframes slideDown {
+  from { opacity: 0; transform: translateY(-8px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+@keyframes spherePulse {
+  0%, 100% { transform: scale(1); }
+  50%      { transform: scale(1.04); }
+}
+@keyframes sphereRing {
+  0%, 100% { transform: scale(1); opacity: 0.6; }
+  50%      { transform: scale(1.1); opacity: 0.2; }
+}
+@keyframes pulse {
+  0%, 100% { opacity: 1; }
+  50%      { opacity: 0.4; }
+}
+
+// ============================================================
+// Element Plus teleport 元素分级（走查 B4 / 主题 4）：
+// L1 浮层（下拉/菜单/通知）保留毛玻璃；L2 表单层（Dialog/Drawer）
+// 用完全不透明表面，避免底层标题/表头透出造成"幽灵文字"。
+// ============================================================
+.el-dialog {
+  background: var(--kk-bg-overlay-solid) !important;
+  backdrop-filter: none !important;
+  border: 1px solid var(--kk-border-highlight);
+  box-shadow: var(--kk-shadow-glass) !important;
+}
+
+.el-drawer {
+  background: var(--kk-bg-overlay-solid) !important;
+  backdrop-filter: none !important;
+  border: 1px solid var(--kk-border-highlight);
+  box-shadow: var(--kk-shadow-glass) !important;
+}
+
+// 下拉浮层（select/dropdown/cascader popper，排除 tooltip）
+.el-popper:not(.is-dark):not(.is-pure) {
+  background: var(--kk-bg-glass-strong) !important;
+  backdrop-filter: var(--kk-backdrop-blur);
+  border: 1px solid var(--kk-border-highlight) !important;
+}
+
+// 浮层内文字/边框跟随主题（防止 EP 默认浅色）
+.el-popper:not(.is-dark):not(.is-pure) .el-dropdown-menu__item,
+.el-popper:not(.is-dark):not(.is-pure) .el-select-dropdown__item {
+  color: var(--kk-text-secondary);
+  &:hover { background: var(--kk-bg-card-hover); color: var(--kk-text-primary); }
+  &.selected { color: var(--kk-color-primary); }
+}

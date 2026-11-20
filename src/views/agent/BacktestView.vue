@@ -1,0 +1,951 @@
+<script setup lang="ts">
+// 个人端「回测」：demo 导航第三项，此前客户端没有独立落地页。
+// 所有数字都来自本机 quant-desk（FQGate 行情 + backtrader），算不出来的指标写「判不了」，不补 0。
+import { computed, onMounted, ref } from 'vue'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import { useRouter } from 'vue-router'
+import BacktestReport from '@/components/agent/BacktestReport.vue'
+import RunTargetSwitch from '@/components/business/RunTargetSwitch.vue'
+import {
+  listLocalBacktestStrategies,
+  listLocalStrategies,
+  listLocalStrategyBacktests,
+  runLocalOverfit,
+  runLocalParamSweep,
+  runLocalPortfolioBacktest,
+  runLocalStrategyBacktest,
+  uploadLocalStrategyToCloud,
+  type LocalBacktestRecord,
+  type LocalBacktestResult,
+  type LocalOverfitResult,
+  type LocalPortfolioResult,
+  type LocalSweepRow,
+  type LocalStrategy,
+} from '@/api/modules/local'
+import type { BacktestResult } from '@kk/agent-core'
+import { CLOUD_PAID_MESSAGE, hasCloudSubscription } from '@/config/entitlements'
+import { strategyStatusText } from '@/utils/live-gate'
+import { strategySymbol } from '@/utils/strategy-symbol'
+import { fromLocalBacktest, pctToRatio } from '@/utils/backtestMetrics'
+
+const router = useRouter()
+const strategies = ref<LocalStrategy[]>([])
+const strategyId = ref('')
+const symbol = ref('')
+const usedCode = ref('')
+const count = ref(365)
+const running = ref(false)
+const report = ref<LocalBacktestResult | null>(null)
+const reportSource = ref<string | null>(null)
+const failure = ref('')
+const history = ref<LocalBacktestRecord[]>([])
+const loading = ref(false)
+const runTarget = ref<'local' | 'cloud'>('local')
+
+/** B1：示例标的，仅用于让「零输入跑通第一次」，不是投资建议；用户随时可改 */
+const SAMPLE_SYMBOL = '600519'
+const symbolAutoFilled = ref(false)
+const symbolBlocked = ref(false)
+
+const selected = computed(() => strategies.value.find((s) => s.id === strategyId.value) || null)
+/** 策略自带的标的（与引擎口径一致：params.assumptions.symbol） */
+const selectedSymbol = computed(() => strategySymbol(selected.value))
+/** 真正会发给引擎的标的：手填优先，否则用策略自带 */
+const effectiveSymbol = computed(() => symbol.value.trim() || selectedSymbol.value)
+const needSymbol = computed(() => !selectedSymbol.value)
+
+/**
+ * 行情源必须说人话：`offline_sample` 是随包样例日线（断网兜底），
+ * 只能证明链路能跑通，不能当成这只标的的历史结论（PA-02）。
+ */
+const isSampleSource = computed(() => reportSource.value === 'offline_sample')
+const sourceLabel = computed(() => {
+  const s = reportSource.value
+  if (!s) return 'FQGate'
+  if (s === 'offline_sample') return '离线样例（非真实行情）'
+  return s
+})
+
+/** 统一口径：本机报告是百分数，图表组件要比率，只在 adapter 里换算一次 */
+const canonical = computed(() => fromLocalBacktest(report.value))
+
+/** 净值曲线：把服务端的 equity_curve 转成报告组件认的形状 */
+const chartResult = computed<BacktestResult | null>(() => {
+  const r = report.value
+  const m = canonical.value
+  if (!r || !m) return null
+  const curve = (r.equity_curve as Array<{ date: string; value: number }> | undefined) ?? []
+  if (!curve.length) return null
+  return {
+    equityCurve: curve.map((p) => ({ date: p.date, equity: p.value, benchmark: r.initial_cash })),
+    metrics: {
+      totalReturn: pctToRatio(m.totalReturnPct),
+      annualReturn: pctToRatio(m.annualReturnPct),
+      sharpe: m.sharpeRatio ?? 0,
+      maxDrawdown: pctToRatio(m.maxDrawdownPct),
+      winRate: pctToRatio(m.winRatePct),
+      trades: m.tradeCount ?? 0,
+      sampleIn: m.barCount ?? 0,
+      sampleOut: 0,
+    },
+    summary:
+      `${r.bars} 根日线：初始 ${fmt(r.initial_cash)} → 期末 ${fmt(r.final_value)}；` +
+      `成交 ${r.trades?.total ?? 0} 笔（盈 ${r.trades?.won ?? 0} / 亏 ${r.trades?.lost ?? 0}）。` +
+      '未做样本外分割，胜率只代表这一段区间。',
+  } as unknown as BacktestResult
+})
+
+const noMetric = computed(() => {
+  const r = report.value
+  if (!r) return []
+  const missing: string[] = []
+  if (r.annualized_return === null || r.annualized_return === undefined) missing.push('年化')
+  if (r.sharpe_ratio === null || r.sharpe_ratio === undefined) missing.push('夏普')
+  if (r.calmar_ratio === null || r.calmar_ratio === undefined) missing.push('卡玛')
+  return missing
+})
+
+const fills = computed(() => {
+  const raw = (report.value?.fills as Array<Record<string, unknown>> | undefined) ?? []
+  return raw.slice(-12).reverse()
+})
+
+function fmt(v: number | null | undefined): string {
+  if (v === null || v === undefined) return '—'
+  return v.toLocaleString('zh-CN', { maximumFractionDigits: 2 })
+}
+
+function pct(v: number | null | undefined): string {
+  if (v === null || v === undefined) return '判不了'
+  const sign = v > 0 ? '+' : ''
+  return `${sign}${v.toFixed(2)}%`
+}
+
+async function loadStrategies() {
+  try {
+    strategies.value = (await listLocalStrategies()).items
+    if (!strategyId.value && strategies.value.length) {
+      strategyId.value = strategies.value[0].id
+      // B1：默认选中的策略没有自带标的时，预置示例标的，避免零输入必败
+      maybePrefillSample()
+    }
+  } catch {
+    strategies.value = []
+  }
+}
+
+/** 仅在「策略无自带标的 + 用户未填」时预置一次；用户清空后不再自动填回去 */
+function maybePrefillSample() {
+  if (!needSymbol.value || symbol.value.trim() || symbolAutoFilled.value) return
+  symbol.value = SAMPLE_SYMBOL
+  symbolAutoFilled.value = true
+}
+
+async function loadHistory() {
+  if (!strategyId.value) {
+    history.value = []
+    return
+  }
+  loading.value = true
+  try {
+    history.value = (await listLocalStrategyBacktests(strategyId.value)).items
+  } catch {
+    history.value = []
+  } finally {
+    loading.value = false
+  }
+}
+
+async function run() {
+  if (!strategyId.value) {
+    ElMessage.warning('先选一份本机策略')
+    return
+  }
+  // B1：运行前拦截空标的，杜绝「点了才报必败错」
+  if (!effectiveSymbol.value) {
+    symbolBlocked.value = true
+    ElMessage.warning('这份策略没有自带标的，请填一个，如 600519')
+    return
+  }
+  symbolBlocked.value = false
+  // 云端回测是付费订阅能力（2026-11-17 口径）+ 执行通道属 P3：两件事分别说清，
+  // 不假装跑完给一份本机结果
+  if (runTarget.value === 'cloud') {
+    if (!hasCloudSubscription()) {
+      ElMessage.info(CLOUD_PAID_MESSAGE)
+      return
+    }
+    ElMessage.info('云端回测通道尚未接入（P3）：现在先跑本机，接通后同一套参数可直接提交云端')
+    return
+  }
+  running.value = true
+  report.value = null
+  failure.value = ''
+  try {
+    const r = await runLocalStrategyBacktest(strategyId.value, {
+      code: symbol.value.trim(),
+      count: Number(count.value),
+    })
+    if (!r.ok || !r.backtest) {
+      failure.value = r.error || '后端没回结果'
+      ElMessage.error(failure.value)
+      return
+    }
+    report.value = r.backtest
+    reportSource.value = r.market_source ?? null
+    usedCode.value = r.code || symbol.value.trim() || '策略自带标的'
+    await loadHistory()
+    ElMessage.success(
+      `回测完成（${usedCode.value}）：${r.backtest.bars} 根 K 线，总收益 ${pct(r.backtest.return_pct)}`
+    )
+  } catch (e) {
+    failure.value = (e as Error)?.message || '接口异常'
+    ElMessage.error(`回测失败：${failure.value}`)
+  } finally {
+    running.value = false
+  }
+}
+
+function pickStrategy(id: string) {
+  strategyId.value = id
+  report.value = null
+  usedCode.value = ''
+  failure.value = ''
+  symbolBlocked.value = false
+  runTarget.value = 'local'
+  maybePrefillSample()
+  void loadHistory()
+}
+
+/** 一键填入示例标的（B1） */
+function fillSampleSymbol() {
+  symbol.value = SAMPLE_SYMBOL
+  symbolAutoFilled.value = true
+  symbolBlocked.value = false
+}
+
+/** B9：点击失败历史时给出可执行的下一步，而不是把空 result 当报告渲染 */
+function showFailed(h: LocalBacktestRecord) {
+  failure.value = String(h.result?.error || '这次回测失败了')
+  ElMessage.info('这是一条失败记录：可换标的或重启客户端后重试')
+}
+
+// --- 稳健性检测（内置策略）--------------------------------------------------
+// 这三个能力只接受后端内置策略名，不能拿本机保存的策略 id 直接调用；
+// 因此单独一块入口，避免用户误以为在测自己那份策略。
+
+const builtinStrategies = ref<string[]>([])
+const robustStrategy = ref('')
+const robustSymbol = ref('')
+const robustBusy = ref<'' | 'overfit' | 'sweep' | 'portfolio'>('')
+const overfit = ref<LocalOverfitResult | null>(null)
+const sweepRows = ref<LocalSweepRow[]>([])
+const portfolio = ref<LocalPortfolioResult | null>(null)
+const portfolioInput = ref('')
+
+async function loadBuiltinStrategies() {
+  try {
+    const r = await listLocalBacktestStrategies()
+    builtinStrategies.value = r.strategies ?? []
+    if (!robustStrategy.value && builtinStrategies.value.length) {
+      robustStrategy.value = builtinStrategies.value[0]
+    }
+  } catch {
+    builtinStrategies.value = []
+  }
+}
+
+function robustPayload() {
+  return {
+    code: robustSymbol.value.trim(),
+    strategy: robustStrategy.value,
+    count: Number(count.value),
+  }
+}
+
+function robustReady(): boolean {
+  if (!robustStrategy.value) {
+    ElMessage.warning('先选一个内置策略')
+    return false
+  }
+  if (!robustSymbol.value.trim()) {
+    ElMessage.warning('先填标的代码')
+    return false
+  }
+  return true
+}
+
+async function runOverfit() {
+  if (!robustReady()) return
+  robustBusy.value = 'overfit'
+  overfit.value = null
+  try {
+    overfit.value = await runLocalOverfit(robustPayload())
+    if (overfit.value.error) ElMessage.warning(overfit.value.error)
+    else {
+      ElMessage.success(
+        overfit.value.is_overfit
+          ? '检测到过拟合：样本外收益明显低于样本内'
+          : '未检测到明显过拟合'
+      )
+    }
+  } catch (e) {
+    ElMessage.error(`过拟合检测失败：${(e as Error)?.message || '接口异常'}`)
+  } finally {
+    robustBusy.value = ''
+  }
+}
+
+async function runSweep() {
+  if (!robustReady()) return
+  robustBusy.value = 'sweep'
+  sweepRows.value = []
+  try {
+    const r = await runLocalParamSweep(robustPayload())
+    sweepRows.value = r.results ?? []
+    if (!sweepRows.value.length) ElMessage.info('这次网格没有产出有效结果')
+  } catch (e) {
+    ElMessage.error(`参数扫描失败：${(e as Error)?.message || '接口异常'}`)
+  } finally {
+    robustBusy.value = ''
+  }
+}
+
+async function runPortfolio() {
+  if (!robustStrategy.value) {
+    ElMessage.warning('先选一个内置策略')
+    return
+  }
+  const symbols = portfolioInput.value
+    .split(/[,，;\s]+/)
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .map((item) => {
+      const [code, weightText] = item.split(':')
+      return { code, weight: Number(weightText ?? 1) }
+    })
+    .filter((s) => s.code && Number.isFinite(s.weight) && s.weight > 0)
+  if (!symbols.length) {
+    ElMessage.warning('按「代码:权重」填写组合，例如 600519:0.6,000001:0.4')
+    return
+  }
+  robustBusy.value = 'portfolio'
+  portfolio.value = null
+  try {
+    portfolio.value = await runLocalPortfolioBacktest({
+      symbols,
+      strategy: robustStrategy.value,
+      count: Number(count.value),
+    })
+  } catch (e) {
+    ElMessage.error(`组合回测失败：${(e as Error)?.message || '接口异常'}`)
+  } finally {
+    robustBusy.value = ''
+  }
+}
+
+function paramText(params: Record<string, number>): string {
+  return Object.entries(params)
+    .map(([k, v]) => `${k}=${v}`)
+    .join(' ')
+}
+
+/** 过拟合结果转表格行：样本内/外都可能缺，缺了就不进表（避免 el-table 收到 undefined） */
+const overfitRows = computed(() => {
+  const o = overfit.value
+  if (!o || o.error) return []
+  const rows: Array<{ period: string; bars: number; return_pct: number; max_drawdown_pct: number; sharpe_ratio: number | null }> = []
+  if (o.in_sample) rows.push({ period: '样本内', ...o.in_sample })
+  if (o.out_sample) rows.push({ period: '样本外', ...o.out_sample })
+  return rows
+})
+
+async function transferSelected() {
+  const s = selected.value
+  if (!s) {
+    ElMessage.warning('先选一份本机策略')
+    return
+  }
+  try {
+    await ElMessageBox.confirm(
+      '转存会把这份策略的代码与参数上传到云端策略库，并在云端保存一份副本。本机副本保留不动。',
+      '转存到云端？',
+      { type: 'warning', confirmButtonText: '上传并转存', cancelButtonText: '取消' }
+    )
+  } catch {
+    return
+  }
+  try {
+    const r = await uploadLocalStrategyToCloud(s.id, s.name)
+    s.storage_state = 'cloud_linked'
+    s.cloud_id = r.cloudId
+    ElMessage.success(`已转存到云端（云端 id ${r.cloudId}）；现在可以选云端运行`)
+  } catch (e) {
+    ElMessage.error(`转存失败：${(e as Error)?.message || '未知原因'}`)
+  }
+}
+
+onMounted(async () => {
+  await loadStrategies()
+  await loadHistory()
+  await loadBuiltinStrategies()
+})
+</script>
+
+<template>
+  <div class="bt-page">
+    <header class="bt-head">
+      <div>
+        <div class="bt-date">回测 · 本机执行</div>
+        <h2>跑一次，看这段行情认不认这套策略</h2>
+      </div>
+      <div class="bt-chips">
+        <span class="chip" :class="{ 'chip-amber': isSampleSource }">行情源 {{ sourceLabel }}</span>
+        <span class="chip">依赖 backtrader</span>
+        <span class="chip chip-amber">样本外未分割</span>
+      </div>
+    </header>
+
+    <section class="panel">
+      <div class="panel-head">
+        <span class="panel-title">回测设置</span>
+        <span id="bt-symbol-hint" class="panel-note">
+          策略自带标的时可留空；没有自带标的时请手填（如 600519）。
+          <b v-if="effectiveSymbol">将用 {{ effectiveSymbol }} · {{ count }} 根日线</b>
+        </span>
+      </div>
+      <div class="form-row">
+        <label>
+          <span>策略</span>
+          <el-select v-model="strategyId" placeholder="选一份本机策略" style="width: 220px" @change="pickStrategy">
+            <el-option v-for="s in strategies" :key="s.id" :label="s.name" :value="s.id" />
+          </el-select>
+        </label>
+        <label>
+          <span>标的 <em v-if="needSymbol" class="bt-required">*</em></span>
+          <el-input
+            v-model="symbol"
+            :placeholder="needSymbol ? '如 600519' : `使用策略自带 ${selectedSymbol}`"
+            :class="{ 'bt-input-blocked': symbolBlocked }"
+            :aria-required="needSymbol"
+            :aria-invalid="symbolBlocked"
+            aria-describedby="bt-symbol-hint"
+            style="width: 120px"
+            @input="symbolBlocked = false"
+          />
+        </label>
+        <button v-if="needSymbol && !symbol.trim()" class="bt-sample-btn" @click="fillSampleSymbol">
+          填入 600519
+        </button>
+        <label>
+          <span>K 线根数</span>
+          <el-input-number v-model="count" :min="60" :max="1200" controls-position="right" style="width: 130px" />
+        </label>
+        <el-button type="success" :loading="running" @click="run">跑回测</el-button>
+        <RunTargetSwitch
+          :storage-state="selected?.storage_state ?? 'local_only'"
+          @select="(t) => (runTarget = t)"
+          @transfer="transferSelected"
+          @switch-mode="router.push('/login-entry')"
+        />
+        <el-button @click="loadHistory">刷新历史</el-button>
+      </div>
+      <div v-if="!strategies.length" class="empty-hint">
+        本机库里还没有策略：先到「策略开发」用一句话生成一份，再回来跑回测。
+      </div>
+      <div v-else-if="selected" class="strategy-meta">
+        为 <b>{{ selected.name }}</b> 回测 · {{ strategyStatusText(selected.status) }}
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-head">
+        <span class="panel-title">稳健性检测（内置策略）</span>
+        <span class="panel-note">只作用于内置策略；样本不足时后端会明确说明，不补 0</span>
+      </div>
+      <div class="form-row">
+        <label>
+          <span>内置策略</span>
+          <el-select v-model="robustStrategy" placeholder="选内置策略" style="width: 170px">
+            <el-option v-for="s in builtinStrategies" :key="s" :label="s" :value="s" />
+          </el-select>
+        </label>
+        <label>
+          <span>标的</span>
+          <el-input v-model="robustSymbol" placeholder="如 600519" style="width: 120px" />
+        </label>
+        <el-button :loading="robustBusy === 'overfit'" @click="runOverfit">过拟合检测</el-button>
+        <el-button :loading="robustBusy === 'sweep'" @click="runSweep">参数扫描</el-button>
+      </div>
+      <div class="form-row robust-portfolio">
+        <label>
+          <span>组合</span>
+          <el-input
+            v-model="portfolioInput"
+            placeholder="代码:权重，如 600519:0.6,000001:0.4"
+            style="width: 320px"
+          />
+        </label>
+        <el-button :loading="robustBusy === 'portfolio'" @click="runPortfolio">组合回测</el-button>
+      </div>
+
+      <div v-if="overfit" class="robust-block">
+        <el-alert
+          v-if="overfit.error"
+          type="warning"
+          :closable="false"
+          :title="overfit.error"
+          show-icon
+        />
+        <template v-else>
+          <div class="robust-verdict">
+            <el-tag :type="overfit.is_overfit ? 'danger' : 'success'" size="small">
+              {{ overfit.is_overfit ? '疑似过拟合' : '未见明显过拟合' }}
+            </el-tag>
+            <span class="robust-note">差异分 {{ overfit.overfit_score ?? '—' }}</span>
+            <span v-if="overfit.warning" class="robust-warn">{{ overfit.warning }}</span>
+          </div>
+          <el-table :data="overfitRows" size="small" style="width: 100%">
+            <el-table-column prop="period" label="区间" width="100" />
+            <el-table-column prop="bars" label="K 线" width="90" />
+            <el-table-column label="收益" width="110">
+              <template #default="{ row }">{{ pct(row.return_pct) }}</template>
+            </el-table-column>
+            <el-table-column label="最大回撤" width="120">
+              <template #default="{ row }">
+                {{ row.max_drawdown_pct == null ? '判不了' : `-${Number(row.max_drawdown_pct).toFixed(2)}%` }}
+              </template>
+            </el-table-column>
+            <el-table-column label="夏普">
+              <template #default="{ row }">
+                {{ row.sharpe_ratio == null ? '判不了' : Number(row.sharpe_ratio).toFixed(2) }}
+              </template>
+            </el-table-column>
+          </el-table>
+        </template>
+      </div>
+
+      <div v-if="sweepRows.length" class="robust-block">
+        <div class="label">参数扫描结果（{{ sweepRows.length }} 组，按收益降序）</div>
+        <el-table :data="sweepRows" size="small" max-height="260" style="width: 100%">
+          <el-table-column label="参数" min-width="150">
+            <template #default="{ row }">{{ paramText(row.params) }}</template>
+          </el-table-column>
+          <el-table-column label="收益" width="100">
+            <template #default="{ row }">{{ pct(row.return_pct) }}</template>
+          </el-table-column>
+          <el-table-column label="最大回撤" width="110">
+            <template #default="{ row }">
+              {{ row.max_drawdown_pct == null ? '判不了' : `-${Number(row.max_drawdown_pct).toFixed(2)}%` }}
+            </template>
+          </el-table-column>
+          <el-table-column label="夏普" width="90">
+            <template #default="{ row }">
+              {{ row.sharpe_ratio == null ? '判不了' : Number(row.sharpe_ratio).toFixed(2) }}
+            </template>
+          </el-table-column>
+          <el-table-column label="胜率" width="90">
+            <template #default="{ row }">{{ Number(row.win_rate).toFixed(1) }}%</template>
+          </el-table-column>
+        </el-table>
+      </div>
+
+      <div v-if="portfolio" class="robust-block">
+        <div class="kpis">
+          <div class="kpi">
+            <span class="k">组合收益</span>
+            <b :class="portfolio.return_pct >= 0 ? 'up' : 'down'">{{ pct(portfolio.return_pct) }}</b>
+          </div>
+          <div class="kpi">
+            <span class="k">期末</span>
+            <b>{{ fmt(portfolio.final_value) }}</b>
+          </div>
+          <div class="kpi">
+            <span class="k">标的数</span>
+            <b>{{ portfolio.symbols.length }}</b>
+          </div>
+        </div>
+        <el-table
+          :data="Object.entries(portfolio.per_symbol).map(([code, v]) => ({ code, ...v }))"
+          size="small"
+          style="width: 100%"
+        >
+          <el-table-column prop="code" label="标的" width="140" />
+          <el-table-column label="权重" width="90">
+            <template #default="{ row }">{{ portfolio.weights[row.code] ?? '—' }}%</template>
+          </el-table-column>
+          <el-table-column label="收益" width="110">
+            <template #default="{ row }">{{ pct(row.return_pct) }}</template>
+          </el-table-column>
+          <el-table-column label="最大回撤" width="120">
+            <template #default="{ row }">
+              {{ row.max_drawdown_pct == null ? '判不了' : `-${Number(row.max_drawdown_pct).toFixed(2)}%` }}
+            </template>
+          </el-table-column>
+          <el-table-column prop="trades" label="成交" />
+        </el-table>
+      </div>
+    </section>
+
+    <section v-if="failure" class="panel panel-error">
+      <div class="panel-head">
+        <span class="panel-title">这次没跑成</span>
+      </div>
+      <div class="err-text">{{ failure }}</div>
+      <div class="err-tip">
+        可以先「换一个标的再试」或「重启客户端」；若仍失败，请到「设置 → 环境自检」检查本机引擎与行情源。
+      </div>
+      <details class="err-diagnostic">
+        <summary>诊断详情（开发者信息）</summary>
+        <div>标的：{{ symbol.trim() || '（空）' }} · K 线根数：{{ count }} · 策略：{{ selected?.name || '（未选）' }}</div>
+        <div>本机引擎 quant-desk 127.0.0.1:18788；回测依赖 backtrader + pandas；服务脚本 serve.ps1。</div>
+      </details>
+    </section>
+
+    <section v-if="report" class="panel">
+      <div class="panel-head">
+        <span class="panel-title">回测结果</span>
+        <span class="panel-note">
+          {{ report.bars }} 根 K 线 · {{ usedCode }} · {{ sourceLabel }}
+          <template v-if="noMetric.length"> · 算不出来的：{{ noMetric.join('、') }}</template>
+        </span>
+      </div>
+      <el-alert
+        v-if="isSampleSource"
+        type="warning"
+        :closable="false"
+        show-icon
+        class="sample-alert"
+        title="本次用的是随包内置样例行情，不是真实历史行情：结果只能证明链路跑通，不能当作这只标的的结论。"
+      />
+      <div class="kpis">
+        <div class="kpi" title="这段回测账户一共赚 / 亏多少">
+          <span class="k">总收益</span>
+          <b :class="(report.return_pct ?? 0) >= 0 ? 'up' : 'down'">{{ pct(report.return_pct) }}</b>
+        </div>
+        <div class="kpi" title="折算成一年的收益，方便不同区间对比">
+          <span class="k">年化</span>
+          <b>{{ pct(report.annualized_return ?? null) }}</b>
+        </div>
+        <div class="kpi" title="每承担一份风险换来多少收益，越高越好；小于 1 通常不算理想">
+          <span class="k">夏普</span>
+          <b>{{ report.sharpe_ratio === null || report.sharpe_ratio === undefined ? '判不了' : report.sharpe_ratio.toFixed(2) }}</b>
+        </div>
+        <div class="kpi" title="账户从高点跌到低点的最大跌幅，衡量最坏亏多少">
+          <span class="k">最大回撤</span>
+          <b class="down">{{ report.max_drawdown_pct === null || report.max_drawdown_pct === undefined ? '判不了' : `-${report.max_drawdown_pct.toFixed(2)}%` }}</b>
+        </div>
+        <div class="kpi" title="成交单子里盈利单占比；样本少时参考意义有限">
+          <span class="k">胜率</span>
+          <b>{{ report.trades?.total ? `${(report.trades.win_rate ?? 0).toFixed(1)}%` : '无成交' }}</b>
+        </div>
+        <div class="kpi" title="这段区间一共成交几笔">
+          <span class="k">成交</span>
+          <b>{{ report.trades?.total ?? 0 }} 笔</b>
+        </div>
+      </div>
+      <BacktestReport v-if="chartResult" :result="chartResult" />
+      <div v-else class="empty-hint">这段区间净值曲线是空的，画不出图。</div>
+
+      <div v-if="fills.length" class="fills">
+        <div class="label">最近成交（{{ fills.length }}）</div>
+        <el-table :data="fills" size="small" style="width: 100%">
+          <el-table-column prop="date" label="日期" width="110" />
+          <el-table-column prop="side" label="方向" width="70" />
+          <el-table-column prop="price" label="价格" width="90" />
+          <el-table-column prop="size" label="数量" width="90" />
+          <el-table-column prop="value" label="金额" />
+        </el-table>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-head">
+        <span class="panel-title">历史回测（{{ history.length }}）</span>
+        <span class="panel-note">同一份策略的每次回测都落库，方便对比参数改动</span>
+      </div>
+      <div v-if="loading" class="empty-hint">读取中…</div>
+      <div v-else-if="!history.length" class="empty-hint">
+        这份策略还没跑过回测。
+        <button class="bt-sample-btn" @click="fillSampleSymbol(); void run()">
+          用示例参数跑一次（{{ SAMPLE_SYMBOL }} / {{ count }} 根）
+        </button>
+      </div>
+      <div v-else class="hist-list">
+        <button
+          v-for="h in history.slice(0, 8)"
+          :key="h.id"
+          class="hist-row"
+          :class="{ 'hist-failed': h.result?.status === 'failed' }"
+          :title="h.result?.status === 'failed' ? String(h.result?.error || '失败原因未记录') : '点击查看这份回测报告'"
+          @click="h.result?.status === 'failed' ? void showFailed(h) : (report = h.result, reportSource = h.market_source ?? null, failure = '')"
+        >
+          <span class="hist-time">{{ (h.created_at || '').replace('T', ' ').slice(0, 16) }}</span>
+          <template v-if="h.result?.status === 'failed'">
+            <span class="hist-fail-tag">失败</span>
+            <span class="hist-fail-msg">{{ h.result?.error || '原因未记录' }}</span>
+          </template>
+          <template v-else>
+            <span class="hist-code">{{ h.result?.bars ?? 0 }} 根</span>
+            <span class="hist-ret" :class="(h.result?.return_pct ?? 0) >= 0 ? 'up' : 'down'">
+              {{ pct(h.result?.return_pct) }}
+            </span>
+            <span class="hist-sharpe">夏普 {{ h.result?.sharpe_ratio === null || h.result?.sharpe_ratio === undefined ? '判不了' : h.result.sharpe_ratio.toFixed(2) }}</span>
+          </template>
+        </button>
+      </div>
+    </section>
+  </div>
+</template>
+
+<style scoped lang="scss">
+.bt-page {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px;
+  height: 100%;
+  overflow: auto;
+}
+
+.bt-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+}
+.bt-date {
+  font-family: var(--kk-font-mono);
+  font-size: 11px;
+  color: var(--kk-text-faint);
+  letter-spacing: 0.04em;
+  margin-bottom: 2px;
+}
+.bt-head h2 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 500;
+  color: var(--kk-text-primary);
+}
+.bt-chips {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.chip {
+  font-size: 11px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--kk-border-card);
+  color: var(--kk-text-muted);
+  background: var(--kk-bg-card);
+}
+.chip-amber {
+  color: var(--kk-accent);
+  border-color: rgba(216, 162, 74, 0.34);
+  background: rgba(216, 162, 74, 0.12);
+}
+
+.panel {
+  background: var(--kk-bg-card);
+  border: 1px solid var(--kk-border-card);
+  border-radius: var(--kk-radius-lg);
+  padding: 12px 14px;
+}
+.panel-error {
+  border-color: rgba(224, 101, 63, 0.4);
+}
+.panel-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+.panel-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--kk-text-primary);
+}
+.panel-note {
+  font-size: 11px;
+  color: var(--kk-text-faint);
+}
+.form-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+.form-row label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--kk-text-secondary);
+}
+.hist-failed {
+  border-left: 2px solid var(--kk-danger, #e0653f);
+}
+.hist-fail-tag {
+  color: var(--kk-danger, #e0653f);
+  font-size: 11px;
+  border: 1px solid currentColor;
+  border-radius: 4px;
+  padding: 0 5px;
+}
+.hist-fail-msg {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  color: var(--kk-text-faint);
+}
+.bt-required {
+  color: var(--kk-danger, #e0653f);
+  font-style: normal;
+  font-weight: 600;
+}
+.bt-sample-btn {
+  border: 1px solid var(--kk-brand, var(--kk-primary, #4a7cf7));
+  background: transparent;
+  color: var(--kk-brand, var(--kk-primary, #4a7cf7));
+  border-radius: var(--kk-radius-sm, 6px);
+  padding: 5px 10px;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+:deep(.bt-input-blocked .el-input__wrapper) {
+  box-shadow: 0 0 0 1px var(--kk-danger, #e0653f) inset;
+}
+.empty-hint {
+  font-size: 12px;
+  color: var(--kk-text-faint);
+  padding: 4px 0;
+}
+.strategy-meta {
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--kk-text-secondary);
+}
+.err-text {
+  font-size: 12px;
+  color: #e0653f;
+  white-space: pre-wrap;
+}
+.err-tip {
+  margin-top: 6px;
+  font-size: 11px;
+  color: var(--kk-text-faint);
+}
+.err-diagnostic {
+  margin-top: 8px;
+  font-size: 11px;
+  color: var(--kk-text-faint);
+}
+.err-diagnostic summary {
+  cursor: pointer;
+  color: var(--kk-text-muted, var(--kk-text-faint));
+}
+.err-diagnostic div {
+  margin-top: 4px;
+  line-height: 1.6;
+}
+.sample-alert {
+  margin-bottom: 10px;
+}
+
+.robust-portfolio {
+  margin-top: 8px;
+}
+.robust-block {
+  margin-top: 10px;
+}
+.robust-verdict {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+.robust-note {
+  font-size: 11px;
+  color: var(--kk-text-muted);
+}
+.robust-warn {
+  font-size: 11px;
+  color: #e0653f;
+}
+
+.kpis {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(96px, 1fr));
+  gap: 8px 16px;
+  margin-bottom: 10px;
+}
+.kpi {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.kpi .k {
+  font-size: 11px;
+  color: var(--kk-text-muted);
+}
+.kpi b {
+  font-family: var(--kk-font-mono);
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--kk-text-primary);
+}
+.up {
+  color: var(--kk-finance-up);
+}
+.down {
+  color: var(--kk-finance-down);
+}
+
+.fills {
+  margin-top: 10px;
+}
+.label {
+  font-size: 12px;
+  color: var(--kk-text-secondary);
+  margin-bottom: 6px;
+}
+
+.hist-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.hist-row {
+  display: grid;
+  grid-template-columns: 130px 1fr 90px 110px;
+  gap: 10px;
+  align-items: center;
+  text-align: left;
+  padding: 7px 10px;
+  border-radius: var(--kk-radius-md);
+  border: 1px solid transparent;
+  background: var(--kk-bg-card-hover);
+  color: var(--kk-text-secondary);
+  font-size: 12px;
+  cursor: pointer;
+}
+.hist-row:hover {
+  border-color: rgba(216, 162, 74, 0.34);
+}
+.hist-time {
+  font-family: var(--kk-font-mono);
+  color: var(--kk-text-faint);
+}
+.hist-ret {
+  font-family: var(--kk-font-mono);
+  font-weight: 600;
+}
+.hist-sharpe {
+  font-family: var(--kk-font-mono);
+  color: var(--kk-text-muted);
+}
+</style>

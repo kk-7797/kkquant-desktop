@@ -1,0 +1,24 @@
+{
+  "name": "@kk/agent-core",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "本地 Agent 内核（ReAct / 模型路由 / MCP 工具 / 沙箱），不依赖具体宿主 App",
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "type-check": "tsc --noEmit"
+  },
+  "dependencies": {
+    "axios": "^1.8.2"
+  },
+  "devDependencies": {
+    "@types/node": "^20.19.43",
+    "typescript": "^5.9.3",
+    "vitest": "^2.0.0"
+  }
+}

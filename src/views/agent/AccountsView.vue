@@ -1,0 +1,1065 @@
+<script setup lang="ts">
+// 账户管理 —— 数据源跟随会话模式（这是"在线模式要和 vue 端数据同步"的落点）：
+//   · 单机模式（STANDALONE）：读本机引擎 /api/accounts（guling-trader 的账号序号 slot），资金读本机模拟盘账本；
+//   · 在线模式（ONLINE）：读服务端 /quant/account —— 与网页端（Vue 控制台）同一套数据、同一张台账表，
+//     桌面端改完网页端立刻看到，反过来也一样；
+//   · 在线但服务端不可达：回退本机数据，并在页头显著标注"未与服务端同步"及原因，绝不假装已同步。
+// 写操作同理分模式：在线走服务端接口，单机走本机引擎，不做"两边各写一份"。
+import { computed, onMounted, reactive, ref } from 'vue'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import {
+  createLocalAccount,
+  deleteLocalAccount,
+  getLocalAccounts,
+  getLocalChannelAccount,
+  getLocalOutboxPending,
+  getLocalOutboxStats,
+  getLocalPaperSummaryTyped,
+  markLocalOutboxSkipped,
+  switchLocalAccount,
+  syncLocalOrderReceiptsToCloud,
+  unskipLocalOutbox,
+  updateLocalAccount,
+  type LocalAccount,
+  type LocalAccountsState,
+  type LocalChannelAccount,
+  type LocalOutboxPendingItem,
+  type LocalOutboxStats,
+  type LocalPaperSummary
+} from '@/api/modules/local'
+import { quantAccountApi, type ServerQuantAccount } from '@/api/modules/quantAccount'
+import { useUserStore } from '@/stores/user'
+
+const userStore = useUserStore()
+
+/** 数据源：server=服务端（与网页端同一套）；local=本机引擎；fallback=在线但服务端不可达，临时看本机 */
+const source = ref<'local' | 'server' | 'fallback'>('local')
+const sourceLabel = computed(() =>
+  source.value === 'server' ? '服务端 · 与网页端同步' : source.value === 'fallback' ? '本机引擎（未同步）' : '本机引擎'
+)
+
+const state = ref<LocalAccountsState | null>(null)
+const serverAccounts = ref<ServerQuantAccount[]>([])
+const paper = ref<LocalPaperSummary | null>(null)
+const loading = ref(false)
+const lastError = ref('')
+const fallbackReason = ref('')
+const switching = ref<number | null>(null)
+
+/** 统一行模型：本机看 slot，服务端看 id，其余字段同名 */
+interface AcctRow {
+  key: string
+  /** 本机模式用 */
+  slot?: number
+  /** 服务端模式用 */
+  id?: number
+  name: string
+  broker: string
+  accountNo: string
+  /** 本机=启用开关；服务端=status 非 CLOSED */
+  active: boolean
+  status?: string
+  accountType?: string
+  cash?: number | string
+  total?: number | string
+  /** 单机账户的分配资金（元） */
+  capital?: number
+}
+
+const rows = computed<AcctRow[]>(() => {
+  if (source.value === 'server') {
+    return serverAccounts.value.map((a) => ({
+      key: `id-${a.id}`,
+      id: a.id,
+      name: a.accountName || '未命名账户',
+      broker: a.channel || '—',
+      accountNo: a.accountNo || '—',
+      active: (a.status || '').toUpperCase() !== 'CLOSED',
+      status: a.status,
+      accountType: a.accountType,
+      cash: a.cashAvailable,
+      total: a.totalAsset
+    }))
+  }
+  return (state.value?.accounts ?? []).map((a: LocalAccount) => ({
+    key: `slot-${a.slot}`,
+    slot: a.slot,
+    name: a.name || '未命名',
+    broker: a.broker || '未填',
+    accountNo: a.account_no || '未填',
+    active: a.enabled,
+    capital: Number(a.capital ?? 0)
+  }))
+})
+
+const localCurrent = computed(() => (source.value === 'server' ? null : (state.value?.current ?? null)))
+
+/** 服务端资金：按账户汇总（服务端没有"当前账户"概念，每笔台账都挂在账户上） */
+const serverTotals = computed(() => {
+  const sum = (k: 'initialCapital' | 'cashAvailable' | 'marketValue' | 'totalAsset' | 'realizedPnl') =>
+    serverAccounts.value
+      .filter((a) => (a.status || '').toUpperCase() !== 'CLOSED')
+      .reduce((acc, a) => acc + Number(a[k] ?? 0), 0)
+  return {
+    initial: sum('initialCapital'),
+    cash: sum('cashAvailable'),
+    marketValue: sum('marketValue'),
+    total: sum('totalAsset'),
+    realized: sum('realizedPnl')
+  }
+})
+const positionCount = computed(() => Object.keys(paper.value?.positions ?? {}).length)
+
+const dialogVisible = ref(false)
+const saving = ref(false)
+const editing = ref(false)
+const form = reactive({
+  slot: 1,
+  id: 0,
+  name: '',
+  broker: '',
+  account_no: '',
+  enabled: true,
+  accountType: 'SIM',
+  initialCapital: 1000000,
+  /** 单机账户的分配资金 */
+  capital: 0
+})
+
+async function load() {
+  loading.value = true
+  lastError.value = ''
+  fallbackReason.value = ''
+
+  if (!userStore.isStandalone) {
+    // 在线模式：先服务端。成功就是唯一真源，不再叠加本机数据（两套混看比看不到更危险）
+    try {
+      const page = await quantAccountApi.list()
+      serverAccounts.value = page.records ?? []
+      source.value = 'server'
+      state.value = null
+      paper.value = null
+      loading.value = false
+      return
+    } catch (e) {
+      fallbackReason.value = (e as Error)?.message || '服务端不可达'
+      source.value = 'fallback'
+    }
+  } else {
+    source.value = 'local'
+  }
+
+  try {
+    state.value = await getLocalAccounts()
+  } catch (e) {
+    lastError.value = (e as Error)?.message || '读取账户失败，先确认本机引擎已启动'
+    state.value = null
+  }
+  try {
+    paper.value = await getLocalPaperSummaryTyped()
+  } catch {
+    paper.value = null
+  }
+  // 本机模式下顺带同步实盘资金快照（只读）；失败不挡账户页其它内容
+  await loadLiveAccount()
+  loading.value = false
+}
+
+// --- 实盘资金账户同步（FQGate 只读回查，切到实盘后这里能看到券商侧的真实资金） ---
+const liveAccount = ref<LocalChannelAccount | null>(null)
+const liveAccountLoading = ref(false)
+const liveAccountError = ref('')
+const liveAccountAt = ref('')
+
+const LIVE_MONEY_FIELDS: Array<{ key: 'totalAsset' | 'availableAmount' | 'marketValue' | 'dayProfit' | 'totalProfit'; label: string }> = [
+  { key: 'totalAsset', label: '总资产' },
+  { key: 'availableAmount', label: '可用资金' },
+  { key: 'marketValue', label: '持仓市值' },
+  { key: 'dayProfit', label: '当日盈亏' },
+  { key: 'totalProfit', label: '累计盈亏' }
+]
+
+function fmtMoney(v: number | null | undefined): string {
+  if (v === null || v === undefined) return '—（券商未提供）'
+  return v.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+}
+
+function fmtSyncTime(): string {
+  if (!liveAccountAt.value) return ''
+  const d = new Date(liveAccountAt.value)
+  return Number.isNaN(d.getTime()) ? liveAccountAt.value : d.toLocaleString('zh-CN', { hour12: false })
+}
+
+async function loadLiveAccount() {
+  liveAccountLoading.value = true
+  liveAccountError.value = ''
+  try {
+    liveAccount.value = await getLocalChannelAccount('fqgate')
+    liveAccountAt.value = liveAccount.value?.account?.observedAtUtc || new Date().toISOString()
+  } catch (e) {
+    liveAccount.value = null
+    liveAccountError.value = (e as Error)?.message || '读取实盘资金失败（本机引擎未启动或通道插件不可用）'
+  } finally {
+    liveAccountLoading.value = false
+  }
+}
+
+function openCreate() {
+  editing.value = false
+  const nextSlot = rows.value.reduce((max, a) => Math.max(max, a.slot ?? 0), 0) + 1
+  form.slot = nextSlot
+  form.id = 0
+  form.name = ''
+  form.broker = ''
+  form.account_no = ''
+  form.enabled = true
+  form.accountType = 'SIM'
+  form.initialCapital = 1000000
+  form.capital = 100000
+  dialogVisible.value = true
+}
+
+function openEdit(row: AcctRow) {
+  editing.value = true
+  form.slot = row.slot ?? 0
+  form.id = row.id ?? 0
+  form.name = row.name
+  form.broker = row.broker === '—' || row.broker === '未填' ? '' : row.broker
+  form.account_no = row.accountNo === '—' || row.accountNo === '未填' ? '' : row.accountNo
+  form.enabled = row.active
+  form.accountType = row.accountType || 'SIM'
+  form.capital = Number(row.capital ?? 0)
+  dialogVisible.value = true
+}
+
+async function submit() {
+  if (!form.name.trim()) {
+    ElMessage.warning('给账户起个名字，切换时才好认')
+    return
+  }
+  saving.value = true
+  try {
+    if (userStore.isStandalone) {
+      // 单机：本机引擎的 slot 账户
+      if (!Number.isInteger(form.slot) || form.slot < 1) {
+        ElMessage.warning('账号序号（slot）必须是从 1 开始的整数')
+        saving.value = false
+        return
+      }
+      if (editing.value) {
+        await updateLocalAccount(form.slot, {
+          name: form.name.trim(),
+          broker: form.broker.trim(),
+          account_no: form.account_no.trim(),
+          enabled: form.enabled,
+          capital: Number(form.capital) || 0
+        })
+        ElMessage.success('账户已更新')
+      } else {
+        await createLocalAccount({
+          slot: form.slot,
+          name: form.name.trim(),
+          broker: form.broker.trim(),
+          account_no: form.account_no.trim(),
+          enabled: form.enabled,
+          capital: Number(form.capital) || 0
+        })
+        ElMessage.success('账户已添加')
+      }
+    } else {
+      // 在线：服务端台账（与网页端同一张表）
+      if (editing.value && form.id) {
+        await quantAccountApi.update(form.id, {
+          accountName: form.name.trim(),
+          channel: form.broker.trim() || undefined,
+          status: form.enabled ? 'ACTIVE' : 'FROZEN'
+        })
+        ElMessage.success('账户已更新（服务端）')
+      } else {
+        await quantAccountApi.create({
+          accountName: form.name.trim(),
+          accountType: form.accountType,
+          channel: form.broker.trim() || undefined,
+          initialCapital: Number(form.initialCapital) || 0
+        })
+        ElMessage.success('账户已创建（服务端）')
+      }
+    }
+    dialogVisible.value = false
+    await load()
+  } catch (e) {
+    ElMessage.error((e as Error)?.message || '保存失败')
+  } finally {
+    saving.value = false
+  }
+}
+
+async function doSwitch(row: AcctRow) {
+  if (source.value === 'server' || !row.slot) {
+    ElMessage.info('服务端账户没有「当前账户」概念：每个台账账户各自记账，策略运行时按账户挑')
+    return
+  }
+  switching.value = row.slot
+  try {
+    const r = await switchLocalAccount(row.slot)
+    ElMessage.success(r.switched ? `已切到「${row.name || '账户 ' + row.slot}」` : r.reason || '已是当前账户')
+    await load()
+  } catch (e) {
+    ElMessage.warning((e as Error)?.message || '切换失败')
+  } finally {
+    switching.value = null
+  }
+}
+
+async function toggleEnabled(row: AcctRow, value: boolean) {
+  try {
+    if (source.value === 'server' && row.id) {
+      await quantAccountApi.update(row.id, { status: value ? 'ACTIVE' : 'FROZEN' })
+      ElMessage.success(value ? '账户已启用' : '账户已冻结')
+    } else if (row.slot) {
+      await updateLocalAccount(row.slot, { enabled: value })
+      ElMessage.success(value ? '账户已启用' : '账户已停用')
+    }
+  } catch (e) {
+    ElMessage.error((e as Error)?.message || '操作失败')
+  } finally {
+    await load()
+  }
+}
+
+async function remove(row: AcctRow) {
+  const isServer = source.value === 'server'
+  try {
+    await ElMessageBox.confirm(
+      isServer
+        ? `销户「${row.name}」？服务端要求账户无持仓才能销户，销户后不可再记账。`
+        : `删除账户「${row.name || '账户 ' + row.slot}」？只删本机这条账户记录，不动券商侧账号。`,
+      isServer ? '账户销户' : '删除账户',
+      { type: 'warning', confirmButtonText: isServer ? '销户' : '删除', cancelButtonText: '取消' }
+    )
+  } catch {
+    return
+  }
+  try {
+    if (isServer && row.id) await quantAccountApi.close(row.id)
+    else if (row.slot) await deleteLocalAccount(row.slot)
+    ElMessage.success(isServer ? '已销户' : '已删除')
+    await load()
+  } catch (e) {
+    ElMessage.error((e as Error)?.message || '操作失败')
+  }
+}
+
+function money(v: number | string | undefined): string {
+  const n = Number(v)
+  return Number.isFinite(n) ? n.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '—'
+}
+
+// --- 账本同步状态条（双模式账本同步的可见面）---------------------------------
+// 单机成交只落本机 outbox，切在线后才补传进云端账本。补传本身是静默后台能力，
+// 但积压必须可见：用户要知道"有几笔成交还没进云端账本、失败了几笔"，而不是
+// 无声重试到天荒地老。引擎不可达时 stats 拿不到 → 整条隐藏，绝不显示假 0。
+const outbox = ref<LocalOutboxStats | null>(null)
+const pushing = ref(false)
+
+const syncEligible = computed(
+  () => userStore.sessionMode === 'ONLINE' && userStore.isPersonalMode && !!userStore.userId
+)
+
+const outboxTitle = computed(() => {
+  if (!outbox.value) return ''
+  const parts: string[] = []
+  if (outbox.value.pending > 0) parts.push(`${outbox.value.pending} 笔单机成交待补传`)
+  if (outbox.value.retrying > 0) {
+    parts.push(`其中 ${outbox.value.retrying} 笔在退避窗口内${retryEtaHint(outbox.value.earliestRetryAt)}自动重试`)
+  }
+  if (outbox.value.failed > 0) parts.push(`${outbox.value.failed} 笔此前补传失败`)
+  if (outbox.value.skipped > 0) parts.push(`另有 ${outbox.value.skipped} 笔已跳过不补传`)
+  return parts.join('；')
+})
+
+/** 退避窗口的最早到期时间 → "约 N 分钟后"；解析失败就退回不带时间的通用文案。 */
+function retryEtaHint(earliest?: string | null): string {
+  if (!earliest) return ''
+  const t = new Date(earliest).getTime()
+  if (!Number.isFinite(t)) return ''
+  const mins = Math.max(1, Math.round((t - Date.now()) / 60000))
+  return mins >= 60 ? `，最早约 ${Math.round(mins / 60)} 小时后` : `，最早约 ${mins} 分钟后`
+}
+
+async function refreshOutbox() {
+  outbox.value = await getLocalOutboxStats()
+}
+
+async function pushNow() {
+  pushing.value = true
+  try {
+    // 手动补传绕过退避窗口（force）：用户点了按钮就是明确要求立刻试一次，
+    // 比隔着窗口干等更符合直觉；失败仍会计入 attempts、重新排窗口。
+    const r = await syncLocalOrderReceiptsToCloud(true)
+    if (r.ok && r.confirmed > 0) ElMessage.success(`已补传 ${r.confirmed} 笔成交到云端账本`)
+    else if (r.ok && r.pendingLeft > 0) ElMessage.info(`还有 ${r.pendingLeft} 笔在退避窗口内等待重试，到点会自动补传`)
+    else if (r.ok) ElMessage.info('暂无待补传的单机成交')
+    else ElMessage.warning(r.error || '补传失败，稍后会自动重试')
+  } catch (e) {
+    ElMessage.warning((e as Error)?.message || '补传失败')
+  } finally {
+    pushing.value = false
+    await refreshOutbox()
+    // 抽屉开着时同步刷新明细：补传成功/失败都要立刻反映到列表里
+    if (outboxDetailOpen.value) await loadOutboxItems()
+  }
+}
+
+// 明细抽屉：补传一直失败时用户要能看到"是哪几笔、错在哪"，
+// 否则只有一个数字积压在那里，既不敢关客户端也判断不出是不是云端问题。
+const outboxDetailOpen = ref(false)
+const outboxDetailLoading = ref(false)
+const outboxItems = ref<LocalOutboxPendingItem[]>([])
+
+async function loadOutboxItems() {
+  outboxDetailLoading.value = true
+  try {
+    // 带 include_skipped：已跳过的行要能看见、能恢复；失败项排前面，
+    // 排障时先看有 last_error 的，正常的待补传只是排队等在线窗口
+    outboxItems.value = (await getLocalOutboxPending(200, true)).sort(
+      (a, b) => Number(b.attempts > 0) - Number(a.attempts > 0) || b.attempts - a.attempts
+    )
+  } finally {
+    outboxDetailLoading.value = false
+  }
+}
+
+// 跳过：确实无法入账的脏回执不再参与每轮重试（失败计数不再被它们刷高）；
+// 恢复：跳错了随时可拉回待补传队列。两者都是单条操作，粒度足够排障用。
+const outboxActionBusy = ref('')
+
+async function skipItem(it: LocalOutboxPendingItem) {
+  outboxActionBusy.value = it.id
+  try {
+    await markLocalOutboxSkipped([it.id], '用户在明细里手动跳过')
+    ElMessage.success('已跳过：这条回执不再参与补传')
+    await loadOutboxItems()
+    await refreshOutbox()
+  } finally {
+    outboxActionBusy.value = ''
+  }
+}
+
+async function unskipItem(it: LocalOutboxPendingItem) {
+  outboxActionBusy.value = it.id
+  try {
+    await unskipLocalOutbox([it.id])
+    ElMessage.success('已恢复：回到待补传队列，下一轮补传会带上')
+    await loadOutboxItems()
+    await refreshOutbox()
+  } finally {
+    outboxActionBusy.value = ''
+  }
+}
+
+async function openOutboxDetail() {
+  outboxDetailOpen.value = true
+  await loadOutboxItems()
+}
+
+function itemSide(it: LocalOutboxPendingItem): string {
+  const side = String(it.payload.side || '')
+  return side === 'buy' ? '买入' : side === 'sell' ? '卖出' : side || '—'
+}
+
+function itemSymbol(it: LocalOutboxPendingItem): string {
+  return String(it.payload.symbol || '—')
+}
+
+function itemQty(it: LocalOutboxPendingItem): string {
+  const qty = Number(it.payload.qty ?? 0)
+  return Number.isFinite(qty) && qty > 0 ? String(qty) : '—'
+}
+
+function itemEvent(it: LocalOutboxPendingItem): string {
+  return it.eventType === 'order_cancelled' ? '撤单' : '下单'
+}
+
+function failedRowClass({ row }: { row: LocalOutboxPendingItem }): string {
+  if (row.skipReason) return 'outbox-row-skipped'
+  return row.attempts > 0 ? 'outbox-row-failed' : ''
+}
+
+onMounted(() => {
+  void load()
+  void refreshOutbox()
+})
+</script>
+
+<template>
+  <div class="accounts-page">
+    <div class="head">
+      <div>
+        <h2>
+          账户管理
+          <span class="source" :class="source">{{ sourceLabel }}</span>
+        </h2>
+        <p class="sub">
+          {{
+            source === 'server'
+              ? '在线模式：这里显示的是服务端资金账户台账，和网页端完全同一套数据——网页端新建/改账户后这里刷新即可见。'
+              : '单机模式：账户对应 guling-trader 的账号序号（slot），切换前引擎会检查在飞委托与待确认建议，不通过就不切。'
+          }}
+        </p>
+      </div>
+      <div class="head-actions">
+        <el-button size="small" :loading="loading" @click="load">刷新</el-button>
+        <el-button size="small" type="primary" @click="openCreate">新增账户</el-button>
+      </div>
+    </div>
+
+    <el-alert
+      v-if="fallbackReason"
+      type="warning"
+      :closable="false"
+      show-icon
+      :title="`未与服务端同步：${fallbackReason}（当前显示本机数据，网页端的改动在这里看不到）`"
+      class="note"
+    />
+    <el-alert v-if="lastError" type="warning" :closable="false" show-icon :title="lastError" class="note" />
+
+    <el-alert
+      v-if="outbox && (outbox.pending > 0 || outbox.failed > 0 || outbox.skipped > 0)"
+      class="note"
+      :type="outbox.failed > 0 ? 'warning' : 'info'"
+      :closable="false"
+      show-icon
+      :title="outboxTitle"
+    >
+      <div class="outbox-actions">
+        <el-button size="small" plain @click="openOutboxDetail">查看明细</el-button>
+        <template v-if="syncEligible">
+          <el-button size="small" type="primary" plain :loading="pushing" @click="pushNow">
+            立即补传
+          </el-button>
+          <span class="outbox-hint">进入在线登录态后每 3 分钟也会自动补传；Java 侧按委托号幂等，不会重复入账</span>
+        </template>
+        <span v-else class="outbox-hint">切换到在线模式并登录后，这些成交会自动补传进云端账本</span>
+      </div>
+    </el-alert>
+
+    <section v-if="source !== 'server'" class="panel current-panel">
+      <div class="panel-head">
+        <span class="panel-title">当前账户</span>
+        <span v-if="localCurrent" class="badge" :class="{ off: !localCurrent.enabled }">
+          {{ localCurrent.enabled ? '已启用' : '已停用' }}
+        </span>
+      </div>
+      <div v-if="localCurrent" class="current-body">
+        <div class="field"><label>名称</label><b>{{ localCurrent.name || '未命名' }}</b></div>
+        <div class="field"><label>券商</label><b>{{ localCurrent.broker || '未填' }}</b></div>
+        <div class="field"><label>账号</label><b>{{ localCurrent.account_no || '未填' }}</b></div>
+        <div class="field"><label>账号序号</label><b>slot {{ localCurrent.slot }}</b></div>
+        <div class="field"><label>分配资金</label><b>{{ money(localCurrent.capital ?? 0) }}</b></div>
+      </div>
+      <div v-else class="empty">还没有账户，点右上角「新增账户」添加第一个</div>
+    </section>
+
+    <section v-if="source !== 'server'" class="panel live-panel">
+      <div class="panel-head">
+        <span class="panel-title">实盘资金同步（FQGate）</span>
+        <span class="panel-note">
+          {{ liveAccount?.account?.loggedIn === true ? '已登录，只读回查' : '未登录：在同花顺交易端登录真实账户后点刷新' }}
+        </span>
+        <el-button size="small" :loading="liveAccountLoading" @click="loadLiveAccount">刷新</el-button>
+      </div>
+
+      <div v-if="liveAccountError" class="empty">{{ liveAccountError }}</div>
+      <template v-else-if="liveAccount?.ok && liveAccount.account">
+        <div class="live-grid">
+          <div v-for="f in LIVE_MONEY_FIELDS" :key="f.key" class="field">
+            <label>{{ f.label }}</label>
+            <b :class="{ 'money-neg': (liveAccount.account[f.key] ?? 0) < 0 }">
+              {{ fmtMoney(liveAccount.account[f.key]) }}
+            </b>
+          </div>
+        </div>
+        <div class="live-meta">
+          <span>{{ liveAccount.account.accountName || '券商账户' }}</span>
+          <span>持仓 {{ liveAccount.account.positionRowCount ?? 0 }} 笔</span>
+          <span>同步于 {{ fmtSyncTime() }}</span>
+        </div>
+        <div v-if="liveAccount.account.partial" class="hint">
+          部分字段券商未提供（{{ (liveAccount.account.missingFields || []).join('、') || '见 warnings' }}），以上仅显示已取到的
+        </div>
+        <div v-if="(liveAccount.account.warnings || []).length" class="hint warn">
+          {{ (liveAccount.account.warnings || []).join('；') }}
+        </div>
+      </template>
+      <div v-else-if="liveAccount && !liveAccount.ok" class="empty">
+        {{ liveAccount.message || 'FQGate 插件不可用，无法回查资金' }}
+      </div>
+      <div v-else class="empty" v-loading="liveAccountLoading">正在读取券商资金快照…</div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-head">
+        <span class="panel-title">{{ source === 'server' ? '资金账户台账' : '账户列表' }}（{{ rows.length }}）</span>
+        <span class="panel-note">
+          {{ source === 'server' ? '服务端台账：SIM=模拟 / LIVE=实盘，资金字段由服务端记账' : '同一策略 + 账户只能跑一个运行实例' }}
+        </span>
+      </div>
+
+      <el-table v-if="source === 'server'" :data="rows" v-loading="loading" size="small" empty-text="服务端还没有账户">
+        <el-table-column prop="id" label="ID" width="70" />
+        <el-table-column label="名称" min-width="150">
+          <template #default="{ row }">
+            <span class="acct-name">{{ row.name }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column prop="accountType" label="类型" width="80" />
+        <el-table-column prop="broker" label="通道" width="110" />
+        <el-table-column prop="accountNo" label="账号" min-width="120" show-overflow-tooltip />
+        <el-table-column label="可用资金" width="130">
+          <template #default="{ row }">{{ money(row.cash) }}</template>
+        </el-table-column>
+        <el-table-column label="总资产" width="130">
+          <template #default="{ row }">{{ money(row.total) }}</template>
+        </el-table-column>
+        <el-table-column prop="status" label="状态" width="90" />
+        <el-table-column label="操作" width="190" fixed="right">
+          <template #default="{ row }">
+            <div class="row-actions">
+              <el-button size="small" type="primary" plain @click="openEdit(row as AcctRow)">
+                编辑
+              </el-button>
+              <el-button
+                size="small"
+                type="danger"
+                plain
+                :disabled="!row.active"
+                @click="remove(row as AcctRow)"
+              >
+                销户
+              </el-button>
+            </div>
+          </template>
+        </el-table-column>
+      </el-table>
+
+      <el-table v-else :data="rows" v-loading="loading" size="small" empty-text="暂无账户">
+        <el-table-column prop="slot" label="序号" width="70" />
+        <el-table-column label="名称" min-width="140">
+          <template #default="{ row }">
+            <span class="acct-name">{{ row.name }}</span>
+            <el-tag v-if="row.slot === state?.current_slot" size="small" type="success" effect="plain" class="cur-tag">
+              当前
+            </el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column prop="broker" label="券商" width="110" />
+        <el-table-column prop="accountNo" label="账号" min-width="140" show-overflow-tooltip />
+        <el-table-column label="分配资金" width="130">
+          <template #default="{ row }">{{ money(row.capital) }}</template>
+        </el-table-column>
+        <el-table-column label="启用" width="90">
+          <template #default="{ row }">
+            <el-switch
+              :model-value="row.active"
+              size="small"
+              @change="(v: string | number | boolean) => toggleEnabled(row as AcctRow, Boolean(v))"
+            />
+          </template>
+        </el-table-column>
+        <el-table-column label="操作" width="270" fixed="right">
+          <template #default="{ row }">
+            <div class="row-actions">
+              <el-button
+                size="small"
+                type="primary"
+                plain
+                :disabled="row.slot === state?.current_slot || !row.active"
+                :loading="switching === row.slot"
+                @click="doSwitch(row as AcctRow)"
+              >
+                切到该账户
+              </el-button>
+              <el-button size="small" plain @click="openEdit(row as AcctRow)">编辑</el-button>
+              <el-button size="small" type="danger" plain @click="remove(row as AcctRow)">
+                删除
+              </el-button>
+            </div>
+          </template>
+        </el-table-column>
+      </el-table>
+    </section>
+
+    <section v-if="source === 'server'" class="panel">
+      <div class="panel-head">
+        <span class="panel-title">服务端资金汇总（{{ rows.length }} 个账户）</span>
+        <span class="panel-note">已销户的账户不计入；数字来自服务端台账，网页端看到的是同一份</span>
+      </div>
+      <div class="money-grid">
+        <div class="money-item"><label>初始资金</label><b>{{ money(serverTotals.initial) }}</b></div>
+        <div class="money-item"><label>可用资金</label><b>{{ money(serverTotals.cash) }}</b></div>
+        <div class="money-item"><label>持仓市值</label><b>{{ money(serverTotals.marketValue) }}</b></div>
+        <div class="money-item"><label>总资产</label><b>{{ money(serverTotals.total) }}</b></div>
+        <div class="money-item"><label>已实现盈亏</label><b>{{ money(serverTotals.realized) }}</b></div>
+      </div>
+    </section>
+
+    <section v-else class="panel">
+      <div class="panel-head">
+        <span class="panel-title">本机资金（模拟盘账本）</span>
+        <span class="panel-note">按成本价，不含实时市值；实盘资金以交易通道返回为准</span>
+      </div>
+      <div class="money-grid">
+        <div class="money-item"><label>初始资金</label><b>{{ money(paper?.initial_cash) }}</b></div>
+        <div class="money-item"><label>可用资金</label><b>{{ money(paper?.cash) }}</b></div>
+        <div class="money-item"><label>持仓只数</label><b>{{ positionCount }}</b></div>
+        <div class="money-item"><label>成交笔数</label><b>{{ paper?.trades ?? '—' }}</b></div>
+        <div class="money-item"><label>交易日</label><b>{{ paper?.trading_days ?? '—' }}</b></div>
+      </div>
+    </section>
+
+    <p class="foot-note">
+      <template v-if="source === 'server'">
+        在线模式的数据来源是服务端 <code>/quant/account</code>，与网页端同一套接口与同一张台账表；新增/编辑/销户都直接写服务端，不会在本机另记一份。
+      </template>
+      <template v-else>
+        单机模式的账户是"本机侧的元数据"，真正的资金与持仓由交易通道（guling-trader / FQGate 插件）返回；通道是否就绪请到「渠道管理」查看。
+      </template>
+    </p>
+
+    <el-dialog v-model="dialogVisible" :title="editing ? '编辑账户' : '新增账户'" width="480px">
+      <el-form label-width="104px">
+        <el-form-item v-if="source !== 'server'" label="账号序号">
+          <el-input-number v-model="form.slot" :min="1" :max="99" :disabled="editing" />
+          <span class="hint">对应 guling-trader 的账号序号，添加后不可改</span>
+        </el-form-item>
+        <el-form-item label="名称">
+          <el-input v-model="form.name" placeholder="例如：主账户 / 打新账户" maxlength="32" />
+        </el-form-item>
+        <el-form-item :label="source === 'server' ? '通道' : '券商'">
+          <el-input v-model="form.broker" placeholder="例如：relay / ths（同花顺）" maxlength="32" />
+        </el-form-item>
+        <el-form-item v-if="source === 'server' && !editing" label="账户类型">
+          <el-radio-group v-model="form.accountType">
+            <el-radio-button label="SIM">模拟</el-radio-button>
+            <el-radio-button label="LIVE">实盘</el-radio-button>
+          </el-radio-group>
+          <span class="hint">LIVE 账户仅做手工台账维护，实盘下单仍需通道就绪</span>
+        </el-form-item>
+        <el-form-item v-if="source === 'server' && !editing" label="初始资金">
+          <el-input-number v-model="form.initialCapital" :min="0" :step="100000" />
+        </el-form-item>
+        <el-form-item v-if="source !== 'server'" label="分配资金">
+          <el-input-number v-model="form.capital" :min="0" :step="10000" controls-position="right" />
+          <span class="hint">该账户可用的运行额度；启动策略时默认带出，可在启动弹窗里改</span>
+        </el-form-item>
+        <el-form-item v-if="source !== 'server'" label="资金账号">
+          <el-input v-model="form.account_no" placeholder="券商资金账号（可留空）" maxlength="64" />
+        </el-form-item>
+        <el-form-item :label="source === 'server' ? '启用' : '启用'">
+          <el-switch v-model="form.enabled" />
+          <span class="hint">{{ source === 'server' ? '关闭 = 状态置 FROZEN' : '停用后不可切换为当前账户' }}</span>
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="dialogVisible = false">取消</el-button>
+        <el-button type="primary" :loading="saving" @click="submit">保存</el-button>
+      </template>
+    </el-dialog>
+
+    <el-drawer v-model="outboxDetailOpen" title="待补传的单机成交" size="960px">
+      <p class="outbox-drawer-note">
+        这些成交只在本机账本里，尚未进云端账本。红底行表示此前补传失败过（原因看「最近错误」）；
+        下一轮自动补传会用同一份回执重试，Java 侧按委托号幂等，不会重复入账。
+        确实无法入账的脏回执可「跳过」（灰底，不再重试），跳错可随时「恢复」。
+      </p>
+      <el-table
+        v-loading="outboxDetailLoading"
+        :data="outboxItems"
+        size="small"
+        empty-text="没有待补传的成交"
+        :row-class-name="failedRowClass"
+      >
+        <el-table-column label="委托号" min-width="150" show-overflow-tooltip>
+          <template #default="{ row }"><code class="outbox-coid">{{ row.clientOrderId || '—' }}</code></template>
+        </el-table-column>
+        <el-table-column label="事件" width="70">
+          <template #default="{ row }">{{ itemEvent(row as LocalOutboxPendingItem) }}</template>
+        </el-table-column>
+        <el-table-column label="标的" width="90">
+          <template #default="{ row }">{{ itemSymbol(row as LocalOutboxPendingItem) }}</template>
+        </el-table-column>
+        <el-table-column label="方向" width="70">
+          <template #default="{ row }">{{ itemSide(row as LocalOutboxPendingItem) }}</template>
+        </el-table-column>
+        <el-table-column label="数量" width="80">
+          <template #default="{ row }">{{ itemQty(row as LocalOutboxPendingItem) }}</template>
+        </el-table-column>
+        <el-table-column prop="channel" label="通道" width="80" />
+        <el-table-column prop="attempts" label="尝试" width="60" />
+        <el-table-column label="下次重试" width="150">
+          <template #default="{ row }">{{ row.skipReason ? '已跳过' : (row.nextRetryAt || '下一轮') }}</template>
+        </el-table-column>
+        <el-table-column label="最近错误" min-width="150" show-overflow-tooltip>
+          <template #default="{ row }">{{ row.skipReason || row.lastError || '—' }}</template>
+        </el-table-column>
+        <el-table-column prop="createdAt" label="产生时间" width="150" />
+        <el-table-column label="操作" width="80" fixed="right">
+          <template #default="{ row }">
+            <el-button
+              v-if="row.skipReason"
+              type="primary"
+              link
+              size="small"
+              :loading="outboxActionBusy === row.id"
+              @click="unskipItem(row as LocalOutboxPendingItem)"
+            >恢复</el-button>
+            <el-button
+              v-else
+              type="warning"
+              link
+              size="small"
+              :loading="outboxActionBusy === row.id"
+              @click="skipItem(row as LocalOutboxPendingItem)"
+            >跳过</el-button>
+          </template>
+        </el-table-column>
+      </el-table>
+      <template #footer>
+        <el-button @click="outboxDetailOpen = false">关闭</el-button>
+        <el-button v-if="syncEligible" type="primary" :loading="pushing" @click="pushNow">立即补传</el-button>
+      </template>
+    </el-drawer>
+  </div>
+</template>
+
+<style scoped>
+.accounts-page {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px;
+  height: 100%;
+  overflow: auto;
+}
+
+.head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+
+  h2 {
+    margin: 0 0 4px;
+    font-size: 18px;
+  }
+
+  .sub {
+    margin: 0;
+    color: var(--el-text-color-secondary);
+    font-size: 12px;
+    max-width: 760px;
+    line-height: 1.6;
+  }
+}
+
+/* 数据源标签：在线读服务端、单机读本机、在线降级都要一眼看出，避免"以为已同步" */
+.source {
+  margin-left: 8px;
+  padding: 1px 8px;
+  border-radius: 10px;
+  font-size: 11px;
+  font-weight: 500;
+  vertical-align: 2px;
+  color: var(--el-color-info);
+  border: 1px solid var(--el-border-color);
+
+  &.server {
+    color: var(--el-color-success);
+    border-color: var(--el-color-success-light-5);
+  }
+
+  &.fallback {
+    color: var(--el-color-warning);
+    border-color: var(--el-color-warning-light-5);
+  }
+}
+
+.head-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.note {
+  margin-bottom: 4px;
+}
+
+.outbox-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+.outbox-hint {
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+}
+
+/* 操作列：并排按钮不带间距时容易误触，统一用 flex + gap */
+.row-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.outbox-drawer-note {
+  margin: 0 0 10px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--el-text-color-secondary);
+}
+
+.outbox-coid {
+  font-family: var(--el-font-family-mono, monospace);
+  font-size: 12px;
+}
+
+/* 失败过的行给底色：排障时一眼能挑出"重试过还是没成功"的那几笔；
+   跳过的行整体灰化：它们不会出现在任何待补传计数里，只是留在这份明细里可恢复 */
+:deep(.el-table .outbox-row-failed > td) {
+  background: var(--el-color-warning-light-9);
+}
+
+:deep(.el-table .outbox-row-skipped > td) {
+  background: var(--el-fill-color-light);
+  color: var(--el-text-color-secondary);
+}
+
+.panel {
+  background: var(--kk-bg-card);
+  border: 1px solid var(--kk-border-card);
+  border-radius: var(--kk-radius-lg);
+  padding: 12px 14px;
+}
+
+.panel-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.panel-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--kk-text-primary);
+}
+
+.panel-note {
+  font-size: 11px;
+  color: var(--kk-text-faint);
+}
+
+.badge {
+  font-size: 11px;
+  padding: 1px 8px;
+  border-radius: 10px;
+  color: var(--el-color-success);
+  border: 1px solid var(--el-color-success-light-5);
+
+  &.off {
+    color: var(--el-color-info);
+    border-color: var(--el-border-color);
+  }
+}
+
+.current-body {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 10px;
+}
+
+.live-panel .live-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+}
+
+.live-panel .live-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  margin-top: 10px;
+  font-size: 12px;
+  color: var(--kk-text-faint);
+}
+
+.live-panel .money-neg {
+  color: var(--el-color-success);
+}
+
+.live-panel .hint {
+  margin-top: 8px;
+  font-size: 11px;
+  color: var(--kk-text-faint);
+}
+
+.live-panel .hint.warn {
+  color: var(--el-color-warning);
+}
+
+.field,
+.money-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 10px;
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: 8px;
+
+  label {
+    font-size: 11px;
+    color: var(--kk-text-faint);
+  }
+
+  b {
+    font-size: 14px;
+    color: var(--kk-text-primary);
+  }
+}
+
+.empty {
+  color: var(--el-text-color-secondary);
+  font-size: 13px;
+  padding: 8px 0;
+}
+
+.acct-name {
+  margin-right: 6px;
+}
+
+.cur-tag {
+  margin-left: 2px;
+}
+
+.money-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+}
+
+.foot-note {
+  margin: 0;
+  color: var(--kk-text-faint);
+  font-size: 11px;
+  line-height: 1.7;
+}
+
+.hint {
+  margin-left: 8px;
+  font-size: 11px;
+  color: var(--kk-text-faint);
+}
+</style>

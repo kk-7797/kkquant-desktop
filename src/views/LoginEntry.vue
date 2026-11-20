@@ -1,0 +1,237 @@
+<script setup lang="ts">
+/**
+ * 进入页（每次启动的第一屏）：单机模式 / 在线模式
+ *
+ * 不强制登录墙：单机模式点了就能用（不绑定账号、断网可用），在线模式才走登录。
+ * 这里不再有"游客"这个概念——两种模式都是完整模式，差别只在数据落在哪、
+ * 能不能用云端算力与远程。
+ *
+ * 每次启动都停在这一页（`userStore.modeChoicePending`），所以下面那张表要把差别
+ * 写清楚：用户是拿它当"说明书"看的，不是当装饰。
+ */
+import { useRouter } from 'vue-router'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import { useUserStore } from '@/stores/user'
+
+const router = useRouter()
+const userStore = useUserStore()
+
+/** 两种模式的核心差别（与 §4/§5 能力矩阵同一口径） */
+const COMPARISON: Array<{ label: string; standalone: string; online: string }> = [
+  { label: '账号', standalone: '不需要，打开即用', online: '需登录（用户名 / 密码）' },
+  { label: '本机完整流程', standalone: '免费：策略开发 → 回测 → 模拟盘 → 复盘 → 导出', online: '同样免费（登录后也用本机引擎）' },
+  { label: '策略与数据存哪', standalone: '本机文件数据库（.quant-desk）', online: '可存云端，也可只留本机' },
+  { label: '策略在哪运行', standalone: '只在本机（本地 Python 引擎）', online: '本机免费；云端运行需订阅' },
+  { label: '云端算力 / 云端回测', standalone: '不可用（可用本机回测）', online: '付费订阅；免费档不送云端额度' },
+  { label: '手机远程监控', standalone: '不可用', online: '付费订阅（托管能力）' },
+  { label: '断网可用', standalone: '完全可用', online: '登录与云端能力不可用，本机仍可用' },
+  { label: '数据同步', standalone: '不自动上传', online: '可转存到云端（不自动）' }
+]
+
+/**
+ * 进单机模式。
+ *
+ * 已登录/在线态的在线用户点这里**要先确认**：这一步会清 token、切归属、改引擎意图，
+ * 属于有后果的原子动作。文档 §4 要求把代价说清楚——本机策略保留、云端策略
+ * 不再可见、远程监控失效——不能一键静默把人从在线踢回单机。
+ */
+async function enterStandalone() {
+  // 只要当前是在线模式就要确认——包括"在线但 token 已失效"这一态：那种情况下
+  // 归属头仍然指向原账号（文档 §会话失效语义），切单机会清掉 userId，回来时得
+  // 重新登录才能认回同一批云端策略。所以不能只看 isLogin。
+  if (userStore.isOnline) {
+    try {
+      await ElMessageBox.confirm(
+        '切到单机模式后：本机策略与数据保留；云端策略在单机模式下不再显示；手机远程监控失效。' +
+          '重新登录即可回到在线模式（不会自动同步或删除任何数据）。',
+        '切到单机模式？',
+        { type: 'warning', confirmButtonText: '切到单机', cancelButtonText: '留在在线模式' }
+      )
+    } catch {
+      return // 用户取消：保持在线，什么都不动
+    }
+  }
+  userStore.confirmModeChoice()
+  userStore.switchMode('STANDALONE')
+  router.replace('/standalone')
+}
+
+function goOnline() {
+  userStore.confirmModeChoice()
+  // 已经在在线模式且已登录：没必要再让人重登一次，直接回主界面
+  if (userStore.isOnline && userStore.isLogin) {
+    ElMessage.success('已恢复在线模式（上次登录仍然有效）')
+    router.replace(userStore.consumeRedirectPath())
+    return
+  }
+  // 先不切模式：登录成功后 setToken 会把模式落成 ONLINE；登录失败就仍留在原模式，
+  // 不会出现"模式已切到在线、却没有身份"的空壳态。
+  router.push('/login')
+}
+</script>
+
+<template>
+  <div class="login-entry">
+    <div class="le-card">
+      <div class="le-logo">KK 量化</div>
+      <p class="le-sub">AI 辅助策略研究 · 个人量化交易桌面端 · 请选择本次要用的模式</p>
+
+      <div class="le-modes">
+        <button class="le-mode le-standalone" @click="enterStandalone">
+          <span class="le-mode-name">单机模式</span>
+          <span class="le-mode-desc">无需登录，断网可用</span>
+          <span class="le-mode-points">策略、回测、模拟盘全部在本机；数据只存本机文件</span>
+        </button>
+        <button class="le-mode le-online" @click="goOnline">
+          <span class="le-mode-name">在线模式</span>
+          <span class="le-mode-desc">登录后可用云端算力与托管</span>
+          <span class="le-mode-points">策略存云端、可云端或本机运行；手机可远程查看与启停</span>
+        </button>
+      </div>
+
+      <table class="le-compare">
+        <thead>
+          <tr>
+            <th class="c-label"></th>
+            <th class="c-standalone">
+              <i class="dot dot-standalone"></i>单机模式
+            </th>
+            <th class="c-online">
+              <i class="dot dot-online"></i>在线模式
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr v-for="row in COMPARISON" :key="row.label">
+            <th class="c-label">{{ row.label }}</th>
+            <td class="c-standalone">{{ row.standalone }}</td>
+            <td class="c-online">{{ row.online }}</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <p class="le-tip">
+        两种模式随时可切换：单机模式的数据留在本机，转到在线模式后可以再决定是否同步到云端（不会自动上传）。
+        单机策略若要放到云端运行，必须先把策略转存到云端存储；云端运行、云端回测、托管与手机直控云端策略均为付费订阅，
+        免费使用范围只限本机。
+      </p>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.login-entry {
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #0e0e0e;
+}
+.le-card {
+  width: 660px;
+  padding: 32px;
+  border-radius: 14px;
+  background: #161616;
+  border: 1px solid #262626;
+  text-align: center;
+}
+.le-logo {
+  font-size: 26px;
+  font-weight: 700;
+  color: #fff;
+}
+.le-sub {
+  color: #9aa0a6;
+  margin: 8px 0 24px;
+  font-size: 13px;
+}
+.le-modes {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+.le-mode {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 18px;
+  border-radius: 10px;
+  text-align: left;
+  cursor: pointer;
+}
+.le-standalone {
+  border: none;
+  background: #2f6bff;
+  color: #fff;
+}
+.le-online {
+  border: 1px solid #333;
+  background: transparent;
+  color: #cfd3d8;
+}
+.le-mode-name {
+  font-size: 16px;
+  font-weight: 600;
+}
+.le-mode-desc {
+  font-size: 13px;
+  opacity: 0.9;
+}
+.le-mode-points {
+  font-size: 12px;
+  opacity: 0.7;
+  line-height: 1.5;
+}
+.le-compare {
+  width: 100%;
+  margin-top: 20px;
+  border-collapse: collapse;
+  font-size: 12px;
+  color: #cfd3d8;
+}
+.le-compare th,
+.le-compare td {
+  padding: 8px 10px;
+  text-align: left;
+  border-bottom: 1px solid #242424;
+  line-height: 1.5;
+}
+.le-compare thead th {
+  font-size: 13px;
+  font-weight: 600;
+  color: #fff;
+  border-bottom: 1px solid #333;
+}
+.le-compare .c-label {
+  width: 150px;
+  color: #8b9198;
+  font-weight: 400;
+}
+.le-compare .c-standalone {
+  width: 34%;
+}
+.le-compare .c-online {
+  width: 34%;
+}
+.dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  margin-right: 6px;
+  vertical-align: middle;
+}
+.dot-standalone {
+  background: #2f6bff;
+}
+.dot-online {
+  background: #8b9198;
+}
+.le-tip {
+  color: #6b7178;
+  font-size: 12px;
+  margin-top: 16px;
+  line-height: 1.6;
+  text-align: left;
+}
+</style>

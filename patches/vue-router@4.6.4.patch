@@ -1,0 +1,56 @@
+diff --git a/dist/vue-router.cjs b/dist/vue-router.cjs
+index a04dffc9e13674f52a9478a67b58cc7ce0a8e5d4..49a656cb271c504263d8893e630f25e806f22d98 100644
+--- a/dist/vue-router.cjs
++++ b/dist/vue-router.cjs
+@@ -1964,7 +1964,7 @@ const RouterViewImpl = /* @__PURE__ */ (0, vue.defineComponent)({
+ 					meta: matchedRoute.meta
+ 				};
+ 				(isArray(component.ref) ? component.ref.map((r) => r.i) : [component.ref.i]).forEach((instance) => {
+-					instance.__vrv_devtools = info;
++					if (instance) instance.__vrv_devtools = info;
+ 				});
+ 			}
+ 			return normalizeSlot(slots.default, {
+diff --git a/dist/vue-router.esm-browser.js b/dist/vue-router.esm-browser.js
+index b58e20480bc56084b40095dc9a75b154a714c009..683514f33abec95c91afe3ee75102861b0667058 100644
+--- a/dist/vue-router.esm-browser.js
++++ b/dist/vue-router.esm-browser.js
+@@ -1961,7 +1961,7 @@ const RouterViewImpl = /* @__PURE__ */ defineComponent({
+ 					meta: matchedRoute.meta
+ 				};
+ 				(isArray(component.ref) ? component.ref.map((r) => r.i) : [component.ref.i]).forEach((instance) => {
+-					instance.__vrv_devtools = info;
++					if (instance) instance.__vrv_devtools = info;
+ 				});
+ 			}
+ 			return normalizeSlot(slots.default, {
+diff --git a/dist/vue-router.global.js b/dist/vue-router.global.js
+index 196b20456bb9003e7889d9cd77619742c51a309e..dd31e25dc6cf4462cabc32b0d465faf8732e0dfb 100644
+--- a/dist/vue-router.global.js
++++ b/dist/vue-router.global.js
+@@ -1965,7 +1965,7 @@ var VueRouter = (function(exports, vue) {
+ 						meta: matchedRoute.meta
+ 					};
+ 					(isArray(component.ref) ? component.ref.map((r) => r.i) : [component.ref.i]).forEach((instance) => {
+-						instance.__vrv_devtools = info;
++						if (instance) instance.__vrv_devtools = info;
+ 					});
+ 				}
+ 				return normalizeSlot(slots.default, {
+diff --git a/dist/vue-router.mjs b/dist/vue-router.mjs
+index 51101d6dd1cac25eb9d15726a21e06fff56139e8..3f61a26a35997a419b8e5f911b3c45bc890cf155 100644
+--- a/dist/vue-router.mjs
++++ b/dist/vue-router.mjs
+@@ -1114,9 +1114,9 @@ const RouterViewImpl = /* @__PURE__ */ defineComponent({
+ 					path: matchedRoute.path,
+ 					meta: matchedRoute.meta
+ 				};
+-				(isArray(component.ref) ? component.ref.map((r) => r.i) : [component.ref.i]).forEach((instance) => {
+-					instance.__vrv_devtools = info;
+-				});
++			(isArray(component.ref) ? component.ref.map((r) => r.i) : [component.ref.i]).forEach((instance) => {
++				if (instance) instance.__vrv_devtools = info;
++			});
+ 			}
+ 			return normalizeSlot(slots.default, {
+ 				Component: component,

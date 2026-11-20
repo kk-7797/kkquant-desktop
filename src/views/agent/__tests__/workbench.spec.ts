@@ -1,0 +1,412 @@
+/**
+ * 今日工作台「持仓风险」卡片组件测试（W1-4）。
+ *
+ * 锁两件事：
+ * 1. 服务端 `/api/risk/overview` 说「今日浮亏不可用」时，界面必须显示"不可用"
+ *    + 原因，**不出现任何金额数字**；
+ * 2. 指标接口挂掉时退回前端估算，但 note 必须写明"指标接口不可用"，
+ *    不能装作是服务端口径。
+ */
+import { mount, flushPromises } from '@vue/test-utils'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+const pushMock = vi.fn()
+vi.mock('vue-router', () => ({ useRouter: () => ({ push: pushMock }) }))
+
+vi.mock('element-plus', () => ({ ElMessage: { success: vi.fn(), error: vi.fn() } }))
+
+vi.mock('@/stores/user', () => ({
+  useUserStore: () => ({ nickname: '测试', username: 't', isPersonalMode: true }),
+}))
+vi.mock('@/stores/chat', () => ({
+  useChatStore: () => ({ setDocked: vi.fn(), injectPrompt: vi.fn() }),
+}))
+
+const listLocalAdvice = vi.fn()
+const listLocalStrategies = vi.fn()
+const getLocalAdviceStats = vi.fn()
+const getLocalTrust = vi.fn()
+const getLocalRiskOverview = vi.fn()
+const getLocalTraderPosition = vi.fn()
+const getLocalPaperSummaryTyped = vi.fn()
+const getLocalHealth = vi.fn()
+const decideLocalAdvice = vi.fn()
+const reviseLocalAdvice = vi.fn()
+const getLocalConfirmState = vi.fn()
+const getLocalAdviceReceipt = vi.fn()
+const listLocalAlerts = vi.fn()
+const ackLocalAlert = vi.fn()
+
+vi.mock('@/api/modules/local', () => ({
+  LocalApiError: class LocalApiError extends Error {},
+  listLocalAdvice: (...a: unknown[]) => listLocalAdvice(...a),
+  listLocalStrategies: (...a: unknown[]) => listLocalStrategies(...a),
+  getLocalAdviceStats: (...a: unknown[]) => getLocalAdviceStats(...a),
+  getLocalTrust: (...a: unknown[]) => getLocalTrust(...a),
+  getLocalRiskOverview: (...a: unknown[]) => getLocalRiskOverview(...a),
+  getLocalTraderPosition: (...a: unknown[]) => getLocalTraderPosition(...a),
+  getLocalPaperSummaryTyped: (...a: unknown[]) => getLocalPaperSummaryTyped(...a),
+  getLocalHealth: (...a: unknown[]) => getLocalHealth(...a),
+  decideLocalAdvice: (...a: unknown[]) => decideLocalAdvice(...a),
+  reviseLocalAdvice: (...a: unknown[]) => reviseLocalAdvice(...a),
+  getLocalConfirmState: (...a: unknown[]) => getLocalConfirmState(...a),
+  getLocalAdviceReceipt: (...a: unknown[]) => getLocalAdviceReceipt(...a),
+  listLocalAlerts: (...a: unknown[]) => listLocalAlerts(...a),
+  ackLocalAlert: (...a: unknown[]) => ackLocalAlert(...a),
+}))
+
+import Workbench from '@/views/agent/Workbench.vue'
+import ConfirmPinDialog from '@/views/agent/components/ConfirmPinDialog.vue'
+
+const stubs = {
+  'el-icon': { template: '<span><slot /></span>' },
+  'el-button': { template: '<button><slot /></button>' },
+  'el-alert': {
+    props: ['title', 'description'],
+    template: '<div class="stub-alert">{{ title }} {{ description }}</div>',
+  },
+}
+
+function overview(overrides: Record<string, unknown> = {}) {  return {
+    as_of: '2026-11-09T22:44:50',
+    source: 'paper',
+    position_count: 2,
+    concentration: {
+      max_symbol: '600519',
+      max_weight_pct: 93.15,
+      basis: 'cost',
+      basis_note: '缺少部分现价，按成本价占比计算（非实时市值）',
+      top: [],
+    },
+    today_pnl: {
+      value: null,
+      pct: null,
+      covered: 0,
+      total: 2,
+      reason: '行情不可用，无法计算今日浮亏（FQGate 不可达）',
+    },
+    daily_quota: {
+      dry_run: true,
+      cap: null,
+      used: 0,
+      remaining: null,
+      used_pct: null,
+      orders: 0,
+      note: '未配置日内上限（QD_RISK_DAILY_CAP 为空）',
+    },
+    quotes: { online: false, error: 'FQGate 不可达' },
+    ...overrides,
+  }
+}
+
+function fullAdvice() {
+  return {
+    id: 'a1',
+    created_at: '2026-11-09T09:31:00',
+    trade_date: '2026-11-09',
+    symbol: '600519',
+    market: 'USHA',
+    side: 'buy',
+    qty: 100,
+    price_ref: 1700,
+    stop_loss: 1600,
+    position_pct: 20,
+    thesis: '均线金叉，回测样本 240',
+    confidence: 'high',
+    evidence: { quote: { price: 1700, time: '2026-11-09T09:30:00' }, backtest: { samples: 240 } },
+    status: 'proposed',
+    decided_at: null,
+    reject_reason: null,
+    order_client_id: null,
+    source: 'octop',
+  }
+}
+
+/** 按可见文字找按钮（el-button 在本测试里被 stub 成原生 button） */
+function button(wrapper: ReturnType<typeof mount>, label: string) {
+  const hit = wrapper.findAll('button').find((b) => b.text().trim() === label)
+  if (!hit) throw new Error(`找不到按钮：${label}`)
+  return hit
+}
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  pushMock.mockReturnValue(Promise.resolve())
+  getLocalHealth.mockResolvedValue({
+    ok: true,
+    market: { online: false, error: 'FQGate 不可达' },
+    trader: { online: false, sessions: [] },
+    risk: {
+      dry_run: true,
+      allowed_symbols: [],
+      max_order_value: 200_000,
+      max_qty: 1000,
+      daily_cap: null,
+      used_value: 0,
+      orders: 0,
+    },
+  })
+  getLocalPaperSummaryTyped.mockResolvedValue({
+    initial_cash: 1_000_000,
+    cash: 1_000_000,
+    positions: {},
+    trades: 0,
+    trading_days: 0,
+    started_at: '2026-11-09T09:00:00',
+  })
+  listLocalAdvice.mockResolvedValue({ count: 0, items: [] })
+  listLocalStrategies.mockResolvedValue({ count: 0, items: [] })
+  listLocalAlerts.mockResolvedValue({ count: 0, items: [] })
+  ackLocalAlert.mockResolvedValue({ acked: true })
+  getLocalAdviceStats.mockResolvedValue({
+    period: 'week', total: 0, accepted: 0, rejected: 0, executed: 0,
+    expired: 0, settled: 0, win_rate: 0, avg_pnl_pct: 0, accept_rate: 0,
+  })
+  getLocalTrust.mockResolvedValue({
+    current_level: 'L2', target_level: 'L3', dry_run: true, days_elapsed: 0,
+    days_needed: 14, win_rate: 0, win_rate_needed: 55, samples: 0,
+    samples_needed: 20, incidents: 0, can_upgrade: false,
+    blockers: ['运行时长 0 天，需 ≥ 14 天'],
+  })
+})
+
+describe('Workbench 持仓风险', () => {
+  it('今日浮亏不可用时显示"不可用"与原因，且不出现金额数字', async () => {
+    getLocalRiskOverview.mockResolvedValue(overview())
+
+    const wrapper = mount(Workbench, { global: { stubs } })
+    await flushPromises()
+
+    const text = wrapper.text()
+    expect(text).toContain('不可用')
+    expect(text).toContain('行情不可用，无法计算今日浮亏')
+    expect(text).toContain('93.2%')
+    expect(text).toContain('成本价')
+    expect(text).not.toMatch(/[+-]\d[\d,]*\.\d{2}\s*元/)
+    wrapper.unmount()
+  })
+
+  it('指标接口不可用时退回估算，并写明接口不可用', async () => {
+    getLocalRiskOverview.mockRejectedValue(new Error('本机量化引擎（quant-desk）未连接'))
+    getLocalTraderPosition.mockRejectedValue(new Error('没有在线的 guling-trader 受控端'))
+    getLocalPaperSummaryTyped.mockResolvedValue({
+      initial_cash: 1_000_000,
+      cash: 880_000,
+      positions: { '600519': { qty: 100, avg_cost: 1700, available: 100 } },
+      trades: 1,
+      trading_days: 1,
+      started_at: '2026-11-09T09:00:00',
+    })
+
+    const wrapper = mount(Workbench, { global: { stubs } })
+    await flushPromises()
+
+    const text = wrapper.text()
+    expect(text).toContain('指标接口不可用')
+    expect(text).toContain('前端估算')
+    // 退回路径也保持口径：模拟盘按成本价
+    expect(text).toContain('成本价')
+    wrapper.unmount()
+  })
+
+  it('五要素缺字段时降级为"信息不足，无法确认"，并点名缺什么', async () => {
+    listLocalAdvice.mockResolvedValue({
+      count: 1,
+      items: [{
+        id: 'a1',
+        created_at: '2026-11-09T09:31:00',
+        trade_date: '2026-11-09',
+        symbol: '600519',
+        market: 'USHA',
+        side: 'buy',
+        qty: 100,
+        price_ref: null,
+        stop_loss: null,
+        position_pct: null,
+        thesis: '',
+        confidence: 'medium',
+        evidence: {},
+        status: 'proposed',
+        decided_at: null,
+        order_client_id: null,
+        source: 'octop',
+      }],
+    })
+
+    const wrapper = mount(Workbench, { global: { stubs } })
+    await flushPromises()
+
+    const text = wrapper.text()
+    expect(text).toContain('信息不足，无法确认')
+    expect(text).toContain('当前价')
+    expect(text).toContain('止损位（买入必填）')
+    expect(text).toContain('证据链')
+    // 算不出的东西要明说算不出，而不是给一个仓位数字
+    expect(text).toContain('算不出占比与确认后仓位')
+    expect(text).toContain('信息不足，无法确认：缺 当前价、理由、证据链、止损位（买入必填）')
+    wrapper.unmount()
+  })
+
+  it('拒绝必须先选原因，三种原因各带原因码', async () => {
+    listLocalAdvice.mockResolvedValue({ count: 1, items: [fullAdvice()] })
+    decideLocalAdvice.mockResolvedValue({ ...fullAdvice(), status: 'rejected' })
+
+    const wrapper = mount(Workbench, { global: { stubs } })
+    await flushPromises()
+
+    // 原因行默认收起；点"拒绝"才展开
+    expect(wrapper.text()).not.toContain('拒绝原因')
+    await button(wrapper, '拒绝').trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('拒绝原因')
+    expect(wrapper.text()).toContain('太贵')
+    expect(wrapper.text()).toContain('不同意逻辑')
+    expect(wrapper.text()).toContain('已自己买')
+
+    await button(wrapper, '太贵').trigger('click')
+    await flushPromises()
+    expect(decideLocalAdvice).toHaveBeenCalledWith('a1', 'reject', 'too_expensive')
+    wrapper.unmount()
+  })
+
+  it('改量先过 PIN 弹层，再带 nonce+pin 调 revise，且不改本地 advice', async () => {
+    listLocalAdvice.mockResolvedValue({ count: 1, items: [fullAdvice()] })
+    reviseLocalAdvice.mockResolvedValue({ ...fullAdvice(), id: 'a1-new', qty: 200 })
+    getLocalConfirmState.mockResolvedValue({ pin_set: true, nonce_ttl_secs: 60 })
+
+    const wrapper = mount(Workbench, { global: { stubs } })
+    await flushPromises()
+
+    await button(wrapper, '改量').trigger('click')
+    await flushPromises()
+    const input = wrapper.find('input.wb-inline-input')
+    expect(input.exists()).toBe(true)
+    expect((input.element as HTMLInputElement).value).toBe('100')
+
+    await input.setValue('200')
+    await button(wrapper, '提交改量').trigger('click')
+    await flushPromises()
+
+    // 改量不再直连接口：先弹出 PIN 确认
+    expect(reviseLocalAdvice).not.toHaveBeenCalled()
+    expect(getLocalConfirmState).toHaveBeenCalled()
+
+    const dialog = wrapper.findComponent(ConfirmPinDialog)
+    dialog.vm.$emit('submit', { nonce: 'n-1', pin: '246810' })
+    await flushPromises()
+    expect(reviseLocalAdvice).toHaveBeenCalledWith('a1', 200, 1600, {
+      nonce: 'n-1',
+      pin: '246810',
+    })
+    wrapper.unmount()
+  })
+
+  it('确认不直连接口：先弹 PIN 弹层，提交后才带 nonce+pin 调 decide', async () => {
+    listLocalAdvice.mockResolvedValue({ count: 1, items: [fullAdvice()] })
+    decideLocalAdvice.mockResolvedValue({ ...fullAdvice(), status: 'accepted' })
+    getLocalConfirmState.mockResolvedValue({ pin_set: true, nonce_ttl_secs: 60 })
+
+    const wrapper = mount(Workbench, { global: { stubs } })
+    await flushPromises()
+
+    await button(wrapper, '确认').trigger('click')
+    await flushPromises()
+
+    expect(decideLocalAdvice).not.toHaveBeenCalled()
+    const dialog = wrapper.findComponent(ConfirmPinDialog)
+    expect(dialog.exists()).toBe(true)
+    expect(dialog.props('mode')).toBe('verify')
+
+    dialog.vm.$emit('submit', { nonce: 'n-2', pin: '246810' })
+    await flushPromises()
+    expect(decideLocalAdvice).toHaveBeenCalledWith('a1', 'accept', undefined, {
+      nonce: 'n-2',
+      pin: '246810',
+    })
+    wrapper.unmount()
+  })
+
+  it('尚未设置 PIN 时弹层进入设置模式', async () => {
+    listLocalAdvice.mockResolvedValue({ count: 1, items: [fullAdvice()] })
+    getLocalConfirmState.mockResolvedValue({ pin_set: false, nonce_ttl_secs: 60 })
+
+    const wrapper = mount(Workbench, { global: { stubs } })
+    await flushPromises()
+
+    await button(wrapper, '确认').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.findComponent(ConfirmPinDialog).props('mode')).toBe('setup')
+    expect(decideLocalAdvice).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('确认成功后拉回执：结果不明时只给"查询委托"，不给重新下单（W2-4）', async () => {
+    listLocalAdvice.mockResolvedValue({ count: 1, items: [fullAdvice()] })
+    decideLocalAdvice.mockResolvedValue({ ...fullAdvice(), status: 'accepted' })
+    getLocalConfirmState.mockResolvedValue({ pin_set: true, nonce_ttl_secs: 60 })
+    getLocalAdviceReceipt.mockResolvedValue({
+      advice_id: 'a1',
+      symbol: '600519',
+      side: 'buy',
+      qty: 100,
+      client_order_id: 'coid-1',
+      state: 'submitted_unconfirmed',
+      state_text: '结果不明：可能已成交，也可能没送到',
+      order: null,
+      position: null,
+      review: null,
+      actions: [{ key: 'query_order', label: '查询委托' }],
+      can_place_again: false,
+      notes: ['这一笔可能已成交，先查询委托；换新单号重发会造成重复下单'],
+      as_of: '2026-11-10T10:00:00',
+    })
+
+    const wrapper = mount(Workbench, { global: { stubs } })
+    await flushPromises()
+
+    await button(wrapper, '确认').trigger('click')
+    await flushPromises()
+    wrapper.findComponent(ConfirmPinDialog).vm.$emit('submit', { nonce: 'n-3', pin: '246810' })
+    await flushPromises()
+
+    expect(getLocalAdviceReceipt).toHaveBeenCalledWith('a1')
+    const text = wrapper.text()
+    expect(text).toContain('结果不明')
+    expect(text).toContain('查询委托')
+    expect(text).not.toContain('重新下单')
+    wrapper.unmount()
+  })
+
+  it('拒绝记录按原因筛出（W2-2 台账可筛）', async () => {
+    const today = '2026-11-09T10:05:00'
+    listLocalAdvice.mockImplementation((params: { reject_reason?: string }) => {
+      const all = [
+        { ...fullAdvice(), id: 'r1', status: 'rejected', reject_reason: 'too_expensive', decided_at: today },
+        { ...fullAdvice(), id: 'r2', status: 'rejected', reject_reason: 'disagree_logic', decided_at: today },
+      ]
+      const items = params.reject_reason
+        ? all.filter((a) => a.reject_reason === params.reject_reason)
+        : all
+      return Promise.resolve({ count: items.length, items })
+    })
+
+    const wrapper = mount(Workbench, { global: { stubs } })
+    await flushPromises()
+
+    const rows = () => wrapper.find('.wb-rejected-list').text()
+    expect(rows()).toContain('太贵')
+    expect(rows()).toContain('不同意逻辑')
+    expect(rows()).toContain('10:05')
+
+    const chip = wrapper.findAll('button.wb-chip').find((b) => b.text().trim() === '太贵')!
+    await chip.trigger('click')
+    await flushPromises()
+
+    const lastCall = listLocalAdvice.mock.calls.at(-1)?.[0] as { reject_reason?: string }
+    expect(lastCall.reject_reason).toBe('too_expensive')
+    expect(rows()).toContain('太贵')
+    expect(rows()).not.toContain('不同意逻辑')
+    wrapper.unmount()
+  })
+})

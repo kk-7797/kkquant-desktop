@@ -1,0 +1,206 @@
+<script setup lang="ts">
+/**
+ * AI 量化助手（S8a · AI 量化辅助 MVP 演示路径）
+ *
+ * 登录态下把「AI 生成策略 → 本机回测 → 模拟盘摘要」串成一条可演示路径：
+ *  - ① AI 生成策略：复用云侧 chatAssistant（/ai/generate/strategy/dialog，scene=assistant）
+ *  - ② 本机回测：复用 local.runLocalBacktest，直连 127.0.0.1:18788 本机引擎（零出网）
+ *  - ③ 模拟盘摘要：复用 local.getLocalPaperSummary
+ *
+ * 纪律（参见 S7-S8 执行记录）：运行态若本机引擎/行情源不可用，按错误原样展示，
+ * 绝不把失败伪装成「跑通」。
+ */
+import { computed, ref } from 'vue'
+import { chatAssistant, type DialogGenResp } from '@/api/modules/ai'
+import {
+  runLocalBacktest,
+  getLocalPaperSummary,
+  type LocalBacktestResult
+} from '@/api/modules/local'
+import { unwrapApi } from '@/utils/api-response'
+import { formatMetric, hasMissingMetric } from '@/utils/metric-display'
+
+const idea = ref('帮我写一个均线金叉策略，标的 600519，止损 5%，仓位 20%')
+const stockCode = ref('600519')
+const backtestStrategy = ref('MA_CROSS')
+
+const genResult = ref<DialogGenResp | null>(null)
+const genError = ref('')
+const genLoading = ref(false)
+
+const btResult = ref<LocalBacktestResult | null>(null)
+const btError = ref('')
+const btLoading = ref(false)
+
+const paper = ref<Record<string, unknown> | null>(null)
+const paperText = ref('')
+const paperError = ref('')
+const paperLoading = ref(false)
+
+/** 指标空值统一显示"—"：后端回 null 表示"没算出来"，显示 0 会被当成真实成绩 */
+const fmtMetric = formatMetric
+
+/** 三个扩展指标里有任一项缺值就提示口径，避免用户把 — 读成 0 */
+const metricsUnavailable = computed(() => hasMissingMetric(btResult.value))
+
+async function genStrategy() {
+  if (genLoading.value) return
+  const text = idea.value.trim()
+  if (!text) {
+    genError.value = '请输入策略想法（自然语言描述）'
+    return
+  }
+  genLoading.value = true
+  genError.value = ''
+  genResult.value = null
+  try {
+    const res = await chatAssistant({ message: text })
+    genResult.value = unwrapApi<DialogGenResp>(res)
+  } catch (e) {
+    genError.value = e instanceof Error ? e.message : String(e)
+  } finally {
+    genLoading.value = false
+  }
+}
+
+async function runBacktest() {
+  if (btLoading.value) return
+  const code = stockCode.value.trim()
+  const strategy = backtestStrategy.value.trim()
+  if (!code || !strategy) {
+    btError.value = '请填写股票代码与回测策略名'
+    return
+  }
+  btLoading.value = true
+  btError.value = ''
+  btResult.value = null
+  try {
+    btResult.value = await runLocalBacktest({ code, strategy })
+  } catch (e) {
+    btError.value = e instanceof Error ? e.message : String(e)
+  } finally {
+    btLoading.value = false
+  }
+}
+
+async function loadPaper() {
+  if (paperLoading.value) return
+  paperLoading.value = true
+  paperError.value = ''
+  paperText.value = ''
+  try {
+    const r = await getLocalPaperSummary()
+    paper.value = r
+    paperText.value = JSON.stringify(r, null, 2)
+  } catch (e) {
+    paperError.value = e instanceof Error ? e.message : String(e)
+  } finally {
+    paperLoading.value = false
+  }
+}
+</script>
+
+<template>
+  <div class="aa">
+    <header class="aa-head">
+      <h1>AI 量化助手</h1>
+      <p class="aa-sub">登录态演示路径：AI 生成策略 → 本机回测 → 模拟盘摘要</p>
+    </header>
+
+    <!-- ① AI 生成策略 -->
+    <section class="aa-card">
+      <h3>① AI 生成策略（云侧）</h3>
+      <p class="aa-tip">自然语言描述你的策略想法，由云端 AI 生成可落地的策略代码并做自检。</p>
+      <textarea v-model="idea" class="aa-input" rows="3"
+        placeholder="例如：均线金叉策略，标的 600519，止损 5%，仓位 20%" />
+      <button class="aa-btn" :disabled="genLoading" @click="genStrategy">
+        {{ genLoading ? '生成中…' : '生成策略' }}
+      </button>
+      <div v-if="genError" class="aa-err">{{ genError }}</div>
+      <div v-if="genResult" class="aa-gen">
+        <div v-if="genResult.suggestedName" class="aa-name">策略名：{{ genResult.suggestedName }}</div>
+        <div v-if="genResult.message" class="aa-msg">{{ genResult.message }}</div>
+        <div v-if="genResult.strategyCode" class="aa-code">
+          <pre>{{ genResult.strategyCode }}</pre>
+        </div>
+        <div v-if="genResult.selfCheck && Object.keys(genResult.selfCheck).length" class="aa-check">
+          <div v-for="(v, k) in genResult.selfCheck" :key="k" class="aa-check-row">
+            <span :class="['aa-dot', v.pass ? 'ok' : 'fail']">{{ v.pass ? '✓' : '✗' }}</span>
+            <b>{{ k }}</b>
+            <span v-if="v.message" class="aa-check-msg">{{ v.message }}</span>
+          </div>
+        </div>
+        <div v-if="genResult.warnings?.length" class="aa-warn">
+          <div v-for="w in genResult.warnings" :key="w">⚠️ {{ w }}</div>
+        </div>
+        <div v-if="genResult.mcpUnavailable" class="aa-warn">⚠️ MCP 工具暂不可用，已降级处理。</div>
+      </div>
+    </section>
+
+    <!-- ② 本机回测 -->
+    <section class="aa-card">
+      <h3>② 本机回测（直连 127.0.0.1:18788，零出网）</h3>
+      <p class="aa-tip">使用本机量化引擎对指定策略做回测；行情源未就绪时后端会返回 503/501，按原样报错。</p>
+      <div class="aa-row">
+        <label>股票代码<input v-model="stockCode" class="aa-field" placeholder="600519" /></label>
+        <label>回测策略<input v-model="backtestStrategy" class="aa-field" placeholder="MA_CROSS" /></label>
+        <button class="aa-btn" :disabled="btLoading" @click="runBacktest">
+          {{ btLoading ? '回测中…' : '运行回测' }}
+        </button>
+      </div>
+      <div v-if="btError" class="aa-err">{{ btError }}</div>
+      <div v-if="btResult" class="aa-metrics">
+        <div><span>收益</span><b :class="btResult.return_pct >= 0 ? 'up' : 'down'">{{ btResult.return_pct }}%</b></div>
+        <div><span>最大回撤</span><b>{{ btResult.max_drawdown_pct }}%</b></div>
+        <div><span>成交笔数</span><b>{{ btResult.trades?.total ?? 0 }}</b></div>
+        <div><span>胜率</span><b>{{ btResult.trades?.win_rate ?? 0 }}%</b></div>
+        <div><span>年化</span><b>{{ fmtMetric(btResult.annualized_return, '%') }}</b></div>
+        <div><span>夏普</span><b>{{ fmtMetric(btResult.sharpe_ratio) }}</b></div>
+        <div><span>卡玛</span><b>{{ fmtMetric(btResult.calmar_ratio) }}</b></div>
+        <div v-if="metricsUnavailable" class="aa-note">— 表示本次回测没算出该指标（净值曲线不足或没有波动/回撤），不是 0</div>
+      </div>
+    </section>
+
+    <!-- ③ 模拟盘摘要 -->
+    <section class="aa-card">
+      <h3>③ 模拟盘摘要（本机）</h3>
+      <button class="aa-btn" :disabled="paperLoading" @click="loadPaper">
+        {{ paperLoading ? '读取中…' : '刷新模拟盘摘要' }}
+      </button>
+      <div v-if="paperError" class="aa-err">{{ paperError }}</div>
+      <pre v-if="paperText" class="aa-json">{{ paperText }}</pre>
+    </section>
+  </div>
+</template>
+
+<style scoped>
+.aa { min-height: 100%; padding: 24px; background: #0e0e0e; color: #e6e8eb; max-width: 880px; margin: 0 auto; }
+.aa-head { margin-bottom: 20px; }
+.aa-head h1 { font-size: 22px; margin: 0 0 6px; color: #fff; }
+.aa-sub { color: #9aa0a6; font-size: 13px; margin: 0; }
+.aa-card { background: #161616; border: 1px solid #262626; border-radius: 12px; padding: 18px; margin-bottom: 16px; }
+.aa-card h3 { margin: 0 0 6px; font-size: 16px; color: #fff; }
+.aa-tip { color: #9aa0a6; font-size: 12px; line-height: 1.6; margin: 0 0 12px; }
+.aa-input { width: 100%; box-sizing: border-box; background: #0e0e0e; color: #e6e8eb; border: 1px solid #333; border-radius: 8px; padding: 10px; font-family: inherit; resize: vertical; }
+.aa-row { display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; }
+.aa-row label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: #8b9198; }
+.aa-field { background: #0e0e0e; color: #e6e8eb; border: 1px solid #333; border-radius: 8px; padding: 7px 9px; font-size: 13px; }
+.aa-btn { padding: 9px 16px; border: none; border-radius: 8px; background: #2f6bff; color: #fff; font-size: 14px; cursor: pointer; align-self: flex-start; }
+.aa-btn:disabled { opacity: .55; cursor: not-allowed; }
+.aa-err { color: #ff6b6b; font-size: 13px; margin-top: 10px; }
+.aa-gen { margin-top: 12px; border-top: 1px solid #262626; padding-top: 12px; }
+.aa-name { color: #cfd3d8; font-size: 13px; margin-bottom: 6px; }
+.aa-msg { color: #9aa0a6; font-size: 13px; margin-bottom: 8px; }
+.aa-code pre { background: #0e0e0e; border: 1px solid #262626; border-radius: 8px; padding: 10px; font-size: 12px; color: #b8bdc4; max-height: 240px; overflow: auto; white-space: pre-wrap; }
+.aa-check { margin-top: 8px; font-size: 13px; }
+.aa-check-row { display: flex; align-items: center; gap: 6px; margin: 2px 0; color: #cfd3d8; }
+.aa-dot.ok { color: #4caf50; }
+.aa-dot.fail { color: #ff6b6b; }
+.aa-check-msg { color: #8b9198; font-size: 12px; }
+.aa-warn { color: #e0a23a; font-size: 12px; margin-top: 6px; }
+.aa-metrics { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px 14px; margin-top: 12px; font-size: 13px; color: #9aa0a6; }
+.aa-metrics b { color: #e6e6e6; margin-left: 4px; }
+.aa-metrics b.up { color: #4caf50; }
+.aa-metrics b.down { color: #ff6b6b; }
+.aa-json { max-height: 200px; overflow: auto; background: #111; border: 1px solid #2a2a2a; border-radius: 8px; padding: 8px; font-size: 11px; color: #b8bdc4; margin-top: 10px; }
+</style>

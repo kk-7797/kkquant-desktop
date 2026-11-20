@@ -1,0 +1,148 @@
+import { ref, shallowReactive, type Ref } from 'vue'
+import { useQuantStream } from '@/composables/useQuantStream'
+import { onOrderFilled } from '@/api/modules/quant-sse'
+import { getInstanceTrace, type SignalTrace } from '@/api/modules/quant'
+import type {
+
+  RealtimeSignalPayload,
+  OrderFilledPayload,
+} from '@/types/quant-stream'
+import type { InstanceItemLike } from './useInstanceOps'
+
+export interface DrawerSignalRow {
+  signalId: string
+  ts: number
+  action: string
+  symbol: string
+  price?: number
+  quantity?: number
+  reason?: string
+  riskDecision?: string
+  riskReason?: string
+  fillStatus?: string
+  relayOrderId?: string
+  channelOrderId?: string
+  fillPrice?: number
+  fillQty?: number
+  rejectReason?: string
+}
+
+export function fillStatusType(status?: string): 'success' | 'warning' | 'danger' | 'info' {
+  switch (status) {
+    case 'FILLED': return 'success'
+    case 'PENDING': return 'warning'
+    case 'REJECTED': return 'danger'
+    default: return 'info'
+  }
+}
+
+export interface UseSignalDrawerReturn {
+  signalDrawerVisible: Ref<boolean>
+  drawerInstance: Ref<InstanceItemLike | null>
+  drawerSignals: DrawerSignalRow[]
+  drawerTraces: SignalTrace[]
+  traceActiveTab: Ref<'signals' | 'trace'>
+  openSignalDrawer: (inst: InstanceItemLike) => Promise<void>
+  closeSignalDrawer: () => void
+}
+
+/**
+ * 信号记录抽屉：按实例查看信号 + 成交回报 + 信号追踪。
+ * 内部维护订阅注销函数，关闭时统一清理。
+ */
+export function useSignalDrawer(stream: ReturnType<typeof useQuantStream>) {
+  const signalDrawerVisible = ref(false)
+  const drawerInstance = ref<InstanceItemLike | null>(null)
+  const drawerSignals = shallowReactive<DrawerSignalRow[]>([])
+  /** 抽屉内 signalId -> 行索引 */
+  const drawerSignalIndex = new Map<string, number>()
+  /** 抽屉注册的成交回报注销函数 + 信号订阅注销函数 */
+  const drawerCleanups: Array<() => void> = []
+  /** 抽屉内信号追踪数据 */
+  const drawerTraces = shallowReactive<SignalTrace[]>([])
+  const traceActiveTab = ref<'signals' | 'trace'>('signals')
+
+  async function openSignalDrawer(inst: InstanceItemLike) {
+    drawerInstance.value = inst
+    drawerSignals.splice(0, drawerSignals.length)
+    drawerSignalIndex.clear()
+    drawerCleanups.forEach(fn => fn())
+    drawerCleanups.length = 0
+    signalDrawerVisible.value = true
+
+    if (!inst.instanceId) return
+    // 加载历史追踪数据
+    drawerTraces.splice(0, drawerTraces.length)
+    try {
+      const res = await getInstanceTrace(inst.instanceId, 100)
+      const traces = (res as any)?.data?.data || (res as any)?.data || []
+      if (Array.isArray(traces)) {
+        drawerTraces.push(...traces)
+      }
+    } catch { /* 忽略 */ }
+    // 订阅实时追踪事件
+    const unsubTrace = stream.subscribeRealtimeTrace?.(inst.instanceId, (trace: SignalTrace) => {
+      drawerTraces.unshift(trace)
+      if (drawerTraces.length > 500) drawerTraces.pop()
+    })
+    if (unsubTrace) drawerCleanups.push(unsubTrace)
+    // 订阅该实例的实盘信号
+    const unsubSignal = stream.subscribeRealtimeSignal(inst.instanceId, (sig: RealtimeSignalPayload) => {
+      const row: DrawerSignalRow = {
+        signalId: sig.signalId,
+        ts: sig.ts || 0,
+        action: sig.action || '',
+        symbol: sig.symbol || '',
+        price: sig.price,
+        quantity: sig.quantity,
+        reason: sig.reason,
+        riskDecision: sig.riskDecision,
+        riskReason: sig.riskReason,
+        fillStatus: sig.action === 'HOLD' ? 'HOLD'
+          : sig.riskDecision === 'REJECT' ? 'REJECTED'
+          : sig.riskDecision === 'MANUAL' ? 'PENDING'
+          : undefined,
+        rejectReason: sig.riskDecision === 'REJECT' ? sig.riskReason : undefined,
+      }
+      drawerSignals.unshift(row)
+      if (drawerSignals.length > 200) drawerSignals.pop()
+      drawerSignalIndex.clear()
+      drawerSignals.forEach((s, i) => drawerSignalIndex.set(s.signalId, i))
+      // 注册该信号的成交回报监听
+      if (sig.action !== 'HOLD') {
+        const unsubOrder = onOrderFilled(sig.signalId, (fill: OrderFilledPayload) => {
+          const idx = drawerSignalIndex.get(sig.signalId)
+          if (idx === undefined) return
+          const target = drawerSignals[idx]
+          if (target) {
+            target.fillStatus = fill.status
+            target.relayOrderId = fill.channelOrderId || fill.relayOrderId
+            target.fillPrice = fill.fillPrice
+            target.fillQty = fill.fillQty
+            target.rejectReason = fill.rejectReason ?? target.rejectReason
+          }
+        })
+        drawerCleanups.push(unsubOrder)
+      }
+    })
+    drawerCleanups.push(unsubSignal)
+  }
+
+  function closeSignalDrawer() {
+    drawerCleanups.forEach(fn => fn())
+    drawerCleanups.length = 0
+    drawerSignalIndex.clear()
+    drawerTraces.splice(0, drawerTraces.length)
+    drawerInstance.value = null
+  }
+
+  return {
+    signalDrawerVisible,
+    drawerInstance,
+    drawerSignals,
+    drawerTraces,
+    traceActiveTab,
+    openSignalDrawer,
+    closeSignalDrawer,
+  }
+}

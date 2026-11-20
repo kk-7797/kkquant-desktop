@@ -1,0 +1,972 @@
+<script setup lang="ts">
+// 个人端「策略开发」：只做策略列表 —— 新增（一句话生成）/ 发布 / 启动运行 / 详情 / 删除。
+// 口径与后台「策略管理」一致：草稿（draft）不可运行，发布成"已发布"（verified）后才能启动运行。
+// 回测、运行、台账仍在各自页面完成，本页不再堆参数面板与代码编辑器。
+import { computed, onMounted, ref } from 'vue'
+import { useRouter } from 'vue-router'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import StateBlock from '@/components/common/StateBlock.vue'
+import StrategyDraftCard from './components/StrategyDraftCard.vue'
+import {
+  LocalDraftClarifyError,
+  deleteLocalStrategy,
+  draftLocalStrategy,
+  getLocalStrategyDetail,
+  listLocalStrategies,
+  rollbackLocalStrategy,
+  saveLocalStrategyDraft,
+  transitionLocalStrategy,
+  type LocalDraft,
+  type LocalStrategy,
+  type LocalStrategyBacktestRow,
+  type LocalStrategyDetail,
+  type LocalStrategyVersion
+} from '@/api/modules/local'
+
+// --- 状态口径 ----------------------------------------------------------------
+// 引擎侧状态机：draft → verified → simulating → live；stopped 只能回 draft。
+// 展示口径按产品说法翻译：草稿=未发布、verified=已发布（唯一可启动运行的状态）。
+
+type TagType = 'info' | 'success' | 'warning' | 'danger'
+
+const STATUS_META: Record<string, { text: string; tag: TagType }> = {
+  draft: { text: '草稿（未发布）', tag: 'info' },
+  verified: { text: '已发布', tag: 'success' },
+  simulating: { text: '模拟运行中', tag: 'warning' },
+  live: { text: '实盘运行中', tag: 'danger' },
+  stopped: { text: '已停用', tag: 'info' }
+}
+
+const STATUS_FILTERS = [
+  // 用 'all' 而不是 ''：Element Plus 把空字符串当成"未选择"，会显示英文默认占位 "Select"
+  { value: 'all', label: '全部状态' },
+  { value: 'draft', label: '草稿（未发布）' },
+  { value: 'verified', label: '已发布' },
+  { value: 'simulating', label: '模拟运行中' },
+  { value: 'live', label: '实盘运行中' },
+  { value: 'stopped', label: '已停用' }
+]
+
+/** 只有已发布（verified）能启动运行；运行中的状态给"去运行页"，不给重复启动 */
+const RUNNING_STATUS = new Set(['simulating', 'live'])
+
+function statusMeta(status?: string): { text: string; tag: TagType } {
+  return STATUS_META[status || ''] || { text: status || '未知', tag: 'info' }
+}
+
+function canRun(status?: string): boolean {
+  return status === 'verified'
+}
+
+function isUnpublished(status?: string): boolean {
+  return status === 'draft' || status === 'stopped'
+}
+
+// --- 列表 --------------------------------------------------------------------
+
+const router = useRouter()
+const loading = ref(false)
+const strategies = ref<LocalStrategy[]>([])
+const keyword = ref('')
+const statusFilter = ref('all')
+const lastError = ref('')
+const busyId = ref('')
+/**
+ * B11：次要操作收进「···」。用 el-dropdown 而非自定义浮层：
+ * 它会 teleport 到 body 并做边界翻转，避免被表格单元格的 overflow:hidden 裁掉，
+ * 同时自带方向键导航、Escape 关闭与 menu/menuitem 语义。
+ */
+type MoreCommand = 'detail' | 'unpublish' | 'delete'
+interface MorePayload {
+  action: MoreCommand
+  row: LocalStrategy
+}
+function onMoreCommand(payload: MorePayload) {
+  const { action, row } = payload
+  switch (action) {
+    case 'detail':
+      openDetail(row)
+      break
+    case 'unpublish':
+      void unpublish(row)
+      break
+    case 'delete':
+      void removeStrategy(row)
+      break
+  }
+}
+
+const filtered = computed(() => {
+  const kw = keyword.value.trim()
+  return strategies.value.filter((s) => {
+    if (statusFilter.value !== 'all' && s.status !== statusFilter.value) return false
+    if (kw && !s.name.includes(kw)) return false
+    return true
+  })
+})
+
+const publishedCount = computed(() => strategies.value.filter((s) => s.status === 'verified').length)
+const stoppedCount = computed(() => strategies.value.filter((s) => s.status === 'stopped').length)
+const runningCount = computed(() => strategies.value.filter((s) => RUNNING_STATUS.has(s.status || '')).length)
+
+/** B7：演示/内置策略打「示例」角标，重名策略提示，避免用户分不清哪份是自己的 */
+const DEMO_NAME_RE = /(测试|test|demo|示例|sma|双均线.*导入)/i
+function isDemo(row: LocalStrategy): boolean {
+  return DEMO_NAME_RE.test(row.name || '') || /demo|test/i.test(row.source || '')
+}
+const duplicateNames = computed(() => {
+  const counts = new Map<string, number>()
+  for (const s of strategies.value) counts.set(s.name, (counts.get(s.name) ?? 0) + 1)
+  return [...counts.entries()].filter(([, n]) => n > 1).map(([name, n]) => `${name} ×${n}`)
+})
+const demoCount = computed(() => strategies.value.filter(isDemo).length)
+
+function asStrategy(row: unknown): LocalStrategy {
+  return row as LocalStrategy
+}
+
+function fmtTime(v?: string): string {
+  if (!v) return '—'
+  return v.replace('T', ' ').slice(0, 16)
+}
+
+/** 标的：策略假设里的 symbol 优先，其次 params.symbol / code */
+function symbolOf(row: LocalStrategy): string {
+  const params = row.params || {}
+  const assumptions = (params.assumptions as Record<string, unknown> | undefined) || {}
+  const raw = assumptions.symbol ?? params.symbol ?? params.code
+  return raw === undefined || raw === null || raw === '' ? '—' : String(raw)
+}
+
+function originOf(row: LocalStrategy): string {
+  if ((row.tags || []).includes('local-ai')) return '一句话生成'
+  const params = row.params || {}
+  const tpl = params.template
+  return typeof tpl === 'string' && tpl ? `模板 · ${tpl}` : '—'
+}
+
+async function load() {
+  loading.value = true
+  lastError.value = ''
+  try {
+    const res = await listLocalStrategies()
+    strategies.value = res.items || []
+  } catch (e) {
+    strategies.value = []
+    lastError.value = `读取策略列表失败：${(e as Error)?.message || '接口异常'}`
+  } finally {
+    loading.value = false
+  }
+}
+
+// --- 发布 / 撤回发布 ----------------------------------------------------------
+// 「发布」= draft → verified；stopped 按状态机先回 draft 再发布（一次点击走完）。
+// 「撤回发布」= verified → draft，撤回后就不能再启动运行。
+
+async function publish(row: LocalStrategy) {
+  try {
+    await ElMessageBox.confirm(
+      `发布「${row.name}」后即可启动运行（模拟/实盘）。建议先在「回测」页跑一次再发布。`,
+      '发布策略',
+      { type: 'warning', confirmButtonText: '发布', cancelButtonText: '取消' }
+    )
+  } catch {
+    return
+  }
+  busyId.value = row.id
+  try {
+    if (row.status === 'stopped') await transitionLocalStrategy(row.id, 'draft')
+    await transitionLocalStrategy(row.id, 'verified')
+    ElMessage.success('已发布：现在可以启动运行')
+    await load()
+  } catch (e) {
+    ElMessage.error(`发布失败：${(e as Error)?.message || '接口异常'}`)
+  } finally {
+    busyId.value = ''
+  }
+}
+
+async function unpublish(row: LocalStrategy) {
+  try {
+    await ElMessageBox.confirm(
+      `撤回发布后「${row.name}」回到草稿状态，不能再启动运行（已在跑的实例不受影响）。`,
+      '撤回发布',
+      { type: 'warning', confirmButtonText: '撤回', cancelButtonText: '取消' }
+    )
+  } catch {
+    return
+  }
+  busyId.value = row.id
+  try {
+    await transitionLocalStrategy(row.id, 'draft')
+    ElMessage.success('已撤回发布，策略回到草稿')
+    await load()
+  } catch (e) {
+    ElMessage.error(`撤回失败：${(e as Error)?.message || '接口异常'}`)
+  } finally {
+    busyId.value = ''
+  }
+}
+
+// --- 启动运行 / 删除 ----------------------------------------------------------
+
+function startRun(row: LocalStrategy) {
+  if (!canRun(row.status)) {
+    ElMessage.warning('策略还没发布：先点「发布」，发布后才能启动运行')
+    return
+  }
+  void router.push({ path: '/agent/runs', query: { strategyId: row.id } })
+}
+
+/** 运行中的策略去运行页查看/停止（本页不重复提供启停） */
+function gotoRuns(row: LocalStrategy) {
+  void router.push({ path: '/agent/runs', query: { strategyId: row.id } })
+}
+
+async function removeStrategy(row: LocalStrategy) {
+  if (RUNNING_STATUS.has(row.status || '')) {
+    ElMessage.warning('策略正在运行：先到「策略运行」页停止，再删除')
+    return
+  }
+  try {
+    await ElMessageBox.confirm(
+      `删除「${row.name}」？它的版本历史与回测记录会一并清除，无法恢复。`,
+      '删除策略',
+      { type: 'warning', confirmButtonText: '删除', cancelButtonText: '取消' }
+    )
+  } catch {
+    return
+  }
+  busyId.value = row.id
+  try {
+    await deleteLocalStrategy(row.id)
+    ElMessage.success('已删除')
+    if (detail.value?.strategy.id === row.id) detailVisible.value = false
+    await load()
+  } catch (e) {
+    ElMessage.error(`删除失败：${(e as Error)?.message || '接口异常'}`)
+  } finally {
+    busyId.value = ''
+  }
+}
+
+// --- 新增策略（一句话生成）----------------------------------------------------
+// 本机确定性解析：认不出信号只反问、不编策略；假设补齐 + 过沙箱才允许保存。
+
+const EXAMPLES = ['5 日 20 日均线金叉买入', 'RSI 超卖 25 买入', '布林上轨突破', 'MACD 金叉']
+
+const createVisible = ref(false)
+const prompt = ref(EXAMPLES[0])
+const drafting = ref(false)
+const savingDraft = ref(false)
+const draft = ref<LocalDraft | null>(null)
+const clarify = ref<string[]>([])
+
+function openCreate() {
+  prompt.value = EXAMPLES[0]
+  draft.value = null
+  clarify.value = []
+  createVisible.value = true
+}
+
+async function generateDraft() {
+  if (!prompt.value.trim()) {
+    ElMessage.warning('先写一句策略想法，例如「5 日 20 日均线金叉买入」')
+    return
+  }
+  drafting.value = true
+  clarify.value = []
+  draft.value = null
+  try {
+    draft.value = await draftLocalStrategy({ prompt: prompt.value.trim() })
+  } catch (e) {
+    if (e instanceof LocalDraftClarifyError) clarify.value = e.questions
+    else ElMessage.error(`生成草稿失败：${(e as Error)?.message || '接口异常'}`)
+  } finally {
+    drafting.value = false
+  }
+}
+
+async function saveDraft(payload: { name: string; assumptions: Record<string, string> }) {
+  if (!draft.value) return
+  savingDraft.value = true
+  try {
+    const resp = await saveLocalStrategyDraft({
+      prompt: prompt.value.trim(),
+      name: payload.name,
+      code: draft.value.code,
+      params: draft.value.params,
+      assumptions: payload.assumptions,
+      tags: ['local-ai']
+    })
+    if (!resp.ok || !resp.strategy) {
+      ElMessage.error(resp.error || '沙箱未通过，草稿未保存')
+      return
+    }
+    ElMessage.success(`已新增草稿 v${resp.strategy.version}：发布后即可启动运行`)
+    createVisible.value = false
+    draft.value = null
+    await load()
+    await openDetail(resp.strategy)
+  } catch (e) {
+    ElMessage.error(`保存失败：${(e as Error)?.message || '接口异常'}`)
+  } finally {
+    savingDraft.value = false
+  }
+}
+
+// --- 详情 --------------------------------------------------------------------
+
+const detailVisible = ref(false)
+const detailLoading = ref(false)
+const detailTab = ref('info')
+const detail = ref<LocalStrategyDetail | null>(null)
+const rollingBack = ref(false)
+
+const detailParams = computed<{ key: string; value: string }[]>(() => {
+  const params = (detail.value?.strategy.params || {}) as Record<string, unknown>
+  const rows: { key: string; value: string }[] = []
+  const assumptions = params.assumptions
+  if (assumptions && typeof assumptions === 'object') {
+    for (const [k, v] of Object.entries(assumptions as Record<string, unknown>)) {
+      rows.push({ key: `假设 · ${k}`, value: String(v ?? '') })
+    }
+  }
+  for (const [k, v] of Object.entries(params)) {
+    if (k === 'assumptions') continue
+    rows.push({ key: k, value: typeof v === 'object' ? JSON.stringify(v) : String(v ?? '') })
+  }
+  return rows
+})
+
+async function openDetail(row: LocalStrategy) {
+  detailVisible.value = true
+  detailTab.value = 'info'
+  await loadDetail(row)
+}
+
+async function loadDetail(row: LocalStrategy) {
+  detailLoading.value = true
+  try {
+    detail.value = await getLocalStrategyDetail(row.id)
+  } catch (e) {
+    // 详情接口失败时退回列表行数据：至少名称/状态/版本不是空的
+    detail.value = { strategy: row, versions: [], backtests: [] }
+    ElMessage.error(`读取详情失败：${(e as Error)?.message || '接口异常'}`)
+  } finally {
+    detailLoading.value = false
+  }
+}
+
+async function rollbackTo(version: LocalStrategyVersion) {
+  if (!detail.value) return
+  try {
+    await ElMessageBox.confirm(
+      `回到 v${version.version}？会用该版本的代码与参数覆盖当前内容，并把策略退回草稿（需重新发布才能启动运行）。`,
+      '版本回滚',
+      { type: 'warning', confirmButtonText: '回滚', cancelButtonText: '取消' }
+    )
+  } catch {
+    return
+  }
+  rollingBack.value = true
+  try {
+    await rollbackLocalStrategy(detail.value.strategy.id, version.version)
+    ElMessage.success(`已回到 v${version.version}，策略已退回草稿`)
+    const current = detail.value.strategy
+    await load()
+    await loadDetail(current)
+  } catch (e) {
+    ElMessage.error(`回滚失败：${(e as Error)?.message || '接口异常'}`)
+  } finally {
+    rollingBack.value = false
+  }
+}
+
+function numOf(v: unknown): number | null {
+  return typeof v === 'number' && Number.isFinite(v) ? v : null
+}
+
+/** el-table 插槽的 row 是 DefaultRow，收敛回明细行类型 */
+function asVersion(row: unknown): LocalStrategyVersion {
+  return row as LocalStrategyVersion
+}
+
+function asBacktest(row: unknown): LocalStrategyBacktestRow {
+  return row as LocalStrategyBacktestRow
+}
+
+function pctText(v: unknown): string {
+  const n = numOf(v)
+  return n === null ? '—' : `${n > 0 ? '+' : ''}${n.toFixed(2)}%`
+}
+
+/** 最大回撤在库里是正数幅度，展示成 -x.xx% 才是回撤的读法 */
+function drawdownText(v: unknown): string {
+  const n = numOf(v)
+  if (n === null) return '—'
+  return `${n > 0 ? '-' : ''}${n.toFixed(2)}%`
+}
+
+function btBars(row: LocalStrategyBacktestRow): string {
+  const bars = numOf(row.result?.bars)
+  return bars === null ? String(row.count ?? '—') : String(bars)
+}
+
+function btSource(row: LocalStrategyBacktestRow): string {
+  const src = row.result?.market_source
+  if (typeof src !== 'string' || !src) return '—'
+  return src === 'offline_sample' ? '内置样例行情' : '真实行情'
+}
+
+function runFromDetail() {
+  if (!detail.value) return
+  const row = detail.value.strategy
+  detailVisible.value = false
+  startRun(row)
+}
+
+onMounted(load)
+</script>
+
+<template>
+  <div class="sd-page">
+    <div class="sd-head">
+      <div>
+        <h2>策略开发</h2>
+        <p class="sd-sub">
+          共 {{ strategies.length }} 份 · 已发布 {{ publishedCount }} 份 · 运行中 {{ runningCount }} 份 · 已停用
+          {{ stoppedCount }} 份。启动运行时要求策略处于「已发布」状态，启动它的状态会转为运行中。
+        </p>
+      </div>
+      <div class="sd-head-actions">
+        <el-button size="small" :loading="loading" @click="load">刷新</el-button>
+        <el-button size="small" type="primary" @click="openCreate">新增策略</el-button>
+      </div>
+    </div>
+
+    <el-alert v-if="lastError" type="warning" :closable="false" show-icon :title="lastError" />
+
+    <el-alert
+      v-if="duplicateNames.length || demoCount"
+      type="info"
+      :closable="false"
+      show-icon
+      class="sd-name-alert"
+    >
+      <template #title>
+        <span v-if="duplicateNames.length">
+          有重名策略（{{ duplicateNames.join('、') }}），删除或发布前请先看清名称。
+        </span>
+        <span v-if="demoCount">其中 {{ demoCount }} 份是示例/内置策略，带「示例」角标，可优先忽略。</span>
+      </template>
+    </el-alert>
+
+    <div class="sd-toolbar">
+      <el-input
+        v-model="keyword"
+        size="small"
+        placeholder="搜索策略名称"
+        clearable
+        style="width: 220px"
+        aria-label="搜索策略名称"
+      />
+      <el-select v-model="statusFilter" size="small" style="width: 160px" aria-label="状态筛选">
+        <el-option v-for="s in STATUS_FILTERS" :key="s.value" :label="s.label" :value="s.value" />
+      </el-select>
+      <span class="sd-count">显示 {{ filtered.length }} / {{ strategies.length }}</span>
+    </div>
+
+    <div class="sd-table">
+      <el-table :data="filtered" v-loading="loading" size="small" row-key="id">
+        <template #empty>
+          <StateBlock
+            type="empty"
+            title="还没有策略"
+            description="用一句话描述你的想法（例如「5 日 20 日均线金叉买入」），本机生成草稿，补齐假设后即可保存"
+            action-text="一句话生成策略"
+            action-type="primary"
+            @action="openCreate"
+          />
+        </template>
+
+        <el-table-column label="策略名称" min-width="200" show-overflow-tooltip>
+          <template #default="{ row }">
+            <span>{{ asStrategy(row).name }}</span>
+            <el-tag v-if="isDemo(asStrategy(row))" size="small" type="info" effect="plain" class="sd-demo-tag">
+              示例
+            </el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column label="状态" width="130">
+          <template #default="{ row }">
+            <el-tag size="small" :type="statusMeta(asStrategy(row).status).tag" effect="plain">
+              {{ statusMeta(asStrategy(row).status).text }}
+            </el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column label="版本" width="80">
+          <template #default="{ row }">
+            <span class="sd-version">v{{ asStrategy(row).version }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="标的" width="110" show-overflow-tooltip>
+          <template #default="{ row }">{{ symbolOf(asStrategy(row)) }}</template>
+        </el-table-column>
+        <el-table-column label="来源" width="130" show-overflow-tooltip>
+          <template #default="{ row }">{{ originOf(asStrategy(row)) }}</template>
+        </el-table-column>
+        <el-table-column label="更新时间" width="150">
+          <template #default="{ row }">{{ fmtTime(asStrategy(row).updated_at) }}</template>
+        </el-table-column>
+        <el-table-column label="操作" width="230" fixed="right">
+          <template #default="{ row }">
+            <!-- 运行中：本页不重复启停，只给去运行页 -->
+            <el-button
+              v-if="RUNNING_STATUS.has(asStrategy(row).status || '')"
+              size="small"
+              type="primary"
+              plain
+              @click="gotoRuns(asStrategy(row))"
+            >
+              去运行页
+            </el-button>
+            <!-- 草稿 / 已停用：直接把「发布」摆出来，不再藏进 ··· 菜单 -->
+            <el-button
+              v-else-if="isUnpublished(asStrategy(row).status)"
+              size="small"
+              type="primary"
+              :loading="busyId === asStrategy(row).id"
+              @click="publish(asStrategy(row))"
+            >
+              发布
+            </el-button>
+            <el-tooltip v-else placement="top" content="到「策略运行」页选择模拟或实盘启动">
+              <el-button size="small" type="primary" @click="startRun(asStrategy(row))">
+                启动运行
+              </el-button>
+            </el-tooltip>
+            <!-- B11：次要操作收进「···」，避免文字按钮并排误触；删除仍在二次确认 -->
+            <el-dropdown trigger="click" @command="onMoreCommand">
+              <button
+                class="sd-more-btn"
+                :aria-label="`更多操作：${asStrategy(row).name}`"
+              >
+                ···
+              </button>
+              <template #dropdown>
+                <el-dropdown-menu>
+                  <el-dropdown-item :command="{ action: 'detail', row: asStrategy(row) }">
+                    详情
+                  </el-dropdown-item>
+                  <el-dropdown-item
+                    v-if="asStrategy(row).status === 'verified'"
+                    :command="{ action: 'unpublish', row: asStrategy(row) }"
+                    :disabled="busyId === asStrategy(row).id"
+                  >
+                    撤回发布
+                  </el-dropdown-item>
+                  <el-dropdown-item
+                    :command="{ action: 'delete', row: asStrategy(row) }"
+                    :disabled="busyId === asStrategy(row).id"
+                    divided
+                  >
+                    删除
+                  </el-dropdown-item>
+                </el-dropdown-menu>
+              </template>
+            </el-dropdown>
+          </template>
+        </el-table-column>
+      </el-table>
+    </div>
+
+    <p class="sd-hint">
+      草稿 → 发布 → 已发布（可启动运行）；撤回发布回到草稿。回测在「回测」页跑，启停与持仓在「策略运行」页。
+    </p>
+
+    <!-- 新增策略：一句话 → 草稿卡（假设必填 + 沙箱通过才可保存） -->
+    <el-dialog v-model="createVisible" title="新增策略 · 一句话生成" width="720px" class="sd-create">
+      <p class="sd-note">本机生成，不联网。写法要能认出信号类型与标的；认不出只会反问，不会编一个策略塞给你。</p>
+      <div class="sd-prompt-row">
+        <el-input
+          v-model="prompt"
+          placeholder="例如：5 日 20 日均线金叉买入 600000"
+          @keyup.enter="generateDraft"
+        />
+        <el-button type="primary" :loading="drafting" @click="generateDraft">生成草稿</el-button>
+      </div>
+      <div class="sd-chips">
+        <span v-for="ex in EXAMPLES" :key="ex" class="sd-chip" @click="prompt = ex">{{ ex }}</span>
+      </div>
+
+      <el-alert
+        v-if="clarify.length"
+        type="info"
+        :closable="false"
+        show-icon
+        title="没认出想用哪类信号，换个说法再试"
+      >
+        <ul class="sd-questions">
+          <li v-for="q in clarify" :key="q">{{ q }}</li>
+        </ul>
+      </el-alert>
+
+      <StrategyDraftCard v-if="draft" :draft="draft" @save="saveDraft" />
+      <div v-if="draft && savingDraft" class="sd-note">保存中…</div>
+
+      <template #footer>
+        <el-button @click="createVisible = false">关闭</el-button>
+      </template>
+    </el-dialog>
+
+    <!-- 详情：基本信息 / 参数 / 代码 / 版本记录 / 回测记录 -->
+    <el-dialog v-model="detailVisible" title="策略详情" width="860px" class="sd-detail">
+      <div v-if="detail" v-loading="detailLoading">
+        <div class="sd-detail-head">
+          <span class="sd-detail-name">{{ detail.strategy.name }}</span>
+          <el-tag size="small" :type="statusMeta(detail.strategy.status).tag" effect="plain">
+            {{ statusMeta(detail.strategy.status).text }}
+          </el-tag>
+          <span class="sd-version">v{{ detail.strategy.version }}</span>
+        </div>
+
+        <el-tabs v-model="detailTab">
+          <el-tab-pane label="基本信息" name="info">
+            <div class="sd-meta">
+              <div><span>策略 ID</span><b class="mono">{{ detail.strategy.id }}</b></div>
+              <div><span>标的</span><b>{{ symbolOf(detail.strategy) }}</b></div>
+              <div><span>来源</span><b>{{ originOf(detail.strategy) }}</b></div>
+              <div><span>创建时间</span><b>{{ fmtTime(detail.strategy.created_at) }}</b></div>
+              <div><span>更新时间</span><b>{{ fmtTime(detail.strategy.updated_at) }}</b></div>
+              <div><span>标签</span><b>{{ (detail.strategy.tags || []).join('、') || '—' }}</b></div>
+            </div>
+            <div class="sd-sec">
+              <h4>策略说明</h4>
+              <div class="sd-text">{{ detail.strategy.explanation || '—' }}</div>
+            </div>
+            <div class="sd-sec">
+              <h4>描述</h4>
+              <div class="sd-text">{{ detail.strategy.description || '—' }}</div>
+            </div>
+          </el-tab-pane>
+
+          <el-tab-pane label="参数" name="params">
+            <el-table v-if="detailParams.length" :data="detailParams" size="small" border>
+              <el-table-column prop="key" label="参数" width="240" />
+              <el-table-column prop="value" label="值" />
+            </el-table>
+            <StateBlock v-else type="empty" size="small" title="这份策略没有参数记录" />
+          </el-tab-pane>
+
+          <el-tab-pane label="代码" name="code">
+            <pre v-if="detail.strategy.code" class="sd-code">{{ detail.strategy.code }}</pre>
+            <StateBlock v-else type="empty" size="small" title="详情里没有返回源码" description="版本记录里的代码可以对照" />
+          </el-tab-pane>
+
+          <el-tab-pane label="版本记录" name="versions">
+            <el-table v-if="detail.versions.length" :data="detail.versions" size="small">
+              <el-table-column label="版本" width="90">
+                <template #default="{ row }">
+                  <span class="sd-version">v{{ row.version }}</span>
+                </template>
+              </el-table-column>
+              <el-table-column label="创建时间" width="170">
+                <template #default="{ row }">{{ fmtTime(row.created_at) }}</template>
+              </el-table-column>
+              <el-table-column label="操作" width="150">
+                <template #default="{ row }">
+                  <el-button
+                    size="small"
+                    type="primary"
+                    plain
+                    :disabled="detail && row.version === detail.strategy.version"
+                    :loading="rollingBack"
+                    @click="rollbackTo(asVersion(row))"
+                  >
+                    回滚到此版本
+                  </el-button>
+                </template>
+              </el-table-column>
+            </el-table>
+            <StateBlock v-else type="empty" size="small" title="还没有版本记录" />
+          </el-tab-pane>
+
+          <el-tab-pane label="回测记录" name="backtests">
+            <el-table v-if="detail.backtests.length" :data="detail.backtests" size="small">
+              <el-table-column label="时间" width="160">
+                <template #default="{ row }">{{ fmtTime(row.created_at) }}</template>
+              </el-table-column>
+              <el-table-column label="标的" width="110">
+                <template #default="{ row }">{{ row.code || '—' }}</template>
+              </el-table-column>
+              <el-table-column label="K 线" width="90">
+                <template #default="{ row }">{{ btBars(asBacktest(row)) }}</template>
+              </el-table-column>
+              <el-table-column label="总收益" width="110">
+                <template #default="{ row }">{{ pctText(row.result?.return_pct) }}</template>
+              </el-table-column>
+              <el-table-column label="最大回撤" width="110">
+                <template #default="{ row }">{{ drawdownText(row.result?.max_drawdown_pct) }}</template>
+              </el-table-column>
+              <el-table-column label="行情源">
+                <template #default="{ row }">{{ btSource(asBacktest(row)) }}</template>
+              </el-table-column>
+            </el-table>
+            <StateBlock
+              v-else
+              type="empty"
+              size="small"
+              title="还没有回测记录"
+              description="到「回测」页选这份策略跑一次，结果会记在这里"
+            />
+          </el-tab-pane>
+        </el-tabs>
+      </div>
+
+      <template #footer>
+        <el-button @click="detailVisible = false">关闭</el-button>
+        <el-button v-if="detail && canRun(detail.strategy.status)" type="primary" @click="runFromDetail">
+          启动运行
+        </el-button>
+      </template>
+    </el-dialog>
+  </div>
+</template>
+
+<style scoped lang="scss">
+.sd-page {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  height: 100%;
+  padding: 16px;
+  overflow: auto;
+}
+
+.sd-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.sd-head h2 {
+  margin: 0;
+  font-size: 18px;
+  color: var(--kk-text-primary);
+}
+
+.sd-sub {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: var(--kk-text-muted);
+}
+.sd-name-alert {
+  margin-bottom: 10px;
+}
+.sd-demo-tag {
+  margin-left: 6px;
+}
+.sd-more-btn {
+  margin-left: 6px;
+  border: 1px solid var(--kk-border-card);
+  background: transparent;
+  color: var(--kk-text-muted);
+  border-radius: var(--kk-radius-sm, 6px);
+  width: 28px;
+  height: 24px;
+  line-height: 1;
+  cursor: pointer;
+}
+.sd-more-btn:focus-visible {
+  outline: 2px solid var(--kk-brand, var(--kk-primary, #4a7cf7));
+  outline-offset: 1px;
+}
+
+.sd-head-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.sd-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  background: var(--kk-bg-card);
+  border: 1px solid var(--kk-border-card);
+  border-radius: var(--kk-radius-md);
+}
+
+.sd-count {
+  font-size: 12px;
+  color: var(--kk-text-muted);
+}
+
+.sd-table {
+  padding: 8px 12px;
+  background: var(--kk-bg-card);
+  border: 1px solid var(--kk-border-card);
+  border-radius: var(--kk-radius-md);
+}
+
+.sd-hint {
+  margin: 0;
+  font-size: 12px;
+  color: var(--kk-text-muted);
+}
+
+.sd-version {
+  display: inline-block;
+  padding: 1px 6px;
+  font-family: var(--kk-font-mono);
+  font-size: 12px;
+  color: var(--kk-color-primary);
+  background: var(--kk-bg-card-hover);
+  border-radius: var(--kk-radius-sm);
+}
+</style>
+
+<!-- 对话框被 teleport 到 body：对话框内的排版单独写一份，类名带 sd- 前缀避免外溢 -->
+<style lang="scss">
+.sd-create .sd-note {
+  margin: 0 0 10px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--kk-text-muted);
+}
+
+.sd-create .sd-prompt-row {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.sd-create .sd-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.sd-create .sd-chip {
+  padding: 2px 10px;
+  font-size: 12px;
+  color: var(--kk-text-secondary);
+  cursor: pointer;
+  background: var(--kk-bg-card-hover);
+  border: 1px solid var(--kk-border-card);
+  border-radius: 10px;
+}
+
+.sd-create .sd-chip:hover {
+  border-color: var(--kk-color-primary);
+}
+
+.sd-create .sd-questions {
+  margin: 4px 0 0;
+  padding-left: 16px;
+  font-size: 12px;
+}
+
+.sd-detail .sd-detail-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 6px;
+}
+
+.sd-detail .sd-detail-name {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--kk-text-primary);
+}
+
+.sd-detail .sd-version {
+  display: inline-block;
+  padding: 1px 6px;
+  font-family: var(--kk-font-mono);
+  font-size: 12px;
+  color: var(--kk-color-primary);
+  background: var(--kk-bg-card-hover);
+  border-radius: var(--kk-radius-sm);
+}
+
+.sd-detail .sd-meta {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 8px 18px;
+  padding: 10px 12px;
+  margin-bottom: 14px;
+  background: var(--kk-bg-card);
+  border: 1px solid var(--kk-border-card);
+  border-radius: var(--kk-radius-md);
+}
+
+.sd-detail .sd-meta div {
+  display: flex;
+  gap: 8px;
+  min-width: 0;
+  font-size: 12px;
+}
+
+.sd-detail .sd-meta span {
+  flex: none;
+  width: 62px;
+  color: var(--kk-text-muted);
+}
+
+.sd-detail .sd-meta b {
+  font-weight: 500;
+  color: var(--kk-text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sd-detail .sd-meta b.mono {
+  font-family: var(--kk-font-mono);
+  font-size: 11px;
+}
+
+.sd-detail .sd-sec {
+  margin-bottom: 14px;
+}
+
+.sd-detail .sd-sec h4 {
+  margin: 0 0 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--kk-text-secondary);
+}
+
+.sd-detail .sd-text {
+  padding: 10px 12px;
+  font-size: 13px;
+  line-height: 1.7;
+  color: var(--kk-text-primary);
+  white-space: pre-wrap;
+  background: var(--kk-bg-card);
+  border: 1px solid var(--kk-border-card);
+  border-radius: var(--kk-radius-md);
+}
+
+.sd-detail .sd-code {
+  max-height: 420px;
+  margin: 0;
+  padding: 12px;
+  overflow: auto;
+  font-family: var(--kk-font-mono);
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--kk-text-secondary);
+  white-space: pre-wrap;
+  word-break: break-all;
+  background: var(--kk-bg-card);
+  border: 1px solid var(--kk-border-card);
+  border-radius: var(--kk-radius-md);
+}
+</style>

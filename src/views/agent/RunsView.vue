@@ -1,0 +1,1162 @@
+<script setup lang="ts">
+// 个人端「策略运行」：单机模式闭环的最后一环。
+// 开发（策略开发）→ 回测（回测页）→ 运行（本页）：模拟走本地账本，
+// 实盘走 fqgate / guling-trader 通道（白名单外的通道一律不出现在下拉里）。
+// 启动校验在引擎侧 fail-closed：通道未就绪、策略不存在、重复运行都会被 400 拒绝。
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import {
+  deleteLocalRun,
+  emergencyAllClose,
+  emergencyAllStop,
+  emergencyCancel,
+  emergencyTighten,
+  getEmergencyAudit,
+  getLocalAccounts,
+  getLocalRunDetail,
+  listLocalRunChannels,
+  listLocalRuns,
+  listLocalStrategies,
+  startLocalRun,
+  stopLocalRun,
+  tickLocalRun,
+  type LocalAccount,
+  type LocalEmergencyAuditEntry,
+  type LocalRun,
+  type LocalRunChannel,
+  type LocalRunEvent,
+  type LocalStrategy,
+} from '@/api/modules/local'
+import StateBlock from '@/components/common/StateBlock.vue'
+import RewardUnlockDialog from '@/components/business/RewardUnlockDialog.vue'
+import { channelLabelText } from '@/utils/channel-label'
+import { cachedRewardUnlocked, fetchRewardStatus } from '@/config/rewards'
+import { useTradingModeStore } from '@/stores/trading-mode'
+import { useUserStore } from '@/stores/user'
+
+const route = useRoute()
+const tradingMode = useTradingModeStore()
+const userStore = useUserStore()
+
+const runs = ref<LocalRun[]>([])
+const strategies = ref<LocalStrategy[]>([])
+const channels = ref<LocalRunChannel[]>([])
+const loading = ref(false)
+const lastError = ref('')
+
+// 顶部「模拟盘 / 实盘」是账户视图，不是装饰：本页列表默认只列当前视图的实例，
+// 启动弹窗的运行模式也跟随它，避免"看着模拟盘却启动了实盘"。
+const modeFilter = ref<'sim' | 'live' | ''>(tradingMode.isLive ? 'live' : 'sim')
+watch(
+  () => tradingMode.mode,
+  (m) => {
+    modeFilter.value = m === 'LIVE' ? 'live' : 'sim'
+  }
+)
+const visibleRuns = computed(() =>
+  modeFilter.value ? runs.value.filter((r) => r.mode === modeFilter.value) : runs.value
+)
+
+// --- 打赏解锁（实盘） ---------------------------------------------------------
+
+const liveUnlocked = ref(cachedRewardUnlocked('live_trading'))
+const rewardDialogVisible = ref(false)
+
+async function refreshRewardStatus() {
+  const status = await fetchRewardStatus()
+  liveUnlocked.value = Boolean(status.unlocked.live_trading)
+}
+
+/** 列表里是否有运行中的实盘：有就一直挂红色横幅 */
+const liveRunning = computed(() =>
+  runs.value.some((r) => r.mode === 'live' && r.status === 'running')
+)
+
+// --- 启动弹窗 ---------------------------------------------------------------
+
+const dialogVisible = ref(false)
+const starting = ref(false)
+const advancedOpen = ref<string[]>([])
+const form = ref({
+  strategyId: '',
+  mode: 'sim' as 'sim' | 'live',
+  channel: '',
+  symbols: '',
+  capital: 100_000,
+  tickInterval: 60,
+  /** 执行账户 slot（0=不指定）：启动时落库，回答"跑在哪个账户" */
+  accountSlot: 0,
+})
+
+/** 本机账户（启动弹窗里选"执行账户"，并默认带出该账户的分配资金） */
+const accounts = ref<LocalAccount[]>([])
+const currentSlot = ref(0)
+/** 实盘需要用户显式勾选确认（对应实施文档的实盘启动确认卡） */
+const liveConfirmed = ref(false)
+
+/** 选中的策略与"是否已发布"：只有已发布（verified）的策略允许启动运行 */
+const selectedStrategy = computed(() => strategies.value.find((s) => s.id === form.value.strategyId) || null)
+const selectedPublished = computed(() => selectedStrategy.value?.status === 'verified')
+
+const canSubmit = computed(() => {
+  if (!form.value.strategyId) return false
+  if (!selectedPublished.value) return false
+  if (form.value.mode === 'live') {
+    if (!liveUnlocked.value) return false
+    if (!form.value.channel) return false
+    if (!liveConfirmed.value) return false
+  }
+  return true
+})
+
+const selectedChannel = computed(() =>
+  channels.value.find((c) => c.code === form.value.channel)
+)
+
+function modeMeta(mode: string): { label: string; tag: 'success' | 'danger' } {
+  return mode === 'live'
+    ? { label: '实盘', tag: 'danger' }
+    : { label: '模拟', tag: 'success' }
+}
+
+/** el-table 插槽的 row 是 DefaultRow，入口处统一收窄 */
+function asRun(row: unknown): LocalRun {
+  return row as LocalRun
+}
+
+function statusMeta(status: string): { label: string; tag: 'success' | 'info' | 'danger' } {
+  if (status === 'running') return { label: '运行中', tag: 'success' }
+  if (status === 'error') return { label: '异常', tag: 'danger' }
+  return { label: '已停止', tag: 'info' }
+}
+
+/** sim 走本地账本；live 显示通道名（fqgate / guling-trader 白名单内才有值） */
+function channelText(run: LocalRun): string {
+  if (run.mode !== 'live') return '本地模拟盘'
+  return channelLabelText(run.channel)
+}
+
+/** 金额展示：0 表示账户还没分配额度 */
+function moneyText(v: number | undefined): string {
+  const n = Number(v ?? 0)
+  return n > 0
+    ? n.toLocaleString('zh-CN', { maximumFractionDigits: 0 })
+    : '未分配'
+}
+
+async function load() {
+  loading.value = true
+  lastError.value = ''
+  try {
+    const [r, s] = await Promise.all([
+      listLocalRuns(),
+      listLocalStrategies().catch(() => ({ count: 0, items: [] as LocalStrategy[] })),
+    ])
+    runs.value = r.items
+    strategies.value = s.items
+  } catch (e) {
+    lastError.value = (e as Error)?.message || '读取运行实例失败'
+  } finally {
+    loading.value = false
+  }
+}
+
+async function loadChannels() {
+  try {
+    const c = await listLocalRunChannels()
+    channels.value = c.items
+  } catch {
+    // 引擎未连接时启动弹窗会再报错，这里静默（下拉为空即不可实盘）
+    channels.value = []
+  }
+}
+
+async function loadAccounts() {
+  try {
+    const s = await getLocalAccounts()
+    accounts.value = s.accounts ?? []
+    currentSlot.value = s.current_slot
+  } catch {
+    // 引擎没起时账户下拉为空；启动仍可提交，只是不指定账户
+    accounts.value = []
+    currentSlot.value = 0
+  }
+}
+
+/** 当前选中的执行账户（用于带出分配资金、提示超额） */
+const selectedAccount = computed(() =>
+  accounts.value.find((a) => a.slot === form.value.accountSlot) || null
+)
+
+/** 切换执行账户时把该账户的分配资金带进"金额"，用户仍可改 */
+function onAccountChange(slot: number) {
+  const acct = accounts.value.find((a) => a.slot === slot)
+  const cap = Number(acct?.capital ?? 0)
+  if (cap > 0) form.value.capital = cap
+}
+
+function accountLabel(slot: number | undefined): string {
+  if (!slot) return '未指定'
+  const a = accounts.value.find((x) => x.slot === slot)
+  return a ? `${a.name || '账户 ' + a.slot}（slot ${slot}）` : `slot ${slot}`
+}
+
+function openStart() {
+  // 支持「策略监控」页带 strategyId 深链进来，预选策略（未发布的不预选，避免选了也启动不了）
+  const pre = String(route.query.strategyId || '')
+  const preStrategy = strategies.value.find((s) => s.id === pre)
+  const preOk = preStrategy?.status === 'verified'
+  if (pre && !preOk) {
+    ElMessage.info('选中的策略还没发布：先到「策略开发」发布，发布后才能在运行页启动')
+  }
+  form.value = {
+    strategyId: preOk ? pre : '',
+    // 运行模式跟随顶部视图：模拟盘视图下默认模拟，实盘视图下默认实盘
+    mode: tradingMode.isLive ? 'live' : 'sim',
+    channel: '',
+    symbols: '',
+    capital: 100_000,
+    tickInterval: 60,
+    accountSlot: 0,
+  }
+  liveConfirmed.value = false
+  if (!channels.value.length) void loadChannels()
+  void loadAccounts().then(() => {
+    // 默认用"当前账户"，金额带出该账户的分配资金（没填就留 10 万默认）
+    const acct = accounts.value.find((a) => a.slot === currentSlot.value)
+    form.value.accountSlot = currentSlot.value
+    if (Number(acct?.capital ?? 0) > 0) form.value.capital = Number(acct?.capital)
+  })
+  void refreshRewardStatus()
+  dialogVisible.value = true
+}
+
+async function submitStart() {
+  if (!canSubmit.value) return
+  starting.value = true
+  try {
+    const run = await startLocalRun({
+      strategyId: form.value.strategyId,
+      mode: form.value.mode,
+      channel: form.value.mode === 'live' ? form.value.channel : undefined,
+      symbols: form.value.symbols
+        .split(/[,，\s]+/)
+        .map((s) => s.trim())
+        .filter(Boolean),
+      capital: form.value.capital,
+      tickInterval: form.value.tickInterval,
+      accountSlot: form.value.accountSlot || undefined,
+    })
+    dialogVisible.value = false
+    ElMessage.success(
+      run.mode === 'live'
+        ? `实盘运行已启动（${channelLabelText(run.channel)}）：每根 K 线只执行一次信号，通道未就绪时自动跳过`
+        : '模拟运行已启动：成交落在本地模拟盘账本，可在「模拟盘」页查看'
+    )
+    // 启动成功但视图不同步会让用户"看不到刚启动的实例"，这里顺手把顶部视图切过去
+    if (run.mode === 'live' && !tradingMode.isLive) {
+      void tradingMode.setMode('LIVE', { localOnly: userStore.sessionMode !== 'ONLINE' })
+    } else if (run.mode === 'sim' && tradingMode.isLive) {
+      void tradingMode.setMode('SIM', { localOnly: userStore.sessionMode !== 'ONLINE' })
+    }
+    await load()
+  } catch (e) {
+    const msg = (e as Error)?.message || '启动失败'
+    ElMessage.error(msg)
+    // 引擎侧未解锁时 fail-closed：同步界面状态并引导兑换
+    if (form.value.mode === 'live' && msg.includes('打赏')) {
+      liveUnlocked.value = false
+      rewardDialogVisible.value = true
+    }
+  } finally {
+    starting.value = false
+  }
+}
+
+// --- 行操作 -------------------------------------------------------------------
+
+const busyId = ref('')
+
+async function onStop(run: LocalRun) {
+  busyId.value = run.id
+  try {
+    await stopLocalRun(run.id)
+    ElMessage.success('已停止')
+    await load()
+  } catch (e) {
+    ElMessage.error((e as Error)?.message || '停止失败')
+  } finally {
+    busyId.value = ''
+  }
+}
+
+async function onDelete(run: LocalRun) {
+  try {
+    await ElMessageBox.confirm(`删除运行实例「${run.strategyName}」？事件记录一并清除。`, '删除确认', {
+      type: 'warning',
+      confirmButtonText: '删除',
+      cancelButtonText: '取消',
+    })
+  } catch {
+    return
+  }
+  busyId.value = run.id
+  try {
+    await deleteLocalRun(run.id)
+    ElMessage.success('已删除')
+    await load()
+  } catch (e) {
+    ElMessage.error((e as Error)?.message || '删除失败')
+  } finally {
+    busyId.value = ''
+  }
+}
+
+async function onTick(run: LocalRun) {
+  busyId.value = run.id
+  try {
+    const r = await tickLocalRun(run.id)
+    if (r.executed.length) {
+      ElMessage.success(`本次执行 ${r.executed.length} 笔委托`)
+    } else {
+      const reason = r.skipped[0]?.reason
+      ElMessage.info(reason ? `没有产生委托：${String(reason)}` : '本次没有产生信号')
+    }
+    await load()
+  } catch (e) {
+    ElMessage.error((e as Error)?.message || '执行失败')
+  } finally {
+    busyId.value = ''
+  }
+}
+
+// --- 详情抽屉 -------------------------------------------------------------------
+
+const drawerVisible = ref(false)
+const detailLoading = ref(false)
+const detailRun = ref<LocalRun | null>(null)
+const detailEvents = ref<LocalRunEvent[]>([])
+let refreshTimer: number | undefined
+
+function eventText(ev: LocalRunEvent): string {
+  if (ev.kind === 'signal') {
+    const d = safeDetail(ev.detail)
+    return `${ev.side === 'buy' ? '买入' : '卖出'} ${ev.qty} 股 @ ${ev.price.toFixed(2)}（信号日 ${String(d.signalDate || '—')}）`
+  }
+  if (ev.kind === 'error') {
+    const d = safeDetail(ev.detail)
+    return String(d.reason || d.error || ev.detail || '未知错误')
+  }
+  const d = safeDetail(ev.detail)
+  if (d.event === 'started') {
+    const source = d.symbolsSource === 'strategy' ? ' · 标的取自策略' : ''
+    return `运行启动（${modeMeta(String(d.mode)).label} · ${channelText(detailRun.value || ({} as LocalRun))}${source}）`
+  }
+  if (d.event === 'stopped') return '运行停止'
+  if (d.event === 'tick_skipped') {
+    const items = Array.isArray(d.items) ? (d.items as Array<{ symbol?: string; reason?: string }>) : []
+    const reason = String(items[0]?.reason || '')
+    const symbol = String(items[0]?.symbol || '')
+    return `本次跳过${symbol ? `（${symbol}）` : ''}：${reason || '未知原因'}`
+  }
+  return ev.detail || '—'
+}
+
+function safeDetail(raw: string): Record<string, unknown> {
+  try {
+    return JSON.parse(raw) as Record<string, unknown>
+  } catch {
+    return {}
+  }
+}
+
+const EVENT_TAG: Record<string, 'success' | 'danger' | 'warning' | 'info'> = {
+  signal: 'success',
+  error: 'danger',
+  order: 'warning',
+  info: 'info',
+}
+
+async function openDetail(run: LocalRun) {
+  drawerVisible.value = true
+  detailLoading.value = true
+  try {
+    const d = await getLocalRunDetail(run.id)
+    detailRun.value = d
+    detailEvents.value = d.events
+  } catch (e) {
+    ElMessage.error((e as Error)?.message || '读取详情失败')
+  } finally {
+    detailLoading.value = false
+  }
+}
+
+async function refreshDetail() {
+  if (!detailRun.value || !drawerVisible.value) return
+  try {
+    const d = await getLocalRunDetail(detailRun.value.id)
+    detailRun.value = d
+    detailEvents.value = d.events
+  } catch {
+    /* 静默：抽屉自动刷新失败不打断阅读 */
+  }
+}
+
+// --- 风控应急 ---------------------------------------------------------------
+// 四个动作都直接作用于本机执行通道，前端只做二次确认；冷却与幂等由引擎侧兜底。
+
+const emergencyBusy = ref<'' | 'stop' | 'close' | 'cancel' | 'tighten'>('')
+const emergencyAudit = ref<LocalEmergencyAuditEntry[]>([])
+const emergencyResult = ref<Record<string, unknown> | null>(null)
+const emergencyError = ref('')
+
+async function loadEmergencyAudit() {
+  try {
+    emergencyAudit.value = (await getEmergencyAudit()).log ?? []
+  } catch {
+    emergencyAudit.value = []
+  }
+}
+
+const EMERGENCY_META = {
+  stop: {
+    title: '一键全停',
+    text: '停止当前本机全部运行实例。已提交的委托不会自动撤回，需要撤单请单独执行「全部撤单」。',
+    button: '全部停止',
+  },
+  close: {
+    title: '一键全平',
+    text: '卖出当前通道下全部持仓。取不到最新价的标的会被跳过，绝不按猜测价格下单。',
+    button: '执行全平',
+  },
+  cancel: {
+    title: '全部撤单',
+    text: '撤销当前通道下全部未成交委托。已成交部分不受影响。',
+    button: '执行撤单',
+  },
+  tighten: {
+    title: '收紧风控',
+    text: '把本机风控阈值收紧到保守档，减少后续新开仓。不会主动平掉已有持仓。',
+    button: '收紧风控',
+  },
+} as const
+
+async function onEmergency(kind: keyof typeof EMERGENCY_META) {
+  const meta = EMERGENCY_META[kind]
+  try {
+    if (kind === 'close') {
+      await ElMessageBox.prompt(
+        `${meta.text}\n\n如确认执行，请输入「确认」。`,
+        meta.title,
+        {
+          type: 'warning',
+          confirmButtonText: meta.button,
+          cancelButtonText: '取消',
+          inputPattern: /^确认$/,
+          inputErrorMessage: '请输入「确认」两个字',
+        }
+      )
+    } else {
+      await ElMessageBox.confirm(meta.text, meta.title, {
+        type: 'warning',
+        confirmButtonText: meta.button,
+        cancelButtonText: '取消',
+      })
+    }
+  } catch {
+    return
+  }
+  emergencyBusy.value = kind
+  emergencyError.value = ''
+  try {
+    const result =
+      kind === 'stop'
+        ? await emergencyAllStop()
+        : kind === 'close'
+          ? await emergencyAllClose('fqgate')
+          : kind === 'cancel'
+            ? await emergencyCancel('fqgate')
+            : await emergencyTighten()
+    emergencyResult.value = result
+    ElMessage.success(`${meta.title}已执行`)
+    await loadEmergencyAudit()
+  } catch (e) {
+    emergencyError.value = (e as Error)?.message || '执行失败'
+    ElMessage.error(`${meta.title}失败：${emergencyError.value}`)
+  } finally {
+    emergencyBusy.value = ''
+  }
+}
+
+onMounted(() => {
+  void load()
+  void loadChannels()
+  void loadAccounts()
+  void refreshRewardStatus()
+  void loadEmergencyAudit()
+  refreshTimer = window.setInterval(() => {
+    void refreshDetail()
+    // 列表轻量轮询：运行中有实例时才刷，避免空转
+    if (runs.value.some((r) => r.status === 'running')) void load()
+  }, 15_000)
+})
+
+onUnmounted(() => {
+  if (refreshTimer) window.clearInterval(refreshTimer)
+})
+</script>
+
+<template>
+  <div class="runs-page">
+    <div class="head">
+      <div>
+        <h2>
+          策略运行
+          <el-tag size="small" effect="plain" :type="tradingMode.isLive ? 'danger' : 'success'">
+            {{ tradingMode.isLive ? '实盘视图' : '模拟盘视图' }}
+          </el-tag>
+        </h2>
+        <p class="sub">交易时段自动跑策略：模拟落在本机账本，实盘走本机通道。</p>
+      </div>
+      <div class="head-actions">
+        <el-button size="small" :loading="loading" @click="load">刷新</el-button>
+        <el-button size="small" type="primary" @click="openStart">启动运行</el-button>
+      </div>
+    </div>
+
+    <el-alert v-if="lastError" type="warning" :closable="false" show-icon :title="lastError" class="note" />
+
+    <el-alert
+      v-if="liveRunning"
+      type="error"
+      :closable="false"
+      show-icon
+      class="note"
+      title="实盘运行中"
+      description="当前有运行实例正在使用真实资金下单；需要停止时点对应行的「停止」。"
+    />
+
+    <section class="emergency">
+      <div class="emergency-head">
+        <div>
+          <b>紧急处置</b>
+          <span class="emergency-sub">直接作用于本机执行通道；冷却与幂等由引擎侧兜底</span>
+        </div>
+        <span class="emergency-channel">通道 fqgate</span>
+      </div>
+      <div class="emergency-actions">
+        <el-button size="small" type="danger" :loading="emergencyBusy === 'stop'" @click="onEmergency('stop')">
+          一键全停
+        </el-button>
+        <el-button
+          size="small"
+          type="danger"
+          plain
+          :loading="emergencyBusy === 'close'"
+          @click="onEmergency('close')"
+        >
+          一键全平
+        </el-button>
+        <el-button
+          size="small"
+          type="warning"
+          plain
+          :loading="emergencyBusy === 'cancel'"
+          @click="onEmergency('cancel')"
+        >
+          全部撤单
+        </el-button>
+        <el-button
+          size="small"
+          type="warning"
+          plain
+          :loading="emergencyBusy === 'tighten'"
+          @click="onEmergency('tighten')"
+        >
+          收紧风控
+        </el-button>
+      </div>
+      <el-alert
+        v-if="emergencyError"
+        type="error"
+        :closable="false"
+        show-icon
+        :title="emergencyError"
+        class="note"
+      />
+      <pre v-if="emergencyResult" class="emergency-result">{{ JSON.stringify(emergencyResult, null, 2) }}</pre>
+      <div v-if="emergencyAudit.length" class="emergency-audit">
+        <span class="emergency-audit-title">最近审计</span>
+        <span v-for="(e, i) in emergencyAudit.slice(0, 3)" :key="i" class="emergency-audit-row">
+          {{ e.at || '—' }} · {{ e.action || '—' }}
+        </span>
+      </div>
+    </section>
+
+    <div class="scope-bar">
+      <el-radio-group v-model="modeFilter" size="small">
+        <el-radio-button value="sim">模拟盘</el-radio-button>
+        <el-radio-button value="live">实盘</el-radio-button>
+        <el-radio-button value="">全部</el-radio-button>
+      </el-radio-group>
+      <span class="scope-note">默认跟随顶部「模拟盘 / 实盘」；切到「全部」可看另一视图的实例</span>
+    </div>
+
+    <el-table :data="visibleRuns" size="small">
+      <template #empty>
+        <StateBlock
+          type="empty"
+          title="还没有运行实例"
+          description="先在策略开发保存一份策略，再从这里启动模拟或实盘运行"
+          action-text="启动运行"
+          action-type="primary"
+          @action="openStart"
+        />
+      </template>
+      <el-table-column label="策略" min-width="150" show-overflow-tooltip>
+        <template #default="{ row }">{{ row.strategyName }}</template>
+      </el-table-column>
+      <el-table-column label="模式" width="70">
+        <template #default="{ row }">
+          <el-tag size="small" :type="modeMeta(row.mode).tag" effect="plain">
+            {{ modeMeta(row.mode).label }}
+          </el-tag>
+        </template>
+      </el-table-column>
+      <el-table-column label="标的" min-width="110">
+        <template #default="{ row }">{{ (row.symbols || []).join('、') || '策略自带' }}</template>
+      </el-table-column>
+      <el-table-column label="执行账户" width="150" show-overflow-tooltip>
+        <template #default="{ row }">{{ accountLabel(row.accountSlot) }}</template>
+      </el-table-column>
+      <el-table-column label="分配金额" width="110">
+        <template #default="{ row }">{{ moneyText(row.capital) }}</template>
+      </el-table-column>
+      <el-table-column label="状态" width="90">
+        <template #default="{ row }">
+          <el-tag size="small" :type="statusMeta(row.status).tag" effect="plain">
+            {{ statusMeta(row.status).label }}
+          </el-tag>
+        </template>
+      </el-table-column>
+      <el-table-column label="运行情况" min-width="180" show-overflow-tooltip>
+        <template #default="{ row }">
+          <span v-if="row.status === 'error'" class="err">{{ row.lastError || '运行异常' }}</span>
+          <span v-else-if="row.status === 'running'">
+            已执行 {{ row.tickCount }} 次 tick<template v-if="row.lastTickAt"> · 最近 {{ row.lastTickAt.slice(11, 19) }}</template>
+          </span>
+          <span v-else>停止于 {{ row.stoppedAt?.slice(0, 19) || '—' }}</span>
+        </template>
+      </el-table-column>
+      <el-table-column label="操作" width="260" fixed="right">
+        <template #default="{ row }">
+          <div class="row-actions">
+            <el-button size="small" @click="openDetail(asRun(row))">详情</el-button>
+            <el-button
+              v-if="row.status === 'running'"
+              size="small"
+              type="primary"
+              plain
+              :loading="busyId === row.id"
+              @click="onTick(asRun(row))"
+            >
+              手动执行
+            </el-button>
+            <el-button
+              v-if="row.status === 'running'"
+              size="small"
+              type="warning"
+              plain
+              :loading="busyId === row.id"
+              @click="onStop(asRun(row))"
+            >
+              停止
+            </el-button>
+            <el-button
+              v-else
+              size="small"
+              type="danger"
+              plain
+              :loading="busyId === row.id"
+              @click="onDelete(asRun(row))"
+            >
+              删除
+            </el-button>
+          </div>
+        </template>
+      </el-table-column>
+    </el-table>
+
+    <p class="muted">
+      实盘通道只支持 FQGate 与 guling-trader（本机直连）；通道未就绪时引擎会拒绝启动或跳过下单，
+      不会伪装成交。模拟运行的成交与持仓在「模拟盘」页可见。
+    </p>
+
+    <!-- 启动弹窗：模式决定后续表单项；实盘必须解锁并勾选确认 -->
+    <el-dialog
+      v-model="dialogVisible"
+      :title="form.mode === 'live' ? '启动实盘运行（真实资金）' : '启动模拟运行'"
+      width="520px"
+      :class="['start-dialog', { 'is-live': form.mode === 'live' }]"
+    >
+      <el-form label-width="90px" label-position="left">
+        <el-form-item label="策略" required>
+          <el-select v-model="form.strategyId" placeholder="选择要运行的策略" style="width: 100%">
+            <el-option
+              v-for="s in strategies"
+              :key="s.id"
+              :value="s.id"
+              :label="s.status === 'verified' ? `${s.name}（已发布）` : `${s.name}（未发布）`"
+              :disabled="s.status !== 'verified'"
+            />
+          </el-select>
+          <div class="field-note block">
+            只有「已发布」的草稿走完发布才能启动运行；未发布的策略请先到「策略开发」发布。
+          </div>
+          <div v-if="selectedStrategy && !selectedPublished" class="field-warn">
+            该策略当前是{{ selectedStrategy.status === 'draft' ? '草稿' : '未发布/已停用' }}状态，不能启动
+          </div>
+        </el-form-item>
+        <el-form-item label="运行模式" required>
+          <el-radio-group v-model="form.mode" class="mode-radio">
+            <el-radio-button value="sim">模拟盘</el-radio-button>
+            <el-radio-button value="live">实盘 · 真实资金</el-radio-button>
+          </el-radio-group>
+          <div class="field-note block">
+            默认跟随顶部视图；这里改选另一种也可以启动，实盘仍需勾选下方风险确认，启动成功后顶部视图会自动同步过去。
+          </div>
+        </el-form-item>
+
+        <el-form-item label="执行账户" required>
+          <el-select
+            v-model="form.accountSlot"
+            placeholder="选择用哪个账户跑这个策略"
+            style="width: 100%"
+            no-data-text="还没有账户：先到「账户管理」添加"
+            @change="onAccountChange"
+          >
+            <el-option
+              v-for="a in accounts"
+              :key="a.slot"
+              :value="a.slot"
+              :label="`${a.name || '账户 ' + a.slot}（slot ${a.slot}${a.broker ? ' · ' + a.broker : ''}）`"
+              :disabled="!a.enabled"
+            >
+              <span>{{ a.name || '账户 ' + a.slot }}</span>
+              <span class="opt-side">
+                slot {{ a.slot }} · {{ a.enabled ? '可用资金 ' + moneyText(a.capital) : '已停用' }}
+              </span>
+            </el-option>
+          </el-select>
+          <div class="field-note block">
+            账户与分配金额都会记在运行实例上；账户停用时引擎拒绝启动。去「账户管理」可改分配资金。
+          </div>
+        </el-form-item>
+        <el-form-item label="分配金额">
+          <el-input-number v-model="form.capital" :min="10000" :step="10000" controls-position="right" />
+          <span class="field-note">选账户时自动带出该账户的分配资金，可按本次运行调整</span>
+          <div v-if="selectedAccount && form.capital > Number(selectedAccount.capital ?? 0) && Number(selectedAccount.capital ?? 0) > 0" class="field-warn">
+            本次分配 {{ form.capital.toLocaleString('zh-CN') }} 超过该账户分配资金
+            {{ Number(selectedAccount.capital).toLocaleString('zh-CN') }}，请确认是否要手动放宽
+          </div>
+        </el-form-item>
+
+        <template v-if="form.mode === 'live'">
+          <div v-if="!liveUnlocked" class="lock-card">
+            <div>
+              <b>实盘需打赏解锁</b>
+              <p>实盘会向真实通道发送委托。打赏后输入兑换码即可开通。</p>
+            </div>
+            <el-button size="small" type="danger" plain @click="rewardDialogVisible = true">
+              输入兑换码解锁
+            </el-button>
+          </div>
+          <el-form-item v-else label="交易通道" required>
+            <el-select
+              v-model="form.channel"
+              placeholder="选择实盘通道"
+              style="width: 100%"
+              no-data-text="引擎未连接，无法探测通道"
+            >
+              <el-option
+                v-for="c in channels"
+                :key="c.code"
+                :value="c.code"
+                :label="c.label"
+                :disabled="!c.ready"
+              >
+                <span>{{ c.label }}</span>
+                <span class="opt-side">
+                  {{ c.ready ? '已就绪' : `未就绪：${c.blockReason}` }}
+                </span>
+              </el-option>
+            </el-select>
+            <div v-if="form.channel && !selectedChannel?.ready" class="field-warn">
+              该通道当前不可用：{{ selectedChannel?.blockReason }}
+            </div>
+          </el-form-item>
+        </template>
+
+        <el-form-item label="标的">
+          <el-input v-model="form.symbols" placeholder="可留空：策略自带标的；多个用逗号分隔" />
+          <div class="field-note block">
+            留空时使用策略参数里的 symbol；策略也没有标的时引擎会拒绝启动，不会自动猜一个。
+          </div>
+        </el-form-item>
+
+        <el-collapse v-model="advancedOpen" class="advanced">
+          <el-collapse-item title="高级设置（执行间隔）" name="advanced">
+            <el-form-item label="执行间隔">
+              <el-input-number v-model="form.tickInterval" :min="15" :max="3600" :step="15" controls-position="right" />
+              <span class="field-note">秒；仅交易时段内执行</span>
+            </el-form-item>
+            <el-form-item v-if="form.mode === 'live'" label="下单口径">
+              <span class="field-note inline">
+                分配金额按标的均分后 ×95% 计算股数（整百）；模拟运行按「模拟盘」账本结算，分配金额只做记录
+              </span>
+            </el-form-item>
+          </el-collapse-item>
+        </el-collapse>
+      </el-form>
+
+      <el-alert
+        v-if="form.mode === 'sim'"
+        type="info"
+        :closable="false"
+        show-icon
+        class="confirm-card"
+        title="模拟运行说明"
+        description="成交与持仓记在本地模拟盘账本（T+1 口径），不触碰券商通道；行情不可用时该次 tick 跳过。"
+      />
+      <template v-else-if="liveUnlocked">
+        <el-alert
+          type="error"
+          :closable="false"
+          show-icon
+          class="confirm-card"
+          title="实盘运行说明"
+          description="真实资金下单：通道未就绪时拒绝启动与下单；卖出按本运行实例的成交持仓计算；随时可停止。"
+        />
+        <el-checkbox v-model="liveConfirmed">
+          我已确认通道、标的与资金无误，愿意承担实盘风险
+        </el-checkbox>
+      </template>
+
+      <template #footer>
+        <el-button @click="dialogVisible = false">取消</el-button>
+        <el-button
+          :type="form.mode === 'live' ? 'danger' : 'primary'"
+          :loading="starting"
+          :disabled="!canSubmit"
+          @click="submitStart"
+        >
+          {{ form.mode === 'live' ? '确认启动实盘' : '启动模拟' }}
+        </el-button>
+      </template>
+    </el-dialog>
+
+    <RewardUnlockDialog
+      v-model="rewardDialogVisible"
+      feature="live_trading"
+      @unlocked="liveUnlocked = true"
+    />
+
+    <!-- 详情抽屉：运行参数 + 事件时间线（15s 自动刷新） -->
+    <el-drawer v-model="drawerVisible" title="运行详情" size="460px">
+      <div v-if="detailRun" class="detail">
+        <div class="detail-grid">
+          <div><span>策略</span><b>{{ detailRun.strategyName }}</b></div>
+          <div><span>模式</span><b>{{ modeMeta(detailRun.mode).label }}</b></div>
+          <div><span>通道</span><b>{{ channelText(detailRun) }}</b></div>
+          <div><span>执行账户</span><b>{{ accountLabel(detailRun.accountSlot) }}</b></div>
+          <div><span>分配金额</span><b>{{ moneyText(detailRun.capital) }}</b></div>
+          <div><span>标的</span><b>{{ detailRun.symbols.join('、') }}</b></div>
+          <div><span>状态</span><b>{{ statusMeta(detailRun.status).label }}</b></div>
+          <div><span>tick 次数</span><b>{{ detailRun.tickCount }}</b></div>
+          <div><span>启动时间</span><b>{{ detailRun.createdAt?.slice(0, 19) || '—' }}</b></div>
+          <div>
+            <span>本 run 持仓</span>
+            <b>
+              {{ Object.entries(detailRun.positions || {}).map(([k, v]) => `${k}×${v}`).join('、') || '无' }}
+            </b>
+          </div>
+        </div>
+        <el-alert
+          v-if="detailRun.lastError"
+          type="warning"
+          :closable="false"
+          show-icon
+          class="confirm-card"
+          :title="detailRun.lastError"
+        />
+        <h4>事件记录（最近 {{ detailEvents.length }} 条）</h4>
+        <div v-if="detailLoading" class="muted">加载中…</div>
+        <el-timeline v-else-if="detailEvents.length">
+          <el-timeline-item
+            v-for="ev in detailEvents"
+            :key="ev.id"
+            :type="EVENT_TAG[ev.kind] || 'info'"
+            :timestamp="ev.ts?.slice(0, 19)"
+          >
+            <div class="ev-line">
+              <el-tag v-if="ev.symbol" size="small" effect="plain">{{ ev.symbol }}</el-tag>
+              <span>{{ eventText(ev) }}</span>
+            </div>
+          </el-timeline-item>
+        </el-timeline>
+        <StateBlock
+          v-else
+          type="empty"
+          size="small"
+          title="还没有事件"
+          description="交易时段内产生信号后会在这里记录；也可以点列表里的「手动执行」验证链路"
+        />
+      </div>
+    </el-drawer>
+  </div>
+</template>
+
+<style scoped lang="scss">
+.runs-page {
+  padding: 18px;
+}
+
+.head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  margin-bottom: 12px;
+
+  h2 {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0 0 4px;
+    font-size: 18px;
+  }
+
+  .sub {
+    margin: 0;
+    color: var(--el-text-color-secondary);
+    font-size: 12px;
+  }
+}
+
+.scope-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.scope-note {
+  color: var(--el-text-color-secondary);
+  font-size: 12px;
+}
+
+.row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.row-actions :deep(.el-button + .el-button) {
+  margin-left: 0;
+}
+
+.note {
+  margin-bottom: 10px;
+}
+
+.muted {
+  margin-top: 10px;
+  color: var(--el-text-color-secondary);
+  font-size: 12px;
+}
+
+.err {
+  color: var(--el-color-danger);
+}
+
+.opt-side {
+  float: right;
+  color: var(--el-text-color-secondary);
+  font-size: 12px;
+}
+
+.field-warn {
+  width: 100%;
+  margin-top: 4px;
+  color: var(--el-color-warning);
+  font-size: 12px;
+}
+
+.field-note {
+  margin-left: 8px;
+  color: var(--el-text-color-secondary);
+  font-size: 12px;
+
+  &.block {
+    display: block;
+    width: 100%;
+    margin: 4px 0 0;
+    line-height: 1.5;
+  }
+}
+
+.mode-radio {
+  :deep(.el-radio-button__inner) {
+    padding: 8px 18px;
+  }
+}
+
+.lock-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 0 16px;
+  padding: 10px 12px;
+  border: 1px solid var(--el-color-danger-light-5);
+  border-radius: 6px;
+  background: var(--el-color-danger-light-9);
+
+  b {
+    color: var(--el-color-danger);
+    font-size: 13px;
+  }
+
+  p {
+    margin: 4px 0 0;
+    color: var(--el-text-color-secondary);
+    font-size: 12px;
+  }
+}
+
+.advanced {
+  margin-bottom: 10px;
+
+  :deep(.el-collapse-item__header) {
+    font-size: 12px;
+    color: var(--el-text-color-secondary);
+  }
+}
+
+:global(.start-dialog.is-live) {
+  border-top: 3px solid var(--el-color-danger);
+
+  .el-dialog__title {
+    color: var(--el-color-danger);
+    font-weight: 600;
+  }
+}
+
+/* 启动弹窗字段较多（策略 / 模式 / 账户 / 金额 / 通道 / 标的 / 实盘说明），
+   小窗口下默认会被挤出屏幕：把内容区改成可滚动区，底部风险确认与「启动」始终可见。 */
+:global(.start-dialog .el-dialog__body) {
+  max-height: calc(100vh - 250px);
+  overflow-y: auto;
+}
+
+.confirm-card {
+  margin: 10px 0 4px;
+}
+
+.detail-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px 16px;
+  margin-bottom: 14px;
+
+  div {
+    display: flex;
+    flex-direction: column;
+
+    span {
+      color: var(--el-text-color-secondary);
+      font-size: 12px;
+    }
+
+    b {
+      font-size: 13px;
+      word-break: break-all;
+    }
+  }
+}
+
+h4 {
+  margin: 16px 0 8px;
+  font-size: 13px;
+}
+
+.ev-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+}
+
+.emergency {
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--el-color-danger-light-5);
+  border-radius: 6px;
+  background: var(--el-color-danger-light-9);
+}
+
+.emergency-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+
+  b {
+    color: var(--el-color-danger);
+    font-size: 13px;
+  }
+}
+
+.emergency-sub {
+  margin-left: 8px;
+  color: var(--el-text-color-secondary);
+  font-size: 11px;
+}
+
+.emergency-channel {
+  color: var(--el-text-color-secondary);
+  font-size: 11px;
+  font-family: var(--kk-font-mono);
+}
+
+.emergency-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 8px;
+}
+
+.emergency-result {
+  margin: 8px 0 0;
+  padding: 8px;
+  max-height: 140px;
+  overflow: auto;
+  border-radius: 4px;
+  background: var(--el-fill-color-blank);
+  font-size: 11px;
+  color: var(--el-text-color-regular);
+}
+
+.emergency-audit {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 8px;
+  font-size: 11px;
+  color: var(--el-text-color-secondary);
+}
+
+.emergency-audit-title {
+  font-weight: 600;
+}
+</style>

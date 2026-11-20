@@ -1,0 +1,28 @@
+# 依赖与构建产物
+node_modules/
+dist/
+dist-ssr/
+coverage/
+
+# Tauri 构建产物与打包资源
+src-tauri/target/
+src-tauri/resources/
+src-tauri/gen/
+
+# 日志与临时文件
+*.log
+vitest-*.txt
+cargo-*.log
+*.tmp
+
+# 环境变量与本地配置
+.env
+.env.*
+!.env.example
+
+# 编辑器与系统
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json

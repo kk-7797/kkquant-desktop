@@ -1,0 +1,152 @@
+﻿<#
+.purpose
+  填充 kk-desktop 生产打包所需的「随包 Python + 离线 wheel 缓存」。
+
+  仓库里 src-tauri/resources/python/<ver>/ 与 src-tauri/resources/wheels/ 均为
+  「开发态空占位」（只放 README），二进制不入库；发布/CI 阶段必须先跑本脚本，
+  否则安装包内置的运行时目录是空的，用户首启会命中
+  「随包 wheels 缺失或为空」并在离线机器上直接失败。
+
+.usage
+  pwsh -File scripts/prepare-offline-runtime.ps1
+  pwsh -File scripts/prepare-offline-runtime.ps1 -PythonVersion 3.11.9 -Extra backtest -Force
+
+.what
+  1) 取得完整的 CPython（含 venv / pip）：默认从 NuGet 官方包 python.<ver>.nupkg 解压，
+     也可用 -PythonSource 指定本机已有的同版本目录（含 python.exe）。
+  2) 用该解释器为本机平台构建 quant-desk[extra] 及其全部依赖的 wheel，写入
+     src-tauri/resources/wheels/。
+  3) 用 -ExtraPackages 指定的额外包（逗号分隔，如 akshare,backtrader）构建 wheel 写入
+     src-tauri/resources/wheels-extra/，供客户端「额外依赖 → 随包离线」安装（不联网）。
+  4) 自检：python.exe 可 import venv/ensurepip；wheels 目录 .whl 数量 > 0。
+
+.note
+  离线安装由 Rust 侧 runtime.rs 执行：
+    <bundled python> -m venv %APPDATA%/KK/runtime/venv
+    venv\Scripts\python.exe -m pip install --no-index --find-links resources/wheels quant-desk
+  因此这里产出的 wheel 必须是「目标平台 + 目标解释器版本」的原生 wheel。
+#>
+[CmdletBinding()]
+param(
+  [string]$PythonVersion = '3.11.9',
+  [string]$PythonSource = '',
+  [string]$ProjectDir = '',
+  [string]$Extra = 'backtest',
+  [string]$ExtraPackages = '',
+  [switch]$Force
+)
+
+$ErrorActionPreference = 'Stop'
+[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+
+$here = Split-Path -Parent $PSScriptRoot
+if (-not $ProjectDir) {
+  $ProjectDir = Join-Path (Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $here))) 'python-services\quant-desk'
+}
+$resources = Join-Path $here 'src-tauri\resources'
+$pyDir = Join-Path $resources "python\$PythonVersion"
+$wheelDir = Join-Path $resources 'wheels'
+$extraWheelDir = Join-Path $resources 'wheels-extra'
+$pyExe = Join-Path $pyDir 'python.exe'
+
+Write-Host "[1/4] 目标目录" -ForegroundColor Cyan
+Write-Host "      python: $pyDir"
+Write-Host "      wheels: $wheelDir"
+Write-Host "      源工程: $ProjectDir"
+
+# ---------- 1. 取得完整解释器 ----------
+$needFetch = $true
+if (Test-Path -LiteralPath $pyExe) {
+  if ($PythonSource) { Write-Host "      已存在随包解释器，但指定了 -PythonSource，重新填充" }
+  elseif (-not $Force) { $needFetch = $false; Write-Host "      已存在 python.exe，跳过下载（-Force 可强制覆盖）" -ForegroundColor Green }
+}
+
+if ($needFetch) {
+  if ($PythonSource) {
+    if (-not (Test-Path -LiteralPath (Join-Path $PythonSource 'python.exe'))) {
+      throw "-PythonSource 下没有 python.exe：$PythonSource"
+    }
+    $srcRoot = $PythonSource
+    Write-Host "      使用本机解释器目录：$srcRoot"
+  }
+  else {
+    $cache = Join-Path $env:TEMP "kk-py-$PythonVersion"
+    New-Item -ItemType Directory -Force -Path $cache | Out-Null
+    $pkg = Join-Path $cache "python.$PythonVersion.nupkg"
+    if (-not (Test-Path -LiteralPath $pkg) -or $Force) {
+      $url = "https://globalcdn.nuget.org/packages/python.$PythonVersion.nupkg"
+      Write-Host "      下载 $url"
+      & curl.exe -sSL -o $pkg $url | Out-Null
+      if ($LASTEXITCODE -ne 0) { throw "下载 CPython $PythonVersion 失败：curl exit $LASTEXITCODE" }
+    }
+    $unzip = Join-Path $cache 'unzip'
+    Remove-Item -LiteralPath $unzip -Recurse -Force -ErrorAction SilentlyContinue
+    Expand-Archive -LiteralPath $pkg -DestinationPath $unzip -Force
+    $srcRoot = Join-Path $unzip 'tools'
+    if (-not (Test-Path -LiteralPath (Join-Path $srcRoot 'python.exe'))) {
+      throw "解压后未找到 python.exe（包结构异常）：$srcRoot"
+    }
+    Write-Host "      解压完成：$srcRoot"
+  }
+
+  New-Item -ItemType Directory -Force -Path $pyDir | Out-Null
+  $rootFiles = @('python.exe', 'pythonw.exe', 'python3.dll', "python$($PythonVersion.Split('.')[1]).dll",
+    'vcruntime140.dll', 'vcruntime140_1.dll', 'LICENSE.txt')
+  foreach ($f in $rootFiles) {
+    $p = Join-Path $srcRoot $f
+    if (Test-Path -LiteralPath $p) { Copy-Item -LiteralPath $p -Destination $pyDir -Force }
+  }
+  foreach ($d in @('DLLs', 'Lib', 'include', 'libs', 'Tools')) {
+    $p = Join-Path $srcRoot $d
+    if (Test-Path -LiteralPath $p) { Copy-Item -LiteralPath $p -Destination $pyDir -Recurse -Force }
+  }
+  Write-Host "      解释器已写入 $pyDir" -ForegroundColor Green
+}
+
+# ---------- 2. 自检解释器可用性 ----------
+Write-Host "[2/4] 自检随包解释器" -ForegroundColor Cyan
+$ver = & $pyExe -c "import sys, venv, ensurepip; print(sys.version.split()[0])"
+if ($LASTEXITCODE -ne 0) { throw "随包解释器不可用（无法 import venv/ensurepip）：$pyExe" }
+Write-Host "      python.exe 可用，版本 $ver" -ForegroundColor Green
+if ($ver -ne $PythonVersion) { Write-Warning "版本与目录名不一致：目录 $PythonVersion，实际 $ver" }
+
+# ---------- 3. 构建离线 wheel ----------
+Write-Host "[3/4] 构建 quant-desk wheel 及依赖" -ForegroundColor Cyan
+New-Item -ItemType Directory -Force -Path $wheelDir | Out-Null
+$spec = $ProjectDir
+if ($Extra) { $spec = "$ProjectDir[$Extra]" }
+& $pyExe -m pip wheel $spec -w $wheelDir --no-cache-dir --disable-pip-version-check
+if ($LASTEXITCODE -ne 0) { throw "pip wheel 失败，exit $LASTEXITCODE" }
+
+# ---------- 3b. 额外依赖 wheel（可选）----------
+if ($ExtraPackages) {
+  Write-Host "[3b] 构建额外依赖 wheel → wheels-extra" -ForegroundColor Cyan
+  New-Item -ItemType Directory -Force -Path $extraWheelDir | Out-Null
+  $pkgList = $ExtraPackages -split '[,，]' | ForEach-Object { $_.Trim() } | Where-Object { $_ }
+  if (-not $pkgList) { throw "-ExtraPackages 解析后为空，请检查参数" }
+  Write-Host "      额外包：$($pkgList -join ', ')"
+  & $pyExe -m pip wheel @pkgList -w $extraWheelDir --no-cache-dir --disable-pip-version-check
+  if ($LASTEXITCODE -ne 0) { throw "额外依赖 pip wheel 失败，exit $LASTEXITCODE" }
+  $extraWhls = @(Get-ChildItem -LiteralPath $extraWheelDir -Filter *.whl -File)
+  Write-Host "      wheels-extra 数量：$($extraWhls.Count)" -ForegroundColor Green
+}
+else {
+  Write-Host "[3b] 未指定 -ExtraPackages，跳过 wheels-extra" -ForegroundColor DarkGray
+}
+
+# ---------- 4. 结果核对 ----------
+Write-Host "[4/4] 结果核对" -ForegroundColor Cyan
+$whls = @(Get-ChildItem -LiteralPath $wheelDir -Filter *.whl -File)
+Write-Host "      wheels 数量：$($whls.Count)"
+Write-Host "      wheels 体积：$([math]::Round((($whls | Measure-Object Length -Sum).Sum)/1MB,1)) MB"
+if ($whls.Count -eq 0) { throw "wheels 目录仍为空，离线安装会失败" }
+$names = $whls | Where-Object { $_.Name -match 'quant_desk|fastapi|uvicorn|onnxruntime|numpy|pandas|backtrader' } | ForEach-Object { $_.Name }
+$names | ForEach-Object { Write-Host "      - $_" }
+Write-Host ""
+Write-Host "完成。下一步：" -ForegroundColor Green
+Write-Host "  1) 重新构建客户端（tauri-build 会把 resources/ 复制到 target/debug 或 bundle 目录）"
+Write-Host "  2) 生产安装包用 'cargo tauri build'，dev 联调用 'cargo build --features custom-protocol'"
+Write-Host "  3) 首次启动日志应出现：随包 python (<版本>) 与 [runtime] wheels=N 个 whl"
+if ($ExtraPackages) {
+  Write-Host "  4) 用户在「环境设置 → 额外依赖 → 随包离线」即可离线安装：$ExtraPackages"
+}

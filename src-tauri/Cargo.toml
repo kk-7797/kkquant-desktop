@@ -1,0 +1,78 @@
+[package]
+name = "k-desktop-unified"
+version = "1.0.0"
+description = "KK 量化桌面客户端（统一实现：k-desktop 业务 + apps/desktop 原生能力）"
+authors = ["KK"]
+edition = "2021"
+rust-version = "1.77"
+
+[lib]
+name = "k_desktop_unified_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["tray-icon"] }
+tauri-plugin-http = "2"
+tauri-plugin-store = "2"
+tauri-plugin-single-instance = "2"
+tauri-plugin-notification = "2"
+tauri-plugin-process = "2"
+tauri-plugin-updater = "2"
+tauri-plugin-dialog = "2"
+tauri-plugin-log = "2"
+
+tauri-plugin-global-shortcut = "2"
+tauri-plugin-clipboard-manager = "2"
+tauri-plugin-fs = "2"
+iota_stronghold = "2"
+zeroize = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+dirs = "5"
+thiserror = "1"
+base64 = "0.22"
+os_info = "1"
+
+[features]
+custom-protocol = ["tauri/custom-protocol"]
+# 调试构建默认给依赖 -O0：stronghold 的加密栈在 -O0 下一次快照读写要一两分钟
+# （实测 upsert 保存 BYOK 密钥 152s、重启后补水读不回来，表现为"待配模型"）。
+# 只把这些加密依赖单独开优化，键库操作回到毫秒级，其余 crate 仍保持 dev 的编译速度。
+[profile.dev.package.iota_stronghold]
+opt-level = 2
+
+[profile.dev.package.blake2b_simd]
+opt-level = 3
+
+[profile.dev.package.chacha20poly1305]
+opt-level = 3
+
+[profile.dev.package.poly1305]
+opt-level = 3
+
+[profile.dev.package.sha2]
+opt-level = 3
+
+[profile.dev.package.aes-gcm]
+opt-level = 3
+
+# 上一组只优化了对称加密算术，实测 load_snapshot 仍要 64.5 s —— 真正瓶颈是快照的口令派生
+# （KDF）：iota_stronghold 经 scrypt / rust-argon2 派生主密钥，这两个算法在 -O0 下按参数规模
+# 线性放大，几百字节的快照也能跑成分钟级，故补上 KDF 及其底层循环依赖。
+[profile.dev.package.scrypt]
+opt-level = 3
+
+[profile.dev.package.rust-argon2]
+opt-level = 3
+
+[profile.dev.package.pbkdf2]
+opt-level = 3
+
+[profile.dev.package.salsa20]
+opt-level = 3
+
+[profile.dev.package.blake2]
+opt-level = 3

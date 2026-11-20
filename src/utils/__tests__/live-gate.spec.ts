@@ -1,0 +1,78 @@
+import { describe, it, expect } from 'vitest'
+import {
+  resolveLiveGate,
+  trustProgressText,
+  paperProgressText,
+  strategyStatusText
+} from '../live-gate'
+
+describe('信任/模拟/实盘统一语义（B3）', () => {
+  const lockedTrust = {
+    current_level: 'L2',
+    days_elapsed: 0,
+    days_needed: 14,
+    samples: 0,
+    samples_needed: 20,
+    win_rate: 0,
+    win_rate_needed: 0.6,
+    can_upgrade: false
+  }
+  const okTrust = { ...lockedTrust, can_upgrade: true, days_elapsed: 14, samples: 20 }
+  const lockedPaper = { can_go_live: false, trading_days: 0, min_days: 20, blockers: ['模拟运行 0 天'] }
+  const okPaper = { can_go_live: true, trading_days: 20, min_days: 20, blockers: [] }
+
+  it('关锁开关不参与判定：两项门槛都没达标时始终显示未解锁', () => {
+    const v = resolveLiveGate({ trust: lockedTrust, paperGate: lockedPaper })
+    expect(v.state).toBe('locked')
+    expect(v.label).toBe('未解锁')
+    expect(v.locked).toBe(true)
+    expect(v.detail + v.phaseNo).not.toContain('已解锁实盘')
+  })
+
+  it('只有信任达标、模拟未达标时仍为未解锁', () => {
+    const v = resolveLiveGate({ trust: okTrust, paperGate: lockedPaper })
+    expect(v.state).toBe('locked')
+  })
+
+  it('只有模拟达标、信任未达标时仍为未解锁', () => {
+    const v = resolveLiveGate({ trust: lockedTrust, paperGate: okPaper })
+    expect(v.state).toBe('locked')
+  })
+
+  it('两项都达标才可申请', () => {
+    const v = resolveLiveGate({ trust: okTrust, paperGate: okPaper })
+    expect(v.state).toBe('appliable')
+    expect(v.label).toBe('可申请')
+    expect(v.locked).toBe(false)
+    expect(v.detail).toContain('二次确认')
+  })
+
+  it('已有实盘实例时为已开启', () => {
+    const v = resolveLiveGate({ trust: okTrust, paperGate: okPaper, liveRunning: true })
+    expect(v.state).toBe('open')
+    expect(v.label).toBe('已开启')
+  })
+
+  it('进度文案带口径，不裸露英文', () => {
+    const v = resolveLiveGate({ trust: null, paperGate: null })
+    expect(v.trustProgress).toContain('运行时长')
+    expect(v.paperProgress).toContain('模拟')
+    expect(paperProgressText(lockedPaper)).toContain('模拟运行 0 天')
+    expect(paperProgressText(okPaper)).not.toContain('undefined')
+    expect(trustProgressText(lockedTrust)).toContain('目标')
+  })
+})
+
+describe('策略状态中文化（B6）', () => {
+  it('英文状态码翻译成产品说法', () => {
+    expect(strategyStatusText('draft')).toBe('草稿（未发布）')
+    expect(strategyStatusText('verified')).toBe('已发布')
+    expect(strategyStatusText('stopped')).toBe('已停用')
+    expect(strategyStatusText('simulating')).toBe('模拟运行中')
+  })
+
+  it('未知状态有中文兜底，不裸露英文', () => {
+    expect(strategyStatusText(undefined)).toBe('未知状态')
+    expect(strategyStatusText('weird')).toBe('未知状态')
+  })
+})

@@ -1,0 +1,109 @@
+﻿<template>
+  <div class="sim-performance-page">
+    <TitleArea title="模拟绩效" subtitle="按策略查询模拟交易绩效指标与汇总" />
+
+    <div class="toolbar">
+      <el-input v-model="strategyId" placeholder="策略ID" clearable style="width: 140px" @keyup.enter="load" />
+      <el-button type="primary" :icon="Search" @click="load">查询</el-button>
+    </div>
+
+    <el-row :gutter="16" class="summary-row" v-loading="summaryLoading">
+      <el-col :span="4" v-for="s in summary" :key="s.label">
+        <el-card shadow="never" class="summary-card">
+          <div class="summary-value" :style="{ color: s.color }">{{ s.value }}</div>
+          <div class="summary-label">{{ s.label }}</div>
+        </el-card>
+      </el-col>
+    </el-row>
+
+    <el-card shadow="never" header="绩效明细">
+      <DataTable :data="list" :loading="loading" stripe @refresh="load">
+        <el-table-column prop="id" label="ID" width="80" />
+        <el-table-column prop="strategyId" label="策略ID" width="100" align="center" />
+        <el-table-column prop="totalClosedTrades" label="平仓笔数" width="110" align="center" />
+        <el-table-column prop="totalPnlAmount" label="累计盈亏" width="130" align="right" />
+        <el-table-column prop="returnRate" label="收益率" width="110" align="right">
+          <template #default="{ row }">
+            <span :style="{ color: (row.returnRate ?? 0) >= 0 ? 'var(--el-color-danger)' : 'var(--el-color-success)' }">
+              {{ row.returnRate != null ? (row.returnRate * 100).toFixed(2) + '%' : '—' }}
+            </span>
+          </template>
+        </el-table-column>
+        <el-table-column prop="winRatio" label="胜率" width="100" align="right">
+          <template #default="{ row }">{{ row.winRatio != null ? (row.winRatio * 100).toFixed(1) + '%' : '—' }}</template>
+        </el-table-column>
+        <el-table-column prop="maxDrawdown" label="最大回撤" width="110" align="right" />
+        <el-table-column prop="sharpeRatio" label="夏普" width="100" align="right" />
+        <el-table-column prop="annualizedReturn" label="年化" width="100" align="right" />
+        <el-table-column prop="statisticTime" label="统计时间" width="180" />
+      </DataTable>
+      <pagination-bar v-model:current-page="query.pageNum" v-model:page-size="query.pageSize" :total="total" @change="load" />
+    </el-card>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { ref, reactive, onMounted } from 'vue'
+import { Search } from '@element-plus/icons-vue'
+import { queryPerformance, queryPerformanceSummary } from '@/api/modules/quant-sim-trading'
+import TitleArea from '@/components/business/TitleArea.vue'
+import DataTable from '@/components/business/DataTable.vue'
+import PaginationBar from '@/components/business/PaginationBar.vue'
+
+defineOptions({ name: 'QuantSimPerformance' })
+
+const loading = ref(false)
+const summaryLoading = ref(false)
+const list = ref<any[]>([])
+const total = ref(0)
+const strategyId = ref('')
+const query = reactive({ pageNum: 1, pageSize: 15 })
+
+const summary = ref([
+  { label: '累计盈亏', value: '—', color: 'var(--el-text-color-primary)' },
+  { label: '收益率', value: '—', color: 'var(--el-text-color-primary)' },
+  { label: '胜率', value: '—', color: 'var(--el-color-warning)' },
+  { label: '最大回撤', value: '—', color: 'var(--el-color-danger)' },
+  { label: '夏普比率', value: '—', color: 'var(--el-color-success)' },
+  { label: '年化收益', value: '—', color: 'var(--el-text-color-primary)' }
+])
+
+async function load() {
+  if (!strategyId.value) return
+  const sid = Number(strategyId.value)
+  loading.value = true
+  summaryLoading.value = true
+  try {
+    const [perf, sum] = await Promise.all([
+      queryPerformance(sid, { }),
+      queryPerformanceSummary(sid)
+    ])
+    const data = (perf as any)?.data?.data
+    list.value = data?.records || data?.list || []
+    total.value = data?.total ?? list.value.length
+    const s = (sum as any)?.data?.data || {}
+    summary.value = [
+      { label: '累计盈亏', value: fmt(s.totalPnlAmount), color: 'var(--el-text-color-primary)' },
+      { label: '收益率', value: pct(s.returnRate), color: pctColor(s.returnRate) },
+      { label: '胜率', value: pct(s.winRatio), color: 'var(--el-color-warning)' },
+      { label: '最大回撤', value: s.maxDrawdown ?? '—', color: 'var(--el-color-danger)' },
+      { label: '夏普比率', value: s.sharpeRatio ?? '—', color: 'var(--el-color-success)' },
+      { label: '年化收益', value: pct(s.annualizedReturn), color: 'var(--el-text-color-primary)' }
+    ]
+  } finally { loading.value = false; summaryLoading.value = false }
+}
+function fmt(v: any) { return v == null ? '—' : Number(v).toLocaleString() }
+function pct(v: any) { return v == null ? '—' : (Number(v) * 100).toFixed(2) + '%' }
+function pctColor(v: any) { return (v ?? 0) >= 0 ? 'var(--el-color-danger)' : 'var(--el-color-success)' }
+
+onMounted(() => { strategyId.value = '1'; load() })
+</script>
+
+<style scoped>
+.sim-performance-page { padding: 20px; }
+.toolbar { display: flex; gap: 12px; margin-bottom: 16px; }
+.summary-row { margin-bottom: 16px; }
+.summary-card { text-align: center; }
+.summary-value { font-size: 20px; font-weight: 700; line-height: 1.2; }
+.summary-label { font-size: 13px; color: var(--el-text-color-secondary); margin-top: 4px; }
+</style>

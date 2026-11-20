@@ -1,0 +1,338 @@
+<template>
+  <div class="stock-pool-container">
+    <el-card shadow="never">
+      <template #header>
+        <div class="card-header">
+          <span>股票池管理</span>
+          <el-button type="primary" size="small" @click="openPoolDialog()">新建股票池</el-button>
+        </div>
+      </template>
+
+      <div class="toolbar">
+        <el-radio-group v-model="poolTypeFilter" @change="loadPools">
+          <el-radio-button value="">全部</el-radio-button>
+          <el-radio-button value="OBSERVATION">观察池</el-radio-button>
+          <el-radio-button value="CORE">核心池</el-radio-button>
+          <el-radio-button value="BANNED">禁投池</el-radio-button>
+        </el-radio-group>
+        <el-button @click="loadPools">刷新</el-button>
+      </div>
+
+      <StockPoolOverview :pool-list="poolList" :items="items" :selected-pool="selectedPool" />
+
+      <el-table
+        :data="poolList"
+        v-loading="poolsLoading"
+        border
+        stripe
+        highlight-current-row
+        style="width: 100%"
+        @row-click="selectPool"
+      >
+        <el-table-column prop="poolName" label="池名称" min-width="160" show-overflow-tooltip />
+        <el-table-column label="池类型" width="100">
+          <template #default="{ row }">
+            <el-tag size="small" :type="poolTypeTag(row.poolType)">{{ poolTypeLabel(row.poolType) }}</el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column label="可见范围" width="100">
+          <template #default="{ row }">
+            {{ row.isPublic === 1 ? '全员可见' : '仅创建人' }}
+          </template>
+        </el-table-column>
+        <el-table-column prop="description" label="说明" min-width="200" show-overflow-tooltip />
+        <el-table-column label="操作" min-width="130" align="center">
+          <template #default="{ row }">
+            <el-button link type="primary" size="small" @click.stop="openPoolDialog(row)">编辑</el-button>
+            <el-button link type="danger" size="small" @click.stop="handleDelete(row)">删除</el-button>
+          </template>
+        </el-table-column>
+      </el-table>
+    </el-card>
+
+    <el-card v-if="selectedPool" shadow="never" class="items-card">
+      <template #header>
+        <div class="card-header">
+          <span>{{ selectedPool.poolName }} - 标的明细（{{ items.length }}）</span>
+          <div>
+            <el-button size="small" type="primary" @click="addItemsVisible = true">添加标的</el-button>
+            <el-button
+              size="small"
+              type="danger"
+              :disabled="selectedItemIds.length === 0"
+              @click="handleRemoveItems"
+            >
+              移除所选
+            </el-button>
+          </div>
+        </div>
+      </template>
+
+      <el-alert
+        v-if="selectedPool.poolType === 'BANNED'"
+        title="禁投池由内幕信息隔离约束，新增标的将自动过滤合规限制。"
+        type="warning"
+        :closable="false"
+        show-icon
+        style="margin-bottom: 12px"
+      />
+
+      <el-table
+        :data="items"
+        v-loading="itemsLoading"
+        border
+        stripe
+        style="width: 100%"
+        @selection-change="onSelectionChange"
+      >
+        <el-table-column type="selection" width="45" />
+        <el-table-column prop="thscode" label="标的代码" width="140" />
+        <el-table-column prop="tickerName" label="标的名称" min-width="140" show-overflow-tooltip />
+        <el-table-column label="权重" width="120" align="right">
+          <template #default="{ row }">
+            {{ row.weight != null ? row.weight : '-' }}
+          </template>
+        </el-table-column>
+        <el-table-column prop="addedReason" label="加入原因" min-width="200" show-overflow-tooltip />
+      </el-table>
+    </el-card>
+
+    <el-dialog v-model="poolDialogVisible" :title="poolForm.poolId ? '编辑股票池' : '新建股票池'" width="480px" destroy-on-close>
+      <el-form ref="poolFormRef" :model="poolForm" :rules="poolRules" label-width="90px">
+        <el-form-item label="池名称" prop="poolName">
+          <el-input v-model="poolForm.poolName" placeholder="如：核心观察池" maxlength="40" aria-label="如：核心观察池" />
+        </el-form-item>
+        <el-form-item label="池类型" prop="poolType">
+          <el-select v-model="poolForm.poolType" style="width: 100%" aria-label="poolType">
+            <el-option label="观察池 OBSERVATION" value="OBSERVATION" />
+            <el-option label="核心池 CORE" value="CORE" />
+            <el-option label="禁投池 BANNED" value="BANNED" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="可见范围">
+          <el-radio-group v-model="poolForm.isPublic">
+            <el-radio :value="0">仅创建人可见</el-radio>
+            <el-radio :value="1">全员可见</el-radio>
+          </el-radio-group>
+        </el-form-item>
+        <el-form-item label="说明">
+          <el-input v-model="poolForm.description" type="textarea" :rows="3" maxlength="200" placeholder="用途说明（可选）" aria-label="用途说明（可选）" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="poolDialogVisible = false">取消</el-button>
+        <el-button type="primary" :loading="saving" @click="handleSavePool">保存</el-button>
+      </template>
+    </el-dialog>
+
+    <el-dialog v-model="addItemsVisible" :title="`添加标的 - ${selectedPool?.poolName || ''}`" width="480px" destroy-on-close>
+      <el-input
+        v-model="tickerInput"
+        type="textarea"
+        :rows="8"
+        placeholder="输入标的代码，每行一个，支持逗号/空格/换行分隔&#10;例如：&#10;600519.SH&#10;000858.SZ" aria-label="标的代码"
+      />
+      <template #footer>
+        <el-button @click="addItemsVisible = false">取消</el-button>
+        <el-button type="primary" :loading="savingItems" @click="handleAddItems">添加</el-button>
+      </template>
+    </el-dialog>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { ref, reactive } from 'vue'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import type { FormInstance, FormRules } from 'element-plus'
+import {
+  listStockPools,
+  saveStockPool,
+  deleteStockPool,
+  listPoolItems,
+  addTickers,
+  removeTickers,
+  type StockPool,
+  type StockPoolItem
+} from '@/api/modules/quant-stock-pool'
+import StockPoolOverview from './components/StockPoolOverview.vue'
+
+const poolsLoading = ref(false)
+const itemsLoading = ref(false)
+const saving = ref(false)
+const savingItems = ref(false)
+const poolList = ref<StockPool[]>([])
+const items = ref<StockPoolItem[]>([])
+const poolTypeFilter = ref('')
+const selectedPool = ref<StockPool>()
+const selectedItemIds = ref<string[]>([])
+
+/** 表格多选：只取有代码的行（thscode 可能为空，用类型守卫过滤） */
+function onSelectionChange(rows: Array<{ thscode?: string }>) {
+  selectedItemIds.value = rows
+    .map((r) => r.thscode)
+    .filter((x): x is string => Boolean(x))
+}
+const poolDialogVisible = ref(false)
+const addItemsVisible = ref(false)
+const tickerInput = ref('')
+const poolFormRef = ref<FormInstance>()
+
+const poolForm = reactive<StockPool>({
+  poolId: undefined,
+  poolName: '',
+  poolType: 'OBSERVATION',
+  description: '',
+  isPublic: 1
+})
+
+const poolRules: FormRules = {
+  poolName: [{ required: true, message: '请输入池名称', trigger: 'blur' }],
+  poolType: [{ required: true, message: '请选择池类型', trigger: 'change' }]
+}
+
+const poolTypeLabel = (type?: string) =>
+  ({ OBSERVATION: '观察池', CORE: '核心池', BANNED: '禁投池' })[type as string] || type || '-'
+
+const poolTypeTag = (type?: string): 'primary' | 'success' | 'warning' | 'info' | 'danger' =>
+  (({ OBSERVATION: 'primary', CORE: 'success', BANNED: 'danger' }) as Record<string, 'primary' | 'success' | 'warning' | 'info' | 'danger'>)[type as string] || 'info'
+
+const loadPools = async () => {
+  poolsLoading.value = true
+  try {
+    const res = await listStockPools(poolTypeFilter.value || undefined)
+    poolList.value = res.data?.data || res.data || []
+    if (selectedPool.value) {
+      const hit = poolList.value.find(p => p.poolId === selectedPool.value?.poolId)
+      selectedPool.value = hit || undefined
+      if (!hit) items.value = []
+      else loadItems(hit)
+    }
+  } catch (e) {
+    ElMessage.error('股票池列表加载失败')
+  } finally {
+    poolsLoading.value = false
+  }
+}
+
+const selectPool = async (pool: StockPool) => {
+  selectedPool.value = pool
+  loadItems(pool)
+}
+
+const loadItems = async (pool: StockPool) => {
+  itemsLoading.value = true
+  try {
+    const res = await listPoolItems(pool.poolId!)
+    items.value = res.data?.data || res.data || []
+  } catch (e) {
+    ElMessage.error('标的明细加载失败')
+    items.value = []
+  } finally {
+    itemsLoading.value = false
+  }
+}
+
+const openPoolDialog = (row?: StockPool) => {
+  poolForm.poolId = row?.poolId
+  poolForm.poolName = row?.poolName || ''
+  poolForm.poolType = row?.poolType || 'OBSERVATION'
+  poolForm.description = row?.description || ''
+  poolForm.isPublic = row?.isPublic ?? 1
+  poolDialogVisible.value = true
+}
+
+const handleSavePool = async () => {
+  const valid = await poolFormRef.value?.validate().catch(() => false)
+  if (!valid) return
+  saving.value = true
+  try {
+    const res = await saveStockPool({ ...poolForm })
+    ElMessage.success('保存成功')
+    poolDialogVisible.value = false
+    if (selectedPool.value && poolForm.poolId === selectedPool.value.poolId) {
+      selectedPool.value = res.data?.data || res.data || { ...poolForm }
+    }
+    loadPools()
+  } catch (e) {
+    ElMessage.error('保存失败')
+  } finally {
+    saving.value = false
+  }
+}
+
+const handleDelete = async (row: StockPool) => {
+  try {
+    await ElMessageBox.confirm(`确认删除股票池「${row.poolName}」及其全部标的？`, '删除确认', { type: 'warning' })
+    await deleteStockPool(row.poolId!)
+    ElMessage.success('删除成功')
+    loadPools()
+  } catch (e) {
+    /* 取消或失败均不处理 */
+  }
+}
+
+const handleAddItems = async () => {
+  const codes = parseTickers(tickerInput.value)
+  if (codes.length === 0) {
+    ElMessage.warning('请输入至少一个标的代码')
+    return
+  }
+  savingItems.value = true
+  try {
+    await addTickers(selectedPool.value!.poolId!, codes)
+    ElMessage.success(`已添加 ${codes.length} 个标的`)
+    addItemsVisible.value = false
+    tickerInput.value = ''
+    loadItems(selectedPool.value!)
+  } catch (e) {
+    ElMessage.error('添加失败，请检查代码格式或合规限制')
+  } finally {
+    savingItems.value = false
+  }
+}
+
+const handleRemoveItems = async () => {
+  if (selectedItemIds.value.length === 0) return
+  try {
+    await ElMessageBox.confirm(`确认从股票池移除所选 ${selectedItemIds.value.length} 个标的？`, '移除确认', { type: 'warning' })
+    await removeTickers(selectedPool.value!.poolId!, selectedItemIds.value)
+    ElMessage.success('移除成功')
+    loadItems(selectedPool.value!)
+  } catch (e) {
+    /* 取消或失败均不处理 */
+  }
+}
+
+const parseTickers = (text: string) => {
+  const codes = text
+    .split(/[\s,;，;、\n]+/)
+    .map(c => c.trim())
+    .filter(Boolean)
+  return [...new Set(codes)]
+}
+
+loadPools()
+</script>
+
+<style scoped lang="scss">
+.stock-pool-container {
+  padding: 16px;
+
+  .card-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+
+  .toolbar {
+    margin-bottom: 16px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .items-card {
+    margin-top: 16px;
+  }
+}
+</style>

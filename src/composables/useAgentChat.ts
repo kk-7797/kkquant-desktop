@@ -1,0 +1,328 @@
+// 策略智能体对话运行时：用本地 Agent 内核（ReAct 循环 + 工具调用）驱动右侧面板。
+// 与旧版直连 /ai/generate/strategy/dialog 的差别：模型可以自己决定调用策略/回测/风控/交易工具，
+// 工具结果回填后继续推理；LLM 推理默认走后端网关（KK 网关配置），也支持用户自带密钥。
+
+import { ref, computed, nextTick, onUnmounted } from 'vue'
+import { ElMessage } from 'element-plus'
+import { useChatStore } from '@/stores/chat'
+import { useAgentModelStore } from '@/stores/agent'
+import { AgentEngine, buildSystemPrompt } from '@kk/agent-core'
+import { ModelRouter } from '@kk/agent-core'
+import { mcpClient, syncMcpMode } from '@/agent/runtime'
+import { LOCAL_AGENT_TOOLS, localAgentMcp } from '@/agent/localAgent'
+import { clearGatewaySession } from '@kk/agent-core'
+import { getToken } from '@/agent/auth-bridge'
+import { ensureAgentHost } from '@/agent/host'
+import { getAiChannels } from '@/api/modules/ai'
+import { useUserStore } from '@/stores/user'
+import { unwrapApi } from '@/utils/api-response'
+import { useMarkdown } from '@/composables/useMarkdown'
+import type { ChatMessage as CoreMessage, ToolCall, MCPClient } from '@kk/agent-core'
+
+/**
+ * 单机模式追加的系统提示：把"你只能用本机四个工具、不要假装有云端能力"写进 system，
+ * 比事后在代码里拦更省一轮——模型不会先试一个云端工具名再被拒。
+ */
+const STANDALONE_AGENT_RULES = `
+
+【当前是单机模式（不连接任何服务端）】
+1. 你只能使用上面列出的四个本机工具（local.diagnose / strategy.list_local / strategy.draft_local / backtest.run_local）。云端工具（共享策略库、下单、研报、企业通知）在本机不存在，提到它们时必须说明"需要切到在线模式"。
+2. 策略只存本机文件数据库；不要承诺"存到云端"或"云端回测"。
+3. 只能跑本机已有策略的回测；共享策略要先复现成本机策略，做不到就如实说做不到。
+4. 涉及金额一律保留两位小数。`
+
+
+interface ServerChannelLite {
+  channelId: string
+  displayName?: string
+  scenes?: string[]
+  hasApiKey?: boolean
+  healthStatus?: string
+}
+
+/**
+ * 走网关前的快速体检：没有任何可用的 dialog 渠道时立刻给出原因，不等 10+ 秒的 400。
+ * 只有"完全没有 BYOK"时才探（用户自带密钥就走自己的模型，不必看后端渠道脸色）。
+ * 探测本身失败时返回 null，让真实调用去暴露问题，不阻断正常流程。
+ */
+async function preflightGateway(): Promise<string | null> {
+  const models = useAgentModelStore()
+  if (models.hasByok) return null
+  try {
+    const raw = unwrapApi<ServerChannelLite[]>(await getAiChannels())
+    const list = Array.isArray(raw) ? raw : []
+    const dialogChannels = list.filter((c) => (c.scenes || []).includes('dialog'))
+    if (!dialogChannels.length) return null
+    const usable = dialogChannels.filter((c) => c.healthStatus === 'UP')
+    if (usable.length) return null
+    const detail = dialogChannels
+      .map((c) => `${c.channelId}(${c.healthStatus || 'UNKNOWN'}${c.hasApiKey ? '' : '，缺 API Key'})`)
+      .join('、')
+    return `后端 AI 渠道不可用：${detail}。可点右上角「模型设置」填入自有模型密钥（BYOK），或选「演示模式（无需密钥）」跑通工具链。`
+  } catch {
+    return null
+  }
+}
+
+export const agentQuickPrompts = [
+  { label: '写一个策略', prompt: '写一个 5/20 均线突破策略，5 日上穿 20 日买入，回撤 3% 止损' },
+  { label: '检查持仓风险', prompt: '帮我检查当前持仓的风险，列出超过阈值的标的' },
+  { label: '解释今日信号', prompt: '解释今天触发的买卖信号，说明触发原因' },
+  { label: '优化回测参数', prompt: '把刚才的回测参数调优：提高夏普、压低最大回撤' },
+]
+
+/** 单机模式的快捷话术：只引导本机四个工具，不引导用户去点云端才有能力 */
+export const standaloneQuickPrompts = [
+  { label: '引擎正常吗', prompt: '先做一次本机诊断，告诉我引擎、数据目录和策略模板是不是都就绪' },
+  { label: '看策略库', prompt: '列出本机策略库里现有的策略，标出哪些能直接回测' },
+  { label: '建个均线策略', prompt: '用 sma_cross 模板建一个 5 日上穿 20 日买入的策略草稿，先不跑回测' },
+  { label: '跑一次回测', prompt: '挑一个本机策略，在 600519.SH 上跑 500 根日线回测，然后解读夏普和最大回撤' },
+]
+
+function summarizeToolResult(result: unknown): string {
+  if (result == null) return '（无返回）'
+  if (typeof result === 'string') return result.slice(0, 200)
+  try {
+    const s = JSON.stringify(result)
+    return s.length > 200 ? s.slice(0, 200) + '…' : s
+  } catch {
+    return '（结果无法序列化）'
+  }
+}
+
+export function useAgentChat() {
+  const store = useChatStore()
+  const models = useAgentModelStore()
+  const { renderMarkdown } = useMarkdown()
+
+  const input = ref('')
+  const msgListRef = ref<HTMLElement | null>(null)
+  let abortController: AbortController | null = null
+  let syncTimer: number | null = null
+
+  const canSend = computed(() => input.value.trim().length > 0 && !store.loading)
+
+  function scrollToBottom() {
+    nextTick(() => {
+      if (msgListRef.value) {
+        msgListRef.value.scrollTop = msgListRef.value.scrollHeight
+      }
+    })
+  }
+
+  /** 只把 user/assistant 的可见文本当作模型上下文；工具过程消息与错误条不入上下文。 */
+  function toCoreHistory(): CoreMessage[] {
+    return store.messages
+      .filter((m) => (m.role === 'user' || m.role === 'assistant') && !m.error && m.content.trim())
+      .map((m) => ({ role: m.role, content: m.content, ts: m.timestamp }))
+  }
+
+  function stopSync() {
+    if (syncTimer !== null) {
+      window.clearInterval(syncTimer)
+      syncTimer = null
+    }
+  }
+
+  function resetSession() {
+    stopGenerating()
+    clearGatewaySession()
+    store.resetSession()
+    store.loading = false
+  }
+
+  function sendQuickPrompt(prompt: string) {
+    input.value = prompt
+    sendMessage()
+  }
+
+  async function sendMessage() {
+    const text = input.value.trim()
+    if (!text || store.loading) return
+
+    // 单机模式：不连服务端，但**可以**用本机智能体——前提是用户自己填了一条模型服务（BYOK）。
+    // 这里不过 preflightGateway、不 ensureAgentHost、不 syncMcpMode：那三步都是网关侧的事。
+    const standalone = useUserStore().isStandalone
+    if (standalone && !models.standaloneReady) {
+      ElMessage.warning(
+        '单机模式的本机智能体需要一个你自己的模型：设置 → 模型设置 → 添加 OpenAI 兼容 / Anthropic 配置（填你自己的接口地址与密钥即可，不需要在本机安装模型；token 费用由你付给该服务方）'
+      )
+      return
+    }
+
+    if (!standalone && !getToken()) {
+      ElMessage.warning('请先登录：策略智能体需要登录态才能调用策略、回测与交易接口')
+      return
+    }
+
+    input.value = ''
+    store.addMessage({ role: 'user', content: text, timestamp: Date.now() })
+    store.loading = true
+    scrollToBottom()
+
+    // 走网关且没有自有密钥时先体检一次，避免用户干等十几秒才看到 400
+    if (!standalone) {
+      const preflightError = await preflightGateway()
+      if (preflightError) {
+        store.addMessage({
+          role: 'assistant',
+          content: `调用失败: ${preflightError}`,
+          error: true,
+          timestamp: Date.now(),
+        })
+        store.loading = false
+        scrollToBottom()
+        ElMessage.warning('后端 AI 渠道当前不可用')
+        return
+      }
+    }
+
+    abortController = new AbortController()
+    const history = toCoreHistory().slice(0, -1) // 去掉刚加入的本轮用户消息，避免重复
+
+    // 用对象持有"当前正在流式的消息"：它在回调里赋值，TS 对 try 块内的 let 变量
+    // 会按控制流收窄成 null，导致结束后读 content 报 never。
+    const liveRef: { current: CoreMessage | null } = { current: null }
+
+    try {
+      // 两条链路只差"模型从哪来、工具打到哪"：
+      // - 在线：网关模型 + 云端 MCP 工具（需要登录态）
+      // - 单机：用户自己的模型（BYOK，接口自己填，不装模型）+ 本机引擎四个工具，只有一条指向该接口的出网
+      const engine = standalone
+        ? new AgentEngine({
+            router: new ModelRouter(models.standaloneConfigs),
+            // localAgentMcp 与 MCPClient 同形状（listTools/callTool），这里按结构断言
+            mcp: localAgentMcp as unknown as MCPClient,
+            systemPrompt: buildSystemPrompt('A股') + STANDALONE_AGENT_RULES,
+            tools: LOCAL_AGENT_TOOLS,
+            // 推理模型一次工具往返常跨多轮（思考 + 调用 + 汇总），3 轮会在一半就掐断，
+            // 用户拿不到最终结论；单机工具都是本机只读操作，放宽到 6 轮更实用。
+            maxIterations: 6,
+          })
+        : new AgentEngine({
+            router: new ModelRouter(models.configs),
+            mcp: mcpClient,
+            systemPrompt: buildSystemPrompt('A股'),
+            tools: await mcpClient.listTools(),
+          })
+      if (!standalone) {
+        ensureAgentHost()
+        syncMcpMode()
+      }
+
+      // 引擎在流式场景下就地累加同一个消息对象，UI 侧定时同步即可得到打字机效果。
+      syncTimer = window.setInterval(() => {
+        if (liveRef.current) store.setLastAssistantContent(liveRef.current.content)
+      }, 120)
+
+      await engine.run(
+        history,
+        text,
+        { stream: true, signal: abortController.signal, preference: models.preference },
+        {
+          onMessage(msg: CoreMessage) {
+            if (msg.role !== 'assistant') return
+            if (liveRef.current === msg) return
+            liveRef.current = msg
+            store.addMessage({
+              role: 'assistant',
+              content: msg.content || '',
+              streaming: true,
+              timestamp: Date.now(),
+            })
+            scrollToBottom()
+          },
+          onToolCall(call: ToolCall) {
+            store.addMessage({
+              role: 'tool',
+              toolName: call.name,
+              content: `正在调用 ${call.name}…`,
+              streaming: true,
+              timestamp: Date.now(),
+            })
+            scrollToBottom()
+          },
+          onToolResult(call: ToolCall, result: unknown) {
+            store.updateLastTool(`${call.name} 已返回：${summarizeToolResult(result)}`, true)
+          },
+          onUsage(u: { promptTokens: number; completionTokens: number; model: string }) {
+            store.addUsage(u)
+          },
+        },
+      )
+      // 结束时补最后一次同步：本地模型 / 本地桩常常在 100ms 内就把整个流发完，
+      // 120ms 的同步定时器可能一次都没触发，界面会留下一个内容为空的气泡（看起来像"不出字"）。
+      if (liveRef.current?.content) store.setLastAssistantContent(liveRef.current.content)
+      store.finishLastAssistant()
+    } catch (e: unknown) {
+      const isAbort = e instanceof Error && e.name === 'AbortError'
+      if (isAbort) {
+        store.updateLastTool('已停止', true)
+        store.finishLastAssistant()
+      } else {
+        const raw = e instanceof Error ? e.message : String(e)
+        // 后端未配置 AI 渠道时给出可执行的下一步，而不是把网关原话直接甩给用户。
+        const errMsg = raw.includes('渠道未配置')
+          ? `${raw}（可点右上角「模型设置」填入自有模型密钥，或让管理员在后台配置渠道路由）`
+          : raw
+        const last = store.messages[store.messages.length - 1]
+        if (last && last.role === 'assistant') {
+          last.content = last.content || `调用失败: ${errMsg}`
+          last.streaming = false
+          last.error = true
+        } else {
+          store.addMessage({
+            role: 'assistant',
+            content: `调用失败: ${errMsg}`,
+            error: true,
+            timestamp: Date.now(),
+          })
+        }
+        ElMessage.error(errMsg)
+      }
+    } finally {
+      stopSync()
+      liveRef.current = null
+      store.loading = false
+      abortController = null
+      scrollToBottom()
+    }
+  }
+
+  function stopGenerating() {
+    if (abortController) {
+      abortController.abort()
+      abortController = null
+    }
+    stopSync()
+    store.finishLastAssistant()
+    store.loading = false
+  }
+
+  function renderMessage(content: string): string {
+    return renderMarkdown(content)
+  }
+
+  onUnmounted(stopSync)
+
+  return {
+    input,
+    msgListRef,
+    canSend,
+    messages: store.messages,
+    // store.loading / store.sessionId 是 Pinia 解包后的裸值，直接往外抛的话
+    // 组件拿到的是 setup 那一刻的快照（流式时按钮永远不转、重置后标签不消失）。
+    // 这里用 computed 包成只读 ref，模板里取值即可保持实时。
+    loading: computed(() => store.loading),
+    sessionId: computed(() => store.sessionId),
+    quickPrompts: computed(() =>
+      useUserStore().isStandalone ? standaloneQuickPrompts : agentQuickPrompts,
+    ),
+    sendMessage,
+    sendQuickPrompt,
+    resetSession,
+    stopGenerating,
+    renderMessage,
+    scrollToBottom,
+  }
+}

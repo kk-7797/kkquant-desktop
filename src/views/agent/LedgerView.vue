@@ -1,0 +1,687 @@
+<!--
+  个人端「复盘 · 台账」（W3-1）。
+
+  这一页只做一件事：让每一条建议都能被翻出来、点进去、看清后来怎么了。
+  两条硬规则：
+  1. 没有结算结果时显示「待结算」，绝不显示 0 或空白——空白会被读成"不赚不亏"；
+  2. 详情里每个数字都要有出处（谁产生的、什么时间），没有来源就写"无"。
+-->
+<template>
+  <div class="ld-page">
+    <header class="ld-head">
+      <div>
+        <h1>台账</h1>
+        <p class="ld-sub">
+          每条建议从提出到结算都留档。点任意一行看证据链与后来走势。
+        </p>
+      </div>
+      <div class="ld-sum" v-if="!error">
+        <span>共 <b>{{ total }}</b> 条</span>
+        <span>已结算 <b>{{ settledCount }}</b></span>
+        <span>待结算 <b>{{ pendingCount }}</b></span>
+      </div>
+    </header>
+
+    <ReviewCard
+      :daily="dailyReview"
+      :weekly="weeklyReview"
+      :daily-error="dailyReviewError"
+      :weekly-error="weeklyReviewError"
+    />
+
+    <div class="ld-filters">
+      <label class="ld-field">
+        <span>日期</span>
+        <input
+          v-model="filters.date"
+          type="date"
+          class="ld-input ld-date"
+          @change="reload"
+        >
+      </label>
+      <template v-if="showMoreFilters">
+        <label class="ld-field">
+          <span>状态</span>
+          <select v-model="filters.status" class="ld-input ld-status" @change="reload">
+            <option value="">全部</option>
+            <option
+              v-for="(label, value) in STATUS_LABELS"
+              :key="value"
+              :value="value"
+            >{{ label }}</option>
+          </select>
+        </label>
+        <label class="ld-field">
+          <span>标的</span>
+          <input
+            v-model="filters.symbol"
+            class="ld-input ld-symbol"
+            placeholder="如 600519"
+            @keyup.enter="reload"
+          >
+        </label>
+        <label v-if="filters.status === 'rejected'" class="ld-field">
+          <span>拒绝原因</span>
+          <select v-model="filters.rejectReason" class="ld-input ld-reason" @change="reload">
+            <option value="">全部原因</option>
+            <option value="too_expensive">太贵</option>
+            <option value="disagree_logic">不同意逻辑</option>
+            <option value="already_bought">已自己买</option>
+            <option value="qty_adjusted">改量作废</option>
+          </select>
+        </label>
+      </template>
+      <button class="ld-btn" @click="reload">查询</button>
+      <button class="ld-btn ld-btn-ghost" @click="showMoreFilters = !showMoreFilters">
+        {{ showMoreFilters ? '收起筛选' : '更多筛选' }}
+      </button>
+      <button v-if="showMoreFilters" class="ld-btn ld-btn-ghost" @click="reset">清空筛选</button>
+    </div>
+
+    <div v-if="error" class="ld-error">
+      <span class="ld-error-title">读不到台账</span>
+      <span>{{ error }}</span>
+      <button class="ld-btn ld-btn-ghost" @click="reload">重试</button>
+    </div>
+
+    <div v-else-if="!loading && rows.length === 0" class="ld-empty">
+      <p>{{ emptyText }}</p>
+    </div>
+
+    <table v-else class="ld-table">
+      <colgroup>
+        <col style="width: 130px">
+        <col style="width: 96px">
+        <col style="width: 64px">
+        <col style="width: 80px">
+        <col style="width: 96px">
+        <col style="width: 96px">
+        <col style="width: 150px">
+        <col style="width: 84px">
+      </colgroup>
+      <thead>
+        <tr>
+          <th>提出时间</th>
+          <th>标的</th>
+          <th>方向</th>
+          <th class="num">数量</th>
+          <th class="num">参考价</th>
+          <th>状态</th>
+          <th>T+5 结算</th>
+          <th>操作</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr v-for="row in rows" :key="row.id" class="ld-row" @click="open(row.id)">
+          <td class="mono">{{ clockOf(row.created_at) }}</td>
+          <td class="mono">{{ row.symbol }}</td>
+          <td :class="row.side === 'buy' ? 'buy' : 'sell'">
+            {{ row.side === 'buy' ? '买入' : '卖出' }}
+          </td>
+          <td class="num mono">{{ row.qty }}</td>
+          <td class="num mono">{{ row.price_ref === null ? '—' : row.price_ref.toFixed(2) }}</td>
+          <td>
+            <span class="ld-tag" :class="statusTone(row.status)">
+              {{ STATUS_LABELS[row.status] || row.status }}
+            </span>
+            <span v-if="row.status === 'rejected'" class="ld-reason-text">
+              {{ rejectReasonLabel(row.reject_reason) }}
+            </span>
+          </td>
+          <td class="mono settle">
+            <template v-if="row.outcome">
+              <span :class="pnlTone(row.outcome.pnl_pct)">
+                {{ row.outcome.pnl_pct > 0 ? '+' : '' }}{{ row.outcome.pnl_pct.toFixed(2) }}%
+              </span>
+              <span class="ld-outcome">{{ OUTCOME_LABELS[row.outcome.outcome] || row.outcome.outcome }}</span>
+            </template>
+            <span v-else class="ld-pending">待结算</span>
+          </td>
+          <td><button class="ld-link" @click.stop="open(row.id)">查看</button></td>
+        </tr>
+      </tbody>
+    </table>
+
+    <aside v-if="detailOpen" class="ld-detail">
+      <header>
+        <h2>{{ detailTitle }}</h2>
+        <button class="ld-link" @click="detailOpen = false">关闭</button>
+      </header>
+      <p v-if="detailError" class="ld-error-inline">{{ detailError }}</p>
+      <div v-if="detail" class="ld-detail-body">
+        <div class="ld-kv">
+          <span>状态</span>
+          <b>{{ STATUS_LABELS[detail.advice.status] || detail.advice.status }}</b>
+        </div>
+        <div class="ld-kv">
+          <span>提出 / 决策</span>
+          <b class="mono">
+            {{ detail.advice.created_at.replace('T', ' ') }}
+            <template v-if="detail.advice.decided_at">
+              → {{ detail.advice.decided_at.replace('T', ' ') }}
+            </template>
+          </b>
+        </div>
+        <div class="ld-kv">
+          <span>数量 / 仓位</span>
+          <b class="mono">
+            {{ detail.advice.qty }} 股 ·
+            {{ detail.advice.position_pct === null ? '未给占比' : `${detail.advice.position_pct}%` }}
+          </b>
+        </div>
+        <div class="ld-kv">
+          <span>置信度</span>
+          <b>{{ detail.advice.confidence }}</b>
+        </div>
+        <div v-if="detail.advice.reject_reason" class="ld-kv">
+          <span>拒绝原因</span>
+          <b>{{ rejectReasonLabel(detail.advice.reject_reason) }}</b>
+        </div>
+        <div v-if="detail.advice.order_client_id" class="ld-kv">
+          <span>委托号</span>
+          <b class="mono">{{ detail.advice.order_client_id }}</b>
+        </div>
+
+        <section>
+          <h3>理由</h3>
+          <p>{{ detail.advice.thesis || '生成时未写理由' }}</p>
+        </section>
+
+        <section>
+          <h3>证据链</h3>
+          <EvidenceList :evidence="detail.advice.evidence" />
+        </section>
+
+        <section>
+          <h3>T+5 结算</h3>
+          <div v-if="detail.outcome" class="ld-outcome-block">
+            <div class="ld-kv">
+              <span>结算日</span>
+              <b class="mono">{{ detail.outcome.settle_date }}</b>
+            </div>
+            <div class="ld-kv">
+              <span>结算价</span>
+              <b class="mono">{{ detail.outcome.price_at_settle.toFixed(2) }}</b>
+            </div>
+            <div class="ld-kv">
+              <span>收益</span>
+              <b class="mono" :class="pnlTone(detail.outcome.pnl_pct)">
+                {{ detail.outcome.pnl_pct > 0 ? '+' : '' }}{{ detail.outcome.pnl_pct.toFixed(2) }}%
+                （{{ OUTCOME_LABELS[detail.outcome.outcome] || detail.outcome.outcome }}）
+              </b>
+            </div>
+            <div class="ld-kv">
+              <span>止损</span>
+              <b>{{ detail.outcome.hit_stop ? '期间触及止损' : '未触及止损' }}</b>
+            </div>
+          </div>
+          <p v-else class="ld-muted">待结算：T+5 收盘后才有结果，现在不做任何推断。</p>
+        </section>
+      </div>
+    </aside>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { computed, onMounted, reactive, ref } from 'vue'
+import {
+  getLocalAdviceDetail,
+  getLocalDailyReview,
+  getLocalWeeklyReview,
+  listLocalAdvice,
+  type LocalAdvice,
+  type LocalAdviceOutcome,
+  type LocalDailyReview,
+  type LocalWeeklyReview,
+} from '@/api/modules/local'
+import EvidenceList from '@/views/agent/components/EvidenceList.vue'
+import ReviewCard from '@/views/agent/components/ReviewCard.vue'
+import { rejectReasonLabel } from '@/utils/personal-workbench'
+
+const STATUS_LABELS: Record<string, string> = {
+  proposed: '待处理',
+  accepted: '已确认',
+  rejected: '已拒绝',
+  executed: '已执行',
+  expired: '已过期',
+}
+
+const OUTCOME_LABELS: Record<string, string> = {
+  win: '对',
+  loss: '错',
+  flat: '平',
+}
+
+interface LedgerRow extends LocalAdvice {
+  outcome?: LocalAdviceOutcome | null
+}
+
+const filters = reactive({
+  date: '',
+  status: '',
+  symbol: '',
+  rejectReason: '',
+})
+/** 默认只显示日期；状态 / 标的 / 拒绝原因收进「更多筛选」 */
+const showMoreFilters = ref(false)
+
+const rows = ref<LedgerRow[]>([])
+const loading = ref(false)
+const error = ref('')
+
+const total = computed(() => rows.value.length)
+const settledCount = computed(() => rows.value.filter((r) => r.outcome).length)
+const pendingCount = computed(() => rows.value.filter((r) => !r.outcome).length)
+
+const emptyText = computed(() => {
+  const filtered = Boolean(filters.date || filters.status || filters.symbol || filters.rejectReason)
+  return filtered
+    ? '没有符合条件的记录。换个日期、清掉筛选，或确认标的代码填的是 6 位数字。'
+    : '还没有任何建议记录。今天工作台里确认或拒绝过的建议，都会出现在这里。'
+})
+
+function clockOf(iso: string): string {
+  return iso.replace('T', ' ').slice(0, 16)
+}
+
+function statusTone(status: string): string {
+  if (status === 'accepted' || status === 'executed') return 'ok'
+  if (status === 'rejected' || status === 'expired') return 'muted'
+  return 'warn'
+}
+
+function pnlTone(pct: number): string {
+  if (pct > 0) return 'win'
+  if (pct < 0) return 'loss'
+  return ''
+}
+
+async function reload() {
+  loading.value = true
+  error.value = ''
+  try {
+    const res = await listLocalAdvice({
+      ...(filters.date ? { date: filters.date } : {}),
+      ...(filters.status ? { status: filters.status } : {}),
+      ...(filters.symbol.trim() ? { symbol: filters.symbol.trim() } : {}),
+      ...(filters.rejectReason ? { reject_reason: filters.rejectReason } : {}),
+      withOutcome: true,
+    })
+    rows.value = res.items
+  } catch (exc) {
+    rows.value = []
+    error.value = exc instanceof Error ? exc.message : String(exc)
+  } finally {
+    loading.value = false
+  }
+}
+
+const dailyReview = ref<LocalDailyReview | null>(null)
+const weeklyReview = ref<LocalWeeklyReview | null>(null)
+const dailyReviewError = ref('')
+const weeklyReviewError = ref('')
+
+async function loadReviews() {
+  dailyReviewError.value = ''
+  weeklyReviewError.value = ''
+  try {
+    dailyReview.value = await getLocalDailyReview()
+  } catch (exc) {
+    dailyReview.value = null
+    dailyReviewError.value = exc instanceof Error ? exc.message : String(exc)
+  }
+  try {
+    weeklyReview.value = await getLocalWeeklyReview()
+  } catch (exc) {
+    weeklyReview.value = null
+    weeklyReviewError.value = exc instanceof Error ? exc.message : String(exc)
+  }
+}
+
+function reset() {
+  filters.date = ''
+  filters.status = ''
+  filters.symbol = ''
+  filters.rejectReason = ''
+  void reload()
+}
+
+const detailOpen = ref(false)
+const detailError = ref('')
+const detail = ref<{ advice: LocalAdvice; outcome: LocalAdviceOutcome | null } | null>(null)
+
+const detailTitle = computed(() => {
+  if (!detail.value) return '建议详情'
+  const a = detail.value.advice
+  return `${a.symbol} · ${a.side === 'buy' ? '买入' : '卖出'} ${a.qty} 股`
+})
+
+async function open(id: string) {
+  detailOpen.value = true
+  detail.value = null
+  detailError.value = ''
+  try {
+    detail.value = await getLocalAdviceDetail(id)
+  } catch (exc) {
+    detailError.value = exc instanceof Error ? exc.message : String(exc)
+  }
+}
+
+onMounted(() => {
+  void reload()
+  void loadReviews()
+})
+</script>
+
+<style scoped lang="scss">
+.ld-page {
+  padding: 18px 22px 28px;
+  color: var(--kk-text-primary);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-height: 100%;
+  position: relative;
+}
+
+.ld-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+
+  h1 {
+    font-size: 20px;
+    font-weight: 650;
+    margin: 0;
+  }
+}
+
+.ld-sub {
+  margin: 6px 0 0;
+  font-size: 13px;
+  color: var(--kk-text-secondary);
+}
+
+.ld-sum {
+  display: flex;
+  gap: 14px;
+  font-size: 12px;
+  color: var(--kk-text-secondary);
+
+  b {
+    color: var(--kk-text-primary);
+    font-family: var(--kk-font-mono, ui-monospace, monospace);
+  }
+}
+
+.ld-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--kk-border-highlight);
+  border-radius: 10px;
+  background: var(--kk-bg-card);
+}
+
+.ld-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--kk-text-secondary);
+}
+
+.ld-input {
+  height: 30px;
+  padding: 0 8px;
+  border: 1px solid var(--kk-border-control);
+  border-radius: 6px;
+  background: var(--kk-bg-page);
+  color: var(--kk-text-primary);
+  font-size: 13px;
+}
+
+.ld-date {
+  width: 148px;
+}
+
+.ld-status {
+  width: 112px;
+}
+
+.ld-symbol {
+  width: 120px;
+  font-family: var(--kk-font-mono, ui-monospace, monospace);
+}
+
+.ld-reason {
+  width: 132px;
+}
+
+.ld-btn {
+  height: 30px;
+  padding: 0 14px;
+  border-radius: 6px;
+  border: 1px solid var(--kk-brand);
+  background: var(--kk-brand);
+  color: #fff;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.ld-btn-ghost {
+  background: transparent;
+  color: var(--kk-text-secondary);
+  border-color: var(--kk-border-control);
+
+  &:hover {
+    color: var(--kk-text-primary);
+    border-color: var(--kk-brand);
+  }
+}
+
+.ld-table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  font-size: 13px;
+
+  th {
+    text-align: left;
+    padding: 8px 10px;
+    font-weight: 500;
+    font-size: 12px;
+    color: var(--kk-text-secondary);
+    border-bottom: 1px solid var(--kk-border-highlight);
+  }
+
+  td {
+    padding: 9px 10px;
+    border-bottom: 1px solid var(--kk-border-highlight);
+    vertical-align: middle;
+  }
+}
+
+.ld-row {
+  cursor: pointer;
+
+  &:hover {
+    background: var(--kk-bg-hover);
+  }
+}
+
+.num {
+  text-align: right;
+}
+
+.mono {
+  font-family: var(--kk-font-mono, ui-monospace, monospace);
+  font-variant-numeric: tabular-nums;
+}
+
+.buy {
+  color: var(--kk-color-danger);
+}
+
+.sell {
+  color: var(--kk-color-success);
+}
+
+.ld-tag {
+  display: inline-block;
+  padding: 1px 7px;
+  border-radius: 9px;
+  font-size: 12px;
+  border: 1px solid currentColor;
+
+  &.ok {
+    color: var(--kk-color-success);
+  }
+
+  &.warn {
+    color: var(--kk-color-warning, #d48806);
+  }
+
+  &.muted {
+    color: var(--kk-text-secondary);
+  }
+}
+
+.ld-reason-text {
+  margin-left: 6px;
+  font-size: 12px;
+  color: var(--kk-text-secondary);
+}
+
+.settle .win {
+  color: var(--kk-color-danger);
+}
+
+.ld-outcome {
+  margin-left: 6px;
+  font-size: 12px;
+  color: var(--kk-text-secondary);
+}
+
+.ld-pending {
+  color: var(--kk-text-secondary);
+}
+
+.ld-link {
+  height: 24px;
+  padding: 0 10px;
+  border: 1px solid var(--kk-border-control);
+  border-radius: var(--kk-radius-sm);
+  background: transparent;
+  color: var(--kk-brand);
+  font-size: 12px;
+  line-height: 22px;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+
+  &:hover {
+    border-color: var(--kk-brand);
+    background: var(--kk-bg-card-hover);
+  }
+}
+
+.ld-empty,
+.ld-error {
+  padding: 40px 16px;
+  border: 1px dashed var(--kk-border-highlight);
+  border-radius: 10px;
+  text-align: center;
+  color: var(--kk-text-secondary);
+  font-size: 13px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+.ld-error-title {
+  color: var(--kk-color-danger);
+}
+
+.ld-detail {
+  position: fixed;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  width: 420px;
+  max-width: 92vw;
+  background: var(--kk-bg-card);
+  border-left: 1px solid var(--kk-border-highlight);
+  box-shadow: -8px 0 24px rgba(0, 0, 0, 0.18);
+  padding: 16px 18px 24px;
+  overflow-y: auto;
+  z-index: 30;
+
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 12px;
+
+    h2 {
+      font-size: 15px;
+      margin: 0;
+    }
+  }
+}
+
+.ld-detail-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  font-size: 13px;
+}
+
+.ld-kv {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+
+  span {
+    color: var(--kk-text-secondary);
+  }
+}
+
+section {
+  margin-top: 6px;
+
+  h3 {
+    font-size: 12px;
+    color: var(--kk-text-secondary);
+    font-weight: 600;
+    margin: 0 0 6px;
+  }
+
+  p {
+    margin: 0;
+    line-height: 1.6;
+  }
+}
+
+.ld-muted {
+  color: var(--kk-text-secondary);
+}
+
+.ld-error-inline {
+  color: var(--kk-color-danger);
+}
+
+@media (max-width: 720px) {
+  .ld-detail {
+    width: 100%;
+  }
+
+  .ld-table {
+    font-size: 12px;
+  }
+}
+</style>

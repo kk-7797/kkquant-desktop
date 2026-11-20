@@ -1,0 +1,81 @@
+<template>
+  <div class="module-workspace">
+    <TitleArea :title="title" :subtitle="subtitle" />
+    <el-card shadow="never" class="ws-card">
+      <div class="ws-badge">
+        <el-icon :size="28"><Box /></el-icon>
+      </div>
+      <h2 class="ws-title">{{ title }}</h2>
+      <p class="ws-desc">{{ description }}</p>
+      <el-alert type="info" :closable="false" show-icon class="ws-alert">
+        该模块前端页面已就绪，等待后端接口对接后将自动启用完整功能。
+      </el-alert>
+      <ul v-if="features.length" class="ws-features">
+        <li v-for="f in features" :key="f">
+          <el-icon><Right /></el-icon><span>{{ f }}</span>
+        </li>
+      </ul>
+    </el-card>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { computed } from 'vue'
+import { useRoute } from 'vue-router'
+import { Box, Right } from '@element-plus/icons-vue'
+import TitleArea from '@/components/business/TitleArea.vue'
+
+const props = withDefaults(
+  defineProps<{
+    title?: string
+    subtitle?: string
+    description?: string
+    features?: string[]
+  }>(),
+  { subtitle: '模块建设中', description: '此模块的基础框架已完成，功能将在后端接口就绪后开放。', features: () => [] }
+)
+
+const route = useRoute()
+const title = computed(() => props.title || (route.meta?.title as string) || '功能模块')
+</script>
+
+<style scoped lang="scss">
+.module-workspace { padding: 20px; }
+.ws-card {
+  max-width: 720px;
+  margin: 0 auto;
+  text-align: center;
+  padding: 32px 24px;
+  border-radius: 12px;
+}
+.ws-badge {
+  width: 64px;
+  height: 64px;
+  margin: 0 auto 16px;
+  border-radius: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+  background: linear-gradient(135deg, var(--el-color-primary), var(--el-color-primary-light-3));
+}
+.ws-title { margin: 0 0 8px; font-size: 20px; font-weight: 600; color: var(--el-text-color-primary); }
+.ws-desc { margin: 0 0 16px; font-size: 14px; color: var(--el-text-color-secondary); line-height: 1.7; }
+.ws-alert { text-align: left; margin-bottom: 16px; }
+.ws-features {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  text-align: left;
+  display: inline-block;
+  li {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 4px 0;
+    font-size: 14px;
+    color: var(--el-text-color-regular);
+    .el-icon { color: var(--el-color-primary); }
+  }
+}
+</style>

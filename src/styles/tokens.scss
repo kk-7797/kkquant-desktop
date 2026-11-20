@@ -1,0 +1,542 @@
+// ============================================================
+// Design Tokens — 桌面客户端 UI 设计规范（--kk-* 前缀）
+// 参考: docs/90-规划与提案/桌面客户端/桌面客户端-UI设计规范.md
+// 深色默认 · 浅色覆盖 · 旧变量别名兼容层 · Element Plus 映射
+// ============================================================
+
+// ============================================================
+// 跨主题常量（不随主题切换）
+// ============================================================
+:root {
+  // ---------- 过渡动画 ----------
+  --kk-transition-fast: 150ms cubic-bezier(0.4, 0, 0.2, 1);
+  --kk-transition-base: 220ms cubic-bezier(0.4, 0, 0.2, 1);
+  --kk-transition-slow: 320ms cubic-bezier(0.4, 0, 0.2, 1);
+  --kk-transition-spring: 420ms cubic-bezier(0.34, 1.56, 0.64, 1);
+
+  // ---------- 尺寸 ----------
+  --kk-titlebar-h: 40px;
+  --kk-activity-w: 56px;
+  --kk-sidebar-w: 240px;
+  --kk-sidebar-w-collapsed: 64px;
+  --kk-tabs-h: 42px;
+  --kk-statusbar-h: 28px;
+
+  // ---------- 圆角 ----------
+  --kk-radius-sm: 6px;
+  --kk-radius-md: 10px;
+  --kk-radius-lg: 16px;
+  --kk-radius-xl: 20px;
+  --kk-radius-pill: 999px;
+
+  // ---------- 间距 ----------
+  --kk-spacing-xs: 4px;
+  --kk-spacing-sm: 8px;
+  --kk-spacing-md: 16px;
+  --kk-spacing-lg: 24px;
+  --kk-spacing-xl: 32px;
+
+  // ---------- 字号 ----------
+  --kk-font-size-xs: 11px;
+  --kk-font-size-sm: 12px;
+  --kk-font-size-base: 14px;
+  --kk-font-size-md: 15px;
+  --kk-font-size-lg: 16px;
+  --kk-font-size-xl: 18px;
+  --kk-font-size-2xl: 22px;
+
+  // ---------- 字体族 ----------
+  --kk-font-family-base: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  --kk-font-family-numeric: 'JetBrains Mono', 'Fira Code', 'SF Mono', 'Cascadia Code', 'Roboto Mono', Consolas, 'Courier New', monospace;
+  --kk-font-mono: var(--kk-font-family-numeric);
+
+  // ---------- 文字反色（深色背景上的白字）----------
+  --kk-text-invert: #ffffff;
+  // demo.html 兼容别名（等同于 muted）
+  --kk-text-faint: var(--kk-text-muted);
+
+  // ---------- 品牌强调色（暗色默认；亮色在 [data-theme='light'] 覆盖）----------
+  --kk-brand: #3b82f6;
+  --kk-brand-2: #8b5cf6;
+
+  // ---------- 毛玻璃 ----------
+  --kk-backdrop-blur: blur(20px);
+
+  // ---------- 极光氛围层（磨砂玻璃背后要有可被模糊的内容）----------
+  --kk-aurora-1: rgba(59, 130, 246, 0.16);   // 蓝
+  --kk-aurora-2: rgba(139, 92, 246, 0.14);   // 紫
+  --kk-aurora-3: rgba(34, 211, 238, 0.08);   // 青
+
+  // ---------- 字重与行高 ----------
+  --kk-font-weight-semibold: 600;
+  --kk-line-height-sm: 1.4;
+}
+
+// ============================================================
+// 深色主题（默认）
+// ============================================================
+:root,
+[data-theme='dark'],
+html.dark {
+  // ---------- 背景色（对齐 demo.html 深色：深黑高对比）----------
+  --kk-bg-window: #1A1D24;
+  --kk-bg-titlebar: #1C1C1E;
+  --kk-bg-activity: #14161c;
+  --kk-bg-sidebar: #1A1D24;
+  --kk-bg-content: #0f1116;
+  --kk-bg-card: #1C1C1E;
+  --kk-bg-card-hover: #252830;
+  --kk-bg-nav-active: #252830;
+  --kk-bg-statusbar: #14161c;
+  --kk-bg-button-primary: #3b82f6;
+  --kk-bg-button-primary-hover: #2563eb;
+  --kk-bg-badge: rgba(59, 130, 246, 0.15);
+  --kk-bg-overlay: rgba(0, 0, 0, 0.65);
+  --kk-bg-hover: #252830;
+  --kk-bg-tab: #1A1D24;
+  --kk-bg-tab-active: #0f1116;
+
+  // ---------- 毛玻璃半透明背景 ----------
+  --kk-bg-window-translucent: rgba(26, 29, 36, 0.85);
+  --kk-bg-card-translucent: rgba(28, 28, 30, 0.8);
+  // 毛玻璃风格：栏/卡片用 glass，浮层用 glass-strong；表单对话框用完全不透明的 solid
+  --kk-bg-glass: rgba(28, 28, 30, 0.72);
+  --kk-bg-glass-strong: rgba(28, 28, 30, 0.88);
+  --kk-bg-overlay-solid: #1c1c1e;
+  // 高光边框（毛玻璃风格关键：亮色 1px 内描边模拟玻璃高光）
+  --kk-border-highlight: rgba(255, 255, 255, 0.08);
+  // 控件描边：按钮/输入类控件的边框要能被看见，0.08 的卡片刻度太淡
+  --kk-border-control: rgba(255, 255, 255, 0.2);
+  // 毛玻璃投影（比普通 card 阴影更深，营造悬浮感）
+  --kk-shadow-glass: 0 8px 32px rgba(0, 0, 0, 0.4);
+
+  // ---------- 文字色（90% 白降低刺眼）----------
+  --kk-text-primary: #e5e7eb;
+  --kk-text-secondary: #d1d5db;
+  --kk-text-tertiary: #9ca3af;
+  // 提示性小字（11–12px）：原 #6b7280 在深底上对比度约 3.5:1，读不清；提到 ~5.5:1
+  --kk-text-muted: #8b93a1;
+  --kk-text-on-primary: #ffffff;
+  --kk-text-accent: #3b82f6;
+
+  // ---------- 边框 ----------
+  --kk-border: #2C2C2E;
+  --kk-border-divider: #2C2C2E;
+  --kk-border-card: #2C2C2E;
+
+  // ---------- 功能色（对齐 demo）----------
+  --kk-icon-blue: #3b82f6;
+  --kk-icon-green: #4ade80;
+  --kk-icon-orange: #fbbf24;
+  --kk-icon-purple: #8b5cf6;
+  --kk-color-success: #4ade80;
+  --kk-color-warning: #fbbf24;
+  --kk-color-danger: #ef4444;
+  --kk-color-primary: #3b82f6;
+  --kk-color-primary-50: rgba(59, 130, 246, 0.12);
+
+  // ---------- 金融语义色（中国市场惯例：红涨绿跌，色值加深）----------
+  --kk-finance-up: #ef4444;
+  --kk-finance-down: #4ade80;
+  --kk-finance-danger: #ef4444;
+  --kk-finance-warn: #fbbf24;
+
+  // ---------- 通用语义色（up 绿 / down 红，供非金融 UI 场景使用）----------
+  --kk-up: #4ade80;
+  --kk-up-bg: rgba(74, 222, 128, 0.12);
+  --kk-down: #ef4444;
+  --kk-down-bg: rgba(239, 68, 68, 0.15);
+  --kk-warning: #fbbf24;
+  --kk-warning-bg: rgba(251, 191, 36, 0.15);
+  --kk-accent: #3b82f6;
+
+  // ---------- 球体渐变 ----------
+  --kk-sphere-from: #1e3a5f;
+  --kk-sphere-to: #3b82f6;
+  --kk-sphere-glow: rgba(59, 130, 246, 0.4);
+  --kk-sphere-ring: rgba(59, 130, 246, 0.2);
+
+  // ---------- 阴影 ----------
+  --kk-shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.3);
+  --kk-shadow-card: 0 1px 4px rgba(0, 0, 0, 0.4);
+  --kk-shadow-md: 0 4px 12px rgba(0, 0, 0, 0.3);
+  --kk-shadow-lg: 0 8px 24px rgba(0, 0, 0, 0.5);
+  --kk-shadow-button: 0 2px 6px rgba(0, 0, 0, 0.4);
+  --kk-shadow-window: 0 20px 40px rgba(0, 0, 0, 0.7), 0 0 0 1px rgba(255,255,255,0.03);
+
+  // ---------- 边框 hover ----------
+  --kk-border-hover: #3a3a3c;
+
+  // ---------- 滚动条 ----------
+  --kk-scroll-thumb: #3f424a;
+  --kk-scroll-track: transparent;
+}
+
+// ============================================================
+// 个人端「黑金」主题（ink）—— 与 docs/demo/quant-client-mvp 原型同源
+// 口径：底色 #0E1116、面板 #141821/#1A1F29、强调色 #D8A24A、涨红跌绿
+// 为什么单独一套：个人端是自用的行情终端，demo 原型就是这套配色；
+// 企业端沿用蓝灰主题，两套并行互不覆盖。
+// Element Plus 的暗色 css 认 html.dark，所以 ink 会同时挂 dark 与 ink 两个 class。
+// ============================================================
+[data-theme='ink'],
+html.ink {
+  // ---------- 背景 ----------
+  --kk-bg-window: #0E1116;
+  --kk-bg-titlebar: #0E1116;
+  --kk-bg-activity: #11151D;
+  --kk-bg-sidebar: #0F131A;
+  --kk-bg-content: #0E1116;
+  --kk-bg-card: #141821;
+  --kk-bg-card-hover: #1A1F29;
+  --kk-bg-nav-active: rgba(216, 162, 74, 0.12);
+  --kk-bg-statusbar: #0F131A;
+  --kk-bg-button-primary: #D8A24A;
+  --kk-bg-button-primary-hover: #E3B063;
+  --kk-bg-badge: rgba(216, 162, 74, 0.14);
+  --kk-bg-overlay: rgba(0, 0, 0, 0.72);
+  --kk-bg-hover: rgba(255, 255, 255, 0.05);
+  --kk-bg-tab: #141821;
+  --kk-bg-tab-active: #0E1116;
+
+  // ---------- 半透明 / 玻璃 ----------
+  --kk-bg-window-translucent: rgba(14, 17, 22, 0.85);
+  --kk-bg-card-translucent: rgba(20, 24, 33, 0.8);
+  --kk-bg-glass: rgba(20, 24, 33, 0.72);
+  --kk-bg-glass-strong: rgba(20, 24, 33, 0.88);
+  --kk-bg-overlay-solid: #141821;
+  --kk-border-highlight: rgba(255, 255, 255, 0.08);
+  // 控件描边：0.08 的白线在深底上几乎看不见，按钮会退化成纯文字
+  --kk-border-control: rgba(255, 255, 255, 0.18);
+  --kk-shadow-glass: 0 8px 32px rgba(0, 0, 0, 0.45);
+
+  // ---------- 文字 ----------
+  --kk-text-primary: #E7E9EC;
+  --kk-text-secondary: #C3C9D2;
+  --kk-text-tertiary: #98A0AC;
+  // 提示性小字：原 #6C7480 在 #141821 面板上对比度约 3.7:1，暗色下看不太清；提到 ~5:1
+  --kk-text-muted: #808A99;
+  --kk-text-on-primary: #1B1405;
+  --kk-text-accent: #D8A24A;
+
+  // ---------- 边框 ----------
+  --kk-border: rgba(255, 255, 255, 0.075);
+  --kk-border-divider: rgba(255, 255, 255, 0.075);
+  --kk-border-card: rgba(255, 255, 255, 0.075);
+  --kk-border-hover: rgba(255, 255, 255, 0.16);
+
+  // ---------- 品牌 / 强调 ----------
+  --kk-brand: #D8A24A;
+  --kk-brand-2: #E0A15F;
+  --kk-accent: #D8A24A;
+  --kk-color-primary: #D8A24A;
+  --kk-color-primary-50: rgba(216, 162, 74, 0.12);
+  --kk-color-success: #2E9E6B;
+  --kk-color-warning: #D8A24A;
+  --kk-color-danger: #E5484D;
+  --kk-icon-blue: #6FA8DC;
+  --kk-icon-green: #2E9E6B;
+  --kk-icon-orange: #D8A24A;
+  --kk-icon-purple: #9B8CD6;
+
+  // ---------- 涨跌（A 股惯例：红涨绿跌，对齐 demo）----------
+  --kk-finance-up: #E5484D;
+  --kk-finance-down: #2E9E6B;
+  --kk-finance-danger: #E0653F;
+  --kk-finance-warn: #D8A24A;
+  --kk-up: #2E9E6B;
+  --kk-up-bg: rgba(46, 158, 107, 0.12);
+  --kk-down: #E5484D;
+  --kk-down-bg: rgba(229, 72, 77, 0.14);
+  --kk-warning: #D8A24A;
+  --kk-warning-bg: rgba(216, 162, 74, 0.14);
+
+  // ---------- 极光层：ink 下不用蓝紫光斑，保持终端质感 ----------
+  --kk-aurora-1: rgba(216, 162, 74, 0.06);
+  --kk-aurora-2: rgba(216, 162, 74, 0.03);
+  --kk-aurora-3: rgba(255, 255, 255, 0.02);
+  --kk-sphere-from: #1A1F29;
+  --kk-sphere-to: #D8A24A;
+  --kk-sphere-glow: rgba(216, 162, 74, 0.35);
+  --kk-sphere-ring: rgba(216, 162, 74, 0.2);
+
+  // ---------- 阴影 / 滚动条 ----------
+  --kk-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --kk-shadow-card: 0 1px 3px rgba(0, 0, 0, 0.45);
+  --kk-shadow-md: 0 4px 12px rgba(0, 0, 0, 0.4);
+  --kk-shadow-lg: 0 16px 48px rgba(0, 0, 0, 0.55);
+  --kk-shadow-button: 0 2px 6px rgba(0, 0, 0, 0.45);
+  --kk-shadow-window: 0 24px 60px rgba(0, 0, 0, 0.7), 0 0 0 1px rgba(255, 255, 255, 0.04);
+  --kk-scroll-thumb: #2A303C;
+  --kk-scroll-track: transparent;
+
+  // ---------- 圆角：demo 更紧（panel 8px、chip 999、按钮 6px）----------
+  --kk-radius-sm: 5px;
+  --kk-radius-md: 8px;
+  --kk-radius-lg: 10px;
+  --kk-radius-xl: 14px;
+  --kk-sidebar-w: 206px;
+}
+
+// ============================================================
+// 浅色主题覆盖
+// ============================================================
+[data-theme='light'],
+html.light {
+  // ---------- 背景色（对齐 demo.html 浅色：纯白卡片 + 浅灰背景）----------
+  --kk-bg-window: #F4F5F7;
+  --kk-bg-titlebar: #FFFFFF;
+  --kk-bg-activity: #FFFFFF;
+  --kk-bg-sidebar: #F7F8FA;
+  --kk-bg-content: #F0F2F5;
+  --kk-bg-card: #FFFFFF;
+  --kk-bg-card-hover: #EDEFF2;
+  --kk-bg-nav-active: #EDEFF2;
+  --kk-bg-statusbar: #FFFFFF;
+  --kk-bg-button-primary: #2563EB;
+  --kk-bg-button-primary-hover: #1d4ed8;
+  --kk-bg-badge: rgba(37, 99, 235, 0.1);
+  --kk-bg-overlay: rgba(0, 0, 0, 0.45);
+  --kk-bg-hover: #EDEFF2;
+  --kk-bg-tab: #EDEFF2;
+  --kk-bg-tab-active: #FFFFFF;
+
+  // ---------- 毛玻璃半透明背景 ----------
+  --kk-bg-window-translucent: rgba(244, 245, 247, 0.85);
+  --kk-bg-card-translucent: rgba(255, 255, 255, 0.8);
+  --kk-bg-glass: rgba(255, 255, 255, 0.72);
+  --kk-bg-glass-strong: rgba(255, 255, 255, 0.88);
+  --kk-bg-overlay-solid: #ffffff;
+  --kk-border-highlight: rgba(0, 0, 0, 0.05);
+  --kk-border-control: #CBD2DB;
+  --kk-shadow-glass: 0 8px 32px rgba(0, 0, 0, 0.08);
+
+  // ---------- 文字色（冷深蓝黑）----------
+  --kk-text-primary: #1F2329;
+  --kk-text-secondary: #3D434D;
+  --kk-text-tertiary: #7A828E;
+  --kk-text-muted: #A5ACB8;
+  --kk-text-on-primary: #ffffff;
+  --kk-text-accent: #2563EB;
+
+  // ---------- 边框 ----------
+  --kk-border: #E3E6EB;
+  --kk-border-divider: #E3E6EB;
+  --kk-border-card: #E3E6EB;
+
+  // ---------- 品牌色（亮色覆盖）----------
+  --kk-brand: #2563EB;
+  --kk-brand-2: #7C3AED;
+
+  // ---------- 极光氛围层（浅色下更克制，避免抢内容）----------
+  --kk-aurora-1: rgba(37, 99, 235, 0.10);
+  --kk-aurora-2: rgba(124, 58, 237, 0.08);
+  --kk-aurora-3: rgba(14, 165, 233, 0.06);
+
+  // ---------- 功能色（亮色下加深保证对比度）----------
+  --kk-icon-blue: #2563EB;
+  --kk-icon-green: #16A34A;
+  --kk-icon-orange: #D97706;
+  --kk-icon-purple: #7C3AED;
+  --kk-color-success: #16A34A;
+  --kk-color-warning: #D97706;
+  --kk-color-danger: #DC2626;
+  --kk-color-primary: #2563EB;
+  --kk-color-primary-50: rgba(37, 99, 235, 0.10);
+
+  // ---------- 金融语义色 ----------
+  --kk-finance-up: #DC2626;
+  --kk-finance-down: #16A34A;
+  --kk-finance-danger: #DC2626;
+  --kk-finance-warn: #D97706;
+
+  // ---------- 通用语义色 ----------
+  --kk-up: #16A34A;
+  --kk-up-bg: rgba(22, 163, 74, 0.10);
+  --kk-down: #DC2626;
+  --kk-down-bg: rgba(220, 38, 38, 0.10);
+  --kk-warning: #D97706;
+  --kk-warning-bg: rgba(217, 119, 6, 0.12);
+  --kk-accent: #2563EB;
+
+  // ---------- 球体渐变 ----------
+  --kk-sphere-from: #c8d8f0;
+  --kk-sphere-to: #2563EB;
+  --kk-sphere-glow: rgba(37, 99, 235, 0.3);
+  --kk-sphere-ring: rgba(37, 99, 235, 0.15);
+
+  // ---------- 阴影 ----------
+  --kk-shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.04);
+  --kk-shadow-card: 0 1px 3px rgba(0, 0, 0, 0.06);
+  --kk-shadow-md: 0 2px 8px rgba(0, 0, 0, 0.06);
+  --kk-shadow-lg: 0 8px 24px rgba(0, 0, 0, 0.08);
+  --kk-shadow-button: 0 2px 6px rgba(0, 0, 0, 0.15);
+  --kk-shadow-window: 0 20px 40px rgba(0, 0, 0, 0.12), 0 0 0 1px rgba(0,0,0,0.04);
+
+  // ---------- 边框 hover ----------
+  --kk-border-hover: #c8ccd4;
+
+  // ---------- 滚动条 ----------
+  --kk-scroll-thumb: #C9CED6;
+  --kk-scroll-track: transparent;
+}
+
+// ============================================================
+// 旧变量别名兼容层（确保 kk-vue 迁移组件零破坏）
+// ============================================================
+:root {
+  // 过渡动画
+  --transition-fast: var(--kk-transition-fast);
+  --transition-base: var(--kk-transition-base);
+  --transition-slow: var(--kk-transition-slow);
+  --transition-spring: var(--kk-transition-spring);
+
+  // 尺寸
+  --titlebar-h: var(--kk-titlebar-h);
+  --sidebar-w: var(--kk-sidebar-w);
+  --sidebar-w-collapsed: var(--kk-sidebar-w-collapsed);
+  --statusbar-h: var(--kk-statusbar-h);
+
+  // 圆角
+  --radius-sm: var(--kk-radius-sm);
+  --radius-md: var(--kk-radius-md);
+  --radius-lg: var(--kk-radius-lg);
+  --radius-xl: var(--kk-radius-xl);
+  --radius-pill: var(--kk-radius-pill);
+
+  // 间距
+  --spacing-xs: var(--kk-spacing-xs);
+  --spacing-sm: var(--kk-spacing-sm);
+  --spacing-md: var(--kk-spacing-md);
+  --spacing-lg: var(--kk-spacing-lg);
+  --spacing-xl: var(--kk-spacing-xl);
+
+  // 字号
+  --font-size-xs: var(--kk-font-size-xs);
+  --font-size-sm: var(--kk-font-size-sm);
+  --font-size-base: var(--kk-font-size-base);
+  --font-size-md: var(--kk-font-size-md);
+  --font-size-lg: var(--kk-font-size-lg);
+  --font-size-xl: var(--kk-font-size-xl);
+  --font-size-2xl: var(--kk-font-size-2xl);
+
+  // 字体族
+  --font-family-base: var(--kk-font-family-base);
+  --font-family-numeric: var(--kk-font-family-numeric);
+
+  // 背景色
+  --bg-window: var(--kk-bg-window);
+  --bg-titlebar: var(--kk-bg-titlebar);
+  --bg-sidebar: var(--kk-bg-sidebar);
+  --bg-content: var(--kk-bg-content);
+  --bg-card: var(--kk-bg-card);
+  --bg-card-hover: var(--kk-bg-card-hover);
+  --bg-nav-active: var(--kk-bg-nav-active);
+  --bg-statusbar: var(--kk-bg-statusbar);
+  --bg-button-primary: var(--kk-bg-button-primary);
+  --bg-button-primary-hover: var(--kk-bg-button-primary-hover);
+  --bg-badge: var(--kk-bg-badge);
+  --bg-overlay: var(--kk-bg-overlay);
+
+  // 文字色
+  --text-primary: var(--kk-text-primary);
+  --text-secondary: var(--kk-text-secondary);
+  --text-tertiary: var(--kk-text-tertiary);
+  --text-on-primary: var(--kk-text-on-primary);
+  --text-accent: var(--kk-text-accent);
+
+  // 边框
+  --border-divider: var(--kk-border-divider);
+  --border-card: var(--kk-border-card);
+
+  // 功能色
+  --icon-blue: var(--kk-icon-blue);
+  --icon-green: var(--kk-icon-green);
+  --icon-orange: var(--kk-icon-orange);
+  --icon-purple: var(--kk-icon-purple);
+  --color-success: var(--kk-color-success);
+  --color-warning: var(--kk-color-warning);
+  --color-danger: var(--kk-color-danger);
+  --color-primary: var(--kk-color-primary);
+  --color-primary-50: var(--kk-color-primary-50);
+
+  // 金融语义色
+  --finance-up: var(--kk-finance-up);
+  --finance-down: var(--kk-finance-down);
+  --finance-danger: var(--kk-finance-danger);
+  --finance-warn: var(--kk-finance-warn);
+  --accent: var(--kk-accent);
+
+  // 阴影
+  --shadow-sm: var(--kk-shadow-sm);
+  --shadow-md: var(--kk-shadow-md);
+  --shadow-lg: var(--kk-shadow-lg);
+  --shadow-button: var(--kk-shadow-button);
+
+  // 旧变量别名（kk-vue 迁移组件）
+  --tx-1: var(--kk-text-primary);
+  --tx-2: var(--kk-text-secondary);
+  --tx-3: var(--kk-text-tertiary);
+  --text-color-primary: var(--kk-text-primary);
+  --text-color-secondary: var(--kk-text-secondary);
+  --text-color-tertiary: var(--kk-text-tertiary);
+  --text-color-regular: var(--kk-text-secondary);
+  --text-color-placeholder: var(--kk-text-tertiary);
+  --bg-color-primary: var(--kk-bg-card);
+  --bg-color-secondary: var(--kk-bg-card-hover);
+  --bg-color-tertiary: var(--kk-bg-content);
+  --bg-color-quaternary: var(--kk-bg-titlebar);
+  --bg-mid: var(--kk-bg-card-hover);
+  --bg-deep: var(--kk-border);
+  --border-color: var(--kk-border-divider);
+  --border-color-light: var(--kk-border-card);
+  --border-color-base: var(--kk-border-divider);
+  --color-primary-light: var(--kk-color-primary-50);
+
+  // 字重与行高
+  --font-weight-semibold: var(--kk-font-weight-semibold);
+  --line-height-sm: var(--kk-line-height-sm);
+
+  // Element Plus 主题变量映射
+  --el-menu-bg-color: var(--kk-bg-card);
+  --el-menu-hover-bg-color: var(--kk-bg-card-hover);
+  --el-menu-text-color: var(--kk-text-secondary);
+  --el-menu-active-color: var(--kk-text-primary);
+  --el-bg-color: var(--kk-bg-card);
+  --el-bg-color-page: var(--kk-bg-content);
+  --el-bg-color-overlay: var(--kk-bg-card);
+  --el-text-color-primary: var(--kk-text-primary);
+  --el-text-color-regular: var(--kk-text-secondary);
+  --el-text-color-secondary: var(--kk-text-tertiary);
+  --el-text-color-placeholder: var(--kk-text-tertiary);
+  --el-border-color: var(--kk-border-divider);
+  --el-border-color-light: var(--kk-border-card);
+  --el-border-color-lighter: var(--kk-border-card);
+  --el-fill-color: var(--kk-bg-card-hover);
+  --el-fill-color-light: var(--kk-bg-card-hover);
+  --el-fill-color-blank: var(--kk-bg-card);
+}
+
+// ============================================================
+// backdrop-filter 不支持时降级为不透明背景
+// ============================================================
+@supports not (backdrop-filter: blur(1px)) {
+  :root,
+  [data-theme='dark'],
+  html.dark,
+  [data-theme='light'],
+  html.light {
+    --kk-bg-window-translucent: var(--kk-bg-window);
+    --kk-bg-card-translucent: var(--kk-bg-card);
+    --kk-bg-glass: var(--kk-bg-card);
+    --kk-bg-glass-strong: var(--kk-bg-card);
+    --kk-bg-overlay-solid: var(--kk-bg-card);
+  }
+}
+
+// ============================================================
+// 主题切换全局过渡（颜色属性平滑切换，避免闪烁）
+// ============================================================
+html {
+  transition: background-color var(--kk-transition-base), color var(--kk-transition-base);
+}

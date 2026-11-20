@@ -1,0 +1,492 @@
+import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
+import { ElMessage } from 'element-plus'
+import { useUserStore } from '@/stores/user'
+import { generateRoutes } from './dynamic'
+import { isPersonalRoute } from '@/config/menuScope'
+import { STANDALONE_LOCKED_ACTIVITIES, STANDALONE_LOCKED_PATHS } from '@/config/capabilities'
+import { DISABLE_ALL_LOCKS } from '@/config/locks'
+import { isTauri } from '@/composables/useTauri'
+
+/**
+ * 菜单拉取失败时的提示去重标记。
+ * 只提示一次，避免每次导航都弹；登录成功（menuLoaded 变 true）后自然失效。
+ */
+let menuErrorNotified = false
+
+/**
+ * 量化模块静态兜底路由。
+ *
+ * 背景：桌面端这些页面已经随包下发（`views/quant/**` 全在仓库里），但路由只在
+ * `/system/menu/user` 返回了对应菜单节点时才动态注册。后端菜单树一薄（比如只回
+ * 「量化交易 > 策略研发 > 回测任务」3 个节点），侧栏/活动栏指向的
+ * `/quant/strategy`、`/quant/instance`、`/quant/report` 就全落进 catch-all →
+ * 用户看到「页面不存在」或一片空白。
+ *
+ * 所以这里按「页面存在就注册」兜底；权限仍由接口侧鉴权，前端注册路由不等于放行数据。
+ * 标题用页面自己的中文名，避免菜单没下发时标题栏显示英文路径。
+ */
+const QUANT_VIEW_MODULES = import.meta.glob('../views/quant/**/index.vue')
+
+const QUANT_PAGE_TITLES: Record<string, string> = {
+  'quant/dev-studio': '量化开发工作台',
+  'quant/strategy': '策略管理',
+  'quant/backtest': '回测任务',
+  'quant/compare': '回测对比',
+  'quant/eval': '考核评分',
+  'quant/screener': '标的筛选器',
+  'quant/stock-pool': '股票池管理',
+  'quant/compare-ticker': '深度对比',
+  'quant/prosperity': '行业景气度',
+  'quant/sentiment': '市场情绪日报',
+  'quant/instance': '实盘实例',
+  'quant/realtime-test': '实盘测试',
+  'quant/test-trade': '链路测试',
+  'quant/job': '量化执行计划',
+  'quant/monitor': '引擎监控',
+  'quant/engine': '引擎运行',
+  'quant/risk': '风控中心',
+  'quant/risk-rule': '风控规则配置',
+  'quant/portfolio': '推荐组合管理',
+  'quant/attribution': '绩效归因查看',
+  'quant/report-template': '研报模板管理',
+  'quant/report-approval': '审批操作',
+  'quant/broker': '券商账户',
+  'quant/packages': '数据套餐',
+  'quant/trade-flow': '交易链路',
+  'quant/ai-assistant': 'AI 量化助手',
+  'quant/sim-trading/instance': '模拟盘实例',
+  'quant/sim-trading/position': '模拟盘持仓',
+  'quant/sim-trading/performance': '模拟盘业绩',
+  'quant/sim-trading/trade-record': '模拟盘成交',
+}
+
+/** 已经有手写静态路由的路径，兜底注册时跳过，避免同一 path 注册两遍 */
+const HANDWRITTEN_QUANT_PATHS = new Set(['quant/research', 'quant/report', 'quant/report/list'])
+
+const quantFallbackRoutes: RouteRecordRaw[] = Object.keys(QUANT_VIEW_MODULES)
+  .map((modulePath) => modulePath.replace('../views/', '').replace('/index.vue', ''))
+  .filter((rel) => !HANDWRITTEN_QUANT_PATHS.has(rel))
+  .map((rel) => ({
+    path: rel,
+    component: QUANT_VIEW_MODULES[`../views/${rel}/index.vue`],
+    meta: { title: QUANT_PAGE_TITLES[rel] || rel }
+  }))
+
+const routes: RouteRecordRaw[] = [
+  {
+    path: '/login',
+    name: 'Login',
+    component: () => import('@/views/Login.vue'),
+    meta: { title: '登录', noAuth: true }
+  },
+  {
+    // 进入页（PA-02 第一屏前选择）：单机模式 / 在线模式；不强制登录墙
+    path: '/login-entry',
+    name: 'LoginEntry',
+    component: () => import('@/views/LoginEntry.vue'),
+    meta: { title: '进入', noAuth: true }
+  },
+  {
+    // 新手引导（docs/demo/新手友好重构/01-向导式首屏）：全屏降噪，不套主壳，
+    // 走完三步才进 /standalone 看板。放在 Layout 之外是刻意的——第一屏只讲一件事。
+    path: '/start',
+    name: 'OnboardingWizard',
+    component: () => import('@/views/beginner/OnboardingWizard.vue'),
+    meta: { title: '开始使用', noAuth: true, standaloneOk: true }
+  },
+  {
+    // 单机模式首页：不绑定账号，本地引擎 + 本机库，零出网。
+    //
+    // **套在主壳里**（2026-11-16 真机反馈）：早前它是独立全屏页，于是单机模式看不到
+    // 左侧六区导航，用户第一反应是"单机模式的菜单和在线模式不一样"。菜单结构本来就
+    // 应该是同一套（差别在数据落在哪、哪些入口灰显），所以这里用 Layout 作父路由，
+    // 让单机模式和在线模式共用同一套导航 / 标题栏 / 状态条；页面内容仍是本机版。
+    path: '/standalone',
+    component: () => import('@/views/Layout.vue'),
+    children: [
+      {
+        // 渐进披露看板（demo 03）：未走过向导时自己跳 /start
+        path: '',
+        name: 'StandaloneHome',
+        component: () => import('@/views/beginner/BeginnerBoard.vue'),
+        meta: { title: '单机模式', noAuth: true, standaloneOk: true }
+      },
+      {
+        // 对话优先工作台（demo 02）
+        path: 'chat-desk',
+        name: 'StandaloneChatDesk',
+        component: () => import('@/views/beginner/ChatDesk.vue'),
+        meta: { title: '对话优先工作台', noAuth: true, standaloneOk: true }
+      },
+      {
+        // 核心链路（demo 04）
+        path: 'core-flow',
+        name: 'StandaloneCoreFlow',
+        component: () => import('@/views/beginner/CoreFlow.vue'),
+        meta: { title: '核心链路', noAuth: true, standaloneOk: true }
+      },
+      {
+        // 旧的单机首页留一个入口，出问题时能回到"经典版"对照
+        path: 'classic',
+        name: 'StandaloneClassic',
+        component: () => import('@/views/StandaloneHome.vue'),
+        meta: { title: '单机模式（经典）', noAuth: true, standaloneOk: true }
+      }
+    ]
+  },
+  {
+    // 旧地址兼容（D5：保留一版）。旧书签 / 深链不 404；下一版删除此条。
+    path: '/guest',
+    redirect: '/standalone'
+  },
+  {
+    path: '/',
+    name: 'Layout',
+    component: () => import('@/views/Layout.vue'),
+    redirect: '/workbench',
+    children: [
+      {
+        // Agent 形态工作台：个人客户端的默认落地页（对话驱动）
+        path: 'workbench',
+        name: 'Workbench',
+        component: () => import('@/views/agent/Workbench.vue'),
+        meta: { title: '工作台' }
+      },
+      {
+        // 个人端策略开发：代码编辑 + 沙箱校验 + 版本 + 本地回测（与后台策略管理页并存）
+        path: 'agent/strategy',
+        name: 'AgentStrategyDev',
+        component: () => import('@/views/agent/StrategyDev.vue'),
+        meta: { title: '策略开发', personalOnly: true }
+      },
+      {
+        // 个人端深度分析：Agent Team 多角色辩论（与后台 AI 助手页并存）
+        path: 'agent/analysis',
+        name: 'AgentAnalysis',
+        component: () => import('@/views/agent/AnalysisView.vue'),
+        meta: { title: '深度分析', personalOnly: true }
+      },
+      {
+        // 个人端策略监控：盯运行中的策略（状态 / 持仓 / 事件 / 异常），不再承担策略库浏览
+        path: 'agent/monitor',
+        name: 'AgentStrategyMonitor',
+        component: () => import('@/views/agent/StrategyMonitor.vue'),
+        meta: { title: '策略监控', personalOnly: true }
+      },
+      {
+        // 旧地址兼容：原来的「我的策略」页已改成策略监控，书签/深链不要 404
+        path: 'agent/my-strategies',
+        redirect: '/agent/monitor'
+      },
+      {
+        // 个人端回测：demo 导航第三项，独立落地页（此前只有策略页内嵌回测）
+        path: 'agent/backtest',
+        name: 'AgentBacktest',
+        component: () => import('@/views/agent/BacktestView.vue'),
+        meta: { title: '回测', personalOnly: true }
+      },
+      {
+        // 个人端模拟盘：demo 导航第四项，本地纸面账本 + 可转实盘门槛
+        path: 'agent/paper',
+        name: 'AgentPaper',
+        component: () => import('@/views/agent/PaperView.vue'),
+        meta: { title: '模拟盘', personalOnly: true }
+      },
+      {
+        // 个人端策略运行：单机模式闭环（运行策略 = 模拟/实盘，通道白名单 fqgate/guling）
+        path: 'agent/runs',
+        name: 'AgentRuns',
+        component: () => import('@/views/agent/RunsView.vue'),
+        meta: { title: '策略运行', personalOnly: true }
+      },
+      {
+        // 个人端风控强平：打赏解锁后启用系统级兜底平仓与手动一键强平
+        path: 'agent/risk',
+        name: 'AgentRisk',
+        component: () => import('@/views/agent/RiskControlView.vue'),
+        meta: { title: '风控强平', personalOnly: true }
+      },
+      {
+        // 个人端台账（W3-1）：按日/状态/标的筛选 + T+5 结算列，可下钻详情
+        path: 'agent/ledger',
+        name: 'AgentLedger',
+        component: () => import('@/views/agent/LedgerView.vue'),
+        meta: { title: '台账', personalOnly: true }
+      },
+      {
+        // 个人端告警中心（W4-1）：P0 打断 / P1 进中心 / P2 进简报
+        path: 'agent/alerts',
+        name: 'AgentAlerts',
+        component: () => import('@/views/agent/AlertCenter.vue'),
+        meta: { title: '告警', personalOnly: true }
+      },
+      {
+        // 个人端账户管理：本机多账户（guling-trader slot）+ 切换 + 模拟盘资金
+        path: 'agent/accounts',
+        name: 'AgentAccounts',
+        component: () => import('@/views/agent/AccountsView.vue'),
+        meta: { title: '账户管理', personalOnly: true }
+      },
+      {
+        // 个人端渠道管理：行情 FQGate + 交易通道就绪情况与阻断原因
+        path: 'agent/channels',
+        name: 'AgentChannels',
+        component: () => import('@/views/agent/ChannelView.vue'),
+        meta: { title: '渠道管理', personalOnly: true }
+      },
+      {
+        // 个人端设置：账号 / 模型与渠道健康 / 工具模式 / 外观
+        path: 'agent/settings',
+        name: 'AgentSettings',
+        component: () => import('@/views/agent/Settings.vue'),
+        meta: { title: '设置', personalOnly: true }
+      },
+      {
+        path: 'home',
+        name: 'Home',
+        component: () => import('@/views/Home.vue'),
+        meta: { title: '首页' }
+      },
+      {
+        path: 'ai-assistant',
+        name: 'AiAssistant',
+        component: () => import('@/views/quant/ai-assistant/index.vue'),
+        meta: { title: 'AI 量化助手' }
+      },
+      {
+        path: 'test/chat',
+        name: 'TestChat',
+        component: () => import('@/views/test/session/chat.vue'),
+        meta: { title: 'AI 测试' }
+      },
+      {
+        // 研究分析（投研模块入口，静态兜底，避免落到占位页）
+        path: 'quant/research',
+        name: 'QuantResearch',
+        component: () => import('@/views/quant/research/index.vue'),
+        meta: { title: '研究分析' }
+      },
+      {
+        // 通知中心（顶层活动栏入口，静态兜底）
+        path: 'notice',
+        name: 'NoticeCenter',
+        component: () => import('@/views/notice/index.vue'),
+        meta: { title: '通知中心' }
+      },
+      {
+        // 账户设置（我的模块入口，静态兜底）
+        path: 'account/settings',
+        name: 'AccountSettings',
+        component: () => import('@/views/account/settings/index.vue'),
+        meta: { title: '账户设置' }
+      },
+      {
+        // 报表模块入口重定向到列表页（report 仅有 list/edit/detail，无 index）
+        path: 'quant/report',
+        redirect: '/quant/report/list'
+      },
+      {
+        // 研报查看列表（report 目录下只有 list/edit/detail，入口页由 list 承担）
+        path: 'quant/report/list',
+        name: 'QuantReportList',
+        component: () => import('@/views/quant/report/list.vue'),
+        meta: { title: '研报查看' }
+      },
+      // 量化模块静态兜底（见文件头 quantFallbackRoutes 说明）：页面在包里就得能直达
+      ...quantFallbackRoutes
+    ]
+  },
+  {
+    path: '/:pathMatch(.*)*',
+    name: 'NotFound',
+    component: () => import('@/views/NotFound.vue'),
+    meta: { title: '页面不存在' }
+  }
+]
+
+const router = createRouter({
+  history: createWebHistory(),
+  routes
+})
+
+router.beforeEach(async (to, _from, next) => {
+  const userStore = useUserStore()
+  document.title = (to.meta.title as string) || 'KK量化'
+  console.log('[guard]', to.fullPath, 'isLogin=', userStore.isLogin, 'menuLoaded=', userStore.menuLoaded, 'name=', to.name)
+  // 模式选择页只在"从未选过模式"时拦（2026-11-17 口径）：本机存过 session_mode 就直接进
+  // 上次那个模式，一进软件先答题的体感已经被当成打扰。主动切换模式走入口页/登录页。
+  if (userStore.modeChoicePending && to.path !== '/login-entry') {
+    next('/login-entry')
+    return
+  }
+  // 根路径按模式决定落点：路由表里 '/' 静态 redirect 到 /workbench，而单机模式没有工作台
+  // 的云端内容，冷启动会停在"要登录才完整"的页面上，用户第一眼就是半空壳。
+  // `to.redirectedFrom` 由 Vue Router 在 redirect 解析后带上，用来识别"这是从 '/' 来的"。
+  // 注意必须排除 to.path === '/standalone'：redirect 之后的这一次导航里 redirectedFrom
+  // 仍然指向 '/', 不排除就会自己跳自己（Vue Router 会报 Infinite redirect 并中止启动）。
+  if (
+    (to.path === '/' || to.redirectedFrom?.path === '/') &&
+    to.path !== '/standalone' &&
+    userStore.isStandalone
+  ) {
+    next('/standalone')
+    return
+  }
+  // /standalone 是单机模式专属页：它挂着 noAuth（单机不绑账号，不能被登录墙拦），
+  // 但 noAuth 会把在线用户也直接放行——在线态手敲这个路径会落进单机首页，
+  // 而该页的 localChat/本机策略都按 STANDALONE 身份跑，与当前 ACCOUNT 归属不符。
+  // 所以在 noAuth 放行前先按模式挡一道：只有单机模式能进，在线用户回主界面。
+  // 用前缀匹配：/standalone/chat-desk、/standalone/core-flow 这些子页同样属于单机模式。
+  if (to.path.startsWith('/standalone') && !userStore.isStandalone) {
+    next(userStore.isLogin ? '/workbench' : '/login-entry')
+    return
+  }
+  if (to.meta.noAuth) {
+    next()
+    return
+  }
+  // 单机模式（2026-11-16 真机反馈）：不绑账号，所以 `!isLogin` 那条"统一送进入页"不能
+  // 套在单机头上——否则单机模式点「策略开发/策略监控/回测」全被弹回入口页，菜单看得见
+  // 却点不动。这里先放行个人端路由（页面数据本来就取本机引擎），再把需要账号/云端的
+  // 入口（深度分析）挡在外面，其余非个人端路径回单机首页。
+  if (userStore.isStandalone) {
+    // 测试版关锁（config/locks.ts）：不再拦截单机模式的"需在线"深链，/agent/analysis 也能进
+    const locked = DISABLE_ALL_LOCKS
+      ? undefined
+      : STANDALONE_LOCKED_PATHS.find(
+          (p) => to.path === p.prefix || to.path.startsWith(`${p.prefix}/`)
+        )
+    if (locked) {
+      const cap = STANDALONE_LOCKED_ACTIVITIES[locked.capKey]
+      ElMessage.info(`「${cap.name}」需要在线模式：${cap.reason}`)
+      next('/standalone')
+      return
+    }
+    if (
+      to.path === '/standalone' ||
+      to.path.startsWith('/standalone/') ||
+      isPersonalRoute(to.path)
+    ) {
+      next()
+      return
+    }
+    next('/standalone')
+    return
+  }
+  if (!userStore.isLogin) {
+    // PA-02 起第一屏是"模式选择"页，不再强制登录墙。
+    // 统一送到进入页：在线模式下 token 失效时，登录页从外面看就是"点开就要登录、
+    // 没有单机模式"（真机反馈）。送到进入页不等于"悄悄退回单机"——会话模式还是
+    // ONLINE、归属头仍指向原账号，只是把选择权交回用户：继续在线（点那张卡才进
+    // /login 重登）或明确选单机（在进入页上有代价确认）。
+    if (to.path === '/') {
+      next('/login-entry')
+      return
+    }
+    if (!to.meta.noAuth) {
+      userStore.setRedirectPath(to.fullPath)
+    }
+    next('/login-entry')
+    return
+  }
+  // 个人端专属页：企业账号没有六区活动栏，直接放行会得到「个人页 + 后台侧栏」的混搭壳
+  if ((to.meta as Record<string, unknown>).personalOnly && !userStore.isPersonalMode) {
+    next('/workbench')
+    return
+  }
+  // 反向约束：个人端不注册企业菜单，手敲 /system/user 这类路径一律回工作台，
+  // 而不是落到 NotFound 或侥幸命中残留路由。
+  if (userStore.isPersonalMode && !isPersonalRoute(to.path)) {
+    next('/workbench')
+    return
+  }
+  if (!userStore.menuLoaded) {
+    // 失败重试一次：菜单/权限是进入应用的唯一前置，偶发 5xx（上游预热、容器重启）
+    // 不该直接把人踢回登录页。
+    let lastError: unknown = null
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        await userStore.fetchMenuAndPerms()
+        lastError = null
+        break
+      } catch (e) {
+        lastError = e
+        if (attempt === 0) await new Promise((resolve) => setTimeout(resolve, 600))
+      }
+    }
+    if (!lastError) {
+      menuErrorNotified = false
+      const dyn = generateRoutes(userStore.menuTree)
+      dyn.forEach((r) => {
+        router.addRoute('Layout', r)
+      })
+      // 不能用 next({ ...to })：整页加载时 to 在动态路由添加前已被解析为
+      // NotFound（携带 name），而 vue-router 对 name 优先于 path，会导致
+      // 刷新/深链接永远落在 404。必须仅按 path 重定向，重新触发解析。
+      next({ path: to.fullPath, query: to.query, hash: to.hash, replace: true })
+      return
+    }
+    const status = (lastError as { response?: { status?: number } })?.response?.status
+    const code = (lastError as { code?: number | string })?.code
+    const authFailed = status === 401 || code === 401
+    // 5xx 说明服务端在处理「读当前会话权限」时抛了异常。桌面端 token 是持久化的：
+    // 服务端会话里 token 还认得出人、但权限/租户这些附加数据已经丢了（Redis 重建、
+    // 容器重启都会这样）。此时 token 已不可用，继续「按最小权限进入」只会让每个
+    // 接口 400、页面全是错误横幅，必须回到登录页换一个新会话。
+    const serverDegraded =
+      (typeof status === 'number' && status >= 500) || (typeof code === 'number' && code >= 500)
+    if (authFailed || serverDegraded || !userStore.token) {
+      // 同样只清凭证：会话失效后模式仍是"在线"，守卫会把人送到 /login 而不是
+      // 悄悄降级成单机模式（降级会让本机归属头消失、数据落到 GUEST 行）
+      userStore.expireLogin()
+      if (!menuErrorNotified) {
+        menuErrorNotified = true
+        ElMessage.warning('登录态已失效，请重新登录')
+      }
+      next('/login')
+      return
+    }
+    if (!menuErrorNotified) {
+      menuErrorNotified = true
+      ElMessage.error(
+        `菜单/权限加载失败（${status ?? code ?? '网络异常'}），已按最小权限进入，部分功能可能不可用`
+      )
+    }
+    // 降级进入：不重定向到 /login，也不死循环重试；菜单为空时 Layout 仍可用
+    next()
+    return
+  }
+  next()
+})
+
+/**
+ * 受限容器（远程桌面 / 内嵌 webview / 某些企业浏览器）里 history.pushState 可能被拦掉：
+ * 路由状态已切、内容也换了，但地址栏仍停在旧路径，刷新就退回上一页。
+ * 这里在每次导航后核对一次真实 pathname，不一致则整页兜底一次。
+ *
+ * 但桌面打包态（Tauri custom-protocol）**必须禁用这条兜底**（真机事故 2026-11-16）：
+ * WebView2 里地址栏不可见、history 由路由自己维护，判错的代价是 location.replace
+ * 触发一次整页重载——重载会把内存里的"本次已选模式"标记清掉，守卫随即把这个刚
+ * 启动的页面判成"还没选模式"，于是用户点一下左侧菜单就被弹回 /login-entry。
+ * 判定再加一道：路由自己已经站在目标路径上时，绝不因为地址栏没跟上就重载。
+ */
+function needsHistoryFallback(targetPath: string): boolean {
+  if (isTauri()) return false
+  if (router.currentRoute.value.path === targetPath) return false
+  let actual = location.pathname
+  try {
+    actual = decodeURIComponent(actual)
+  } catch {
+    /* 保持原值 */
+  }
+  return actual !== targetPath
+}
+
+router.afterEach((to) => {
+  window.setTimeout(() => {
+    if (to.meta.noAuth) return
+    if (needsHistoryFallback(to.path)) location.replace(to.fullPath)
+  }, 0)
+})
+
+export default router

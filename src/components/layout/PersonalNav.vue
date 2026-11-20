@@ -1,0 +1,414 @@
+<template>
+  <nav class="personal-nav">
+    <div class="pn-brand">
+      <span class="pn-brand-mark">KK</span>
+      <span class="pn-brand-text">量化终端</span>
+    </div>
+
+    <div class="pn-items">
+      <button
+        v-for="item in activities"
+        :key="item.id"
+        class="pn-item"
+        :class="{ active: item.id === activeId, locked: !!lockedActivities[item.id] }"
+        :title="lockedActivities[item.id] ? lockedActivities[item.id].reason : item.label + '（' + item.shortcut + '）'"
+        :aria-disabled="lockedActivities[item.id] ? 'true' : 'false'"
+        @click="onSelect(item.id)"
+      >
+        <el-icon class="pn-icon">
+          <component :is="iconMap[item.icon] || HomeFilled" />
+        </el-icon>
+        <span class="pn-label">{{ item.label }}</span>
+        <span
+          v-if="lockedActivities[item.id]"
+          class="pn-locked"
+        >需在线</span>
+        <span
+          v-if="badges[item.id]"
+          class="pn-badge"
+        >{{ badges[item.id] }}</span>
+      </button>
+    </div>
+
+    <div class="pn-spacer" />
+
+    <!-- 信任等级：demo 里是导航底部常驻进度条，L2 → L3 由数据挣来，不该藏进设置页 -->
+    <div v-if="trust" class="pn-trust" :title="trustNote">
+      <div class="pn-trust-head">
+        <span>信任等级</span>
+        <b>{{ levelText }}</b>
+      </div>
+      <div class="pn-trust-bar">
+        <i :style="{ width: trustPct + '%' }" />
+      </div>
+      <div class="pn-trust-note">{{ trustNote }}</div>
+    </div>
+
+    <button
+      class="pn-item pn-notice"
+      title="通知中心"
+      @click="openNotice"
+    >
+      <el-icon class="pn-icon">
+        <Bell />
+      </el-icon>
+      <span class="pn-label">通知</span>
+      <span
+        v-if="alertBadge"
+        class="pn-badge"
+      >{{ alertBadge }}</span>
+    </button>
+  </nav>
+</template>
+
+<script setup lang="ts">
+import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { useRouter } from 'vue-router'
+import {
+  Bell, Coin, Connection, CreditCard, DataLine, Document, Files, HomeFilled, MagicStick, Monitor, Search,
+  TrendCharts, User, VideoPlay, Wallet, Warning,
+} from '@element-plus/icons-vue'
+import type { Component } from 'vue'
+import type { ActivityItem } from '@/config/activities'
+import { navLockedActivities } from '@/config/capabilities'
+import { getLocalTrust, listLocalAdvice, listLocalAlerts, type LocalTrust } from '@/api/modules/local'
+import { getUnreadCount } from '@/api/modules/notice'
+import { useUserStore } from '@/stores/user'
+import { ElMessage } from 'element-plus'
+
+defineProps<{
+  activities: ActivityItem[]
+  activeId: string
+}>()
+
+const emit = defineEmits<{
+  select: [id: string]
+}>()
+const router = useRouter()
+const userStore = useUserStore()
+
+/**
+ * 单机模式下需要账号/云端的入口：菜单结构保持与在线一致，但这两项灰显 + 「需在线」角标，
+ * 点它只说明原因、不导航（点进去只会撞 401）。
+ *
+ * 测试版：`config/locks.ts` 的 `DISABLE_ALL_LOCKS` 打开时这张表是空的，
+ * 入口全部可点、角标不再出现（代码里保留判断，改回 false 即恢复）。
+ */
+const lockedActivities = computed(() =>
+  navLockedActivities(userStore.isStandalone ? 'STANDALONE' : 'ONLINE')
+)
+
+function onSelect(id: string) {
+  const locked = lockedActivities.value[id]
+  if (locked) {
+    ElMessage.info(`「${locked.name}」需要在线模式：${locked.reason}`)
+    return
+  }
+  emit('select', id)
+}
+
+const iconMap: Record<string, Component> = {
+  HomeFilled, Search, Document, Monitor, Files, MagicStick, Bell, User, TrendCharts,
+  DataLine, Wallet, Coin,
+  // 策略运行 / 风控强平 / 账户管理 / 渠道管理（此前缺映射会一律回退成房子图标）
+  VideoPlay, Warning, CreditCard, Connection,
+}
+
+const pendingAdvice = ref(0)
+const unackedAlerts = ref(0)
+/** 企业通知未读数（通知中心页的数据源之一） */
+const unreadNotices = ref(0)
+const trust = ref<LocalTrust | null>(null)
+
+const levelText = computed(() => {
+  const t = trust.value
+  if (!t) return '—'
+  return `${t.current_level} ${trustLabel(t.current_level)}`
+})
+
+/** 进度 = 已过天数 / 需要天数（demo 用 78% 这种口径），无样本时用 0 */
+const trustPct = computed(() => {
+  const t = trust.value
+  if (!t || !t.days_needed) return 0
+  return Math.max(0, Math.min(100, Math.round((t.days_elapsed / t.days_needed) * 100)))
+})
+
+const trustNote = computed(() => {
+  const t = trust.value
+  if (!t) return '信任等级读取中'
+  const parts: string[] = []
+  if (t.blockers?.length) parts.push(t.blockers[0])
+  else if (t.days_needed > t.days_elapsed) parts.push(`距 ${t.target_level} 还差 ${t.days_needed - t.days_elapsed} 个交易日`)
+  if (t.samples_needed) parts.push(`建议样本 ${t.samples} / ${t.samples_needed}`)
+  return parts.join(' · ') || '当前无升级缺口'
+})
+
+function trustLabel(level: string): string {
+  const map: Record<string, string> = {
+    L0: '观察', L1: '记录', L2: '建议', L3: '限额实盘', L4: '自主',
+  }
+  return map[level] ?? ''
+}
+
+async function refreshTrust() {
+  try {
+    trust.value = await getLocalTrust()
+  } catch {
+    // 引擎离线时不展示进度条，状态条会说明原因
+    trust.value = null
+  }
+}
+
+/** 徽标：工作台显示待处理建议数；通知显示「未确认本机告警 + 未读企业通知」之和，
+ *  与通知中心页展示的两段内容严格同源（点进去不会再出现"徽标 15、页面空表"）。 */
+const badges = computed<Record<string, number>>(() => ({
+  workbench: pendingAdvice.value,
+}))
+const noticeBadgeCount = computed(() => unreadNotices.value + unackedAlerts.value)
+const alertBadge = computed(() =>
+  noticeBadgeCount.value > 99 ? '99+' : noticeBadgeCount.value || '',
+)
+
+async function refreshBadges() {
+  // 单机模式零出网：企业通知未读数来自云端，单机下不去拉（拉了必 401，还会在每次轮询
+  // 触发"登录态已失效"的提示）。徽标只统计本机建议与本机告警。
+  if (userStore.isStandalone) {
+    const [advices, alerts] = await Promise.allSettled([
+      listLocalAdvice({ status: 'proposed' }),
+      listLocalAlerts({ acked: false, dedup: true }),
+    ])
+    pendingAdvice.value = advices.status === 'fulfilled' ? advices.value.count : 0
+    unackedAlerts.value = alerts.status === 'fulfilled' ? alerts.value.count : 0
+    unreadNotices.value = 0
+    return
+  }
+  // 三个源互相独立：任一失败不影响另外两个的计数
+  const [advices, alerts, notices] = await Promise.allSettled([
+    listLocalAdvice({ status: 'proposed' }),
+    // 告警按规则去重：badge 数的是「几个事件在响」，不是「写了几条重复记录」
+    listLocalAlerts({ acked: false, dedup: true }),
+    getUnreadCount(),
+  ])
+
+  pendingAdvice.value = advices.status === 'fulfilled' ? advices.value.count : 0
+  unackedAlerts.value = alerts.status === 'fulfilled' ? alerts.value.count : 0
+  if (notices.status === 'fulfilled') {
+    // base.ts 拦截器返回 AxiosResponse：业务数据在 body.data
+    const payload = (notices.value as any)?.data?.data ?? (notices.value as any)?.data
+    unreadNotices.value = Number(payload ?? 0)
+  } else {
+    unreadNotices.value = 0
+  }
+}
+
+function openNotice() {
+  router.push('/notice').catch(() => {})
+}
+
+let timer: number | null = null
+
+onMounted(() => {
+  void refreshBadges()
+  void refreshTrust()
+  timer = window.setInterval(() => {
+    void refreshBadges()
+    void refreshTrust()
+  }, 60_000)
+})
+
+onUnmounted(() => {
+  if (timer !== null) window.clearInterval(timer)
+  timer = null
+})
+</script>
+
+<style scoped lang="scss">
+.personal-nav {
+  width: var(--kk-sidebar-w);
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  padding: 12px 10px 8px;
+  gap: 6px;
+  background: var(--kk-bg-sidebar);
+  border-right: 1px solid var(--kk-border-highlight);
+  overflow: hidden;
+}
+
+.pn-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 6px 14px;
+
+  .pn-brand-mark {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 30px;
+    height: 30px;
+    border-radius: var(--kk-radius-md);
+    border: 1px solid rgba(216, 162, 74, 0.34);
+    background: linear-gradient(180deg, rgba(216, 162, 74, 0.1), rgba(216, 162, 74, 0));
+    color: var(--kk-brand);
+    font-family: var(--kk-font-family-numeric);
+    font-size: 10.5px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+  }
+
+  .pn-brand-text {
+    display: flex;
+    flex-direction: column;
+    line-height: 1.3;
+    font-size: 13.5px;
+    font-weight: 600;
+    color: var(--kk-text-primary);
+    white-space: nowrap;
+  }
+}
+
+.pn-items {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.pn-spacer {
+  flex: 1;
+  min-height: 8px;
+}
+
+.pn-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 38px;
+  padding: 9px 10px;
+  border-radius: var(--kk-radius-sm);
+  color: var(--kk-text-tertiary);
+  text-align: left;
+  transition: background var(--kk-transition-base), color var(--kk-transition-base);
+  position: relative;
+
+  &:hover {
+    background: var(--kk-bg-hover);
+    color: var(--kk-text-primary);
+  }
+
+  &.active {
+    background: var(--kk-bg-nav-active);
+    color: var(--kk-text-primary);
+
+    &::before {
+      content: '';
+      position: absolute;
+      left: 0;
+      top: 9px;
+      bottom: 9px;
+      width: 2px;
+      border-radius: 0 2px 2px 0;
+      background: var(--kk-brand);
+    }
+  }
+
+  /* 单机模式下需要账号/云端的入口：仍在原位（菜单结构一致），只是灰显 + 角标 */
+  &.locked {
+    color: var(--kk-text-muted);
+    opacity: 0.72;
+    cursor: not-allowed;
+
+    &:hover {
+      background: transparent;
+      color: var(--kk-text-muted);
+    }
+  }
+}
+
+.pn-icon {
+  font-size: 17px;
+  flex-shrink: 0;
+}
+
+.pn-label {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pn-locked {
+  flex-shrink: 0;
+  padding: 0 4px;
+  border-radius: 4px;
+  border: 1px solid var(--kk-border);
+  color: var(--kk-text-muted);
+  font-size: 10px;
+  line-height: 15px;
+  white-space: nowrap;
+}
+
+.pn-badge {  flex-shrink: 0;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: var(--kk-color-danger);
+  color: #fff;
+  font-size: 11px;
+  line-height: 18px;
+  text-align: center;
+}
+
+.pn-notice {
+  margin-top: 4px;
+}
+
+/* 信任等级卡：demo 的 trust 块同口径（标题 + 进度条 + 缺口说明） */
+.pn-trust {
+  margin-top: 10px;
+  padding: 10px;
+  border: 1px solid var(--kk-border);
+  border-radius: var(--kk-radius-md);
+  background: var(--kk-bg-card);
+}
+
+.pn-trust-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 11.5px;
+  color: var(--kk-text-tertiary);
+  margin-bottom: 7px;
+
+  b {
+    color: var(--kk-brand);
+    font-weight: 600;
+    white-space: nowrap;
+  }
+}
+
+.pn-trust-bar {
+  height: 4px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+
+  i {
+    display: block;
+    height: 100%;
+    border-radius: 2px;
+    background: var(--kk-brand);
+  }
+}
+
+.pn-trust-note {
+  margin-top: 7px;
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--kk-text-muted);
+}
+</style>

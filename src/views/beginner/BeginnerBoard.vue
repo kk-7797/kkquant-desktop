@@ -1,0 +1,838 @@
+<!--
+  渐进披露看板（docs/demo/新手友好重构/03-渐进披露看板.html 落地）
+
+  和 01 向导的分工：向导解决「第一次进来不知道选什么」，这张看板解决「每天打开先看什么」。
+  设计要点：
+  - 顶部阶段条讲清楚自己在哪个阶段、下一步什么时候解锁（避免状态概念并行）
+  - 只把「今天最重要的一件事」摊开，其余（持仓/策略/复盘/设置）折叠起来
+  - 所有数字都来自本机引擎；引擎没起来时给修复入口，不摆空卡片
+-->
+<script setup lang="ts">
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
+import {
+  getLocalPaperCanGoLive,
+  listLocalAdvice,
+  listLocalStrategies,
+  getLocalPaperSummaryTyped,
+  type LocalAdvice,
+  type LocalPaperSummary,
+  type LocalStrategy
+} from '@/api/modules/local'
+import { resolveLiveGate, strategyStatusText, type PaperGateLike } from '@/utils/live-gate'
+import { useEngineStatus } from '@/composables/useEngineStatus'
+
+const router = useRouter()
+
+// B5：health/trust 由全局单例统一轮询，本页只订阅
+const engine = useEngineStatus()
+const health = engine.health
+const trust = engine.trust
+const advices = ref<LocalAdvice[]>([])
+/** B2：这里必须是用户真实策略库（listLocalStrategies），不是内置回测策略名 */
+const strategies = ref<LocalStrategy[]>([])
+const paperGate = ref<PaperGateLike | null>(null)
+const paper = ref<LocalPaperSummary | null>(null)
+const loading = ref(true)
+const engineOk = ref<boolean | null>(null)
+/** hero 卡被「稍后再说」收起来的本地状态（不落盘，刷新即回到默认） */
+const heroHidden = ref(false)
+
+/* —————————————— 数据 —————————————— */
+async function load() {
+  // B5：health/trust 已从单例读取，这里只拉本页独有的建议/策略/模拟盘/门槛数据
+  const [g, a, s, p] = await Promise.allSettled([
+    getLocalPaperCanGoLive({ min_days: 20 }),
+    listLocalAdvice({ status: 'proposed' }),
+    listLocalStrategies(),
+    getLocalPaperSummaryTyped()
+  ])
+
+  engineOk.value = engine.engineOnline.value
+  if (g.status === 'fulfilled') paperGate.value = g.value as PaperGateLike
+  if (a.status === 'fulfilled') advices.value = a.value.items ?? []
+  if (s.status === 'fulfilled') strategies.value = s.value.items ?? []
+  if (p.status === 'fulfilled') paper.value = p.value
+
+  loading.value = false
+}
+
+// B5：单例每次刷新后跟随引擎状态；冷启动「还没起来」由单例的指数退避接管，
+// 不再用本页 3s 定时器重复打 /api/health。
+watch(
+  () => engine.lastUpdatedAt.value,
+  () => {
+    engineOk.value = engine.engineOnline.value
+  }
+)
+
+onMounted(() => {
+  // 没走过三步向导就直接进看板，等于跳过了"选练手方式/数据存哪"这两个决定：
+  // 先送回 /start，用户点「跳过引导」也会写标记，所以这里不会死循环。
+  try {
+    if (!localStorage.getItem('kk-onboarding-done')) {
+      router.replace('/start').catch(() => {})
+      return
+    }
+  } catch {
+    /* localStorage 不可用（隐私模式）：直接进看板 */
+  }
+  void load()
+})
+onUnmounted(() => engine.dispose())
+
+/* —————————————— 派生 —————————————— */
+/** B14：进度条百分比，缺数据时按 0 处理，分母为 0 也算满 */
+function trustRatio(value: number | null | undefined, need: number | null | undefined): number {
+  const n = typeof value === 'number' && Number.isFinite(value) ? value : 0
+  const d = typeof need === 'number' && Number.isFinite(need) && need > 0 ? need : 1
+  return Math.max(0, Math.min(100, Math.round((n / d) * 100)))
+}
+
+function money(v: number | null | undefined): string {
+  const n = typeof v === 'number' && Number.isFinite(v) ? v : 0
+  return n.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+}
+
+const greeting = computed(() => {
+  const hour = new Date().getHours()
+  if (hour < 11) return '早上好'
+  if (hour < 18) return '下午好'
+  return '晚上好'
+})
+
+const marketOnline = computed(() => health.value?.market?.online === true)
+
+const holdings = computed(() => {
+  const positions = paper.value?.positions ?? {}
+  const cost = Object.values(positions).reduce((sum, p) => sum + (p.qty ?? 0) * (p.avg_cost ?? 0), 0)
+  return Object.entries(positions)
+    .map(([symbol, p]) => {
+      const amount = (p.qty ?? 0) * (p.avg_cost ?? 0)
+      return {
+        symbol,
+        qty: p.qty ?? 0,
+        avgCost: p.avg_cost ?? 0,
+        amount,
+        pct: cost > 0 ? (amount / cost) * 100 : 0
+      }
+    })
+    .sort((a, b) => b.pct - a.pct)
+})
+
+const holdingCount = computed(() => holdings.value.length)
+const pendingCount = computed(() => advices.value.length)
+/** 占比最高的一只（hero 优先讲它） */
+const topHolding = computed(() => holdings.value[0] ?? null)
+
+const focusAdvice = computed(() => {
+  if (!advices.value.length) return null
+  // 有持仓提醒（单只偏重）先讲持仓；否则讲最新一条建议
+  if (topHolding.value && topHolding.value.pct >= 30) return null
+  return advices.value[0]
+})
+
+interface HeroMetric {
+  v: string
+  l: string
+  tone?: 'warn' | 'up' | 'down'
+}
+interface HeroView {
+  kind: 'advice' | 'holding' | 'empty'
+  tag: string
+  title: string
+  metrics: HeroMetric[]
+  explain: string
+  how: string[]
+  primary: string
+  secondary: string
+}
+
+const hero = computed<HeroView>(() => {
+  if (focusAdvice.value) {
+    const a = focusAdvice.value
+    const dir = a.side === 'sell' ? '卖出' : '买入'
+    return {
+      kind: 'advice' as const,
+      tag: '待你确认 · 优先级高',
+      title: `${dir} ${a.symbol}${a.qty ? ` ${a.qty} 股` : ''}，策略已经算好`,
+      metrics: [
+        { v: `${a.qty} 股`, l: '建议数量' },
+        { v: a.price_ref != null ? `¥${money(a.price_ref)}` : '—', l: '参考价' },
+        { v: `${pendingCount.value} 条`, l: '当前待确认' }
+      ],
+      explain:
+        a.thesis?.trim() ||
+        '白话解释：这条建议来自你自己的策略规则，需要你确认后才会进入执行流程；模拟盘里确认不会扣真钱。',
+      how: [
+        '方案一：先看右侧「等你拍板」，觉得合理就同意（模拟盘只记账，不碰真钱）。',
+        '方案二：不确定就先点「再想想」，它会留在台账里，复盘时能看到后续走势。'
+      ],
+      primary: '去处理这条建议',
+      secondary: '稍后再说'
+    }
+  }
+  if (topHolding.value && topHolding.value.pct >= 30) {
+    const t = topHolding.value
+    return {
+      kind: 'holding' as const,
+      tag: '持仓提醒 · 优先级高',
+      title: `${t.symbol} 占持仓成本 ${t.pct.toFixed(2)}%，单只偏重`,
+      metrics: [
+        { v: `${t.pct.toFixed(2)}%`, l: '单只占比（参考上限 30.00%）', tone: 'warn' as const },
+        { v: `${t.qty} 股`, l: '持仓数量' },
+        { v: `${holdingCount.value} 只`, l: '当前持仓只数' }
+      ],
+      explain:
+        '白话解释：一只股票在账户里占比过高，它涨的时候你赚得多，跌的时候亏得也多。一般建议把单只股票控制在两到三成以内，避免账户被一只股票牵着走。',
+      how: [
+        '方案一：让 AI 按你的想法写一条减仓规则，先在模拟盘里跑，看看占比能不能降下来。',
+        '方案二：先不动，继续观察 2–3 个交易日，看价格走势再决定。'
+      ],
+      primary: '让 AI 给减仓建议',
+      secondary: '稍后再说'
+    }
+  }
+  return {
+    kind: 'empty' as const,
+    tag: '入门引导',
+    title: holdingCount.value ? '今天没有需要你拍板的事' : '还没有开始第一次练习',
+    metrics: [
+      { v: `${holdingCount.value} 只`, l: '当前持仓只数' },
+      { v: `${strategies.value.length} 个`, l: '已有策略' },
+      { v: trust.value?.current_level ?? 'L0', l: '信任等级' }
+    ],
+    explain: holdingCount.value
+      ? '白话解释：策略今天没有算出新的买卖点，账户保持原样就是正常状态。想找点事做，可以让 AI 检查一遍持仓风险。'
+      : '白话解释：模拟盘还是空的。先让 AI 按你的想法写一个示例策略，用历史行情跑一遍，再决定要不要在模拟盘里执行。',
+    how: [
+      '方案一：和策略助手聊一句，让它写一个均线策略（示例策略不影响真实账户）。',
+      '方案二：先去策略库看模板，选一个自己能理解的，再改成自己的参数。'
+    ],
+    primary: '让 AI 帮我写第一个策略',
+    secondary: '稍后再说'
+  }
+})
+
+const phaseText2 = computed(() => {
+  const parts: string[] = []
+  parts.push(`${holdingCount.value} 只持仓`)
+  if (pendingCount.value > 0) parts.push(`${pendingCount.value} 条建议待确认`)
+  else parts.push('暂无待确认建议')
+  return parts.join(' · ')
+})
+
+const trustSamples = computed(() => {
+  const t = trust.value
+  if (!t) return '样本 —'
+  return `样本 ${t.samples ?? 0} / ${t.samples_needed ?? 0}`
+})
+
+/**
+ * B3：阶段 3 只认真实门槛（信任 can_upgrade + 模拟 can_go_live），
+ * 测试版关锁 DISABLE_ALL_LOCKS 只影响引擎放行，不再直出「已解锁实盘」。
+ */
+const liveGate = computed(() =>
+  resolveLiveGate({ trust: trust.value, paperGate: paperGate.value, liveRunning: false })
+)
+
+/* —————————————— 跳转 —————————————— */
+function go(path: string) {
+  router.push(path).catch(() => {})
+}
+function onHeroPrimary() {
+  if (hero.value.kind === 'empty') {
+    go('/standalone/chat-desk')
+    return
+  }
+  if (hero.value.kind === 'holding') {
+    go('/standalone/chat-desk')
+    return
+  }
+  go('/standalone/chat-desk')
+}
+function onHeroSecondary() {
+  heroHidden.value = true
+}
+defineExpose({ load })
+</script>
+
+<template>
+  <div class="bk-scope board-page">
+    <div class="board-inner">
+      <!-- 阶段条 -->
+      <section class="phase">
+        <div class="phase-head">
+          <h2>{{ greeting }}，先处理今天最重要的一件事</h2>
+          <p>跟着阶段一步步来；当前处于模拟练习阶段，所有交易都在模拟盘里进行。</p>
+        </div>
+        <div class="phase-steps">
+          <div class="ps done">
+            <div class="ps-no">阶段 1 · 已完成</div>
+            <b>学习认识</b>
+            <span>已浏览行情与示例策略</span>
+          </div>
+          <div class="ps-link" />
+          <div class="ps current">
+            <div class="ps-no">阶段 2 · 进行中</div>
+            <b>模拟练习</b>
+            <span>{{ phaseText2 }}</span>
+          </div>
+          <div class="ps-link" />
+          <div
+            class="ps"
+            :class="{ locked: liveGate.locked, appliable: liveGate.state === 'appliable' }"
+          >
+            <div class="ps-no">阶段 3 · {{ liveGate.label }}</div>
+            <b>谨慎实盘</b>
+            <span>{{ liveGate.detail }}</span>
+            <span class="ps-gate-line">信任：{{ liveGate.trustProgress }}</span>
+            <span class="ps-gate-line">模拟：{{ liveGate.paperProgress }}</span>
+          </div>
+        </div>
+
+        <div class="bk-chips status-row">
+          <span class="bk-chip" :class="{ warn: !marketOnline, off: engineOk === false }">
+            <i />
+            {{ engineOk === false ? '本机引擎未连接' : marketOnline ? '行情已连接（模拟盘）' : '行情未连接（仅本机数据）' }}
+          </span>
+          <span class="bk-chip"><i />可用资金 {{ money(paper?.cash) }} 元</span>
+          <span class="bk-chip" :class="{ warn: pendingCount > 0 }">
+            <i />{{ pendingCount > 0 ? `${pendingCount} 条待确认` : '暂无待确认' }}
+          </span>
+        </div>
+      </section>
+
+      <!-- 引擎没起来：给修复入口，而不是空看板 -->
+      <section v-if="engineOk === false" class="bk-card engine-down">
+        <div>
+          <b>本机引擎还没连上</b>
+          <p>策略、回测、模拟盘数据都来自本机引擎（127.0.0.1:18788）。它在客户端启动后会自动拉起，通常等 10–30 秒就好。</p>
+        </div>
+        <button class="bk-btn" @click="go('/agent/settings')">去环境设置检查</button>
+      </section>
+
+      <!-- 今天最重要的一件事 -->
+      <section v-if="!heroHidden" class="hero-card">
+        <span class="hc-tag">{{ hero.tag }}</span>
+        <h3>{{ hero.title }}</h3>
+        <div class="hc-metrics">
+          <div v-for="m in hero.metrics" :key="m.l" class="hc-metric">
+            <div class="v" :class="m.tone">{{ m.v }}</div>
+            <div class="l">{{ m.l }}</div>
+          </div>
+        </div>
+        <p class="hc-explain">{{ hero.explain }}</p>
+        <div class="hc-how">
+          <div class="how-t">接下来可以怎么办</div>
+          <p v-for="line in hero.how" :key="line">{{ line }}</p>
+        </div>
+        <div class="hc-actions">
+          <button class="bk-btn primary" @click="onHeroPrimary">{{ hero.primary }}</button>
+          <button class="bk-btn ghost" @click="onHeroSecondary">{{ hero.secondary }}</button>
+        </div>
+      </section>
+      <section v-else class="bk-card hero-collapsed">
+        <span>今天这件事已经收起来了。</span>
+        <button class="text-link" @click="heroHidden = false">展开看看</button>
+      </section>
+
+      <!-- 折叠区：持仓 -->
+      <details class="bk-fold">
+        <summary>
+          <span class="acc-t"><b>持仓一览</b><span>{{ holdingCount }} 只 · 按持仓成本估算占比</span></span>
+          <span class="bk-chev">▾</span>
+        </summary>
+        <div class="bk-fold-body">
+          <div v-if="!holdings.length" class="empty">
+            模拟盘还是空的。可以先让 AI 写一个策略，跑完回测再决定要不要买。
+            <button class="bk-btn ghost sm" @click="go('/standalone/chat-desk')">和策略助手聊聊</button>
+          </div>
+          <template v-else>
+            <div class="hold-row head"><span>标的</span><span>持仓</span><span>成本价</span><span>占比</span></div>
+            <div v-for="h in holdings" :key="h.symbol" class="hold-row">
+              <span class="nm">{{ h.symbol }}</span>
+              <span class="num">{{ h.qty }} 股</span>
+              <span class="num">¥{{ money(h.avgCost) }}</span>
+              <span class="num" :class="{ warn: h.pct >= 30 }">{{ h.pct.toFixed(2) }}%</span>
+            </div>
+            <p class="fold-note">占比按持仓成本计算，不是实时市值；行情连上后可在模拟盘页看到市值口径。</p>
+          </template>
+        </div>
+      </details>
+
+      <!-- 折叠区：策略 -->
+      <details class="bk-fold">
+        <summary>
+          <span class="acc-t"><b>策略库</b><span>{{ strategies.length }} 个</span></span>
+          <span class="bk-chev">▾</span>
+        </summary>
+        <div class="bk-fold-body">
+          <div v-if="!strategies.length" class="empty">
+            还没有策略。让 AI 按你的想法写一个示例，再用历史行情跑回测看看效果。
+            <button class="bk-btn ghost sm" @click="go('/standalone/chat-desk')">让 AI 帮我写策略</button>
+          </div>
+          <div v-else class="strat-list">
+            <div v-for="s in strategies.slice(0, 5)" :key="s.id" class="strat-row">
+              <div class="s-info">
+                <b>{{ s.name }}</b>
+                <div class="s-sub">{{ strategyStatusText(s.status) }} · 来自本机策略库</div>
+              </div>
+              <button class="bk-btn ghost sm" @click="go('/agent/backtest')">跑一次回测</button>
+              <button class="bk-btn ghost sm" @click="go('/agent/strategy')">查看详情</button>
+            </div>
+          </div>
+        </div>
+      </details>
+
+      <!-- 折叠区：复盘 -->
+      <details class="bk-fold">
+        <summary>
+          <span class="acc-t"><b>最近复盘</b><span>信任等级 {{ trust?.current_level ?? 'L0' }} · {{ trustSamples }}</span></span>
+          <span class="bk-chev">▾</span>
+        </summary>
+        <div class="bk-fold-body">
+          <div class="set-row"><span>当前等级 / 目标</span><b>{{ trust?.current_level ?? 'L0' }} → {{ trust?.target_level ?? 'L1' }}</b></div>
+          <div class="set-row"><span>样本进度</span><b>{{ trustSamples }}</b></div>
+          <!-- B14：两条细进度条；口径同时进 aria-label，读屏与键盘均可达 -->
+          <div
+            class="trust-bar"
+            role="progressbar"
+            aria-label="信任运行时长：按自然日累计，达标后可申请更高等级"
+            :aria-valuemin="0"
+            :aria-valuemax="trust?.days_needed ?? 14"
+            :aria-valuenow="trust?.days_elapsed ?? 0"
+            :aria-valuetext="`${trust?.days_elapsed ?? 0} / ${trust?.days_needed ?? 14} 天`"
+            title="信任运行时长按自然日累计，达标后可申请更高等级"
+          >
+            <span>运行时长</span>
+            <div class="tb-track">
+              <div class="tb-fill" :style="{ width: `${trustRatio(trust?.days_elapsed, trust?.days_needed)}%` }" />
+            </div>
+            <b>{{ trust?.days_elapsed ?? 0 }}/{{ trust?.days_needed ?? 14 }} 天</b>
+          </div>
+          <div
+            class="trust-bar"
+            role="progressbar"
+            aria-label="建议样本：按已结算的建议条数累计，达标后才认可胜率"
+            :aria-valuemin="0"
+            :aria-valuemax="trust?.samples_needed ?? 20"
+            :aria-valuenow="trust?.samples ?? 0"
+            :aria-valuetext="`${trust?.samples ?? 0} / ${trust?.samples_needed ?? 20} 条`"
+            title="建议样本按已结算的建议条数累计，达标后才认可胜率"
+          >
+            <span>建议样本</span>
+            <div class="tb-track">
+              <div class="tb-fill" :style="{ width: `${trustRatio(trust?.samples, trust?.samples_needed)}%` }" />
+            </div>
+            <b>{{ trust?.samples ?? 0 }}/{{ trust?.samples_needed ?? 20 }}</b>
+          </div>
+          <div class="set-row"><span>胜率</span><b>{{ trust ? `${(trust.win_rate * 100).toFixed(1)}% / 目标 ${(trust.win_rate_needed * 100).toFixed(0)}%` : '—' }}</b></div>
+          <p class="fold-note">
+            白话解释：系统正在记录你每次判断的表现；样本足够、表现稳定后，才会逐步放开更大的操作权限。这一步是保护你，不是限制你。
+          </p>
+        </div>
+      </details>
+
+      <!-- 折叠区：账户与风险设置 -->
+      <details class="bk-fold">
+        <summary>
+          <span class="acc-t"><b>账户与风险设置</b><span>模拟资金与交易上限</span></span>
+          <span class="bk-chev">▾</span>
+        </summary>
+        <div class="bk-fold-body">
+          <div class="set-row"><span>初始模拟资金</span><b>{{ money(paper?.initial_cash) }} 元</b></div>
+          <div class="set-row"><span>当前可用资金</span><b>{{ money(paper?.cash) }} 元</b></div>
+          <div class="set-row"><span>成交笔数 / 交易天数</span><b>{{ paper?.trades ?? 0 }} 笔 / {{ paper?.trading_days ?? 0 }} 天</b></div>
+          <button class="bk-btn ghost sm" @click="go('/agent/settings')">打开设置</button>
+        </div>
+      </details>
+
+      <!-- 找其他功能 -->
+      <div class="board-footer">
+        <button class="foot-item" @click="go('/agent/strategy')">策略库</button>
+        <button class="foot-item" @click="go('/agent/backtest')">回测</button>
+        <button class="foot-item" @click="go('/agent/paper')">模拟盘</button>
+        <button class="foot-item" @click="go('/agent/ledger')">复盘台账</button>
+        <button class="foot-item" @click="go('/agent/settings')">设置</button>
+        <button class="foot-item" @click="go('/standalone/core-flow')">核心链路</button>
+        <button class="foot-item accent" @click="go('/standalone/chat-desk')">对话优先工作台 →</button>
+      </div>
+
+      <p class="empty-hint">
+        提示：模拟盘盈亏不涉及真实资金；行情不可用时看板只显示本机账本数据。
+        <span v-if="loading">正在读取本机数据…</span>
+      </p>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.board-page {
+  padding: 22px 24px 36px;
+  min-height: 100%;
+  overflow-y: auto;
+}
+.board-inner {
+  max-width: 940px;
+  margin: 0 auto;
+}
+/* 阶段条 */
+.phase-head h2 {
+  font-size: 20px;
+  margin: 0 0 4px;
+  color: var(--bk-text);
+}
+.phase-head p {
+  margin: 0 0 16px;
+  color: var(--bk-muted);
+  font-size: 13px;
+}
+.phase-steps {
+  display: flex;
+  align-items: stretch;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+.ps {
+  flex: 1;
+  background: var(--bk-ink-2);
+  border: 1px solid var(--bk-line);
+  border-radius: 12px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.ps b {
+  font-size: 13.5px;
+  color: var(--bk-text);
+}
+.ps span {
+  font-size: 12px;
+  color: var(--bk-muted);
+}
+.ps-no {
+  font-family: var(--bk-mono);
+  font-size: 11px;
+  color: var(--bk-faint);
+  letter-spacing: 0.02em;
+}
+.ps.done {
+  border-color: var(--bk-line);
+  opacity: 0.85;
+}
+.ps.done .ps-no {
+  color: var(--bk-down);
+}
+.ps.current {
+  border-color: var(--bk-accent-line);
+  background: var(--bk-accent-soft);
+}
+.ps.current .ps-no {
+  color: var(--bk-accent);
+}
+.ps.locked {
+  opacity: 0.78;
+}
+.ps.appliable {
+  border-color: var(--bk-accent-line);
+  background: var(--bk-accent-soft);
+}
+.ps.appliable .ps-no {
+  color: var(--bk-accent);
+}
+.ps-gate-line {
+  font-size: 11px !important;
+  color: var(--bk-faint) !important;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.ps-link {
+  width: 22px;
+  align-self: center;
+  height: 1px;
+  background: var(--bk-line-2);
+  flex: none;
+}
+.status-row {
+  margin-bottom: 18px;
+}
+/* 引擎未连接 */
+.engine-down {
+  padding: 16px 18px;
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  justify-content: space-between;
+  margin-bottom: 14px;
+  border-color: rgba(229, 72, 77, 0.3);
+}
+.engine-down b {
+  font-size: 13.5px;
+  color: var(--bk-text);
+}
+.engine-down p {
+  margin: 4px 0 0;
+  font-size: 12.5px;
+  color: var(--bk-muted);
+}
+/* hero */
+.hero-card {
+  background: var(--bk-ink-2);
+  border: 1px solid var(--bk-accent-line);
+  border-radius: 14px;
+  padding: 20px 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.hc-tag {
+  font-size: 11px;
+  color: var(--bk-accent);
+  border: 1px solid var(--bk-accent-line);
+  border-radius: 5px;
+  padding: 1px 7px;
+  align-self: flex-start;
+}
+.hero-card h3 {
+  margin: 0;
+  font-size: 17px;
+  color: var(--bk-text);
+  line-height: 1.5;
+}
+.hc-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+}
+.hc-metric {
+  background: var(--bk-ink-3);
+  border: 1px solid var(--bk-line);
+  border-radius: 10px;
+  padding: 12px 14px;
+}
+.hc-metric .v {
+  font-family: var(--bk-mono);
+  font-size: 17px;
+  color: var(--bk-text);
+  font-variant-numeric: tabular-nums;
+}
+.hc-metric .v.warn {
+  color: var(--bk-warn);
+}
+.hc-metric .v.up {
+  color: var(--bk-up);
+}
+.hc-metric .v.down {
+  color: var(--bk-down);
+}
+.hc-metric .l {
+  font-size: 11.5px;
+  color: var(--bk-faint);
+  margin-top: 3px;
+}
+.hc-explain {
+  margin: 0;
+  font-size: 13px;
+  color: var(--bk-muted);
+  line-height: 1.65;
+}
+.hc-how {
+  background: var(--bk-ink-3);
+  border: 1px solid var(--bk-line);
+  border-radius: 10px;
+  padding: 12px 14px;
+}
+.how-t {
+  font-size: 12px;
+  color: var(--bk-faint);
+  margin-bottom: 6px;
+}
+.hc-how p {
+  margin: 0 0 4px;
+  font-size: 12.5px;
+  color: var(--bk-muted);
+}
+.hc-actions {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.hero-collapsed {
+  padding: 14px 18px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 12.5px;
+  color: var(--bk-muted);
+}
+.text-link {
+  background: none;
+  border: 0;
+  color: var(--bk-accent);
+  cursor: pointer;
+  font-size: 12.5px;
+  padding: 0;
+}
+/* 折叠内容 */
+.acc-t {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+.acc-t b {
+  color: var(--bk-text);
+}
+.acc-t span {
+  font-size: 12px;
+  color: var(--bk-faint);
+}
+.hold-row {
+  display: grid;
+  grid-template-columns: 1.4fr 1fr 1fr 1fr;
+  gap: 8px;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--bk-line);
+  font-size: 12.5px;
+  align-items: center;
+}
+.hold-row.head {
+  color: var(--bk-faint);
+  font-size: 11.5px;
+  padding-top: 0;
+}
+.hold-row:last-child {
+  border-bottom: 0;
+}
+.hold-row .nm {
+  color: var(--bk-text);
+}
+.hold-row .num {
+  font-family: var(--bk-mono);
+  color: var(--bk-muted);
+  text-align: right;
+}
+.hold-row .num.warn {
+  color: var(--bk-warn);
+}
+.fold-note {
+  margin: 10px 0 0;
+  font-size: 12px;
+  color: var(--bk-faint);
+  line-height: 1.6;
+}
+.strat-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.strat-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--bk-line);
+}
+.strat-row:last-child {
+  border-bottom: 0;
+}
+.s-info {
+  flex: 1;
+  min-width: 0;
+}
+.s-info b {
+  font-size: 13px;
+  color: var(--bk-text);
+}
+.s-sub {
+  font-size: 11.5px;
+  color: var(--bk-faint);
+}
+.empty {
+  font-size: 12.5px;
+  color: var(--bk-muted);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  align-items: flex-start;
+}
+.set-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--bk-line);
+  font-size: 12.5px;
+  color: var(--bk-muted);
+}
+.set-row:last-child {
+  border-bottom: 0;
+}
+.set-row b {
+  color: var(--bk-text);
+  font-family: var(--bk-mono);
+}
+.trust-bar {
+  display: grid;
+  grid-template-columns: 72px 1fr 78px;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 0;
+  font-size: 12px;
+  color: var(--bk-muted);
+}
+.trust-bar b {
+  font-family: var(--bk-mono);
+  color: var(--bk-text);
+  text-align: right;
+  font-weight: 400;
+}
+.tb-track {
+  height: 5px;
+  border-radius: 3px;
+  background: var(--bk-line);
+  overflow: hidden;
+}
+.tb-fill {
+  height: 100%;
+  background: var(--bk-accent);
+  border-radius: 3px;
+  transition: width 0.2s ease;
+}
+@media (prefers-reduced-motion: reduce) {
+  .tb-fill { transition: none; }
+}
+/* 底部入口 */
+.board-footer {
+  margin-top: 22px;
+  padding-top: 16px;
+  border-top: 1px solid var(--bk-line);
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.foot-item {
+  font-size: 12.5px;
+  color: var(--bk-muted);
+  border: 1px solid var(--bk-line);
+  border-radius: 10px;
+  padding: 9px 14px;
+  background: transparent;
+  cursor: pointer;
+  font-family: inherit;
+}
+.foot-item:hover {
+  color: var(--bk-text);
+  border-color: var(--bk-line-2);
+}
+.foot-item.accent {
+  color: var(--bk-accent);
+  border-color: var(--bk-accent-line);
+}
+.empty-hint {
+  margin-top: 16px;
+  font-size: 12px;
+  color: var(--bk-faint);
+}
+</style>

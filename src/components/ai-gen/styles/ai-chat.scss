@@ -1,0 +1,397 @@
+// AI 助手聊天窗口样式
+.ai-chat-window {
+  position: fixed;
+  display: flex;
+  flex-direction: column;
+  border-radius: 16px;
+  background: var(--el-bg-color);
+  border: 1px solid var(--el-border-color-light);
+  box-shadow:
+    0 12px 48px rgba(0, 0, 0, 0.15),
+    0 4px 16px rgba(0, 0, 0, 0.08);
+  z-index: 1002;
+  overflow: hidden;
+  transition: opacity 0.3s ease, transform 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+
+  &.is-dragging {
+    transition: none;
+    cursor: grabbing;
+    box-shadow:
+      0 20px 60px rgba(0, 0, 0, 0.25),
+      0 8px 24px rgba(0, 0, 0, 0.12);
+    opacity: 0.95;
+  }
+
+  &.is-fullscreen {
+    left: 0 !important;
+    top: 0 !important;
+    width: 100vw !important;
+    height: 100vh !important;
+    border-radius: 0;
+    border: none;
+  }
+}
+
+// ==================== 头部 ====================
+.ai-chat-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 16px;
+  background: var(--el-fill-color-light);
+  border-bottom: 1px solid var(--el-border-color-lighter);
+  cursor: grab;
+  user-select: none;
+  flex-shrink: 0;
+
+  &:active {
+    cursor: grabbing;
+  }
+}
+
+.ai-chat-header-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ai-chat-header-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--el-color-primary);
+  color: #fff;
+  flex-shrink: 0;
+}
+
+.ai-chat-title {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--el-text-color-primary);
+  // 右栏收到 336 后标题会被挤成两行（"策略智能体"竖排），保持单行
+  white-space: nowrap;
+}
+
+.ai-chat-session-tag {
+  margin-left: 4px;
+}
+
+.ai-chat-header-right {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+// ==================== 消息列表 ====================
+.ai-chat-body {
+  flex: 1;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 16px;
+  min-height: 0;
+
+  &::-webkit-scrollbar {
+    width: 6px;
+  }
+
+  &::-webkit-scrollbar-thumb {
+    background: var(--el-border-color);
+    border-radius: 3px;
+  }
+
+  &::-webkit-scrollbar-track {
+    background: transparent;
+  }
+}
+
+.ai-chat-msg {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+
+  &.user {
+    flex-direction: row-reverse;
+
+    .ai-chat-msg-content {
+      align-items: flex-end;
+    }
+
+    .ai-chat-msg-text {
+      background: var(--el-color-primary);
+      color: #fff;
+      border-radius: 12px 2px 12px 12px;
+    }
+  }
+}
+
+.ai-chat-msg-avatar {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  font-weight: 600;
+  background: var(--el-fill-color);
+  color: var(--el-text-color-regular);
+}
+
+.ai-chat-msg-content {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  max-width: 80%;
+}
+
+.ai-chat-msg-text {
+  padding: 8px 12px;
+  font-size: 14px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  word-break: break-word;
+  background: var(--el-fill-color-light);
+  color: var(--el-text-color-primary);
+  border-radius: 2px 12px 12px 12px;
+
+  &.is-error {
+    background: var(--el-color-danger-light-9);
+    color: var(--el-color-danger);
+  }
+
+  &.markdown-body {
+    white-space: normal;
+
+    :deep(.md-code-block) {
+      margin: 8px 0;
+      padding: 12px;
+      background: var(--el-fill-color-darker);
+      border-radius: 8px;
+      overflow-x: auto;
+      font-size: 13px;
+    }
+
+    :deep(table) {
+      border-collapse: collapse;
+      margin: 8px 0;
+
+      th,
+      td {
+        border: 1px solid var(--el-border-color);
+        padding: 6px 10px;
+      }
+
+      th {
+        background: var(--el-fill-color);
+      }
+    }
+
+    :deep(h1),
+    :deep(h2),
+    :deep(h3) {
+      margin: 8px 0 4px;
+    }
+
+    :deep(ul),
+    :deep(ol) {
+      padding-left: 20px;
+      margin: 4px 0;
+    }
+
+    :deep(blockquote) {
+      margin: 8px 0;
+      padding: 4px 12px;
+      border-left: 3px solid var(--el-color-primary);
+      background: var(--el-fill-color-lighter);
+      color: var(--el-text-color-secondary);
+    }
+
+    :deep(a) {
+      color: var(--el-color-primary);
+      text-decoration: underline;
+    }
+
+    :deep(code) {
+      background: var(--el-fill-color-darker);
+      padding: 2px 5px;
+      border-radius: 4px;
+      font-size: 13px;
+      font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
+    }
+  }
+}
+
+.ai-chat-typing {
+  font-size: 13px;
+  color: var(--el-text-color-secondary);
+  padding: 0 12px;
+  animation: ai-chat-blink 1.2s ease-in-out infinite;
+}
+
+.ai-chat-cursor {
+  display: inline-block;
+  color: var(--el-color-primary);
+  font-weight: 700;
+  animation: ai-chat-blink 0.8s step-end infinite;
+}
+
+@keyframes ai-chat-blink {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.3;
+  }
+}
+
+// ==================== 快捷指令 ====================
+.ai-chat-quick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 0 16px 8px;
+  flex-shrink: 0;
+}
+
+// ==================== 输入区 ====================
+.ai-chat-input {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 16px;
+  border-top: 1px solid var(--el-border-color-lighter);
+  flex-shrink: 0;
+  background: var(--el-bg-color);
+
+  :deep(.el-textarea__inner) {
+    resize: none;
+    font-size: 14px;
+    line-height: 1.5;
+  }
+}
+
+.ai-chat-input-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+// ==================== 缩放手柄 ====================
+.ai-chat-resize-handle {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 16px;
+  height: 16px;
+  cursor: nwse-resize;
+  z-index: 10;
+
+  &::before {
+    content: '';
+    position: absolute;
+    right: 4px;
+    bottom: 4px;
+    width: 8px;
+    height: 8px;
+    border-right: 2px solid var(--el-border-color);
+    border-bottom: 2px solid var(--el-border-color);
+    border-bottom-right-radius: 2px;
+  }
+
+  &:hover::before {
+    border-color: var(--el-color-primary);
+  }
+}
+
+// ==================== 窗口动画 ====================
+.ai-chat-window-enter-active,
+.ai-chat-window-leave-active {
+  transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.ai-chat-window-enter-from,
+.ai-chat-window-leave-to {
+  opacity: 0;
+  transform: scale(0.9) translateY(20px);
+}
+
+// ==================== 响应式 ====================
+@media (max-width: 768px) {
+  .ai-chat-header {
+    cursor: default;
+  }
+
+  .ai-chat-msg-content {
+    max-width: 85%;
+  }
+}
+
+// ==================== Agent 形态：右侧常驻停靠 ====================
+// 个人客户端以 Agent 为默认形态，策略智能体面板常驻在主窗口右侧，
+// 不再是右下角悬浮球弹出的浮窗；头部拖拽/位置重置/缩放手柄在该模式下关闭。
+.ai-chat-window.is-docked {
+  position: relative;
+  left: auto !important;
+  top: auto !important;
+  /* demo 右栏固定 336px；窄视口（<1100）仍按比例收缩，避免中间区被挤成竖排文字 */
+  flex: 0 0 clamp(300px, 32vw, 336px);
+  width: clamp(300px, 32vw, 336px) !important;
+  height: 100% !important;
+  max-height: 100%;
+  border: none;
+  border-left: 1px solid var(--kk-border-highlight);
+  border-radius: 0;
+  box-shadow: none;
+  z-index: auto;
+  transition: none;
+
+  .ai-chat-header {
+    cursor: default;
+
+    &:active {
+      cursor: default;
+    }
+  }
+}
+
+// Agent 工具调用过程条：一行灰底小卡，只读展示，不参与模型上下文。
+.ai-chat-msg.tool {
+  .ai-chat-msg-avatar {
+    background: var(--el-fill-color);
+    color: var(--el-text-color-secondary);
+    font-size: 12px;
+  }
+
+  .ai-chat-msg-text.is-tool {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    padding: 6px 10px;
+    background: var(--el-fill-color-lighter);
+    border-radius: 6px;
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--el-text-color-secondary);
+    word-break: break-all;
+  }
+
+  .ai-chat-tool-name {
+    flex: 0 0 auto;
+    font-weight: 600;
+    color: var(--el-color-primary);
+  }
+
+  .ai-chat-tool-detail {
+    flex: 1 1 auto;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}

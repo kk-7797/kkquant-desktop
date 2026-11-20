@@ -1,0 +1,42 @@
+[
+  {
+    "id": "quickstart",
+    "title": "快速开始",
+    "file": "quickstart.md",
+    "category": "快速开始",
+    "order": 1,
+    "keywords": ["入门", "安装", "启动", "登录", "概览"]
+  },
+  {
+    "id": "relay-intro",
+    "title": "中继（Relay）概述",
+    "file": "relay-intro.md",
+    "category": "中继管理",
+    "order": 1,
+    "keywords": ["relay", "中继", "设备", "WebSocket", "令牌"]
+  },
+  {
+    "id": "relay-pending",
+    "title": "配对码与设备绑定",
+    "file": "relay-pending.md",
+    "category": "中继管理",
+    "order": 2,
+    "keywords": ["配对码", "设备绑定", "确认配对", "同花顺"]
+  },
+  {
+    "id": "relay-sm2",
+    "title": "SM2 设备信任锚",
+    "file": "relay-sm2.md",
+    "category": "中继管理",
+    "order": 3,
+    "keywords": ["sm2", "密钥", "设备", "信任锚", "公钥"]
+  },
+  {
+    "id": "system-menu",
+    "title": "菜单与权限",
+    "file": "system-menu.md",
+    "category": "系统管理",
+    "order": 1,
+    "keywords": ["菜单", "权限", "角色", "租户"]
+  }
+]

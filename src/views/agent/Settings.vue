@@ -1,0 +1,899 @@
+<script setup lang="ts">
+// 个人端「设置」：只放用户真正需要配置的项（模式/账号、AI 模型、本机环境、外观），
+// 服务端渠道、接入令牌、MCP 等低频能力收进「高级设置」，默认折叠，避免首屏噪音。
+import { ref, computed, onMounted } from 'vue'
+import { useRouter } from 'vue-router'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import { Refresh, Setting, Tools, Star } from '@element-plus/icons-vue'
+import { useUserStore } from '@/stores/user'
+import { useAppStore } from '@/stores/app'
+import { useAgentModelStore } from '@/stores/agent'
+import { useChatStore } from '@/stores/chat'
+import { getAiChannels, testAiChannel } from '@/api/modules/ai'
+import {
+  listAgentTokens,
+  createAgentToken,
+  revokeAgentToken,
+  rotateAgentToken,
+  type AgentTokenRow,
+  type CreatedAgentToken
+} from '@/api/modules/agent-token'
+import { unwrapApi } from '@/utils/api-response'
+import { syncMcpMode, mcpClient } from '@/agent/runtime'
+import { hasRealLogin } from '@/agent/auth-bridge'
+import { getLocalHealth, getPythonChoice, type LocalHealth, type PythonChoiceInfo } from '@/api/modules/local'
+import { marketStatusText } from '@/utils/personal-workbench'
+import AiModelDialog from '@/components/ai-gen/AiModelDialog.vue'
+import MemoryPanel from '@/views/agent/components/MemoryPanel.vue'
+import EnvironmentSetupDialog from '@/components/business/EnvironmentSetupDialog.vue'
+
+interface ChannelVO {
+  channelId?: string
+  channelName?: string
+  providerCode?: string
+  model?: string
+  healthStatus?: string
+  hasApiKey?: boolean
+  apiKeyMasked?: string
+  scenes?: string[]
+  lastTest?: { testedAt?: string; message?: string; ok?: boolean }
+}
+
+const router = useRouter()
+const user = useUserStore()
+const app = useAppStore()
+const models = useAgentModelStore()
+const chat = useChatStore()
+
+const modelDialogRef = ref<{ open: () => void } | null>(null)
+
+function openModelDialog() {
+  modelDialogRef.value?.open()
+}
+
+// 本机运行环境（Python / 依赖 / 引擎）
+const envSetupOpen = ref(false)
+function openEnvSetup() {
+  envSetupOpen.value = true
+}
+function onEnvOpenChange(open: boolean) {
+  envSetupOpen.value = open
+  // 环境安装/修复会改 Python、依赖与引擎状态，关闭对话框后重新检测一次
+  if (!open) void loadRuntime()
+}
+
+const health = ref<LocalHealth | null>(null)
+const choice = ref<PythonChoiceInfo | null>(null)
+const runtimeLoading = ref(false)
+const runtimeError = ref('')
+
+async function loadRuntime() {
+  runtimeLoading.value = true
+  const [h, c] = await Promise.allSettled([getLocalHealth(), getPythonChoice()])
+  if (h.status === 'fulfilled') {
+    health.value = h.value
+    runtimeError.value = ''
+  } else {
+    health.value = null
+    runtimeError.value = h.reason instanceof Error ? h.reason.message : '本机引擎未响应'
+  }
+  choice.value = c.status === 'fulfilled' ? c.value : null
+  runtimeLoading.value = false
+}
+
+const runtimeTone = computed(() => {
+  if (!health.value) return 'error'
+  return health.value.ok && choice.value?.venv_ready !== false ? 'ok' : 'warn'
+})
+const runtimeLabel = computed(() =>
+  runtimeTone.value === 'ok' ? '就绪' : runtimeTone.value === 'error' ? '未连接' : '待处理'
+)
+const runtimeDetail = computed(() => {
+  if (!health.value) return runtimeError.value || '本机引擎未响应'
+  const py = choice.value?.current_version || 'Python 未检测'
+  const deps = choice.value?.venv_ready ? '依赖已就绪' : '依赖待安装'
+  return `${py} · ${deps}`
+})
+const market = computed(() => marketStatusText(health.value, runtimeError.value))
+
+const spaceLabel = computed(() => {
+  const t = user.spaceType
+  if (t === 'PERSONAL') return '个人空间'
+  if (t === 'COMMUNITY') return '社区空间'
+  if (t === 'ENTERPRISE') return '企业空间'
+  // 登录响应里 activeSpace 为空时前端按个人端形态渲染（见 stores/user.ts isPersonalMode）
+  return '未识别（按个人端处理）'
+})
+
+// ── 高级设置：服务端渠道 / 接入令牌 / MCP ──────────────────────
+const advancedOpen = ref<string[]>([])
+
+const testing = ref('')
+const channels = ref<ChannelVO[]>([])
+const healthLoading = ref(false)
+
+async function loadChannels() {
+  healthLoading.value = true
+  try {
+    const raw = unwrapApi<ChannelVO[]>(await getAiChannels())
+    channels.value = Array.isArray(raw) ? raw : []
+  } catch {
+    channels.value = []
+  } finally {
+    healthLoading.value = false
+  }
+}
+
+async function runChannelTest(id?: string) {
+  if (!id) return
+  testing.value = id
+  try {
+    const r = unwrapApi<{ ok?: boolean; message?: string; testedAt?: string }>(
+      await testAiChannel(id)
+    )
+    ElMessage[r?.ok ? 'success' : 'warning'](r?.message || (r?.ok ? '连通正常' : '渠道不可用'))
+    await loadChannels()
+  } catch (e) {
+    ElMessage.error(`测试失败：${(e as Error)?.message || '接口异常'}`)
+  } finally {
+    testing.value = ''
+  }
+}
+
+async function testMcp() {
+  try {
+    const tools = await mcpClient.listTools()
+    ElMessage.success(`工具目录已加载：${tools.length} 个（当前 ${hasRealLogin() ? '后端' : '本地'} 模式）`)
+  } catch (e) {
+    ElMessage.error(`连接失败：${(e as Error)?.message || e}`)
+  }
+}
+
+// ── 支持作者（打赏收款码）────────────────────────────────────
+// 图片放到 public/sponsor/ 后，把对应项的 src 填成 '/sponsor/xxx.png'；
+// 未提供图片时 src 留空，弹窗里显示占位框，不影响其他设置项。
+interface SponsorCard {
+  key: 'wechat' | 'alipay'
+  label: string
+  src: string
+  hint: string
+}
+const sponsorCards = ref<SponsorCard[]>([
+  { key: 'wechat', label: '微信', src: '', hint: '微信扫码' },
+  { key: 'alipay', label: '支付宝', src: '', hint: '支付宝扫码' }
+])
+const sponsorOpen = ref(false)
+function openSponsor() {
+  sponsorOpen.value = true
+}
+
+function logout() {
+  chat.close()
+  user.resetToken()
+  ElMessage.info('已退出登录')
+  // 退出后模式已回落单机，停在 /login 会显得"单机模式却在登录"
+  router.push('/login-entry').catch(() => {})
+  if (location.pathname !== '/login-entry') location.replace('/login-entry')
+}
+
+const tokens = ref<AgentTokenRow[]>([])
+const tokensLoading = ref(false)
+const tokenErr = ref('')
+const tokenForm = ref<{ name: string; scopes: string[]; days: number }>({ name: '', scopes: ['R'], days: 90 })
+const creating = ref(false)
+const created = ref<CreatedAgentToken | null>(null)
+const createdVisible = ref(false)
+
+async function loadTokens() {
+  if (!hasRealLogin()) {
+    tokenErr.value = '未登录，无法管理接入令牌（本地模式不可用）'
+    tokens.value = []
+    return
+  }
+  tokensLoading.value = true
+  tokenErr.value = ''
+  try {
+    const raw = unwrapApi<{ items?: AgentTokenRow[] }>(await listAgentTokens({ limit: 50, offset: 0 }))
+    tokens.value = Array.isArray(raw?.items) ? raw.items : []
+  } catch (e) {
+    tokenErr.value = `读取失败：${(e as Error)?.message || '接口异常'}`
+    tokens.value = []
+  } finally {
+    tokensLoading.value = false
+  }
+}
+
+async function submitToken() {
+  if (!tokenForm.value.name.trim()) {
+    ElMessage.warning('请填写令牌名称')
+    return
+  }
+  if (!tokenForm.value.scopes.length) {
+    ElMessage.warning('至少选择一个权限范围')
+    return
+  }
+  creating.value = true
+  try {
+    // 只传日期（yyyy-MM-dd）：后端按当日 23:59:59 计算，避免时区偏差
+    const expiresAt = tokenForm.value.days > 0
+      ? new Date(Date.now() + tokenForm.value.days * 86400000).toISOString().slice(0, 10)
+      : undefined
+    const data = unwrapApi<CreatedAgentToken>(
+      await createAgentToken({
+        name: tokenForm.value.name.trim(),
+        scopes: tokenForm.value.scopes,
+        expiresAt
+      })
+    )
+    created.value = data
+    createdVisible.value = true
+    tokenForm.value = { name: '', scopes: ['R'], days: 90 }
+    await loadTokens()
+  } catch (e) {
+    ElMessage.error(`签发失败：${(e as Error)?.message || '接口异常'}`)
+  } finally {
+    creating.value = false
+  }
+}
+
+async function copyToken() {
+  const text = created.value?.token
+  if (!text) return
+  try {
+    await navigator.clipboard.writeText(text)
+    ElMessage.success('已复制到剪贴板')
+  } catch {
+    ElMessage.warning('复制失败，请手动选中复制')
+  }
+}
+
+async function removeToken(row: AgentTokenRow) {
+  try {
+    await revokeAgentToken(row.tokenId)
+    ElMessage.success(`已吊销 ${row.name}`)
+    await loadTokens()
+  } catch (e) {
+    ElMessage.error(`吊销失败：${(e as Error)?.message || '接口异常'}`)
+  }
+}
+
+async function rotateToken(row: AgentTokenRow) {
+  try {
+    await ElMessageBox.confirm(
+      `轮换后「${row.name}」的旧密钥立刻失效，正在用它的 Agent 需要换成新密钥。继续？`,
+      '轮换令牌',
+      { type: 'warning', confirmButtonText: '轮换', cancelButtonText: '取消' }
+    )
+  } catch {
+    return
+  }
+  try {
+    const data = unwrapApi<CreatedAgentToken>(await rotateAgentToken(row.tokenId))
+    created.value = data
+    createdVisible.value = true
+    await loadTokens()
+  } catch (e) {
+    ElMessage.error(`轮换失败：${(e as Error)?.message || '接口异常'}`)
+  }
+}
+
+function scopeText(row: AgentTokenRow) {
+  const names = Array.isArray(row.scopeNames) ? row.scopeNames.join('/') : ''
+  return row.tradeEnabled ? `${names}（含交易）` : names || '—'
+}
+
+onMounted(() => {
+  syncMcpMode()
+  void loadRuntime()
+  // 单机模式没有账号，云端两块（AI 渠道 / 接入令牌）一律不发请求：
+  // 否则云侧回 401，全局 401 处理会把用户踢到 /login——而单机模式下根本没有登录入口
+  if (!hasRealLogin()) {
+    channels.value = []
+    tokens.value = []
+    return
+  }
+  void loadChannels()
+  void loadTokens()
+})
+</script>
+
+<template>
+  <div class="st-page">
+    <header class="st-head">
+      <div>
+        <h2>设置</h2>
+        <p class="st-sub">常用配置都在这里，其余保持默认即可</p>
+      </div>
+      <el-tag size="small" effect="plain" :type="user.isStandalone ? 'info' : 'success'">
+        {{ user.isStandalone ? '单机模式' : '在线模式' }}
+      </el-tag>
+    </header>
+
+    <!-- 模式 / 账号 -->
+    <section class="st-card">
+      <div class="st-row">
+        <div class="row-main">
+          <div class="row-title">
+            {{ user.isStandalone ? '当前为单机模式' : user.isLogin ? (user.nickname || user.username) : '未登录' }}
+          </div>
+          <div class="row-desc">
+            <template v-if="user.isStandalone">
+              策略、回测、模拟盘、复盘都在本机运行，不联网。需要云端账号与模型时再切到在线模式。
+            </template>
+            <template v-else-if="user.isLogin">
+              空间 {{ spaceLabel }} · 租户 {{ user.tenantId || '—' }}
+            </template>
+            <template v-else>登录后可同步策略、使用云端模型渠道。</template>
+          </div>
+        </div>
+        <div class="row-action">
+          <el-button v-if="user.isStandalone" size="small" type="primary" plain @click="router.push('/login-entry')">
+            切换模式
+          </el-button>
+          <el-button v-else-if="user.isLogin" size="small" type="danger" plain @click="logout">退出登录</el-button>
+          <el-button v-else size="small" type="primary" @click="router.push('/login')">去登录</el-button>
+        </div>
+      </div>
+    </section>
+
+    <!-- AI 模型 -->
+    <section class="st-card">
+      <header class="st-card-head">
+        <span>AI 模型</span>
+        <span class="st-pill" :class="models.enabledCount ? 'pill--ok' : 'pill--warn'">
+          {{ models.enabledCount ? `已启用 ${models.enabledCount} 个` : '未配置' }}
+        </span>
+      </header>
+      <div class="st-row">
+        <div class="row-main">
+          <div class="row-title">模型配置</div>
+          <div class="row-desc">
+            {{ models.hasByok ? '使用自有密钥（加密存本机，不上传）' : '使用服务端网关渠道' }}
+          </div>
+        </div>
+        <div class="row-action">
+          <el-button size="small" type="primary" :icon="Setting" @click="openModelDialog">管理模型</el-button>
+        </div>
+      </div>
+      <div class="st-row">
+        <div class="row-main">
+          <div class="row-title">选路偏好</div>
+          <div class="row-desc">在回答质量、响应速度与成本之间取舍</div>
+        </div>
+        <div class="row-action">
+          <el-radio-group :model-value="models.preference" size="small" @change="(v: any) => models.setPreference(v)">
+            <el-radio-button value="quality">质量优先</el-radio-button>
+            <el-radio-button value="balanced">均衡</el-radio-button>
+            <el-radio-button value="cost">成本优先</el-radio-button>
+          </el-radio-group>
+        </div>
+      </div>
+    </section>
+
+    <!-- 本机运行环境 -->
+    <section class="st-card">
+      <header class="st-card-head">
+        <span>本机运行环境</span>
+        <span class="st-pill" :class="`pill--${runtimeTone}`">{{ runtimeLabel }}</span>
+      </header>
+      <div class="st-row">
+        <div class="row-main">
+          <div class="row-title">Python 与依赖</div>
+          <div class="row-desc">{{ runtimeDetail }} · 引擎{{ health?.ok ? '已响应' : '未响应' }}</div>
+        </div>
+        <div class="row-action">
+          <el-button size="small" plain :icon="Tools" @click="openEnvSetup">环境设置</el-button>
+        </div>
+      </div>
+      <div class="st-row">
+        <div class="row-main">
+          <div class="row-title">行情连接（仅行情）</div>
+          <div class="row-desc">{{ market.tip }}；能不能实盘下单，看「渠道管理」里的交易通道。</div>
+        </div>
+        <div class="row-action">
+          <el-button size="small" plain :icon="Refresh" :loading="runtimeLoading" @click="loadRuntime">
+            重新检测
+          </el-button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 外观 -->
+    <section class="st-card">
+      <header class="st-card-head"><span>外观</span></header>
+      <div class="st-row">
+        <div class="row-main">
+          <div class="row-title">主题</div>
+          <div class="row-desc">「黑金」为默认主题，跟随系统时随操作系统深浅色自动切换</div>
+        </div>
+        <div class="row-action">
+          <el-radio-group :model-value="app.themeMode" size="small" @change="(v: any) => app.setThemeMode(v)">
+            <el-radio-button value="ink">黑金</el-radio-button>
+            <el-radio-button value="system">跟随系统</el-radio-button>
+            <el-radio-button value="dark">暗色</el-radio-button>
+            <el-radio-button value="light">亮色</el-radio-button>
+          </el-radio-group>
+        </div>
+      </div>
+    </section>
+
+    <!-- 高级设置（默认折叠） -->
+    <el-collapse v-model="advancedOpen" class="st-advanced">
+      <el-collapse-item name="advanced">
+        <template #title>
+          <span class="adv-title">高级设置</span>
+          <span class="adv-hint">服务端渠道、接入令牌、工具执行模式</span>
+        </template>
+
+        <div class="adv-body">
+          <div class="adv-row">
+            <div class="row-main">
+              <div class="row-title">工具执行模式（MCP）</div>
+              <div class="row-desc">
+                当前：{{ hasRealLogin() ? '后端（直连网关 REST）' : '本地（内置工具，不出网）' }}
+              </div>
+            </div>
+            <div class="row-action">
+              <el-button size="small" plain @click="testMcp">测试连接</el-button>
+            </div>
+          </div>
+
+          <template v-if="hasRealLogin()">
+            <div class="adv-block">
+              <div class="adv-block-head">
+                <span>服务端 AI 渠道健康</span>
+                <el-button size="small" plain :loading="healthLoading" @click="loadChannels">刷新</el-button>
+              </div>
+              <el-table :data="channels" size="small" empty-text="暂无渠道">
+                <el-table-column label="渠道" min-width="150">
+                  <template #default="{ row }">
+                    <div class="ch-name">{{ row.channelName || row.channelId }}</div>
+                    <div class="ch-sub">{{ row.model || row.providerCode }}</div>
+                  </template>
+                </el-table-column>
+                <el-table-column label="健康 / 测试" width="130">
+                  <template #default="{ row }">
+                    <div class="health-cell">
+                      <el-tag size="small" :type="row.healthStatus === 'UP' ? 'success' : 'danger'">
+                        {{ row.healthStatus || '—' }}
+                      </el-tag>
+                      <el-button
+                        size="small"
+                        link
+                        type="primary"
+                        :loading="testing === (row.channelId || '')"
+                        @click="runChannelTest(row.channelId)"
+                      >
+                        测试
+                      </el-button>
+                    </div>
+                  </template>
+                </el-table-column>
+                <el-table-column label="密钥" width="130">
+                  <template #default="{ row }">
+                    <el-tag v-if="row.hasApiKey && row.apiKeyMasked" size="small" type="info">
+                      {{ row.apiKeyMasked }}
+                    </el-tag>
+                    <el-tag v-else size="small" type="warning">未配置密钥</el-tag>
+                  </template>
+                </el-table-column>
+                <el-table-column label="最近测试" min-width="180" show-overflow-tooltip>
+                  <template #default="{ row }">
+                    <span v-if="row.lastTest?.testedAt" class="ch-sub">
+                      {{ row.lastTest.testedAt }} · {{ row.lastTest.message || (row.lastTest.ok ? 'OK' : '失败') }}
+                    </span>
+                    <span v-else class="ch-sub">未测试</span>
+                  </template>
+                </el-table-column>
+              </el-table>
+            </div>
+
+            <div class="adv-block">
+              <div class="adv-block-head">
+                <span>Agent 接入令牌</span>
+                <el-button size="small" plain :loading="tokensLoading" @click="loadTokens">刷新</el-button>
+              </div>
+              <p class="muted">
+                供外部 Agent / 脚本调用量化工具的 Bearer 令牌，明文只在签发时显示一次。
+              </p>
+              <el-alert v-if="tokenErr" :title="tokenErr" type="warning" :closable="false" show-icon class="token-alert" />
+              <el-table :data="tokens" size="small" empty-text="还没有令牌" class="token-table">
+                <el-table-column prop="name" label="名称" min-width="120" />
+                <el-table-column prop="tokenPrefix" label="前缀" min-width="130" />
+                <el-table-column label="权限" min-width="110">
+                  <template #default="{ row }">{{ scopeText(row as AgentTokenRow) }}</template>
+                </el-table-column>
+                <el-table-column label="状态" width="86">
+                  <template #default="{ row }">
+                    <el-tag size="small" :type="row.active ? 'success' : 'info'">{{ row.active ? '生效' : '已吊销' }}</el-tag>
+                  </template>
+                </el-table-column>
+                <el-table-column label="到期" min-width="110">
+                  <template #default="{ row }">{{ row.expiresAt ? row.expiresAt.slice(0, 10) : '—' }}</template>
+                </el-table-column>
+                <el-table-column label="操作" width="140">
+                  <template #default="{ row }">
+                    <template v-if="row.active">
+                      <el-button size="small" @click="rotateToken(row as AgentTokenRow)">轮换</el-button>
+                      <el-button size="small" type="danger" plain @click="removeToken(row as AgentTokenRow)">吊销</el-button>
+                    </template>
+                    <span v-else class="muted">—</span>
+                  </template>
+                </el-table-column>
+              </el-table>
+
+              <div class="token-create">
+                <el-input v-model="tokenForm.name" size="small" placeholder="令牌名称，如：桌面客户端" class="tok-name" />
+                <el-checkbox-group v-model="tokenForm.scopes" size="small">
+                  <el-checkbox value="R">只读 R</el-checkbox>
+                  <el-checkbox value="W">写入 W</el-checkbox>
+                  <el-checkbox value="B">账单 B</el-checkbox>
+                </el-checkbox-group>
+                <el-select v-model="tokenForm.days" size="small" class="tok-days">
+                  <el-option :value="30" label="30 天" />
+                  <el-option :value="90" label="90 天" />
+                  <el-option :value="180" label="180 天" />
+                </el-select>
+                <el-button type="primary" size="small" :loading="creating" @click="submitToken">签发</el-button>
+              </div>
+            </div>
+          </template>
+
+          <p v-else class="muted adv-login-tip">服务端 AI 渠道与接入令牌属于在线能力，登录后可在此配置。</p>
+        </div>
+      </el-collapse-item>
+    </el-collapse>
+
+    <!-- 支持作者（打赏） -->
+    <section class="st-card sponsor-card">
+      <div class="st-row">
+        <div class="row-main">
+          <div class="row-title">支持作者</div>
+          <div class="row-desc">
+            本工具免费开放；若对你有帮助，可扫码打赏。所得款项将用于云端线上部署与服务维护。
+          </div>
+        </div>
+        <div class="row-action">
+          <el-button size="small" type="primary" plain :icon="Star" @click="openSponsor">查看收款码</el-button>
+        </div>
+      </div>
+    </section>
+
+    <div class="st-memory">
+      <MemoryPanel />
+    </div>
+
+    <el-dialog v-model="sponsorOpen" title="支持作者" width="420px" align-center>
+      <p class="sponsor-note">
+        打赏纯属自愿，不影响任何功能使用。所得款项将用于云端线上部署、服务器与模型网关等服务维护。
+      </p>
+      <div class="sponsor-grid">
+        <figure v-for="card in sponsorCards" :key="card.key" class="sponsor-item">
+          <div class="sponsor-qr">
+            <img v-if="card.src" :src="card.src" :alt="`${card.label}收款码`" class="sponsor-img" />
+            <div v-else class="sponsor-placeholder">
+              <span class="sp-placeholder-tip">收款码待添加</span>
+              <span class="sp-placeholder-sub">{{ card.label }} · {{ card.hint }}</span>
+            </div>
+          </div>
+          <figcaption>{{ card.label }}</figcaption>
+        </figure>
+      </div>
+      <p class="sponsor-footnote">扫码前请核对收款主体；打赏后不提供发票与订单凭证。</p>
+    </el-dialog>
+
+    <el-dialog v-model="createdVisible" title="令牌已签发（只显示这一次）" width="520px">
+      <p class="muted">请立即复制保存；关闭本窗口后无法再查看明文，丢失只能吊销重签。</p>
+      <el-input :model-value="created?.token" readonly>
+        <template #append>
+          <el-button @click="copyToken">复制</el-button>
+        </template>
+      </el-input>
+      <p class="muted" v-if="created?.expiresAt">到期时间：{{ created.expiresAt }}</p>
+    </el-dialog>
+
+    <AiModelDialog ref="modelDialogRef" />
+    <EnvironmentSetupDialog :open="envSetupOpen" @update:open="onEnvOpenChange" />
+  </div>
+</template>
+
+<style scoped lang="scss">
+.st-page {
+  max-width: 760px;
+  padding: 20px 24px 40px;
+}
+
+.st-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 18px;
+
+  h2 {
+    margin: 0;
+    font-size: 20px;
+    color: var(--kk-text-primary);
+  }
+}
+
+.st-sub {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: var(--kk-text-muted);
+}
+
+.st-card {
+  margin-bottom: 14px;
+  overflow: hidden;
+  background: var(--kk-bg-card);
+  border: 1px solid var(--kk-border-card);
+  border-radius: var(--kk-radius-md);
+}
+
+.st-card-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 11px 16px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--kk-text-primary);
+  border-bottom: 1px solid var(--kk-border-card);
+
+  .st-pill {
+    margin-left: auto;
+  }
+}
+
+.st-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 12px 16px;
+
+  & + .st-row {
+    border-top: 1px solid rgba(255, 255, 255, 0.045);
+  }
+}
+
+.row-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.row-title {
+  font-size: 13px;
+  color: var(--kk-text-primary);
+}
+
+.row-desc {
+  margin-top: 3px;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--kk-text-muted);
+}
+
+.row-action {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+}
+
+.st-pill {
+  padding: 1px 9px;
+  font-size: 11px;
+  line-height: 18px;
+  border: 1px solid var(--kk-border-card);
+  border-radius: 10px;
+}
+
+.pill--ok {
+  color: var(--el-color-success);
+  border-color: rgba(76, 175, 80, 0.4);
+}
+
+.pill--warn {
+  color: var(--el-color-warning);
+  border-color: rgba(224, 164, 88, 0.4);
+}
+
+.pill--error {
+  color: var(--el-color-danger);
+  border-color: rgba(229, 72, 77, 0.4);
+}
+
+.st-advanced {
+  margin-bottom: 14px;
+  border: 1px solid var(--kk-border-card);
+  border-radius: var(--kk-radius-md);
+  overflow: hidden;
+
+  :deep(.el-collapse-item__header) {
+    height: auto;
+    padding: 11px 16px;
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1.4;
+    color: var(--kk-text-primary);
+    background: var(--kk-bg-card);
+    border-bottom-color: var(--kk-border-card);
+  }
+
+  :deep(.el-collapse-item__wrap) {
+    background: var(--kk-bg-card);
+    border-bottom: none;
+  }
+
+  :deep(.el-collapse-item__content) {
+    padding: 0 16px 14px;
+  }
+}
+
+.adv-title {
+  margin-right: 8px;
+}
+
+.adv-hint {
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--kk-text-muted);
+}
+
+.adv-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 10px 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.045);
+}
+
+.adv-block {
+  padding-top: 12px;
+}
+
+.adv-block + .adv-block {
+  margin-top: 12px;
+  border-top: 1px solid rgba(255, 255, 255, 0.045);
+}
+
+.adv-block-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--kk-text-secondary);
+}
+
+.adv-login-tip {
+  margin: 10px 0 0;
+}
+
+.st-memory {
+  margin-top: 22px;
+}
+
+/* 支持作者 */
+.sponsor-card {
+  border-color: var(--kk-border-card);
+}
+
+.sponsor-note {
+  margin: 0 0 16px;
+  font-size: 12.5px;
+  line-height: 1.65;
+  color: var(--kk-text-muted);
+}
+
+.sponsor-grid {
+  display: flex;
+  justify-content: center;
+  gap: 24px;
+  flex-wrap: wrap;
+}
+
+.sponsor-item {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+
+  figcaption {
+    font-size: 12px;
+    color: var(--kk-text-secondary);
+  }
+}
+
+.sponsor-qr {
+  width: 188px;
+  height: 188px;
+  border-radius: var(--kk-radius-md);
+  border: 1px solid var(--kk-border-card);
+  background: var(--kk-bg-card);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.sponsor-img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.sponsor-placeholder {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  color: var(--kk-text-muted);
+}
+
+.sp-placeholder-tip {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.sp-placeholder-sub {
+  font-size: 11px;
+  color: var(--kk-text-faint, var(--kk-text-muted));
+}
+
+.sponsor-footnote {
+  margin: 16px 0 0;
+  font-size: 11.5px;
+  line-height: 1.6;
+  color: var(--kk-text-faint, var(--kk-text-muted));
+  text-align: center;
+}
+
+.health-cell {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.ch-name {
+  font-size: 12px;
+  color: var(--kk-text-primary);
+}
+
+.ch-sub {
+  font-size: 11px;
+  color: var(--kk-text-muted);
+}
+
+.muted {
+  margin: 0;
+  font-size: 12px;
+  color: var(--kk-text-muted);
+}
+
+.token-alert {
+  margin: 8px 0;
+}
+
+.token-table {
+  margin: 10px 0 12px;
+}
+
+.token-create {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.tok-name {
+  width: 220px;
+}
+
+.tok-days {
+  width: 110px;
+}
+</style>
