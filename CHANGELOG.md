@@ -25,5 +25,5 @@
 
 ### 说明
 
-- 安装包与更新清单通过独立发布仓分发：<https://gitee.com/qink3636/kkquant-releases>。
+- 安装包与更新清单统一在本仓库 Releases 分发：<https://gitee.com/qink3636/kkquant-desktop/releases>（原独立发布仓已并入）。
 - 本仓库不含 Python 运行时、wheels 与签名私钥，打包前需自行准备，详见 [README](README.md) 与 [src-tauri/SIGNING.md](src-tauri/SIGNING.md)。

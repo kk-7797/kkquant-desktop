@@ -14,7 +14,7 @@
 
 Tauri 2 + Vue 3 + TypeScript，本机 Python 引擎跑 backtrader 回测，安装包随带运行时，双击即用。
 
-[下载安装](#下载与安装) · [功能详解](docs/features.md) · [安装包 Release](https://gitee.com/qink3636/kkquant-releases/releases) · [问题反馈](https://gitee.com/qink3636/kkquant-desktop/issues)
+[下载安装](#下载与安装) · [功能详解](docs/features.md) · [安装包 Release](https://gitee.com/qink3636/kkquant-desktop/releases) · [问题反馈](https://gitee.com/qink3636/kkquant-desktop/issues)
 
 ![回测](docs/screenshots/06-backtest.png)
 
@@ -47,7 +47,7 @@ Tauri 2 + Vue 3 + TypeScript，本机 Python 引擎跑 backtrader 回测，安�
 
 ## 下载与安装
 
-所有安装包在 [Releases](https://gitee.com/qink3636/kkquant-releases/releases) 发布，下载最新版即可：
+所有安装包在本仓库的 [Releases](https://gitee.com/qink3636/kkquant-desktop/releases) 发布，下载最新版即可：
 
 | 平台 | 文件 | 说明 |
 | --- | --- | --- |
@@ -172,7 +172,7 @@ pnpm build:tauri   # Windows: msi / nsis；macOS: dmg / app
 
 - updater 公钥已写入 `src-tauri/tauri.conf.json` 的 `plugins.updater.pubkey`，私钥不入库
 - Windows 代码签名、macOS Developer ID 与公证凭据均通过环境变量注入，不提交
-- 发布流程：构建 → 产物上传到 [kkquant-releases](https://gitee.com/qink3636/kkquant-releases/releases) → 更新 `desktop-latest.json`
+- 发布流程：构建 → 产物上传到本仓库 [Releases](https://gitee.com/qink3636/kkquant-desktop/releases) → 更新 `desktop-latest.json`
 
 | 变量 | 用途 |
 | --- | --- |
