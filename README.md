@@ -10,9 +10,11 @@
 
 **本地优先的量化交易终端。** 策略开发 → 回测 → 模拟盘 → 实盘 → 复盘台账，在同一个窗口里走完。
 
+行情走 **FQGate**，下单走 **guling-trader**（券商执行，幂等台账），回测内核是 **backtrader** —— 三者都是本机进程，不经过任何中转服务。
+
 默认 **单机模式零出网**：策略、行情、回测、账本全部留在本机文件库，断网照常可用。需要关机托管、手机远程、云端算力时，再切到在线模式。
 
-Tauri 2 + Vue 3 + TypeScript，本机 Python 引擎跑 backtrader 回测，安装包随带运行时，双击即用。
+Tauri 2 + Vue 3 + TypeScript，安装包随带 Python 运行时，双击即用。
 
 [下载安装](#下载与安装) · [功能详解](docs/features.md) · [安装包 Release](https://gitee.com/qink3636/kkquant-desktop/releases) · [问题反馈](https://gitee.com/qink3636/kkquant-desktop/issues)
 
@@ -44,6 +46,21 @@ Tauri 2 + Vue 3 + TypeScript，本机 Python 引擎跑 backtrader 回测，安�
 | 策略智能体 | 本机 `agent-core`，12 个只打本机的工具，用自然语言查诊断、跑回测；模型 BYOK |
 
 完整的 14 个模块逐页说明、网页控制台与移动端截图，见 [docs/features.md](docs/features.md)。
+
+## 它接什么：FQGate、guling-trader、backtrader
+
+这套东西不自己造行情、也不自己造券商接口，而是把三个成熟件拼成一条可下单的链路，缺口由本机引擎补齐：
+
+| 角色 | 用的什么 | 谁提供 | 在这套东西里的职责 |
+| --- | --- | --- | --- |
+| 行情数据 | **FQGate** | 本机进程（默认 `:17281`） | K 线与实时行情直连，断线可由引擎兜底取数 |
+| 券商执行 | **guling-trader** | 本机进程（券商账号序号 slot） | 真实下单与撤单，自带幂等台账；不直接对外暴露 |
+| 回测内核 | **backtrader** | 随安装包分发的 Python 运行时 | 本机回测：收益、回撤、夏普、胜率与逐笔明细 |
+| 编排与风控 | **quant-desk 引擎** | 本仓库 `quant-desk/` | 统一接口、风控闸门、告警、台账，并在通道未就绪时 fail-closed |
+
+分工上有个明确的边界：**FQGate 不做下单，guling-trader 不做行情分析，AI 只做诊断与起草不碰下单**。三者互不越界，所以任何一段挂掉，引擎都能明确告诉你断在哪一段，而不是整条链路一起"看起来正常"。
+
+首次使用需要先在本机把 FQGate 与 guling-trader 跑起来，客户端「渠道管理」页会逐条显示就绪状态与阻断原因（如"交易端未登录""PreGate 未启用"）。
 
 ## 下载与安装
 
@@ -229,7 +246,7 @@ pnpm build:tauri   # Windows: msi / nsis；macOS: dmg / app
 
 | 微信支付 | 支付宝 |
 |:--:|:--:|
-| ![微信](docs/donate/wechat.jpg) | ![支付宝](docs/donate/alipay.jpg) |
+| ![微信](docs/donate/wechat.png) | ![支付宝](docs/donate/alipay.png) |
 
 ## 仓库结构（开发者）
 
