@@ -159,8 +159,8 @@ interface SponsorCard {
   hint: string
 }
 const sponsorCards = ref<SponsorCard[]>([
-  { key: 'wechat', label: '微信', src: '', hint: '微信扫码' },
-  { key: 'alipay', label: '支付宝', src: '', hint: '支付宝扫码' }
+  { key: 'wechat', label: '微信', src: '/sponsor/wechat-pay.png', hint: '微信扫码' },
+  { key: 'alipay', label: '支付宝', src: '/sponsor/alipay.png', hint: '支付宝扫码' }
 ])
 const sponsorOpen = ref(false)
 function openSponsor() {

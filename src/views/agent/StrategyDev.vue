@@ -490,7 +490,7 @@ onMounted(load)
           />
         </template>
 
-        <el-table-column label="策略名称" min-width="200" show-overflow-tooltip>
+        <el-table-column label="策略名称" min-width="180" show-overflow-tooltip>
           <template #default="{ row }">
             <span>{{ asStrategy(row).name }}</span>
             <el-tag v-if="isDemo(asStrategy(row))" size="small" type="info" effect="plain" class="sd-demo-tag">
@@ -498,7 +498,7 @@ onMounted(load)
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="状态" width="130">
+        <el-table-column label="状态" width="110">
           <template #default="{ row }">
             <el-tag size="small" :type="statusMeta(asStrategy(row).status).tag" effect="plain">
               {{ statusMeta(asStrategy(row).status).text }}
@@ -510,16 +510,16 @@ onMounted(load)
             <span class="sd-version">v{{ asStrategy(row).version }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="标的" width="110" show-overflow-tooltip>
+        <el-table-column label="标的" width="100" show-overflow-tooltip>
           <template #default="{ row }">{{ symbolOf(asStrategy(row)) }}</template>
         </el-table-column>
-        <el-table-column label="来源" width="130" show-overflow-tooltip>
+        <el-table-column label="来源" width="110" show-overflow-tooltip>
           <template #default="{ row }">{{ originOf(asStrategy(row)) }}</template>
         </el-table-column>
-        <el-table-column label="更新时间" width="150">
+        <el-table-column label="更新时间" width="170" show-overflow-tooltip>
           <template #default="{ row }">{{ fmtTime(asStrategy(row).updated_at) }}</template>
         </el-table-column>
-        <el-table-column label="操作" width="230" fixed="right">
+        <el-table-column label="操作" width="168" fixed="right">
           <template #default="{ row }">
             <!-- 运行中：本页不重复启停，只给去运行页 -->
             <el-button

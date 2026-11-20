@@ -2,6 +2,8 @@
 
 把收款码图片放到本目录后，在 `src/views/agent/Settings.vue` 的 `sponsorCards` 里把对应项的 `src` 指向该文件即可。
 
+「支持作者」入口在 `src/views/agent/Settings.vue` 的设置页内（打赏弹窗直接引用本目录的同名图片）。2026-11-20 起取消了独立的「打赏作者」页与兑换码解锁，收款码只保留这一处；改图只需替换这两个文件，不用改代码。
+
 ## 约定文件名
 
 - `wechat-pay.png`：微信收款码

@@ -796,7 +796,7 @@ fn ensure_venv(
             );
             if !interpreter_ready(&path) {
                 return Err(format!(
-                    "KK_RUNTIME_PYTHON 指向的解释器缺少依赖（{}）：请先 pip install -e 'apps/python-services/quant-desk[backtest]'",
+                    "KK_RUNTIME_PYTHON 指向的解释器缺少依赖（{}）：请先 pip install -e 'quant-desk[backtest]'",
                     path.display()
                 ));
             }

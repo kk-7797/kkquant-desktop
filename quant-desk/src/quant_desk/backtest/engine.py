@@ -1,0 +1,497 @@
+"""backtrader 回测封装：FQGate K 线 → 策略 → 绩效与净值曲线。
+
+选 backtrader 而不是向量化引擎的理由：它与实盘同为**事件驱动**模型，
+策略代码几乎可以直接搬到实盘信号侧，避免「回测一套、实盘另一套」的语义漂移。
+"""
+from __future__ import annotations
+
+import logging
+from collections.abc import Callable
+from typing import Any
+
+logger = logging.getLogger(__name__)
+
+
+class BacktestUnavailable(RuntimeError):
+    """未安装 backtrader / pandas。"""
+
+
+def _load_bt():
+    try:
+        import backtrader as bt  # noqa: PLC0415
+        import pandas as pd  # noqa: PLC0415
+    except ImportError as exc:
+        raise BacktestUnavailable(
+            "回测需要可选依赖：pip install -e \".[backtest]\""
+        ) from exc
+    return bt, pd
+
+
+def _equity_mixin(bt: Any) -> Any:
+    """所有策略共用的基类：逐 bar 记录真实净值与成交明细。
+
+    净值必须在 ``next()`` 里取 ``broker.getvalue()``——这是唯一与实盘口径一致的
+    做法；回测结束后再拿收盘价重放会漏掉手续费与部分成交。
+    """
+
+    class EquityRecorder(bt.Strategy):
+        def __init__(self) -> None:
+            self.equity: list[dict[str, Any]] = []
+            self.fills: list[dict[str, Any]] = []
+
+        def _record_equity(self) -> None:
+            self.equity.append({
+                "date": self.data.datetime.date(0).isoformat(),
+                "value": round(float(self.broker.getvalue()), 2),
+            })
+
+        def notify_order(self, order) -> None:
+            if order.status in (order.Completed, order.Canceled, order.Margin,
+                                order.Rejected):
+                self.fills.append({
+                    "ref": order.ref,
+                    "status": order.getstatusname(),
+                    "is_buy": bool(order.isbuy()),
+                    "size": order.executed.size,
+                    "price": float(order.executed.price or 0),
+                    "value": float(order.executed.value or 0),
+                    "commission": float(order.executed.comm or 0),
+                })
+
+    return EquityRecorder
+
+
+def _target_size(broker_cash: float, price: float, ratio: float = 0.95) -> int:
+    """A 股整百股下单：按可用资金比例算出可买的最大整百股数。"""
+    if price <= 0:
+        return 0
+    return int(broker_cash * ratio / price // 100 * 100)
+
+
+def _sma_cross(bt: Any, fast: int = 5, slow: int = 20, ratio: float = 0.95) -> Any:
+    base = _equity_mixin(bt)
+
+    class SmaCross(base):  # type: ignore[misc,valid-type]
+        params = dict(fast=fast, slow=slow, ratio=ratio)
+
+        def __init__(self) -> None:
+            super().__init__()
+            self.fast_ma = bt.ind.SMA(self.data.close, period=self.p.fast)
+            self.slow_ma = bt.ind.SMA(self.data.close, period=self.p.slow)
+            self.crossover = bt.ind.CrossOver(self.fast_ma, self.slow_ma)
+            self._bars = 0
+
+        def next(self) -> None:
+            self._bars += 1
+            if not self.position:
+                if self.crossover[0] > 0:
+                    size = _target_size(self.broker.getcash(),
+                                        self.data.close[0], self.p.ratio)
+                    if size > 0:
+                        self.buy(size=size)
+            elif self.crossover[0] < 0:
+                self.close()
+            self._record_equity()
+
+    return SmaCross
+
+
+def _buy_and_hold(bt: Any, ratio: float = 0.95) -> Any:
+    base = _equity_mixin(bt)
+
+    class BuyAndHold(base):  # type: ignore[misc,valid-type]
+        params = dict(ratio=ratio)
+
+        def __init__(self) -> None:
+            super().__init__()
+            self.bought = False
+
+        def next(self) -> None:
+            if not self.bought and self.data.close[0] > 0:
+                size = _target_size(self.broker.getcash(),
+                                    self.data.close[0], self.p.ratio)
+                if size > 0:
+                    self.buy(size=size)
+                    self.bought = True
+            self._record_equity()
+
+    return BuyAndHold
+
+
+def _rsi_reversal(bt: Any, period: int = 14, oversold: int = 30,
+                  overbought: int = 70, ratio: float = 0.95) -> Any:
+    base = _equity_mixin(bt)
+
+    class RsiReversal(base):  # type: ignore[misc,valid-type]
+        params = dict(period=period, oversold=oversold,
+                      overbought=overbought, ratio=ratio)
+
+        def __init__(self) -> None:
+            super().__init__()
+            self.rsi = bt.ind.RSI_SMA(self.data.close, period=self.p.period)
+
+        def next(self) -> None:
+            if not self.position:
+                if self.rsi[0] < self.p.oversold:
+                    size = _target_size(self.broker.getcash(),
+                                        self.data.close[0], self.p.ratio)
+                    if size > 0:
+                        self.buy(size=size)
+            elif self.rsi[0] > self.p.overbought:
+                self.close()
+            self._record_equity()
+
+    return RsiReversal
+
+
+def _strategy_factory(name: str) -> Callable[..., Any]:
+    table: dict[str, Callable[..., Any]] = {
+        "sma_cross": _sma_cross,
+        "buy_and_hold": _buy_and_hold,
+        "rsi_reversal": _rsi_reversal,
+    }
+    if name not in table:
+        raise ValueError(f"未知策略 '{name}'，可选：{', '.join(sorted(table))}")
+    return table[name]
+
+
+STRATEGIES = ("sma_cross", "buy_and_hold", "rsi_reversal")
+
+
+def _normalize_frame(pd: Any, klines: list[dict[str, Any]]) -> Any:
+    """FQGate K 线 → backtrader 需要的 OHLCV DataFrame。"""
+    df = pd.DataFrame(klines)
+    date_col = next((c for c in ("date", "day", "time", "datetime", "Date")
+                     if c in df.columns), None)
+    if date_col is None:
+        raise ValueError(f"K 线缺少日期列，实际列：{list(df.columns)}")
+    df[date_col] = pd.to_datetime(df[date_col].astype(str), errors="coerce")
+    df = df.dropna(subset=[date_col]).set_index(date_col).sort_index()
+
+    wanted = ("open", "high", "low", "close", "volume")
+    lower = {c.lower(): c for c in df.columns}
+    present = {k: lower[k] for k in wanted if k in lower}
+    if "close" not in present:
+        raise ValueError(f"K 线缺少 close 列，实际列：{list(df.columns)}")
+
+    out = df[[present[k] for k in present]].copy()
+    out.columns = list(present.keys())
+    for col in ("open", "high", "low"):
+        if col not in out.columns:
+            out[col] = out["close"]
+    if "volume" not in out.columns:
+        out["volume"] = 0.0
+    out["openinterest"] = 0.0
+    for col in ("open", "high", "low", "close", "volume", "openinterest"):
+        out[col] = pd.to_numeric(out[col], errors="coerce").fillna(0.0)
+    return out
+
+
+def run_backtest(
+    klines: list[dict[str, Any]],
+    *,
+    strategy: str = "sma_cross",
+    cash: float = 1_000_000.0,
+    commission: float = 0.0003,
+    **strategy_params: Any,
+) -> dict[str, Any]:
+    """在 FQGate K 线上跑一次回测，返回绩效摘要 + 净值曲线 + 成交明细。
+
+    ``klines`` 直接接受 :meth:`FQGateClient.klines` 的返回（list[dict]）。
+    """
+    bt, pd = _load_bt()
+    if not klines:
+        raise ValueError("K 线数据为空，无法回测")
+
+    factory = _strategy_factory(strategy)
+    return _run_backtest_with_factory(
+        bt, pd, klines, factory, cash=cash,
+        commission=commission, strategy_name=strategy, **strategy_params)
+
+
+def run_backtest_with_factory(
+    klines: list[dict[str, Any]],
+    factory: Callable[..., Any],
+    *,
+    strategy_name: str = "custom",
+    cash: float = 1_000_000.0,
+    commission: float = 0.0003,
+    **strategy_params: Any,
+) -> dict[str, Any]:
+    """用自定义策略工厂跑回测（用于 AI 生成的策略代码）。
+
+    ``factory`` 签名为 ``factory(bt, **params) -> 策略类``，
+    与 :func:`_strategy_factory` 兼容。
+    """
+    bt, pd = _load_bt()
+    if not klines:
+        raise ValueError("K 线数据为空，无法回测")
+    return _run_backtest_with_factory(
+        bt, pd, klines, factory, cash=cash,
+        commission=commission, strategy_name=strategy_name, **strategy_params)
+
+
+def _run_backtest_with_factory(
+    bt: Any, pd: Any, klines: list[dict[str, Any]],
+    factory: Callable[..., Any], *,
+    strategy_name: str, cash: float, commission: float,
+    **strategy_params: Any,
+) -> dict[str, Any]:
+    """回测核心逻辑：工厂函数 → cerebro → 绩效计算。"""
+    df = _normalize_frame(pd, klines)
+
+    cerebro = bt.Cerebro(stdstats=False)
+    cerebro.addstrategy(factory(bt, **strategy_params))
+    cerebro.adddata(bt.feeds.PandasData(dataname=df))
+    cerebro.broker.setcash(cash)
+    cerebro.broker.setcommission(commission=commission)
+    cerebro.addanalyzer(bt.analyzers.TradeAnalyzer, _name="trades")
+    cerebro.addanalyzer(bt.analyzers.DrawDown, _name="drawdown")
+    # 用户代码写的策略类不一定自己 append equity；按日采样兜底，
+    # 否则净值曲线为空 → 年化/夏普/卡玛一律算不出来（W5-4 的「判不了」）。
+    cerebro.addanalyzer(bt.analyzers.TimeReturn, timeframe=bt.TimeFrame.Days, _name="daily")
+
+    strat = cerebro.run()[0]
+    final_value = float(cerebro.broker.getvalue())
+
+    def _get(d: Any, *path: str, default: Any = 0) -> Any:
+        cur: Any = d
+        for key in path:
+            if not isinstance(cur, dict):
+                return default
+            cur = cur.get(key)
+            if cur is None:
+                return default
+        return cur
+
+    trades = strat.analyzers.trades.get_analysis()
+    dd = strat.analyzers.drawdown.get_analysis()
+    total = int(_get(trades, "total", "total", default=0))
+    won = int(_get(trades, "won", "total", default=0))
+    lost = int(_get(trades, "lost", "total", default=0))
+
+    equity = getattr(strat, "equity", [])
+    if not equity:
+        # 自定义策略工厂（用户代码）通常没有 self.equity，用逐日收益累乘还原净值曲线
+        daily = getattr(strat.analyzers, "daily", None)
+        rets = daily.get_analysis() if daily is not None else {}
+        if rets:
+            value = cash
+            equity = []
+            for day, ret in list(rets.items()):
+                value *= 1 + float(ret)
+                equity.append({"date": str(day)[:10], "value": round(value, 2)})
+    fills = getattr(strat, "fills", [])
+    metrics = _compute_extended_metrics(equity, fills, cash, len(df), won, lost)
+    return {
+        "strategy": strategy_name,
+        "params": strategy_params,
+        "initial_cash": cash,
+        "final_value": round(final_value, 2),
+        "pnl": round(final_value - cash, 2),
+        "return_pct": round((final_value - cash) / cash * 100, 4) if cash else 0.0,
+        "max_drawdown_pct": round(float(_get(dd, "max", "drawdown", default=0.0)), 4),
+        "trades": {"total": total, "won": won, "lost": lost,
+                   "win_rate": round(won / total * 100, 2) if total else 0.0},
+        "fills": fills[-100:],
+        "equity_curve": equity,
+        "bars": len(df),
+        **metrics,
+    }
+
+def run_portfolio_backtest(
+    klines_by_symbol: dict[str, list[dict[str, Any]]],
+    weights: dict[str, float],
+    *,
+    strategy: str = "sma_cross",
+    cash: float = 1_000_000.0,
+    commission: float = 0.0003,
+    **strategy_params: Any,
+) -> dict[str, Any]:
+    """多标的组合回测（方案 4.5）。
+
+    对每个标的单独跑回测，按权重合并净值曲线，输出组合净值、相关性、资金分配。
+    行业暴露简化为各标的的资金占比（按 weight 归一化）。
+    """
+    bt, pd = _load_bt()
+    if not klines_by_symbol:
+        raise ValueError("至少需要一个标的")
+    total_weight = sum(weights.values())
+    if total_weight <= 0:
+        raise ValueError("权重之和必须为正")
+
+    results: dict[str, dict[str, Any]] = {}
+    for symbol, klines in klines_by_symbol.items():
+        w = weights.get(symbol, 0)
+        if w <= 0 or not klines:
+            continue
+        results[symbol] = run_backtest(
+            klines, strategy=strategy, cash=cash * w / total_weight,
+            commission=commission, **strategy_params)
+
+    if not results:
+        raise ValueError("没有有效标的可回测")
+
+    # 合并净值曲线
+    equity_series: dict[str, Any] = {}
+    for symbol, res in results.items():
+        curve = res.get("equity_curve", [])
+        if curve:
+            equity_series[symbol] = pd.Series(
+                {p["date"]: p["value"] for p in curve})
+
+    if equity_series:
+        df = pd.DataFrame(equity_series).sort_index()
+        norm_weights = {s: w / total_weight for s, w in weights.items() if s in df.columns}
+        weight_series = pd.Series(norm_weights)
+        portfolio_value = (df[list(weight_series.index)] * weight_series).sum(axis=1)
+    else:
+        portfolio_value = pd.Series()
+
+    # 相关性矩阵
+    returns = df.pct_change().dropna() if not df.empty else df
+    correlation = returns.corr().round(4).to_dict() if not returns.empty else {}
+
+    final_value = float(portfolio_value.iloc[-1]) if len(portfolio_value) else cash
+    return {
+        "strategy": strategy,
+        "symbols": list(results.keys()),
+        "weights": {s: round(w / total_weight * 100, 2) for s, w in weights.items()},
+        "initial_cash": cash,
+        "final_value": round(final_value, 2),
+        "pnl": round(final_value - cash, 2),
+        "return_pct": round((final_value - cash) / cash * 100, 4) if cash else 0.0,
+        "correlation": correlation,
+        "per_symbol": {s: {"final_value": r["final_value"],
+                            "return_pct": r["return_pct"],
+                            "max_drawdown_pct": r["max_drawdown_pct"],
+                            "trades": r["trades"]["total"]}
+                       for s, r in results.items()},
+        "equity_curve": [{"date": str(d), "value": round(float(v), 2)}
+                         for d, v in portfolio_value.items()],
+    }
+
+def _compute_extended_metrics(equity: list, fills: list, cash: float,
+                              bars: int, won: int, lost: int) -> dict[str, Any]:
+    """计算扩展绩效指标（方案 4.5.4 P1）。"""
+    import numpy as np
+
+    if len(equity) < 2 or bars < 1:
+        # 净值曲线不足两点（或没有 K 线）：年化/夏普/卡玛是**算不出来**，不是"成绩为 0"。
+        # 回 None 让下游显示"—"；回 0 会被读成真实业绩（W5-4）。
+        return {"annualized_return": None, "sharpe_ratio": None,
+                "calmar_ratio": None, "profit_loss_ratio": 0.0,
+                "turnover_rate": 0.0, "max_consecutive_losses": 0}
+
+    values = [p.get("value", cash) for p in equity]
+    returns = np.diff(values) / np.array(values[:-1])
+    metrics: dict[str, Any] = {}
+
+    ann_return = (values[-1] / cash) ** (252 / bars) - 1 if cash > 0 else 0.0
+    metrics["annualized_return"] = round(ann_return * 100, 4) if cash > 0 else None
+
+    if len(returns) > 1 and np.std(returns) > 0:
+        sharpe = np.mean(returns) / np.std(returns) * np.sqrt(252)
+        metrics["sharpe_ratio"] = round(float(sharpe), 4)
+    else:
+        # 没有波动（净值一条直线）时夏普无定义，不能写成 0
+        metrics["sharpe_ratio"] = None
+
+    max_dd = 0.0
+    peak = values[0]
+    for v in values:
+        if v > peak:
+            peak = v
+        dd = (peak - v) / peak
+        if dd > max_dd:
+            max_dd = dd
+    # 最大回撤为 0 时卡玛无定义（除零），同样回 None
+    metrics["calmar_ratio"] = round(ann_return / max_dd, 4) if max_dd > 0 else None
+
+    win_vals = [abs(f.get("value", 0)) for f in fills
+                if f.get("status") == "completed" and f.get("value", 0) > 0]
+    loss_vals = [abs(f.get("value", 0)) for f in fills
+                 if f.get("status") == "completed" and f.get("value", 0) < 0]
+    if win_vals and loss_vals:
+        metrics["profit_loss_ratio"] = round(
+            (sum(win_vals) / len(win_vals)) / (sum(loss_vals) / len(loss_vals)), 4)
+    else:
+        metrics["profit_loss_ratio"] = 0.0
+
+    total_trade_value = sum(abs(f.get("value", 0)) for f in fills)
+    metrics["turnover_rate"] = round(total_trade_value / (cash * bars) * 100, 4) if cash > 0 else 0.0
+
+    max_consec = 0
+    current = 0
+    for f in fills:
+        if f.get("status") == "completed" and f.get("value", 0) < 0:
+            current += 1
+            max_consec = max(max_consec, current)
+        else:
+            current = 0
+    metrics["max_consecutive_losses"] = max_consec
+    return metrics
+
+
+def detect_overfitting(klines: list[dict[str, Any]], *,
+                       strategy: str = "sma_cross",
+                       cash: float = 1_000_000.0,
+                       commission: float = 0.0003,
+                       split_ratio: float = 0.7,
+                       **params: Any) -> dict[str, Any]:
+    """过拟合检测：样本内/样本外分割，比较两段表现差异（方案 4.5.4）。"""
+    n = len(klines)
+    split = int(n * split_ratio)
+    if split < 30 or n - split < 10:
+        return {"error": "样本不足，无法分割"}
+
+    in_result = run_backtest(klines[:split], strategy=strategy,
+                             cash=cash, commission=commission, **params)
+    out_result = run_backtest(klines[split:], strategy=strategy,
+                              cash=cash, commission=commission, **params)
+    in_ret = in_result.get("return_pct", 0)
+    out_ret = out_result.get("return_pct", 0)
+    overfit_score = round(abs(in_ret - out_ret), 4)
+    is_overfit = in_ret > 0 and out_ret < in_ret * 0.3
+    return {
+        "in_sample": {"bars": split, "return_pct": in_ret,
+                       "max_drawdown_pct": in_result.get("max_drawdown_pct", 0),
+                       "sharpe_ratio": in_result.get("sharpe_ratio", 0)},
+        "out_sample": {"bars": n - split, "return_pct": out_ret,
+                        "max_drawdown_pct": out_result.get("max_drawdown_pct", 0),
+                        "sharpe_ratio": out_result.get("sharpe_ratio", 0)},
+        "overfit_score": overfit_score,
+        "is_overfit": is_overfit,
+        "warning": "检测到过拟合：样本外收益远低于样本内" if is_overfit else "",
+    }
+
+
+def run_param_sweep(klines: list[dict[str, Any]], *,
+                    strategy: str = "sma_cross",
+                    cash: float = 1_000_000.0,
+                    commission: float = 0.0003,
+                    param_grid: dict[str, list] | None = None,
+                    ) -> list[dict[str, Any]]:
+    """参数扫描：对关键参数做网格搜索，展示参数敏感性（方案 4.5.4）。"""
+    if not param_grid:
+        param_grid = {"fast": [5, 10, 15], "slow": [20, 30, 40]}
+    import itertools
+    keys = list(param_grid.keys())
+    results: list[dict[str, Any]] = []
+    for combo in itertools.product(*[param_grid[k] for k in keys]):
+        params = dict(zip(keys, combo))
+        try:
+            r = run_backtest(klines, strategy=strategy, cash=cash,
+                             commission=commission, **params)
+            results.append({
+                "params": params,
+                "return_pct": r.get("return_pct", 0),
+                "max_drawdown_pct": r.get("max_drawdown_pct", 0),
+                "sharpe_ratio": r.get("sharpe_ratio", 0),
+                "win_rate": r.get("trades", {}).get("win_rate", 0),
+                "final_value": r.get("final_value", 0),
+            })
+        except Exception:
+            pass
+    results.sort(key=lambda x: x.get("return_pct", 0), reverse=True)
+    return results

@@ -1,0 +1,30 @@
+{
+  "symbol": "USHA600000",
+  "source": "fqgate",
+  "bars": 1500,
+  "folds": 23,
+  "train_days": 800,
+  "hold_days": 30,
+  "threshold": 0.55,
+  "oos_traded_days": 684,
+  "results": [
+    {
+      "label": "样本外 模型策略",
+      "total_return": 0.225,
+      "ann_return": 0.0776,
+      "sharpe": 0.435,
+      "max_drawdown": -0.2422,
+      "win_rate": 0.482,
+      "traded_days": 684
+    },
+    {
+      "label": "样本外 买入持有",
+      "total_return": 0.7169,
+      "ann_return": 0.2204,
+      "sharpe": 0.944,
+      "max_drawdown": -0.3957,
+      "win_rate": 0.482,
+      "traded_days": 684
+    }
+  ]
+}

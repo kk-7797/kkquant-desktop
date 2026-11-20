@@ -1,0 +1,357 @@
+{
+  "symbols": [
+    "USHA600000",
+    "USHA600036",
+    "USHA600519",
+    "USHA601318",
+    "USHA600030",
+    "USHA601899",
+    "USHA600276",
+    "USHA601012",
+    "USZA000001",
+    "USZA000858",
+    "USZA002594",
+    "USZA300750",
+    "USZA000651"
+  ],
+  "mode": "regime",
+  "fee": 0.0003,
+  "train_days": 800,
+  "hold_days": 30,
+  "threshold": 0.55,
+  "n_features": 25,
+  "per_symbol": [
+    {
+      "symbol": "USHA600000",
+      "source": "fqgate",
+      "oos_days": 690,
+      "weak_ratio": 0.423,
+      "strategy": {
+        "label": "USHA600000 策略",
+        "total_return": 1.0859,
+        "ann_return": 0.308,
+        "sharpe": 1.326,
+        "max_drawdown": -0.1984,
+        "win_rate": 0.501,
+        "traded_days": 551
+      },
+      "buyhold": {
+        "label": "USHA600000 买入持有",
+        "total_return": 0.674,
+        "ann_return": 0.207,
+        "sharpe": 0.899,
+        "max_drawdown": -0.4052,
+        "win_rate": 0.483,
+        "traded_days": 690
+      }
+    },
+    {
+      "symbol": "USHA600036",
+      "source": "fqgate",
+      "oos_days": 690,
+      "weak_ratio": 0.365,
+      "strategy": {
+        "label": "USHA600036 策略",
+        "total_return": 0.5323,
+        "ann_return": 0.1687,
+        "sharpe": 0.871,
+        "max_drawdown": -0.1812,
+        "win_rate": 0.499,
+        "traded_days": 545
+      },
+      "buyhold": {
+        "label": "USHA600036 买入持有",
+        "total_return": 0.8165,
+        "ann_return": 0.2436,
+        "sharpe": 1.062,
+        "max_drawdown": -0.2199,
+        "win_rate": 0.483,
+        "traded_days": 690
+      }
+    },
+    {
+      "symbol": "USHA600519",
+      "source": "fqgate",
+      "oos_days": 690,
+      "weak_ratio": 0.555,
+      "strategy": {
+        "label": "USHA600519 策略",
+        "total_return": -0.1398,
+        "ann_return": -0.0535,
+        "sharpe": -0.138,
+        "max_drawdown": -0.2559,
+        "win_rate": 0.429,
+        "traded_days": 499
+      },
+      "buyhold": {
+        "label": "USHA600519 买入持有",
+        "total_return": -0.2289,
+        "ann_return": -0.0906,
+        "sharpe": -0.25,
+        "max_drawdown": -0.2934,
+        "win_rate": 0.442,
+        "traded_days": 690
+      }
+    },
+    {
+      "symbol": "USHA601318",
+      "source": "fqgate",
+      "oos_days": 690,
+      "weak_ratio": 0.468,
+      "strategy": {
+        "label": "USHA601318 策略",
+        "total_return": 0.6007,
+        "ann_return": 0.1875,
+        "sharpe": 0.793,
+        "max_drawdown": -0.295,
+        "win_rate": 0.482,
+        "traded_days": 500
+      },
+      "buyhold": {
+        "label": "USHA601318 买入持有",
+        "total_return": 0.5975,
+        "ann_return": 0.1866,
+        "sharpe": 0.735,
+        "max_drawdown": -0.354,
+        "win_rate": 0.487,
+        "traded_days": 690
+      }
+    },
+    {
+      "symbol": "USHA600030",
+      "source": "fqgate",
+      "oos_days": 690,
+      "weak_ratio": 0.565,
+      "strategy": {
+        "label": "USHA600030 策略",
+        "total_return": 0.0193,
+        "ann_return": 0.007,
+        "sharpe": 0.159,
+        "max_drawdown": -0.4125,
+        "win_rate": 0.455,
+        "traded_days": 501
+      },
+      "buyhold": {
+        "label": "USHA600030 买入持有",
+        "total_return": 0.3116,
+        "ann_return": 0.1041,
+        "sharpe": 0.48,
+        "max_drawdown": -0.3155,
+        "win_rate": 0.462,
+        "traded_days": 690
+      }
+    },
+    {
+      "symbol": "USHA601899",
+      "source": "fqgate",
+      "oos_days": 690,
+      "weak_ratio": 0.452,
+      "strategy": {
+        "label": "USHA601899 策略",
+        "total_return": 1.3912,
+        "ann_return": 0.3749,
+        "sharpe": 1.067,
+        "max_drawdown": -0.3665,
+        "win_rate": 0.544,
+        "traded_days": 553
+      },
+      "buyhold": {
+        "label": "USHA601899 买入持有",
+        "total_return": 1.925,
+        "ann_return": 0.4799,
+        "sharpe": 1.163,
+        "max_drawdown": -0.4213,
+        "win_rate": 0.541,
+        "traded_days": 690
+      }
+    },
+    {
+      "symbol": "USHA600276",
+      "source": "fqgate",
+      "oos_days": 690,
+      "weak_ratio": 0.507,
+      "strategy": {
+        "label": "USHA600276 策略",
+        "total_return": -0.0234,
+        "ann_return": -0.0086,
+        "sharpe": 0.103,
+        "max_drawdown": -0.2654,
+        "win_rate": 0.474,
+        "traded_days": 489
+      },
+      "buyhold": {
+        "label": "USHA600276 买入持有",
+        "total_return": -0.012,
+        "ann_return": -0.0044,
+        "sharpe": 0.159,
+        "max_drawdown": -0.4096,
+        "win_rate": 0.461,
+        "traded_days": 690
+      }
+    },
+    {
+      "symbol": "USHA601012",
+      "source": "fqgate",
+      "oos_days": 690,
+      "weak_ratio": 0.616,
+      "strategy": {
+        "label": "USHA601012 策略",
+        "total_return": -0.4825,
+        "ann_return": -0.2138,
+        "sharpe": -0.63,
+        "max_drawdown": -0.5548,
+        "win_rate": 0.446,
+        "traded_days": 439
+      },
+      "buyhold": {
+        "label": "USHA601012 买入持有",
+        "total_return": -0.4663,
+        "ann_return": -0.2049,
+        "sharpe": -0.397,
+        "max_drawdown": -0.5259,
+        "win_rate": 0.454,
+        "traded_days": 690
+      }
+    },
+    {
+      "symbol": "USZA000001",
+      "source": "fqgate",
+      "oos_days": 690,
+      "weak_ratio": 0.457,
+      "strategy": {
+        "label": "USZA000001 策略",
+        "total_return": 0.22,
+        "ann_return": 0.0753,
+        "sharpe": 0.461,
+        "max_drawdown": -0.2321,
+        "win_rate": 0.463,
+        "traded_days": 462
+      },
+      "buyhold": {
+        "label": "USZA000001 买入持有",
+        "total_return": 0.5437,
+        "ann_return": 0.1718,
+        "sharpe": 0.782,
+        "max_drawdown": -0.2054,
+        "win_rate": 0.475,
+        "traded_days": 690
+      }
+    },
+    {
+      "symbol": "USZA000858",
+      "source": "fqgate",
+      "oos_days": 690,
+      "weak_ratio": 0.649,
+      "strategy": {
+        "label": "USZA000858 策略",
+        "total_return": -0.1307,
+        "ann_return": -0.0499,
+        "sharpe": -0.081,
+        "max_drawdown": -0.3281,
+        "win_rate": 0.445,
+        "traded_days": 407
+      },
+      "buyhold": {
+        "label": "USZA000858 买入持有",
+        "total_return": -0.4718,
+        "ann_return": -0.2079,
+        "sharpe": -0.646,
+        "max_drawdown": -0.5539,
+        "win_rate": 0.423,
+        "traded_days": 690
+      }
+    },
+    {
+      "symbol": "USZA002594",
+      "source": "fqgate",
+      "oos_days": 690,
+      "weak_ratio": 0.548,
+      "strategy": {
+        "label": "USZA002594 策略",
+        "total_return": 0.0422,
+        "ann_return": 0.0152,
+        "sharpe": 0.171,
+        "max_drawdown": -0.4224,
+        "win_rate": 0.467,
+        "traded_days": 471
+      },
+      "buyhold": {
+        "label": "USZA002594 买入持有",
+        "total_return": 0.3343,
+        "ann_return": 0.1111,
+        "sharpe": 0.466,
+        "max_drawdown": -0.4161,
+        "win_rate": 0.472,
+        "traded_days": 690
+      }
+    },
+    {
+      "symbol": "USZA300750",
+      "source": "fqgate",
+      "oos_days": 690,
+      "weak_ratio": 0.548,
+      "strategy": {
+        "label": "USZA300750 策略",
+        "total_return": 1.0552,
+        "ann_return": 0.3009,
+        "sharpe": 0.869,
+        "max_drawdown": -0.3453,
+        "win_rate": 0.46,
+        "traded_days": 489
+      },
+      "buyhold": {
+        "label": "USZA300750 买入持有",
+        "total_return": 1.0281,
+        "ann_return": 0.2947,
+        "sharpe": 0.815,
+        "max_drawdown": -0.3747,
+        "win_rate": 0.458,
+        "traded_days": 690
+      }
+    },
+    {
+      "symbol": "USZA000651",
+      "source": "fqgate",
+      "oos_days": 690,
+      "weak_ratio": 0.428,
+      "strategy": {
+        "label": "USZA000651 策略",
+        "total_return": 0.2028,
+        "ann_return": 0.0698,
+        "sharpe": 0.411,
+        "max_drawdown": -0.2639,
+        "win_rate": 0.493,
+        "traded_days": 568
+      },
+      "buyhold": {
+        "label": "USZA000651 买入持有",
+        "total_return": 0.5804,
+        "ann_return": 0.1819,
+        "sharpe": 0.787,
+        "max_drawdown": -0.2418,
+        "win_rate": 0.493,
+        "traded_days": 690
+      }
+    }
+  ],
+  "combined": {
+    "strategy": {
+      "label": "组合 策略(含成本)",
+      "total_return": 0.3116,
+      "ann_return": 0.1041,
+      "sharpe": 0.696,
+      "max_drawdown": -0.1745,
+      "win_rate": 0.0,
+      "traded_days": 690
+    },
+    "buyhold": {
+      "label": "组合 买入持有(含成本)",
+      "total_return": 0.3935,
+      "ann_return": 0.1288,
+      "sharpe": 0.71,
+      "max_drawdown": -0.1952,
+      "win_rate": 0.0,
+      "traded_days": 690
+    }
+  }
+}

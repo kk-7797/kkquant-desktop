@@ -14,6 +14,7 @@ import {
   emergencyTighten,
   getEmergencyAudit,
   getLocalAccounts,
+  getLocalChannelAccount,
   getLocalRunDetail,
   listLocalRunChannels,
   listLocalRuns,
@@ -22,6 +23,7 @@ import {
   stopLocalRun,
   tickLocalRun,
   type LocalAccount,
+  type LocalChannelAccount,
   type LocalEmergencyAuditEntry,
   type LocalRun,
   type LocalRunChannel,
@@ -29,9 +31,7 @@ import {
   type LocalStrategy,
 } from '@/api/modules/local'
 import StateBlock from '@/components/common/StateBlock.vue'
-import RewardUnlockDialog from '@/components/business/RewardUnlockDialog.vue'
 import { channelLabelText } from '@/utils/channel-label'
-import { cachedRewardUnlocked, fetchRewardStatus } from '@/config/rewards'
 import { useTradingModeStore } from '@/stores/trading-mode'
 import { useUserStore } from '@/stores/user'
 
@@ -58,16 +58,11 @@ const visibleRuns = computed(() =>
   modeFilter.value ? runs.value.filter((r) => r.mode === modeFilter.value) : runs.value
 )
 
-// --- 打赏解锁（实盘） ---------------------------------------------------------
+// --- 实盘运行 ---------------------------------------------------------------
+// 兑换门槛已于 2026-11-20 取消：实盘直接可用，安全边界在通道与风险确认。
+// 实盘资金以券商端为准（见下方「实盘资金（FQGate 同步）」一节）。
 
-const liveUnlocked = ref(cachedRewardUnlocked('live_trading'))
-const rewardDialogVisible = ref(false)
-
-async function refreshRewardStatus() {
-  const status = await fetchRewardStatus()
-  liveUnlocked.value = Boolean(status.unlocked.live_trading)
-}
-
+/** 列表里是否有运行中的实盘：有就一直挂红色横幅 */
 /** 列表里是否有运行中的实盘：有就一直挂红色横幅 */
 const liveRunning = computed(() =>
   runs.value.some((r) => r.mode === 'live' && r.status === 'running')
@@ -95,6 +90,62 @@ const currentSlot = ref(0)
 /** 实盘需要用户显式勾选确认（对应实施文档的实盘启动确认卡） */
 const liveConfirmed = ref(false)
 
+// --- 实盘资金（券商端为准）-------------------------------------------------
+// 单机账户里的「分配资金」只是本机台账的额度；实盘真正能下多少单取决于券商可用资金。
+// 所以实盘模式下去 FQGate 回读资金快照，并把金额改成只读——避免拿手填的 10 万去算下单量
+// 后被券商连续拒单（引擎启动时也会再回读一次做二次核验）。
+const liveFunds = ref<LocalChannelAccount | null>(null)
+const liveFundsLoading = ref(false)
+const liveFundsError = ref('')
+const liveFundsAt = ref('')
+
+/** 券商可用资金；通道不是 fqgate、或快照未返回时为 null */
+const liveAvailable = computed<number | null>(() => {
+  if (form.value.channel !== 'fqgate') return null
+  if (!liveFunds.value?.ok) return null
+  const v = liveFunds.value.account?.availableAmount
+  return typeof v === 'number' && Number.isFinite(v) ? v : null
+})
+
+async function loadLiveFunds(channel = 'fqgate') {
+  liveFundsLoading.value = true
+  liveFundsError.value = ''
+  try {
+    liveFunds.value = await getLocalChannelAccount(channel)
+    liveFundsAt.value = liveFunds.value?.account?.observedAtUtc || new Date().toISOString()
+    if (channel === 'fqgate' && liveAvailable.value !== null) {
+      // 用券商可用资金覆盖手填额度；实盘不再允许"凭空调大"
+      form.value.capital = Math.floor(liveAvailable.value)
+    }
+  } catch (e) {
+    liveFunds.value = null
+    liveFundsError.value =
+      (e as Error)?.message || '读取实盘资金失败（本机引擎未启动或 FQGate 插件不可用）'
+  } finally {
+    liveFundsLoading.value = false
+  }
+}
+
+function liveFundsText(v: number | null | undefined): string {
+  if (v === null || v === undefined) return '—'
+  return v.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+}
+
+/** 切换运行模式/通道就重新取资金：实盘看到的就是券商此刻的可用资金 */
+watch(
+  [() => form.value.mode, () => form.value.channel],
+  ([mode, channel]) => {
+    if (mode !== 'live') return
+    if (channel && channel !== 'fqgate') {
+      // guling 的资金由受控端 balance 提供，引擎启动时会校验；这里不强行覆盖手填额度
+      liveFunds.value = null
+      liveFundsError.value = ''
+      return
+    }
+    void loadLiveFunds(channel || 'fqgate')
+  }
+)
+
 /** 选中的策略与"是否已发布"：只有已发布（verified）的策略允许启动运行 */
 const selectedStrategy = computed(() => strategies.value.find((s) => s.id === form.value.strategyId) || null)
 const selectedPublished = computed(() => selectedStrategy.value?.status === 'verified')
@@ -103,11 +154,41 @@ const canSubmit = computed(() => {
   if (!form.value.strategyId) return false
   if (!selectedPublished.value) return false
   if (form.value.mode === 'live') {
-    if (!liveUnlocked.value) return false
     if (!form.value.channel) return false
+    // FQGate 实盘必须读到券商可用资金：读不到就不让点（引擎侧也会 fail-closed）
+    if (form.value.channel === 'fqgate') {
+      if (liveAvailable.value === null || liveAvailable.value <= 0) return false
+    }
     if (!liveConfirmed.value) return false
   }
   return true
+})
+
+/**
+ * 启动按钮为什么不能点。
+ * 弹窗内 ElMessage 会被遮罩压住，用户只会看到"按钮灰着但不知为何"，
+ * 所以把原因常驻在底部按钮旁（点之前就可见）。
+ */
+const submitDisabledReason = computed(() => {
+  if (!form.value.strategyId) {
+    return strategies.value.length
+      ? '先选择要运行的策略。'
+      : '本机还没有策略：先到「策略开发」保存一份并完成发布，再回来启动运行。'
+  }
+  if (!selectedPublished.value) return '该策略还没发布：到「策略开发」发布后才能启动。'
+  if (form.value.mode === 'live') {
+    if (!form.value.channel) return '选择实盘交易通道。'
+    if (form.value.channel === 'fqgate') {
+      if (liveFundsLoading.value) return '正在读取券商可用资金…'
+      if (liveFundsError.value) return `读取券商资金失败：${liveFundsError.value}`
+      if (liveAvailable.value === null) {
+        return '读不到券商可用资金：先在 FQGate 交易端登录，再点「刷新资金」。'
+      }
+      if (liveAvailable.value <= 0) return '券商可用资金为 0，不足以实盘：先入金或刷新资金快照。'
+    }
+    if (!liveConfirmed.value) return '勾选下方风险确认后才能启动实盘。'
+  }
+  return ''
 })
 
 const selectedChannel = computed(() =>
@@ -189,8 +270,9 @@ const selectedAccount = computed(() =>
   accounts.value.find((a) => a.slot === form.value.accountSlot) || null
 )
 
-/** 切换执行账户时把该账户的分配资金带进"金额"，用户仍可改 */
+/** 切换执行账户时把该账户的分配资金带进"金额"，用户仍可改（实盘以券商资金为准，不覆盖） */
 function onAccountChange(slot: number) {
+  if (form.value.mode === 'live' && form.value.channel === 'fqgate') return
   const acct = accounts.value.find((a) => a.slot === slot)
   const cap = Number(acct?.capital ?? 0)
   if (cap > 0) form.value.capital = cap
@@ -223,12 +305,15 @@ function openStart() {
   liveConfirmed.value = false
   if (!channels.value.length) void loadChannels()
   void loadAccounts().then(() => {
-    // 默认用"当前账户"，金额带出该账户的分配资金（没填就留 10 万默认）
+    // 默认用"当前账户"；模拟盘带出该账户分配资金，实盘则等 FQGate 资金回读后覆盖
     const acct = accounts.value.find((a) => a.slot === currentSlot.value)
     form.value.accountSlot = currentSlot.value
-    if (Number(acct?.capital ?? 0) > 0) form.value.capital = Number(acct?.capital)
+    if (form.value.mode !== 'live' && Number(acct?.capital ?? 0) > 0) {
+      form.value.capital = Number(acct?.capital)
+    }
   })
-  void refreshRewardStatus()
+  // 实盘视图直接进来时，先把资金快照拉一次（通道还没选也能按 fqgate 默认读）
+  if (form.value.mode === 'live') void loadLiveFunds('fqgate')
   dialogVisible.value = true
 }
 
@@ -244,7 +329,12 @@ async function submitStart() {
         .split(/[,，\s]+/)
         .map((s) => s.trim())
         .filter(Boolean),
-      capital: form.value.capital,
+      capital:
+        form.value.mode === 'live' &&
+        form.value.channel === 'fqgate' &&
+        liveAvailable.value !== null
+          ? Math.floor(liveAvailable.value)
+          : form.value.capital,
       tickInterval: form.value.tickInterval,
       accountSlot: form.value.accountSlot || undefined,
     })
@@ -264,11 +354,6 @@ async function submitStart() {
   } catch (e) {
     const msg = (e as Error)?.message || '启动失败'
     ElMessage.error(msg)
-    // 引擎侧未解锁时 fail-closed：同步界面状态并引导兑换
-    if (form.value.mode === 'live' && msg.includes('打赏')) {
-      liveUnlocked.value = false
-      rewardDialogVisible.value = true
-    }
   } finally {
     starting.value = false
   }
@@ -493,7 +578,6 @@ onMounted(() => {
   void load()
   void loadChannels()
   void loadAccounts()
-  void refreshRewardStatus()
   void loadEmergencyAudit()
   refreshTimer = window.setInterval(() => {
     void refreshDetail()
@@ -516,6 +600,13 @@ onUnmounted(() => {
           <el-tag size="small" effect="plain" :type="tradingMode.isLive ? 'danger' : 'success'">
             {{ tradingMode.isLive ? '实盘视图' : '模拟盘视图' }}
           </el-tag>
+          <!-- 在线模式下「账户管理」走服务端，但本页运行实例/执行账户仍读本机引擎：
+               不标出来会让人以为网页端也能看到这些运行 -->
+          <span
+            v-if="!userStore.isStandalone"
+            class="local-badge"
+            title="策略运行记录与执行账户来自本机引擎，未同步到服务端；网页端看不到这些实例"
+          >本机数据 · 未同步</span>
         </h2>
         <p class="sub">交易时段自动跑策略：模拟落在本机账本，实盘走本机通道。</p>
       </div>
@@ -624,16 +715,16 @@ onUnmounted(() => {
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column label="标的" min-width="110">
+      <el-table-column label="标的" min-width="100" show-overflow-tooltip>
         <template #default="{ row }">{{ (row.symbols || []).join('、') || '策略自带' }}</template>
       </el-table-column>
-      <el-table-column label="执行账户" width="150" show-overflow-tooltip>
+      <el-table-column label="执行账户" width="130" show-overflow-tooltip>
         <template #default="{ row }">{{ accountLabel(row.accountSlot) }}</template>
       </el-table-column>
-      <el-table-column label="分配金额" width="110">
+      <el-table-column label="分配金额" width="100">
         <template #default="{ row }">{{ moneyText(row.capital) }}</template>
       </el-table-column>
-      <el-table-column label="状态" width="90">
+      <el-table-column label="状态" width="80">
         <template #default="{ row }">
           <el-tag size="small" :type="statusMeta(row.status).tag" effect="plain">
             {{ statusMeta(row.status).label }}
@@ -649,15 +740,15 @@ onUnmounted(() => {
           <span v-else>停止于 {{ row.stoppedAt?.slice(0, 19) || '—' }}</span>
         </template>
       </el-table-column>
-      <el-table-column label="操作" width="260" fixed="right">
+      <el-table-column label="操作" width="176" fixed="right">
         <template #default="{ row }">
           <div class="row-actions">
-            <el-button size="small" @click="openDetail(asRun(row))">详情</el-button>
+            <el-button size="small" link @click="openDetail(asRun(row))">详情</el-button>
             <el-button
               v-if="row.status === 'running'"
               size="small"
               type="primary"
-              plain
+              link
               :loading="busyId === row.id"
               @click="onTick(asRun(row))"
             >
@@ -667,7 +758,7 @@ onUnmounted(() => {
               v-if="row.status === 'running'"
               size="small"
               type="warning"
-              plain
+              link
               :loading="busyId === row.id"
               @click="onStop(asRun(row))"
             >
@@ -677,7 +768,7 @@ onUnmounted(() => {
               v-else
               size="small"
               type="danger"
-              plain
+              link
               :loading="busyId === row.id"
               @click="onDelete(asRun(row))"
             >
@@ -702,7 +793,12 @@ onUnmounted(() => {
     >
       <el-form label-width="90px" label-position="left">
         <el-form-item label="策略" required>
-          <el-select v-model="form.strategyId" placeholder="选择要运行的策略" style="width: 100%">
+          <el-select
+            v-model="form.strategyId"
+            placeholder="选择要运行的策略"
+            style="width: 100%"
+            no-data-text="还没有策略：先到「策略开发」保存并发布一份"
+          >
             <el-option
               v-for="s in strategies"
               :key="s.id"
@@ -711,6 +807,9 @@ onUnmounted(() => {
               :disabled="s.status !== 'verified'"
             />
           </el-select>
+          <div v-if="!strategies.length" class="field-warn">
+            本机还没有可运行的策略：到「策略开发」描述策略 → 发布 → 回到这里启动。
+          </div>
           <div class="field-note block">
             只有「已发布」的草稿走完发布才能启动运行；未发布的策略请先到「策略开发」发布。
           </div>
@@ -729,50 +828,99 @@ onUnmounted(() => {
         </el-form-item>
 
         <el-form-item label="执行账户" required>
-          <el-select
-            v-model="form.accountSlot"
-            placeholder="选择用哪个账户跑这个策略"
-            style="width: 100%"
-            no-data-text="还没有账户：先到「账户管理」添加"
-            @change="onAccountChange"
-          >
-            <el-option
-              v-for="a in accounts"
-              :key="a.slot"
-              :value="a.slot"
-              :label="`${a.name || '账户 ' + a.slot}（slot ${a.slot}${a.broker ? ' · ' + a.broker : ''}）`"
-              :disabled="!a.enabled"
+          <div class="account-field">
+            <el-select
+              v-model="form.accountSlot"
+              placeholder="选择用哪个账户跑这个策略"
+              style="width: 100%"
+              no-data-text="还没有账户：先到「账户管理」添加"
+              @change="onAccountChange"
             >
-              <span>{{ a.name || '账户 ' + a.slot }}</span>
-              <span class="opt-side">
-                slot {{ a.slot }} · {{ a.enabled ? '可用资金 ' + moneyText(a.capital) : '已停用' }}
-              </span>
-            </el-option>
-          </el-select>
+              <el-option
+                v-for="a in accounts"
+                :key="a.slot"
+                :value="a.slot"
+                :label="`${a.name || '账户 ' + a.slot}（slot ${a.slot}${a.broker ? ' · ' + a.broker : ''}）`"
+                :disabled="!a.enabled"
+              >
+                <span>{{ a.name || '账户 ' + a.slot }}</span>
+                <span class="opt-side">
+                  slot {{ a.slot }} · {{ a.enabled ? '可用资金 ' + moneyText(a.capital) : '已停用' }}
+                </span>
+              </el-option>
+            </el-select>
+            <!-- 在线模式下账户管理走服务端，这里的下拉仍取自本机引擎：放标签里会挤坏表单，放在控件右侧 -->
+            <span
+              v-if="!userStore.isStandalone"
+              class="local-badge"
+              title="下拉里的账户是本机引擎的账户，与服务端「账户管理」不是同一套"
+            >本机账户</span>
+          </div>
           <div class="field-note block">
-            账户与分配金额都会记在运行实例上；账户停用时引擎拒绝启动。去「账户管理」可改分配资金。
+            账户会记在运行实例上（谁跑的、跑在哪个 slot），账户停用时引擎拒绝启动；
+            <template v-if="form.mode === 'live' && form.channel === 'fqgate'">
+              实盘资金与下单额度以 FQGate 回读的券商余额为准，这里的「分配资金」只是本机台账额度。
+            </template>
+            <template v-else>去「账户管理」可改分配资金。</template>
           </div>
         </el-form-item>
-        <el-form-item label="分配金额">
-          <el-input-number v-model="form.capital" :min="10000" :step="10000" controls-position="right" />
-          <span class="field-note">选账户时自动带出该账户的分配资金，可按本次运行调整</span>
-          <div v-if="selectedAccount && form.capital > Number(selectedAccount.capital ?? 0) && Number(selectedAccount.capital ?? 0) > 0" class="field-warn">
-            本次分配 {{ form.capital.toLocaleString('zh-CN') }} 超过该账户分配资金
-            {{ Number(selectedAccount.capital).toLocaleString('zh-CN') }}，请确认是否要手动放宽
+        <el-form-item :label="form.mode === 'live' && form.channel === 'fqgate' ? '运行额度（券商可用资金）' : '分配金额'">
+          <template v-if="form.mode === 'live' && form.channel === 'fqgate'">
+            <div class="live-capital">
+              <b>{{ liveFundsText(liveAvailable) }}</b>
+              <span class="field-note">实盘额度按券商可用资金计算（只读）；要改额度请在券商端出入金后点「刷新资金」</span>
+            </div>
+          </template>
+          <template v-else>
+            <el-input-number v-model="form.capital" :min="10000" :step="10000" controls-position="right" />
+            <span class="field-note">选账户时自动带出该账户的分配资金，可按本次运行调整</span>
+            <div v-if="selectedAccount && form.capital > Number(selectedAccount.capital ?? 0) && Number(selectedAccount.capital ?? 0) > 0" class="field-warn">
+              本次分配 {{ form.capital.toLocaleString('zh-CN') }} 超过该账户分配资金
+              {{ Number(selectedAccount.capital).toLocaleString('zh-CN') }}，请确认是否要手动放宽
+            </div>
+          </template>
+        </el-form-item>
+
+        <el-form-item v-if="form.mode === 'live' && form.channel === 'fqgate'" label="实盘资金账户">
+          <div class="live-funds">
+            <div class="lf-head">
+              <span class="lf-name">
+                {{ liveFunds?.account?.accountName || '券商账户（未读取）' }}
+              </span>
+              <span class="lf-tag" :class="{ off: liveFunds?.account?.loggedIn !== true }">
+                {{ liveFunds?.account?.loggedIn === true ? 'FQGate 已登录' : 'FQGate 未登录' }}
+              </span>
+              <el-button size="small" :loading="liveFundsLoading" @click="loadLiveFunds('fqgate')">
+                刷新资金
+              </el-button>
+            </div>
+            <div class="lf-grid">
+              <div class="lf-cell">
+                <label>可用资金</label>
+                <b>{{ liveFundsText(liveAvailable) }}</b>
+              </div>
+              <div class="lf-cell">
+                <label>总资产</label>
+                <b>{{ liveFundsText(liveFunds?.account?.totalAsset) }}</b>
+              </div>
+              <div class="lf-cell">
+                <label>持仓市值</label>
+                <b>{{ liveFundsText(liveFunds?.account?.marketValue) }}</b>
+              </div>
+            </div>
+            <div v-if="liveFundsError" class="lf-warn">{{ liveFundsError }}</div>
+            <div v-else-if="liveFunds?.account?.partial" class="lf-warn">
+              部分字段券商未提供（{{ (liveFunds?.account?.missingFields || []).join('、') || '见 warnings' }}）
+            </div>
+            <div class="lf-note">
+              实盘下单额度以券商可用资金为准（{{ liveFundsAt ? '快照 ' + liveFundsAt.slice(0, 19).replace('T', ' ') : '尚未同步' }}），
+              启动时引擎会再回读一次核验。
+            </div>
           </div>
         </el-form-item>
 
         <template v-if="form.mode === 'live'">
-          <div v-if="!liveUnlocked" class="lock-card">
-            <div>
-              <b>实盘需打赏解锁</b>
-              <p>实盘会向真实通道发送委托。打赏后输入兑换码即可开通。</p>
-            </div>
-            <el-button size="small" type="danger" plain @click="rewardDialogVisible = true">
-              输入兑换码解锁
-            </el-button>
-          </div>
-          <el-form-item v-else label="交易通道" required>
+          <el-form-item label="交易通道" required>
             <el-select
               v-model="form.channel"
               placeholder="选择实盘通道"
@@ -829,7 +977,7 @@ onUnmounted(() => {
         title="模拟运行说明"
         description="成交与持仓记在本地模拟盘账本（T+1 口径），不触碰券商通道；行情不可用时该次 tick 跳过。"
       />
-      <template v-else-if="liveUnlocked">
+      <template v-else>
         <el-alert
           type="error"
           :closable="false"
@@ -844,23 +992,20 @@ onUnmounted(() => {
       </template>
 
       <template #footer>
-        <el-button @click="dialogVisible = false">取消</el-button>
-        <el-button
-          :type="form.mode === 'live' ? 'danger' : 'primary'"
-          :loading="starting"
-          :disabled="!canSubmit"
-          @click="submitStart"
-        >
-          {{ form.mode === 'live' ? '确认启动实盘' : '启动模拟' }}
-        </el-button>
+        <div class="dialog-footer">
+          <span v-if="submitDisabledReason" class="submit-reason">{{ submitDisabledReason }}</span>
+          <el-button @click="dialogVisible = false">取消</el-button>
+          <el-button
+            :type="form.mode === 'live' ? 'danger' : 'primary'"
+            :loading="starting"
+            :disabled="!canSubmit"
+            @click="submitStart"
+          >
+            {{ form.mode === 'live' ? '确认启动实盘' : '启动模拟' }}
+          </el-button>
+        </div>
       </template>
     </el-dialog>
-
-    <RewardUnlockDialog
-      v-model="rewardDialogVisible"
-      feature="live_trading"
-      @unlocked="liveUnlocked = true"
-    />
 
     <!-- 详情抽屉：运行参数 + 事件时间线（15s 自动刷新） -->
     <el-drawer v-model="drawerVisible" title="运行详情" size="460px">
@@ -985,6 +1130,33 @@ onUnmounted(() => {
   font-size: 12px;
 }
 
+/* 本机数据标识：与「渠道管理」页的未同步提示同色系（琥珀告警），不抢主体内容 */
+.local-badge {
+  flex-shrink: 0;
+  padding: 0 6px;
+  border-radius: 4px;
+  border: 1px solid rgba(216, 162, 74, 0.4);
+  background: rgba(216, 162, 74, 0.1);
+  color: var(--kk-brand, #d8a24a);
+  font-size: 11px;
+  font-weight: 400;
+  line-height: 18px;
+  white-space: nowrap;
+  cursor: help;
+}
+
+.account-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+
+  :deep(.el-select) {
+    flex: 1;
+    min-width: 0;
+  }
+}
+
 .field-warn {
   width: 100%;
   margin-top: 4px;
@@ -1002,6 +1174,95 @@ onUnmounted(() => {
     width: 100%;
     margin: 4px 0 0;
     line-height: 1.5;
+  }
+}
+
+/* 实盘资金卡：券商账户名 + 可用资金/总资产/持仓市值 + 同步时间 */
+.live-funds {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--kk-border);
+  border-radius: var(--kk-radius-md);
+  background: var(--kk-bg-card);
+}
+
+.lf-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+
+  .lf-name {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--kk-text-primary);
+  }
+
+  .lf-tag {
+    padding: 0 6px;
+    border: 1px solid rgba(216, 162, 74, 0.34);
+    border-radius: 4px;
+    color: var(--kk-brand);
+    font-size: 11px;
+    line-height: 18px;
+
+    &.off {
+      border-color: var(--kk-border);
+      color: var(--kk-text-muted);
+    }
+  }
+}
+
+.lf-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 18px;
+}
+
+.lf-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 110px;
+
+  label {
+    font-size: 11.5px;
+    color: var(--kk-text-muted);
+  }
+
+  b {
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--kk-text-primary);
+    font-family: var(--kk-font-family-numeric);
+  }
+}
+
+.lf-warn {
+  margin-top: 8px;
+  color: var(--el-color-warning);
+  font-size: 12px;
+}
+
+.lf-note {
+  margin-top: 8px;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--kk-text-muted);
+}
+
+/* 实盘额度：只读展示券商可用资金 */
+.live-capital {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+
+  b {
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--kk-text-primary);
+    font-family: var(--kk-font-family-numeric);
   }
 }
 
@@ -1061,6 +1322,21 @@ onUnmounted(() => {
 
 .confirm-card {
   margin: 10px 0 4px;
+}
+
+/* 底部「为什么不能启动」：左对齐常驻，按钮保持右侧 */
+.dialog-footer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.submit-reason {
+  margin-right: auto;
+  text-align: left;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--el-color-warning);
 }
 
 .detail-grid {

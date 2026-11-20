@@ -1,0 +1,398 @@
+{
+  "model": "lightgbm_risk",
+  "symbols": [
+    "USHA600000",
+    "USHA600036",
+    "USHA600519",
+    "USHA601318",
+    "USHA600030",
+    "USHA601899",
+    "USHA600276",
+    "USHA601012",
+    "USZA000001",
+    "USZA000858",
+    "USZA002594",
+    "USZA300750",
+    "USZA000651"
+  ],
+  "folds": 11,
+  "risk_thr": 0.08,
+  "risk_horizon": 20,
+  "risk_q": 0.8,
+  "train_days": 800,
+  "hold_days": 60,
+  "fee": 0.0003,
+  "n_features": 25,
+  "auc": 0.6011,
+  "positive_rate": 0.2035,
+  "buckets": [
+    {
+      "bucket": "Q1",
+      "n": 1716,
+      "pred_risk_mean": 0.0613,
+      "actual_crash_rate": 0.1282,
+      "fwd_mean_mdd": -0.0377,
+      "fwd_mean_ret": 0.0057
+    },
+    {
+      "bucket": "Q2",
+      "n": 1716,
+      "pred_risk_mean": 0.1357,
+      "actual_crash_rate": 0.1672,
+      "fwd_mean_mdd": -0.0398,
+      "fwd_mean_ret": 0.016
+    },
+    {
+      "bucket": "Q3",
+      "n": 1716,
+      "pred_risk_mean": 0.2236,
+      "actual_crash_rate": 0.1894,
+      "fwd_mean_mdd": -0.0431,
+      "fwd_mean_ret": 0.016
+    },
+    {
+      "bucket": "Q4",
+      "n": 1716,
+      "pred_risk_mean": 0.3261,
+      "actual_crash_rate": 0.2453,
+      "fwd_mean_mdd": -0.0492,
+      "fwd_mean_ret": 0.0147
+    },
+    {
+      "bucket": "Q5",
+      "n": 1716,
+      "pred_risk_mean": 0.5108,
+      "actual_crash_rate": 0.2873,
+      "fwd_mean_mdd": -0.0547,
+      "fwd_mean_ret": 0.0167
+    }
+  ],
+  "cross_section": {
+    "strategy": {
+      "label": "避险 Top-7(风险最低,含成本)",
+      "total_return": 0.366,
+      "ann_return": 0.1188,
+      "sharpe": 0.686,
+      "max_drawdown": -0.2089,
+      "win_rate": 0.4629,
+      "traded_days": 700
+    },
+    "buyhold": {
+      "label": "全池等权买入持有(含成本)",
+      "total_return": 0.3603,
+      "ann_return": 0.1171,
+      "sharpe": 0.658,
+      "max_drawdown": -0.1952,
+      "win_rate": 0.4914,
+      "traded_days": 700
+    }
+  },
+  "per_symbol": [
+    {
+      "symbol": "USHA600000",
+      "strategy": {
+        "label": "风控策略",
+        "total_return": 0.7767,
+        "ann_return": 0.2299,
+        "sharpe": 1.002,
+        "max_drawdown": -0.3525,
+        "win_rate": 0.4571,
+        "traded_days": 700
+      },
+      "buyhold": {
+        "label": "买入持有",
+        "total_return": 0.6722,
+        "ann_return": 0.2033,
+        "sharpe": 0.89,
+        "max_drawdown": -0.4052,
+        "win_rate": 0.4814,
+        "traded_days": 700
+      },
+      "exposure": 0.9457
+    },
+    {
+      "symbol": "USHA600036",
+      "strategy": {
+        "label": "风控策略",
+        "total_return": 0.8407,
+        "ann_return": 0.2456,
+        "sharpe": 1.071,
+        "max_drawdown": -0.2199,
+        "win_rate": 0.48,
+        "traded_days": 700
+      },
+      "buyhold": {
+        "label": "买入持有",
+        "total_return": 0.8319,
+        "ann_return": 0.2435,
+        "sharpe": 1.063,
+        "max_drawdown": -0.2199,
+        "win_rate": 0.48,
+        "traded_days": 700
+      },
+      "exposure": 0.9986
+    },
+    {
+      "symbol": "USHA600519",
+      "strategy": {
+        "label": "风控策略",
+        "total_return": -0.1302,
+        "ann_return": -0.049,
+        "sharpe": -0.074,
+        "max_drawdown": -0.3052,
+        "win_rate": 0.4271,
+        "traded_days": 700
+      },
+      "buyhold": {
+        "label": "买入持有",
+        "total_return": -0.185,
+        "ann_return": -0.071,
+        "sharpe": -0.164,
+        "max_drawdown": -0.2934,
+        "win_rate": 0.4457,
+        "traded_days": 700
+      },
+      "exposure": 0.96
+    },
+    {
+      "symbol": "USHA601318",
+      "strategy": {
+        "label": "风控策略",
+        "total_return": 0.552,
+        "ann_return": 0.1715,
+        "sharpe": 0.709,
+        "max_drawdown": -0.3195,
+        "win_rate": 0.4343,
+        "traded_days": 700
+      },
+      "buyhold": {
+        "label": "买入持有",
+        "total_return": 0.5652,
+        "ann_return": 0.175,
+        "sharpe": 0.703,
+        "max_drawdown": -0.354,
+        "win_rate": 0.4857,
+        "traded_days": 700
+      },
+      "exposure": 0.8714
+    },
+    {
+      "symbol": "USHA600030",
+      "strategy": {
+        "label": "风控策略",
+        "total_return": 0.4323,
+        "ann_return": 0.1381,
+        "sharpe": 0.608,
+        "max_drawdown": -0.3082,
+        "win_rate": 0.4086,
+        "traded_days": 700
+      },
+      "buyhold": {
+        "label": "买入持有",
+        "total_return": 0.2883,
+        "ann_return": 0.0955,
+        "sharpe": 0.455,
+        "max_drawdown": -0.3155,
+        "win_rate": 0.4629,
+        "traded_days": 700
+      },
+      "exposure": 0.8771
+    },
+    {
+      "symbol": "USHA601899",
+      "strategy": {
+        "label": "风控策略",
+        "total_return": 0.8531,
+        "ann_return": 0.2487,
+        "sharpe": 0.934,
+        "max_drawdown": -0.2895,
+        "win_rate": 0.31,
+        "traded_days": 700
+      },
+      "buyhold": {
+        "label": "买入持有",
+        "total_return": 1.7341,
+        "ann_return": 0.4363,
+        "sharpe": 1.092,
+        "max_drawdown": -0.4213,
+        "win_rate": 0.5371,
+        "traded_days": 700
+      },
+      "exposure": 0.5471
+    },
+    {
+      "symbol": "USHA600276",
+      "strategy": {
+        "label": "风控策略",
+        "total_return": 0.4073,
+        "ann_return": 0.1309,
+        "sharpe": 0.573,
+        "max_drawdown": -0.2545,
+        "win_rate": 0.3543,
+        "traded_days": 700
+      },
+      "buyhold": {
+        "label": "买入持有",
+        "total_return": -0.0084,
+        "ann_return": -0.003,
+        "sharpe": 0.163,
+        "max_drawdown": -0.4096,
+        "win_rate": 0.46,
+        "traded_days": 700
+      },
+      "exposure": 0.7471
+    },
+    {
+      "symbol": "USHA601012",
+      "strategy": {
+        "label": "风控策略",
+        "total_return": -0.5781,
+        "ann_return": -0.267,
+        "sharpe": -0.773,
+        "max_drawdown": -0.625,
+        "win_rate": 0.3343,
+        "traded_days": 700
+      },
+      "buyhold": {
+        "label": "买入持有",
+        "total_return": -0.4634,
+        "ann_return": -0.2008,
+        "sharpe": -0.388,
+        "max_drawdown": -0.5276,
+        "win_rate": 0.4543,
+        "traded_days": 700
+      },
+      "exposure": 0.7343
+    },
+    {
+      "symbol": "USZA000001",
+      "strategy": {
+        "label": "风控策略",
+        "total_return": 0.4933,
+        "ann_return": 0.1553,
+        "sharpe": 0.725,
+        "max_drawdown": -0.2059,
+        "win_rate": 0.4686,
+        "traded_days": 700
+      },
+      "buyhold": {
+        "label": "买入持有",
+        "total_return": 0.4917,
+        "ann_return": 0.1549,
+        "sharpe": 0.723,
+        "max_drawdown": -0.2054,
+        "win_rate": 0.4729,
+        "traded_days": 700
+      },
+      "exposure": 0.9871
+    },
+    {
+      "symbol": "USZA000858",
+      "strategy": {
+        "label": "风控策略",
+        "total_return": -0.328,
+        "ann_return": -0.1334,
+        "sharpe": -0.381,
+        "max_drawdown": -0.5311,
+        "win_rate": 0.4057,
+        "traded_days": 700
+      },
+      "buyhold": {
+        "label": "买入持有",
+        "total_return": -0.4471,
+        "ann_return": -0.1921,
+        "sharpe": -0.582,
+        "max_drawdown": -0.5539,
+        "win_rate": 0.4271,
+        "traded_days": 700
+      },
+      "exposure": 0.95
+    },
+    {
+      "symbol": "USZA002594",
+      "strategy": {
+        "label": "风控策略",
+        "total_return": 0.1982,
+        "ann_return": 0.0673,
+        "sharpe": 0.349,
+        "max_drawdown": -0.3831,
+        "win_rate": 0.3557,
+        "traded_days": 700
+      },
+      "buyhold": {
+        "label": "买入持有",
+        "total_return": 0.2788,
+        "ann_return": 0.0926,
+        "sharpe": 0.416,
+        "max_drawdown": -0.4161,
+        "win_rate": 0.4714,
+        "traded_days": 700
+      },
+      "exposure": 0.7457
+    },
+    {
+      "symbol": "USZA300750",
+      "strategy": {
+        "label": "风控策略",
+        "total_return": -0.0132,
+        "ann_return": -0.0048,
+        "sharpe": 0.166,
+        "max_drawdown": -0.4912,
+        "win_rate": 0.2643,
+        "traded_days": 700
+      },
+      "buyhold": {
+        "label": "买入持有",
+        "total_return": 0.6184,
+        "ann_return": 0.1892,
+        "sharpe": 0.614,
+        "max_drawdown": -0.5194,
+        "win_rate": 0.4543,
+        "traded_days": 700
+      },
+      "exposure": 0.5986
+    },
+    {
+      "symbol": "USZA000651",
+      "strategy": {
+        "label": "风控策略",
+        "total_return": 0.4662,
+        "ann_return": 0.1477,
+        "sharpe": 0.675,
+        "max_drawdown": -0.2127,
+        "win_rate": 0.4814,
+        "traded_days": 700
+      },
+      "buyhold": {
+        "label": "买入持有",
+        "total_return": 0.5153,
+        "ann_return": 0.1614,
+        "sharpe": 0.718,
+        "max_drawdown": -0.2418,
+        "win_rate": 0.4929,
+        "traded_days": 700
+      },
+      "exposure": 0.9743
+    }
+  ],
+  "paired_stats": {
+    "回撤改善": {
+      "mean": 0.0296,
+      "t": 1.706,
+      "win": 9,
+      "n": 13
+    },
+    "夏普改善": {
+      "mean": -0.0092,
+      "t": -0.144,
+      "win": 8,
+      "n": 13
+    },
+    "超额收益": {
+      "mean": -0.0709,
+      "t": -0.761,
+      "win": 7,
+      "n": 13
+    }
+  }
+}

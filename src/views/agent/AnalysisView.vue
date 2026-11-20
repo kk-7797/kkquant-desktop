@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // 个人端「深度分析」：调用 kk-ai Agent Team（多角色辩论），输出可导出的决策报告。
 // 与 apps/Agent 的 AnalysisView 同源，接口换成 kk-desktop 的 http 适配层。
-import { ref, onMounted, watch } from 'vue'
+import { computed, ref, onMounted, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { listAiTeams, runAiTeamByCode } from '@/api/modules/ai'
 import { unwrapApi } from '@/utils/api-response'
@@ -52,6 +52,22 @@ onMounted(async () => {
     ElMessage.warning(`加载团队列表失败：${(e as Error)?.message || '接口异常'}`)
   }
 })
+
+/**
+ * 为什么不能点「运行」。
+ * 之前只在点击后弹 ElMessage，用户看到的是"按钮没反应"；改成常驻内联说明 + 禁用按钮，
+ * 原因在点之前就可见（也顺带解决了单机模式下团队列表为空时无从下手的问题）。
+ */
+const runDisabledReason = computed(() => {
+  if (!teamCode.value.trim()) {
+    return teams.value.length
+      ? '先选一个 Agent Team 才能运行。'
+      : '没有可用的 Agent Team：单机模式未连接策略智能体服务，先到「设置 → AI 模型」配置，或在在线模式下使用。'
+  }
+  if (!query.value.trim()) return '填写要分析的标的或问题。'
+  return ''
+})
+const canRun = computed(() => !runDisabledReason.value)
 
 async function run() {
   if (!teamCode.value.trim()) {
@@ -113,9 +129,9 @@ ul{margin:6px 0;padding-left:20px}</style></head><body>
 <template>
   <div class="an-page">
     <div class="an-head">
-      <h2>多角色辩论式决策分析</h2>
+      <h2>深度分析</h2>
       <p class="sub">
-        调用 kk-ai Agent Team（技术 / 基本面 / 情绪分析师 + 多空研究员 + 风险三方辩论）生成深度买卖决策。
+        多角色辩论式决策分析：调用 kk-ai Agent Team（技术 / 基本面 / 情绪分析师 + 多空研究员 + 风险三方辩论）生成深度买卖决策。
       </p>
     </div>
 
@@ -141,9 +157,16 @@ ul{margin:6px 0;padding-left:20px}</style></head><body>
         <el-input v-model="query" type="textarea" :rows="3" />
       </el-form-item>
       <el-form-item>
-        <el-button type="primary" :loading="running" @click="run">运行多角色辩论</el-button>
+        <el-button
+          type="primary"
+          :loading="running"
+          :disabled="!canRun"
+          :title="runDisabledReason || undefined"
+          @click="run"
+        >运行多角色辩论</el-button>
         <el-button v-if="result" @click="exportReport">导出 HTML 报告</el-button>
       </el-form-item>
+      <p v-if="runDisabledReason" class="an-tip">{{ runDisabledReason }}</p>
     </el-form>
 
     <div v-if="result" class="an-result">
@@ -196,6 +219,14 @@ ul{margin:6px 0;padding-left:20px}</style></head><body>
   background: var(--kk-bg-card);
   border: 1px solid var(--kk-border-card);
   border-radius: var(--kk-radius-md);
+}
+
+.an-tip {
+  margin: 0;
+  padding-left: 112px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--el-color-warning);
 }
 
 .an-result .card {

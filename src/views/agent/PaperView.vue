@@ -12,12 +12,16 @@ import {
   type LocalPaperSummary,
 } from '@/api/modules/local'
 import { useTradingModeStore } from '@/stores/trading-mode'
+import { useUserStore } from '@/stores/user'
+import { strategySymbol } from '@/utils/strategy-symbol'
 
 const tradingMode = useTradingModeStore()
+const userStore = useUserStore()
 
 const summary = ref<LocalPaperSummary | null>(null)
 const gate = ref<Record<string, unknown> | null>(null)
 const winRate = ref<number | null>(null)
+const winRateBusy = ref(false)
 const loading = ref(false)
 const settling = ref(false)
 const error = ref('')
@@ -73,14 +77,20 @@ async function load() {
     loading.value = false
   }
   try {
-    gate.value = await getLocalPaperCanGoLive({ min_days: 20, backtest_win_rate: winRate.value ?? 0 })
+    // 还没取过胜率时不能按 0% 传：0% 是"胜率不达标"，未取是"没算过"，两种结论不同
+    gate.value = await getLocalPaperCanGoLive(
+      winRate.value === null ? { min_days: 20 } : { min_days: 20, backtest_win_rate: winRate.value }
+    )
   } catch {
     gate.value = null
   }
 }
 
-/** 用当前本机策略跑一次回测，把胜率喂给「可转实盘」门槛判定 */
+/** 用本机第一份策略自带的回测参数跑一次，把胜率喂给「可转实盘」门槛判定 */
 async function pullWinRate() {
+  if (winRateBusy.value) return
+  // 回测要拉 K 线，行情源慢时可能十几秒：按钮必须给 loading，否则点了像没反应
+  winRateBusy.value = true
   try {
     const list = await listLocalStrategies()
     const first = list.items[0]
@@ -88,16 +98,36 @@ async function pullWinRate() {
       ElMessage.warning('本机还没有策略，先去「策略开发」生成一份')
       return
     }
-    const r = await runLocalBacktest({ code: '600519', strategy: 'rsi_reversal', count: 365 })
+    const params = first.params || {}
+    const template = typeof params.template === 'string' ? params.template : ''
+    if (!template) {
+      // 一句话生成的策略可能没有模板参数：硬套内置模板跑出来的胜率不是这份策略的，宁可不给
+      ElMessage.warning(`「${first.name}」没有回测模板参数，先到「回测」页手动跑一次`)
+      return
+    }
+    const r = await runLocalBacktest({
+      code: strategySymbol(first) || '600519',
+      strategy: template,
+      count: 365,
+    })
     if (r.error) {
       ElMessage.error(r.error)
       return
     }
     winRate.value = r.trades?.win_rate ?? null
-    gate.value = await getLocalPaperCanGoLive({ min_days: 20, backtest_win_rate: winRate.value ?? 0 })
-    ElMessage.success(`回测胜率 ${(winRate.value ?? 0).toFixed(1)}%，门槛已重算`)
+    gate.value = await getLocalPaperCanGoLive(
+      winRate.value === null ? { min_days: 20 } : { min_days: 20, backtest_win_rate: winRate.value }
+    )
+    if (winRate.value === null) {
+      // 只有成交没有平仓时胜率是"算不出"，不能报成 0.0%
+      ElMessage.info('回测没有平仓样本，胜率算不出：门槛已按「未取得胜率」重算')
+    } else {
+      ElMessage.success(`「${first.name}」回测胜率 ${winRate.value.toFixed(1)}%，门槛已重算`)
+    }
   } catch (e) {
     ElMessage.error(`取胜率失败：${(e as Error)?.message || '接口异常'}`)
+  } finally {
+    winRateBusy.value = false
   }
 }
 
@@ -125,6 +155,12 @@ onMounted(load)
         <h2>先在这里亏，别在真账户里亏</h2>
       </div>
       <div class="pp-chips">
+        <!-- 在线模式下只有「账户管理」走服务端，模拟盘账本始终在本机：不标注会让人以为网页端也能看到 -->
+        <span
+          v-if="!userStore.isStandalone"
+          class="chip chip-local"
+          title="模拟盘账本保存在本机引擎，未同步到服务端；网页端看不到这笔账"
+        >本机数据 · 未同步</span>
         <span class="chip">不接真实资金</span>
         <span class="chip">交易 {{ summary?.trades ?? 0 }} 笔</span>
         <span class="chip chip-amber">L2 · 不下真钱</span>
@@ -199,7 +235,10 @@ onMounted(load)
         <span v-for="b in blockers" :key="b" class="blocker">{{ b }}</span></div>
       <div class="actions">
         <el-button :loading="settling" @click="settle">收盘结算（推进一个交易日）</el-button>
-        <el-button @click="pullWinRate">用回测胜率重算门槛</el-button>
+        <el-button
+          :loading="winRateBusy"
+          @click="pullWinRate"
+        >用回测胜率重算门槛</el-button>
         <el-button @click="load">刷新</el-button>
       </div>
       <div class="foot-note">
@@ -255,6 +294,14 @@ onMounted(load)
   color: var(--kk-accent);
   border-color: rgba(216, 162, 74, 0.34);
   background: rgba(216, 162, 74, 0.12);
+}
+/* 未同步标识：虚边 + 问号光标，和「不接真实资金」这类普通说明区分开 */
+.chip-local {
+  color: var(--kk-accent);
+  border-style: dashed;
+  border-color: rgba(216, 162, 74, 0.45);
+  background: transparent;
+  cursor: help;
 }
 
 .panel {

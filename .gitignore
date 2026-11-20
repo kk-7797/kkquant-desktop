@@ -26,3 +26,10 @@ Thumbs.db
 .idea/
 .vscode/*
 !.vscode/extensions.json
+
+# 本机引擎源码（quant-desk）的运行产物
+quant-desk/.venv/
+quant-desk/build/
+quant-desk/**/__pycache__/
+quant-desk/src/*.egg-info/
+

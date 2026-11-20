@@ -200,7 +200,7 @@ const routes: RouteRecordRaw[] = [
         meta: { title: '策略运行', personalOnly: true }
       },
       {
-        // 个人端风控强平：打赏解锁后启用系统级兜底平仓与手动一键强平
+        // 个人端风控强平：系统级兜底平仓与手动一键强平（兑换门槛已取消）
         path: 'agent/risk',
         name: 'AgentRisk',
         component: () => import('@/views/agent/RiskControlView.vue'),
@@ -234,12 +234,65 @@ const routes: RouteRecordRaw[] = [
         component: () => import('@/views/agent/ChannelView.vue'),
         meta: { title: '渠道管理', personalOnly: true }
       },
+      // ── 导航合并后的三个汇总页（2026-11-20：左侧菜单 13 项 → 7 项）────────────
+      // 每个 hub 把原本并列的几个页面收进一个入口，页内用页签切换；页面本身不重写，
+      // 旧路径（/agent/strategy、/agent/runs 等）全部保留，深链与书签继续可用。
       {
-        // 个人端设置：账号 / 模型与渠道健康 / 工具模式 / 外观
+        path: 'agent/strategy-hub',
+        name: 'AgentStrategyHub',
+        component: () => import('@/views/agent/AgentHub.vue'),
+        meta: {
+          title: '策略',
+          personalOnly: true,
+          hubTabs: [
+            { key: 'dev', label: '策略开发', load: () => import('@/views/agent/StrategyDev.vue') },
+            { key: 'backtest', label: '回测', load: () => import('@/views/agent/BacktestView.vue') },
+            { key: 'monitor', label: '策略监控', load: () => import('@/views/agent/StrategyMonitor.vue') },
+            { key: 'analysis', label: '深度分析', load: () => import('@/views/agent/AnalysisView.vue') }
+          ]
+        }
+      },
+      {
+        path: 'agent/trading-hub',
+        name: 'AgentTradingHub',
+        component: () => import('@/views/agent/AgentHub.vue'),
+        meta: {
+          title: '交易',
+          personalOnly: true,
+          hubTabs: [
+            { key: 'paper', label: '模拟盘', load: () => import('@/views/agent/PaperView.vue') },
+            { key: 'runs', label: '策略运行', load: () => import('@/views/agent/RunsView.vue') },
+            { key: 'risk', label: '风控强平', load: () => import('@/views/agent/RiskControlView.vue') }
+          ]
+        }
+      },
+      {
+        path: 'agent/account-hub',
+        name: 'AgentAccountHub',
+        component: () => import('@/views/agent/AgentHub.vue'),
+        meta: {
+          title: '账户',
+          personalOnly: true,
+          hubTabs: [
+            { key: 'accounts', label: '账户管理', load: () => import('@/views/agent/AccountsView.vue') },
+            { key: 'channels', label: '渠道管理', load: () => import('@/views/agent/ChannelView.vue') }
+          ]
+        }
+      },
+      {
+        // 个人端设置：账号 / 模型与渠道健康 / 工具模式 / 外观（收款码「支持作者」也在这一页）
         path: 'agent/settings',
         name: 'AgentSettings',
         component: () => import('@/views/agent/Settings.vue'),
         meta: { title: '设置', personalOnly: true }
+      },
+      {
+        // 打赏作者（收款码）：左侧导航最后一项，排在「设置」之后、底栏「通知」之前。
+        // 兑换码解锁已取消，这一页只展示收款码，不影响任何功能。
+        path: 'agent/donate',
+        name: 'AgentDonate',
+        component: () => import('@/views/agent/DonateView.vue'),
+        meta: { title: '打赏作者', personalOnly: true }
       },
       {
         path: 'home',

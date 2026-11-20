@@ -124,11 +124,16 @@ export function useActivityNav() {
       if (app.activeActivity !== 'workbench') app.setActiveActivity('workbench')
       return
     }
-    // 个人端：六项活动与页面一一对应（不走后端菜单树，那边没有 /agent/* 菜单节点）
+    // 个人端：六项活动与页面多对一（合并页签后一个入口覆盖多条路径，见 alsoRoutes），
+    // 不走后端菜单树（那边没有 /agent/* 菜单节点）
     if (userStore.isPersonalMode) {
-      const hit = [...PERSONAL_ACTIVITY_CONFIGS]
-        .sort((a, b) => b.defaultRoute.length - a.defaultRoute.length)
-        .find((c) => path === c.defaultRoute || path.startsWith(`${c.defaultRoute}/`))
+      const candidates = PERSONAL_ACTIVITY_CONFIGS.flatMap((c) => [
+        { id: c.id, route: c.defaultRoute },
+        ...(c.alsoRoutes ?? []).map((r) => ({ id: c.id, route: r })),
+      ])
+      const hit = candidates
+        .sort((a, b) => b.route.length - a.route.length)
+        .find((c) => path === c.route || path.startsWith(`${c.route}/`))
       if (hit && hit.id !== app.activeActivity) app.setActiveActivity(hit.id)
       return
     }

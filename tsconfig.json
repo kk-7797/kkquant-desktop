@@ -18,7 +18,7 @@
     "baseUrl": ".",
     "paths": {
       "@/*": ["src/*"],
-      "@kk/agent-core": ["./packages/agent-core/src/index.ts"]
+      "@kk/agent-core": ["packages/agent-core/src/index.ts"]
     },
     "types": ["vite/client", "node"]
   },

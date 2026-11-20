@@ -384,7 +384,7 @@ onUnmounted(() => {
           />
         </template>
 
-        <el-table-column label="策略" min-width="160" show-overflow-tooltip>
+        <el-table-column label="策略" min-width="150" show-overflow-tooltip>
           <template #default="{ row }">{{ asRun(row).strategyName }}</template>
         </el-table-column>
         <el-table-column label="模式" width="80">
@@ -394,16 +394,16 @@ onUnmounted(() => {
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="通道" width="120" show-overflow-tooltip>
+        <el-table-column label="通道" width="100" show-overflow-tooltip>
           <template #default="{ row }">{{ channelText(asRun(row)) }}</template>
         </el-table-column>
-        <el-table-column label="标的" min-width="110" show-overflow-tooltip>
+        <el-table-column label="标的" min-width="90" show-overflow-tooltip>
           <template #default="{ row }">{{ symbolsText(asRun(row)) }}</template>
         </el-table-column>
-        <el-table-column label="本 run 持仓" min-width="150" show-overflow-tooltip>
+        <el-table-column label="本 run 持仓" min-width="130" show-overflow-tooltip>
           <template #default="{ row }">{{ positionsText(asRun(row)) }}</template>
         </el-table-column>
-        <el-table-column label="运行情况" min-width="170" show-overflow-tooltip>
+        <el-table-column label="运行情况" min-width="160" show-overflow-tooltip>
           <template #default="{ row }">
             <span v-if="asRun(row).status === 'error'" class="sm-err">
               {{ asRun(row).lastError || '运行异常' }}
@@ -423,15 +423,15 @@ onUnmounted(() => {
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="270" fixed="right">
+        <el-table-column label="操作" width="170" fixed="right">
           <template #default="{ row }">
             <div class="row-actions">
-              <el-button size="small" @click="openDetail(asRun(row))">详情</el-button>
+              <el-button size="small" link @click="openDetail(asRun(row))">详情</el-button>
               <template v-if="asRun(row).status === 'running'">
                 <el-button
                   size="small"
                   type="primary"
-                  plain
+                  link
                   :loading="busyId === asRun(row).id"
                   @click="onTick(asRun(row))"
                 >
@@ -440,7 +440,7 @@ onUnmounted(() => {
                 <el-button
                   size="small"
                   type="warning"
-                  plain
+                  link
                   :loading="busyId === asRun(row).id"
                   @click="onStop(asRun(row))"
                 >
@@ -451,7 +451,7 @@ onUnmounted(() => {
                 v-else
                 size="small"
                 type="danger"
-                plain
+                link
                 :loading="busyId === asRun(row).id"
                 @click="onDelete(asRun(row))"
               >

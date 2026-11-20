@@ -1,0 +1,56 @@
+{
+  "model": "lightgbm",
+  "symbols": [
+    "USHA600028",
+    "USHA601088",
+    "USHA600018",
+    "USHA601668",
+    "USHA600585",
+    "USHA600104",
+    "USHA601601",
+    "USHA600690",
+    "USZA000002",
+    "USZA000333",
+    "USZA002415",
+    "USZA300059",
+    "USZA000725"
+  ],
+  "topk": 7,
+  "fee": 0.0003,
+  "train_days": 800,
+  "hold_days": 60,
+  "folds": 11,
+  "num_boost_round": 200,
+  "n_features": 25,
+  "strategy": {
+    "label": "横截面 Top-7(LightGBM,含成本)",
+    "total_return": 0.0612,
+    "ann_return": 0.0216,
+    "sharpe": 0.204,
+    "max_drawdown": -0.2761,
+    "traded_days": 700
+  },
+  "buyhold": {
+    "label": "全池等权买入持有(含成本)",
+    "total_return": 0.2082,
+    "ann_return": 0.0704,
+    "sharpe": 0.477,
+    "max_drawdown": -0.1904,
+    "traded_days": 700
+  },
+  "selected_days": {
+    "USHA600028": 365,
+    "USHA601088": 399,
+    "USHA600018": 377,
+    "USHA601668": 349,
+    "USHA600585": 292,
+    "USHA600104": 337,
+    "USHA601601": 359,
+    "USHA600690": 309,
+    "USZA000002": 425,
+    "USZA000333": 406,
+    "USZA002415": 343,
+    "USZA300059": 327,
+    "USZA000725": 332
+  }
+}

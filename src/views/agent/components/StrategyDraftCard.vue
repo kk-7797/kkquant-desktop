@@ -27,6 +27,20 @@ const missingLabels = computed(() => props.draft.assumptions
   .filter((a) => !String(assumptions[a.key] ?? '').trim())
   .map((a) => a.label))
 
+/**
+ * 标签按本地输入推导，而不是后端快照：
+ * 用户补齐后 draft.missing / a.source 仍是旧值，会出现"明明填了还标缺"。
+ */
+function sourceTag(a: LocalDraft['assumptions'][number]): { label: string; cls: string } {
+  const val = String(assumptions[a.key] ?? '').trim()
+  if (!val) return { label: '缺', cls: 'missing' }
+  // 原本就空（缺）或用户改过原值 → 算"你填"；沿用推断值才算"推断"
+  if (a.source === 'user' || !String(a.value ?? '').trim() || val !== String(a.value).trim()) {
+    return { label: '你填', cls: 'user' }
+  }
+  return { label: '推断', cls: 'inferred' }
+}
+
 const sandboxFailed = computed(() => !props.draft.sandbox.passed)
 const canSave = computed(() => !sandboxFailed.value && missingLabels.value.length === 0)
 
@@ -69,16 +83,16 @@ const paramText = computed(() => Object.entries(props.draft.params)
           :placeholder="a.hint || a.label"
           :class="{ blank: !String(assumptions[a.key] ?? '').trim() }"
         />
-        <span class="src" :class="a.source">{{ a.source === 'inferred' ? '推断' : a.source === 'user' ? '你填' : '缺' }}</span>
+        <span class="src" :class="sourceTag(a).cls">{{ sourceTag(a).label }}</span>
       </div>
     </div>
 
     <el-alert
-      v-if="draft.missing.length"
+      v-if="missingLabels.length"
       type="warning"
       :closable="false"
       show-icon
-      :title="`还缺 ${draft.missing.length} 项假设，补齐才能保存`"
+      :title="`还缺 ${missingLabels.length} 项假设（${missingLabels.join('、')}），补齐才能保存`"
     />
 
     <el-alert

@@ -9,9 +9,12 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   getLocalTradeChannels,
   getLocalTradeConfig,
+  getLocalFqgateStatus,
+  launchLocalFqgate,
   setLocalTradeConfig,
   type LocalHealth,
-  type LocalChannelEnablement
+  type LocalChannelEnablement,
+  type LocalFqgateStatus
 } from '@/api/modules/local'
 import { brokerApi } from '@/api/modules/broker'
 import { useUserStore } from '@/stores/user'
@@ -201,6 +204,80 @@ async function loadTradeConfig() {
   }
 }
 
+// --- FQGate 一键启动（仅单机模式；FQGate 是外部网关，引擎不会替它自动启动） ---
+const fqgateStatus = ref<LocalFqgateStatus | null>(null)
+const launchingFqgate = ref(false)
+const fqgateNotice = ref('')
+
+/** 进程态优先用状态接口的实时值，health 里的那份是随 10s 轮询刷新的兜底 */
+const fqgateProcess = computed(
+  () => Boolean(fqgateStatus.value?.process_running ?? health.value?.local_fqgate?.process_running)
+)
+const fqgateExePath = computed(() => fqgateStatus.value?.exe_path || health.value?.local_fqgate?.exe_path || '')
+
+async function loadFqgateStatus() {
+  try {
+    fqgateStatus.value = await getLocalFqgateStatus()
+  } catch {
+    // 旧引擎没有这个端点：按钮照常可用，失败时再提示
+    fqgateStatus.value = null
+  }
+}
+
+/** 拉起后轮询行情：FQGate 冷启动 + 人工登录后健康端点才会 200，一步到位不现实 */
+async function waitMarketAfterLaunch() {
+  for (let i = 0; i < 6; i += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 3000))
+    await loadFqgateStatus()
+    await engine.refreshNow()
+    health.value = engine.health.value
+    if (health.value?.market?.online) {
+      ElMessage.success('行情已连接')
+      fqgateNotice.value = ''
+      return
+    }
+  }
+  fqgateNotice.value = 'FQGate 已启动，但行情仍未连上：请在它的窗口里完成同花顺登录后点「重新探测」'
+}
+
+async function startFqgate() {
+  if (launchingFqgate.value) return
+  launchingFqgate.value = true
+  fqgateNotice.value = ''
+  try {
+    const r = await launchLocalFqgate()
+    fqgateStatus.value = {
+      ok: r.ok,
+      exe_path: r.exe_path ?? fqgateStatus.value?.exe_path ?? null,
+      process_running: r.reason === 'already_running' ? true : Boolean(r.running),
+      last_action: r.message || ''
+    }
+    if (r.reason === 'exe_not_found') {
+      fqgateNotice.value = '没找到 FQGate.exe：先安装本体，或用环境变量 QD_FQGATE_EXE_PATH 指定 exe 路径'
+      ElMessage.warning(fqgateNotice.value)
+      return
+    }
+    if (r.reason === 'already_running') {
+      fqgateNotice.value = 'FQGate 进程已在运行；行情没连上通常是还没登录同花顺账号'
+      ElMessage.info(fqgateNotice.value)
+      return
+    }
+    if (!r.ok) {
+      fqgateNotice.value = r.message || 'FQGate 启动失败'
+      ElMessage.error(fqgateNotice.value)
+      return
+    }
+    fqgateNotice.value = '已启动 FQGate，请在弹出的窗口登录同花顺；登录后行情约 10–20 秒连上'
+    ElMessage.success('已启动 FQGate.exe')
+    await waitMarketAfterLaunch()
+  } catch (e) {
+    fqgateNotice.value = (e as Error)?.message || '启动失败，请确认本机引擎已启动'
+    ElMessage.error(fqgateNotice.value)
+  } finally {
+    launchingFqgate.value = false
+  }
+}
+
 async function onToggleAllowLive(next: boolean) {
   if (allowLiveEnvLocked.value) {
     allowLive.value = !next
@@ -323,6 +400,7 @@ watch(
 onMounted(() => {
   void load()
   void loadTradeConfig()
+  if (userStore.isStandalone) void loadFqgateStatus()
 })
 
 onUnmounted(() => {
@@ -386,9 +464,18 @@ onUnmounted(() => {
         <div class="kv"><label>行情服务</label><b>FQGate</b></div>
         <div class="kv"><label>地址</label><b>{{ marketBase || '—' }}</b></div>
         <div class="kv"><label>状态</label><b>{{ marketOnline ? '在线' : '离线' }}</b></div>
+        <div class="kv"><label>FQGate 进程</label><b>{{ fqgateProcess ? '运行中' : '未运行' }}</b></div>
         <div class="kv"><label>本机交易端进程</label><b>{{ localTraderProcess ? '运行中' : '未运行' }}</b></div>
         <div class="kv"><label>交易端连接</label><b>{{ localTraderConnected ? '已连接' : '未连接' }}</b></div>
         <div class="kv"><label>受控端会话</label><b>{{ traderOnline ? `在线 ${traderSessions} 个` : '离线' }}</b></div>
+      </div>
+
+      <div v-if="source !== 'server' && !marketOnline" class="fqgate-start">
+        <el-button size="small" type="primary" plain :loading="launchingFqgate" @click="startFqgate">
+          启动 FQGate.exe
+        </el-button>
+        <span class="fqgate-path">{{ fqgateExePath ? `已定位：${fqgateExePath}` : '未定位到 FQGate.exe' }}</span>
+        <span v-if="fqgateNotice" class="fqgate-notice">{{ fqgateNotice }}</span>
       </div>
 
       <div v-if="source === 'server' && (serverProbe?.blockers.length || serverProbe?.brokerChannels.length)" class="blockers">
@@ -405,7 +492,7 @@ onUnmounted(() => {
 
       <div v-if="source !== 'server' && marketError" class="blockers">
         <span class="blocker-line">· {{ marketError }}</span>
-        <span class="hint-line">修法：确认 FQGate 行情软件已启动并登录（托盘图标在，但主窗口可能没开），再点「重新探测」</span>
+        <span class="hint-line">修法：点上方「启动 FQGate.exe」直接拉起（客户端不会替你启动它），再在它的窗口里登录同花顺，然后点「重新探测」</span>
       </div>
       <div v-else-if="source === 'server' && marketError" class="blockers">
         <span class="blocker-line">· {{ marketError }}</span>
@@ -634,6 +721,30 @@ onUnmounted(() => {
   display: flex;
   flex-direction: column;
   gap: 3px;
+}
+
+.fqgate-start {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+  padding: 8px 10px;
+  border: 1px dashed var(--el-border-color);
+  border-radius: 8px;
+}
+
+.fqgate-path {
+  font-size: 11px;
+  color: var(--kk-text-faint);
+  word-break: break-all;
+}
+
+.fqgate-notice {
+  flex-basis: 100%;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--el-color-warning);
 }
 
 .blocker-line {

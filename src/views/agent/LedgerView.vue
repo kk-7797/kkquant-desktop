@@ -10,7 +10,15 @@
   <div class="ld-page">
     <header class="ld-head">
       <div>
-        <h1>台账</h1>
+        <h1>
+          复盘台账
+          <!-- 在线模式下账户/策略走服务端，但台账与复盘仍读本机引擎：不标注会被当成云端同一份 -->
+          <span
+            v-if="!userStore.isStandalone"
+            class="ld-local-badge"
+            title="台账与复盘数据来自本机引擎，未同步到服务端；网页端看不到这些记录"
+          >本机数据 · 未同步</span>
+        </h1>
         <p class="ld-sub">
           每条建议从提出到结算都留档。点任意一行看证据链与后来走势。
         </p>
@@ -237,6 +245,9 @@ import {
 import EvidenceList from '@/views/agent/components/EvidenceList.vue'
 import ReviewCard from '@/views/agent/components/ReviewCard.vue'
 import { rejectReasonLabel } from '@/utils/personal-workbench'
+import { useUserStore } from '@/stores/user'
+
+const userStore = useUserStore()
 
 const STATUS_LABELS: Record<string, string> = {
   proposed: '待处理',
@@ -401,6 +412,22 @@ onMounted(() => {
   margin: 6px 0 0;
   font-size: 13px;
   color: var(--kk-text-secondary);
+}
+
+/* 未同步标识：与「渠道管理」页的降级提示同色系，附在标题右侧不另起一行 */
+.ld-local-badge {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 0 6px;
+  border-radius: 4px;
+  border: 1px dashed rgba(216, 162, 74, 0.45);
+  color: var(--kk-accent);
+  font-size: 11px;
+  font-weight: 400;
+  line-height: 17px;
+  vertical-align: 3px;
+  white-space: nowrap;
+  cursor: help;
 }
 
 .ld-sum {

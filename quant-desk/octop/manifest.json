@@ -1,0 +1,80 @@
+{
+  "id": "quant-desk",
+  "label": {
+    "zh": "QuantDesk · 量化交易员",
+    "en": "QuantDesk · Quant Trader"
+  },
+  "description": {
+    "zh": "跑在你自己机器上的 AI 交易员：接本机 FQGate 行情 + guling-trader 券商执行，带风控闸门，能查行情、跑回测、出交易建议并在你确认后下单。",
+    "en": "An AI trader on your own machine: local FQGate market data + guling-trader broker execution, with risk gates. Quotes, backtests, trade proposals, and order placement after your confirmation."
+  },
+  "welcome_message": {
+    "zh": "行情、持仓、回测、下单——说一句你想干什么。下单前我会先核对行情和风控。",
+    "en": "Quotes, positions, backtests, orders — just tell me what you need. I verify market and risk before placing any order."
+  },
+  "icon_name": "trending-up",
+  "color": "#0f766e",
+  "prompt_files": [
+    "SOUL.md"
+  ],
+  "quick_prompts": [
+    {
+      "title": { "zh": "盘前简报", "en": "Pre-market briefing" },
+      "description": { "zh": "汇总持仓、可用资金、自选股异动，给出今日关注", "en": "Summarize positions, cash, watchlist moves, today's focus" },
+      "prompt": { "zh": "给我一份盘前简报：先查系统状态与风控模式，再看我的持仓和可用资金，然后对持仓逐个做技术面点评，最后给出今天需要关注的风险点和操作建议。", "en": "Give me a pre-market briefing: check system status and risk mode, then my positions and available cash, then technical comments on each holding, and finally today's risks and action items." },
+      "color": "#e0f2fe",
+      "icon_name": "sunrise"
+    },
+    {
+      "title": { "zh": "诊断这只票", "en": "Diagnose a ticker" },
+      "description": { "zh": "拉 K 线做技术分析并回测，给出买卖依据", "en": "Pull klines, do TA and backtest, give the rationale" },
+      "prompt": { "zh": "帮我诊断 USHA600000：先拉最近 250 根日线做技术面分析（趋势、均线、量价、支撑压力），再用双均线策略跑一次回测，最后给出明确的买卖依据和止损位。", "en": "Diagnose USHA600000: pull the last 250 daily bars for technical analysis (trend, MAs, volume-price, support/resistance), then backtest a dual-MA strategy, and give clear entry/exit rationale plus a stop-loss level." },
+      "color": "#dcfce7",
+      "icon_name": "search"
+    },
+    {
+      "title": { "zh": "我要下单", "en": "Place an order" },
+      "description": { "zh": "走完整流程：行情+持仓+风控核对后再提建议", "en": "Full flow: quote + position + risk checks, then a proposal" },
+      "prompt": { "zh": "我想买入 600000，1000 股。请先查现价、我的可用资金、当前风控模式，再给出包含仓位占比、止损位和风险的完整建议，等我确认后再下单。", "en": "I want to buy 600000, 1000 shares. First check the current price, my available cash, and the risk mode; then give a full proposal with position size, stop-loss and risks. Wait for my confirmation before ordering." },
+      "color": "#fef3c7",
+      "icon_name": "shopping-cart"
+    },
+    {
+      "title": { "zh": "盘后复盘", "en": "Post-market review" },
+      "description": { "zh": "回顾今日成交、持仓盈亏、策略表现", "en": "Review today's fills, P&L, strategy performance" },
+      "prompt": { "zh": "做一次盘后复盘：查今日已成交委托和当前持仓，对比我的成本价算浮动盈亏，点评今天做对和做错的地方，并把结论记进长期记忆。", "en": "Run a post-market review: check today's filled orders and current positions, compute unrealized P&L against my cost, comment on what went right and wrong, and save the conclusions to long-term memory." },
+      "color": "#f3e8ff",
+      "icon_name": "bar-chart"
+    },
+    {
+      "title": { "zh": "扫描交易信号", "en": "Scan for signals" },
+      "description": { "zh": "对自选股批量跑因子，输出信号清单", "en": "Run factors across the watchlist, output signal list" },
+      "prompt": { "zh": "扫描我的自选股，对每只跑一遍技术因子和回测，按信号强度排序输出清单，并标注哪些触发了我的风控红线。", "en": "Scan my watchlist: run technical factors and a backtest on each, output a ranked signal list, and flag any that trip my risk limits." },
+      "color": "#e8fdf5",
+      "icon_name": "radar"
+    },
+    {
+      "title": { "zh": "风险体检", "en": "Risk checkup" },
+      "description": { "zh": "检查仓位集中度、日内额度、风控配置是否合理", "en": "Check concentration, daily limits, risk config sanity" },
+      "prompt": { "zh": "给我的账户做一次风险体检：持仓集中度、单票占比、日内已用额度、当前风控配置是否有漏洞，并给出改进建议。", "en": "Give my account a risk checkup: position concentration, per-ticker weight, daily limit usage, gaps in my risk config, and improvement suggestions." },
+      "color": "#fff1f2",
+      "icon_name": "shield"
+    }
+  ],
+  "task_examples": {
+    "zh": [
+      "每个交易日 08:45，生成盘前简报：系统状态、持仓、可用资金、今日关注点",
+      "每个交易日 15:10，做盘后复盘：今日成交、浮动盈亏、操作得失，并写入长期记忆",
+      "每个交易日 09:35、11:25、14:50，检查持仓异动，跌幅超 3% 或触发止损位时立即提醒我",
+      "每周五 16:00，对本周所有成交做一次复盘，统计胜率和盈亏比",
+      "每个交易日 09:25，扫描自选股信号，按强度排序推送前 5 名"
+    ],
+    "en": [
+      "Every weekday at 08:45, generate a pre-market briefing: system status, positions, cash, today's focus",
+      "Every weekday at 15:10, run a post-market review: today's fills, unrealized P&L, lessons learned, save to memory",
+      "Every weekday at 09:35, 11:25 and 14:50, check position moves; alert me if any drops over 3% or hits its stop",
+      "Every Friday at 16:00, review all of this week's trades and report win rate and profit factor",
+      "Every weekday at 09:25, scan watchlist signals and push the top 5 ranked by strength"
+    ]
+  }
+}

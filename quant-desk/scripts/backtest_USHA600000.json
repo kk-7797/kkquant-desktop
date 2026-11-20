@@ -1,0 +1,44 @@
+{
+  "symbol": "USHA600000",
+  "source": "fqgate",
+  "bars": 1500,
+  "threshold": 0.55,
+  "results": [
+    {
+      "label": "多/空仓(long/flat)",
+      "total_return": 0.1919,
+      "ann_return": 0.03,
+      "sharpe": 0.513,
+      "max_drawdown": -0.1398,
+      "win_rate": 0.5,
+      "long_days": 90,
+      "short_days": 0,
+      "flat_days": 1410,
+      "traded_days": 90
+    },
+    {
+      "label": "多/空(long/short)",
+      "total_return": 0.1528,
+      "ann_return": 0.0242,
+      "sharpe": 0.414,
+      "max_drawdown": -0.1398,
+      "win_rate": 0.484,
+      "long_days": 90,
+      "short_days": 5,
+      "flat_days": 1405,
+      "traded_days": 95
+    },
+    {
+      "label": "买入持有(buy&hold)",
+      "total_return": 0.1695,
+      "ann_return": 0.0267,
+      "sharpe": 0.229,
+      "max_drawdown": -0.4099,
+      "win_rate": 0.456,
+      "long_days": 1500,
+      "short_days": 0,
+      "flat_days": 0,
+      "traded_days": 1499
+    }
+  ]
+}

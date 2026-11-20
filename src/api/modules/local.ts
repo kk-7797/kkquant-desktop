@@ -1072,6 +1072,13 @@ export interface LocalHealth {
   trader: { online: boolean; sessions: unknown[] }
   risk?: Record<string, unknown>
   local_trader?: { connected?: boolean; process_running?: boolean; last_action?: string }
+  /** FQGate 本机进程态：区分"没装/没启动"与"进程在但行情没连（未登录）" */
+  local_fqgate?: {
+    exe_path?: string | null
+    process_running?: boolean | null
+    last_action?: string
+    last_error?: string | null
+  }
 }
 
 /** 本机引擎 + 行情 + 执行通道健康（状态查询，行情不可用时 online=false 而非报错） */
@@ -2159,9 +2166,9 @@ export function tickLocalRun(id: string) {
   )
 }
 
-// --- 打赏解锁（实盘 / 风控强平）---------------------------------------------
-// 单机模式没有在线支付：作者打赏后发兑换码，引擎校验并落 sqlite，
-// 前端只负责输入与展示；未解锁时引擎也会拒绝实盘启动与风控接口。
+// --- 能力解锁状态（实盘 / 风控强平）-----------------------------------------
+// 2026-11-20 起取消兑换：引擎 status 恒返回全部已解锁，redeem 接口保留形状不再校验码。
+// 前端已无兑换入口（config/rewards.ts 恒解锁），下面这些封装留给诊断脚本与旧调用。
 
 export type RewardFeature = 'live_trading' | 'risk_control'
 
@@ -2380,6 +2387,34 @@ export function setLocalTradeConfig(allowLive: boolean) {
     method: 'POST',
     body: JSON.stringify({ allowLive })
   })
+}
+
+/** FQGate 本机进程态（发现到的 exe 路径 + 是否在跑；只读，不会触发启动） */
+export interface LocalFqgateStatus {
+  ok: boolean
+  exe_path?: string | null
+  process_running?: boolean | null
+  last_action?: string
+  last_error?: string | null
+}
+
+export function getLocalFqgateStatus() {
+  return localJson<LocalFqgateStatus>('/api/local-fqgate/status')
+}
+
+export interface LocalFqgateLaunchResult {
+  ok: boolean
+  launched: boolean
+  running: boolean
+  exe_path?: string | null
+  /** already_running：已在跑不重复拉起；exe_not_found：没装或路径没配；launch_failed：Popen 失败 */
+  reason?: 'already_running' | 'exe_not_found' | 'launch_failed' | null
+  message?: string
+}
+
+/** 用户点「启动 FQGate.exe」：拉起外部网关；不自动、不监护重拉（掉了再点一次） */
+export function launchLocalFqgate() {
+  return localJson<LocalFqgateLaunchResult>('/api/local-fqgate/launch', { method: 'POST' })
 }
 
 /** 实盘资金账户同步：引擎只读回查券商端资金/持仓快照（字段名与 FQGate /v2/trade/summary 一致） */

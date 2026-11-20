@@ -18,6 +18,12 @@ export interface ActivityConfig extends ActivityItem {
    * workbench/notice/account 无后端分组，留空。
    */
   menuGroupId?: number
+  /**
+   * 额外归属该活动的路径（个人端合并页签后使用）：
+   * 例如「交易」入口指向 /agent/trading-hub，但用户从工作台卡片深链跳到 /agent/runs 时，
+   * 左侧导航仍要高亮「交易」。匹配按最长路径优先，与 defaultRoute 同一套规则。
+   */
+  alsoRoutes?: string[]
 }
 
 export const ACTIVITY_CONFIGS: ActivityConfig[] = [
@@ -34,27 +40,49 @@ export const ACTIVITY_CONFIGS: ActivityConfig[] = [
 ]
 
 /**
- * 个人端（Agent 形态）活动栏：固定六项、全部指向已有量化页面，
- * 不复用企业后台的 menuGroupId，因此不渲染后端菜单侧栏。
+ * 个人端（Agent 形态）活动栏：2026-11-20 起并列 7 项（含底栏固定的「通知」）。
+ *
+ * 此前是 13 项，纵向太长、窗口一矮就要滚。现在按「工作台 / 策略 / 交易 / 复盘 / 账户 / 设置
+ * + 通知」压缩：策略类的（策略开发、回测、策略监控、深度分析）收进「策略」页，
+ * 交易类的（模拟盘、策略运行、风控强平）收进「交易」页，账户类的（账户管理、渠道管理）
+ * 收进「账户」页，页内用页签切换。原路径都保留，`alsoRoutes` 负责让深链仍然高亮对的入口。
  */
 export const PERSONAL_ACTIVITY_CONFIGS: ActivityConfig[] = [
   { id: 'workbench', label: '工作台', icon: 'HomeFilled', order: 1, shortcut: 'Alt+1', defaultRoute: '/workbench' },
-  { id: 'strategy', label: '策略开发', icon: 'Document', order: 2, shortcut: 'Alt+2', defaultRoute: '/agent/strategy' },
-  // 链路顺序：写策略 → 跑回测 → 启动运行 → 盯监控；监控页只盯运行中的策略状态/持仓/事件
-  { id: 'backtest-lab', label: '回测', icon: 'DataLine', order: 3, shortcut: 'Alt+8', defaultRoute: '/agent/backtest' },
-  { id: 'backtest', label: '策略监控', icon: 'Monitor', order: 4, shortcut: 'Alt+3', defaultRoute: '/agent/monitor' },
-  { id: 'paper', label: '模拟盘', icon: 'Wallet', order: 5, shortcut: 'Alt+9', defaultRoute: '/agent/paper' },
-  // 策略运行（单机闭环）：已保存策略 → 模拟/实盘运行，通道白名单 fqgate / guling-trader
-  { id: 'runs', label: '策略运行', icon: 'VideoPlay', order: 6, shortcut: 'Alt+0', defaultRoute: '/agent/runs' },
-  // 风控强平：打赏解锁后启用系统级兜底平仓与手动一键强平
-  { id: 'risk', label: '风控强平', icon: 'Warning', order: 6.5, shortcut: 'Alt+4', defaultRoute: '/agent/risk' },
+  {
+    id: 'strategy',
+    label: '策略',
+    icon: 'Document',
+    order: 2,
+    shortcut: 'Alt+2',
+    defaultRoute: '/agent/strategy-hub',
+    alsoRoutes: ['/agent/strategy', '/agent/backtest', '/agent/monitor', '/agent/analysis']
+  },
+  {
+    id: 'trading',
+    label: '交易',
+    icon: 'Monitor',
+    order: 3,
+    shortcut: 'Alt+3',
+    defaultRoute: '/agent/trading-hub',
+    alsoRoutes: ['/agent/paper', '/agent/runs', '/agent/risk']
+  },
   // 台账（W3-1）：每条建议的去向与 T+5 结算；此前"复盘"只有工作台卡片，没有落地的页
-  { id: 'ledger', label: '复盘', icon: 'TrendCharts', order: 7, shortcut: 'Alt+5', defaultRoute: '/agent/ledger' },
-  { id: 'research', label: '深度分析', icon: 'Search', order: 8, shortcut: 'Alt+6', defaultRoute: '/agent/analysis' },
-  // 账户 / 渠道：单机闭环里"钱从哪来、单从哪发"的两个必要入口，不能塞进设置页里找
-  { id: 'accounts', label: '账户管理', icon: 'CreditCard', order: 8.5, shortcut: 'Alt+A', defaultRoute: '/agent/accounts' },
-  { id: 'channels', label: '渠道管理', icon: 'Connection', order: 8.6, shortcut: 'Alt+C', defaultRoute: '/agent/channels' },
-  { id: 'account', label: '设置', icon: 'User', order: 9, shortcut: 'Alt+7', defaultRoute: '/agent/settings' },
+  { id: 'ledger', label: '复盘', icon: 'TrendCharts', order: 4, shortcut: 'Alt+4', defaultRoute: '/agent/ledger' },
+  {
+    id: 'accounts',
+    label: '账户',
+    icon: 'CreditCard',
+    order: 5,
+    shortcut: 'Alt+5',
+    defaultRoute: '/agent/account-hub',
+    alsoRoutes: ['/agent/accounts', '/agent/channels']
+  },
+  // 设置页含「支持作者」收款码入口（外观、模型、渠道健康等也在这里）
+  { id: 'account', label: '设置', icon: 'User', order: 6, shortcut: 'Alt+6', defaultRoute: '/agent/settings' },
+  // 打赏作者：必须保留的独立入口（用户口径 2026-11-20），放在「设置」之后、底栏「通知」与信任等级卡之前。
+  // 与 FQGate 的做法一致：非业务类入口单列一项，不塞进设置里让人找不到。
+  { id: 'donate', label: '打赏作者', icon: 'Coin', order: 7, shortcut: 'Alt+7', defaultRoute: '/agent/donate' },
 ]
 
 export const ACTIVITY_MAP: Record<string, ActivityConfig> = [

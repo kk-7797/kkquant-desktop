@@ -53,7 +53,8 @@ const STEPS: LinkStep[] = [
   },
   {
     key: 'launch',
-    label: '运行监控',
+    // 与左侧导航「策略监控」同名：同一页在步骤条里叫「运行监控」会让人以为还有另一个页面
+    label: '策略监控',
     route: '/agent/monitor',
     match: ['/agent/runs', '/agent/monitor'],
   },

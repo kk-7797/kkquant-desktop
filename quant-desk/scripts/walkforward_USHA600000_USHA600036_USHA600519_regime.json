@@ -1,0 +1,107 @@
+{
+  "symbols": [
+    "USHA600000",
+    "USHA600036",
+    "USHA600519"
+  ],
+  "mode": "regime",
+  "fee": 0.0003,
+  "train_days": 800,
+  "hold_days": 30,
+  "threshold": 0.55,
+  "n_features": 25,
+  "per_symbol": [
+    {
+      "symbol": "USHA600000",
+      "source": "fqgate",
+      "oos_days": 690,
+      "weak_ratio": 0.423,
+      "strategy": {
+        "label": "USHA600000 策略",
+        "total_return": 1.0859,
+        "ann_return": 0.308,
+        "sharpe": 1.326,
+        "max_drawdown": -0.1984,
+        "win_rate": 0.501,
+        "traded_days": 551
+      },
+      "buyhold": {
+        "label": "USHA600000 买入持有",
+        "total_return": 0.674,
+        "ann_return": 0.207,
+        "sharpe": 0.899,
+        "max_drawdown": -0.4052,
+        "win_rate": 0.483,
+        "traded_days": 690
+      }
+    },
+    {
+      "symbol": "USHA600036",
+      "source": "fqgate",
+      "oos_days": 690,
+      "weak_ratio": 0.365,
+      "strategy": {
+        "label": "USHA600036 策略",
+        "total_return": 0.5323,
+        "ann_return": 0.1687,
+        "sharpe": 0.871,
+        "max_drawdown": -0.1812,
+        "win_rate": 0.499,
+        "traded_days": 545
+      },
+      "buyhold": {
+        "label": "USHA600036 买入持有",
+        "total_return": 0.8165,
+        "ann_return": 0.2436,
+        "sharpe": 1.062,
+        "max_drawdown": -0.2199,
+        "win_rate": 0.483,
+        "traded_days": 690
+      }
+    },
+    {
+      "symbol": "USHA600519",
+      "source": "fqgate",
+      "oos_days": 690,
+      "weak_ratio": 0.555,
+      "strategy": {
+        "label": "USHA600519 策略",
+        "total_return": -0.1398,
+        "ann_return": -0.0535,
+        "sharpe": -0.138,
+        "max_drawdown": -0.2559,
+        "win_rate": 0.429,
+        "traded_days": 499
+      },
+      "buyhold": {
+        "label": "USHA600519 买入持有",
+        "total_return": -0.2289,
+        "ann_return": -0.0906,
+        "sharpe": -0.25,
+        "max_drawdown": -0.2934,
+        "win_rate": 0.442,
+        "traded_days": 690
+      }
+    }
+  ],
+  "combined": {
+    "strategy": {
+      "label": "组合 策略(含成本)",
+      "total_return": 0.4337,
+      "ann_return": 0.1406,
+      "sharpe": 0.88,
+      "max_drawdown": -0.1671,
+      "win_rate": 0.0,
+      "traded_days": 690
+    },
+    "buyhold": {
+      "label": "组合 买入持有(含成本)",
+      "total_return": 0.3636,
+      "ann_return": 0.1199,
+      "sharpe": 0.684,
+      "max_drawdown": -0.2564,
+      "win_rate": 0.0,
+      "traded_days": 690
+    }
+  }
+}

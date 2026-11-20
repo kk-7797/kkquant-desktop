@@ -94,7 +94,7 @@ export function lockedCapabilities(mode: SessionMode): LockedCapability[] {
 
 export const STANDALONE_LOCKED_TIP =
   '单机模式的本机完整流程（策略开发 → 回测 → 策略运行（模拟）→ 策略监控 → 模拟盘 → 复盘 → 告警 → 导出）免费可用；' +
-  '实盘与风控强平属于高风险能力，需打赏后输入兑换码解锁（引擎侧校验）；' +
+  '实盘与风控强平属于高风险能力，可自由开启（建议先用模拟盘验证策略）；' +
   '上方灰显项要么需要账号身份（社区 / 市场 / 支付 / 提现），要么是付费云端能力（云端运行 / 云端回测 / 托管）。'
 
 /**

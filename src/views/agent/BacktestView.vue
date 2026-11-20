@@ -439,7 +439,14 @@ onMounted(async () => {
         </button>
         <label>
           <span>K 线根数</span>
-          <el-input-number v-model="count" :min="60" :max="1200" controls-position="right" style="width: 130px" />
+          <el-input-number
+            v-model="count"
+            :min="60"
+            :max="1200"
+            controls-position="right"
+            style="width: 130px"
+            title="允许 60–1200 根日线；超出范围会自动取最近边界值"
+          />
         </label>
         <el-button type="success" :loading="running" @click="run">跑回测</el-button>
         <RunTargetSwitch
@@ -637,7 +644,12 @@ onMounted(async () => {
         </div>
         <div class="kpi" title="成交单子里盈利单占比；样本少时参考意义有限">
           <span class="k">胜率</span>
-          <b>{{ report.trades?.total ? `${(report.trades.win_rate ?? 0).toFixed(1)}%` : '无成交' }}</b>
+          <!-- 只有成交没有平仓时（won+lost=0）胜率是"算不出"，不是 0% -->
+          <b>{{
+            report.trades && (report.trades.won ?? 0) + (report.trades.lost ?? 0) > 0
+              ? `${(report.trades.win_rate ?? 0).toFixed(1)}%`
+              : '—'
+          }}</b>
         </div>
         <div class="kpi" title="这段区间一共成交几笔">
           <span class="k">成交</span>

@@ -6,7 +6,7 @@
 //   · 在线但服务端不可达：回退本机数据，并在页头显著标注"未与服务端同步"及原因，绝不假装已同步。
 // 写操作同理分模式：在线走服务端接口，单机走本机引擎，不做"两边各写一份"。
 import { computed, onMounted, reactive, ref } from 'vue'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus'
 import {
   createLocalAccount,
   deleteLocalAccount,
@@ -113,6 +113,11 @@ const positionCount = computed(() => Object.keys(paper.value?.positions ?? {}).l
 const dialogVisible = ref(false)
 const saving = ref(false)
 const editing = ref(false)
+/** 校验走 el-form：弹窗打开时 ElMessage 会被遮罩压住，用户看不到"为什么存不了"，所以错误必须内联显示 */
+const formRef = ref<FormInstance>()
+const formRules = computed<FormRules>(() => ({
+  name: [{ required: true, whitespace: true, message: '给账户起个名字，切换时才好认', trigger: 'blur' }]
+}))
 const form = reactive({
   slot: 1,
   id: 0,
@@ -233,7 +238,11 @@ function openEdit(row: AcctRow) {
 }
 
 async function submit() {
-  if (!form.name.trim()) {
+  // 先跑表单校验：错误会显示在字段下方（弹窗内 ElMessage 会被遮罩挡住，等于没有反馈）
+  if (formRef.value) {
+    const ok = await formRef.value.validate().then(() => true).catch(() => false)
+    if (!ok) return
+  } else if (!form.name.trim()) {
     ElMessage.warning('给账户起个名字，切换时才好认')
     return
   }
@@ -727,13 +736,13 @@ onMounted(() => {
       </template>
     </p>
 
-    <el-dialog v-model="dialogVisible" :title="editing ? '编辑账户' : '新增账户'" width="480px">
-      <el-form label-width="104px">
+    <el-dialog v-model="dialogVisible" :title="editing ? '编辑账户' : '新增账户'" width="480px" @opened="formRef?.clearValidate()">
+      <el-form ref="formRef" :model="form" :rules="formRules" label-width="104px">
         <el-form-item v-if="source !== 'server'" label="账号序号">
           <el-input-number v-model="form.slot" :min="1" :max="99" :disabled="editing" />
           <span class="hint">对应 guling-trader 的账号序号，添加后不可改</span>
         </el-form-item>
-        <el-form-item label="名称">
+        <el-form-item label="名称" prop="name">
           <el-input v-model="form.name" placeholder="例如：主账户 / 打新账户" maxlength="32" />
         </el-form-item>
         <el-form-item :label="source === 'server' ? '通道' : '券商'">

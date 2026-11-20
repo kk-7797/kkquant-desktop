@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // 本机风控 + 强制平仓：规则口径对齐 Vue 端系统级兜底平仓。
-// 未打赏解锁时只展示锁定卡；解锁后由引擎每 30 秒扫描模拟盘持仓，也可手动全部强平。
+// 兑换门槛已于 2026-11-20 取消：引擎每 30 秒扫描模拟盘持仓，也可手动全部强平。
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
@@ -11,17 +11,14 @@ import {
   type LocalRiskRule,
   type LocalRiskStatus
 } from '@/api/modules/local'
-import RewardUnlockDialog from '@/components/business/RewardUnlockDialog.vue'
 import StateBlock from '@/components/common/StateBlock.vue'
 
 const status = ref<LocalRiskStatus | null>(null)
 const loading = ref(false)
 const saving = ref(false)
 const lastError = ref('')
-const rewardDialogVisible = ref(false)
 const closing = ref(false)
 
-const unlocked = computed(() => Boolean(status.value?.unlocked))
 const positions = computed(() => status.value?.positions ?? [])
 const rules = computed(() => status.value?.rules ?? [])
 const events = computed(() => status.value?.events ?? [])
@@ -53,9 +50,15 @@ function paramKey(type: string): string {
   return 'eod_close_time'
 }
 
-function paramHint(type: string): string {
+/** 百分比参数按当前值格式化：0.2 → 20%，避免三项都显示"0.08 = 8%"的误导说明 */
+function fmtPct(v: number): string {
+  return `${Number((v * 100).toFixed(2))}%`
+}
+
+function paramHint(type: string, value?: number): string {
   if (type === 'STOP_LOSS' || type === 'TAKE_PROFIT' || type === 'TRAILING_STOP') {
-    return '小数：0.08 = 8%'
+    const n = Number(value ?? 0)
+    return n > 0 ? `当前 ${fmtPct(n)}（小数 ${n}）` : '小数：0.08 = 8%'
   }
   if (type === 'MAX_LOSS_AMOUNT') return '元'
   if (type === 'MAX_HOLDING_TIME') return '分钟'
@@ -167,7 +170,7 @@ let timer: number | undefined
 onMounted(() => {
   void load()
   timer = window.setInterval(() => {
-    if (unlocked.value && enabled.value) void load()
+    if (enabled.value) void load()
   }, 15_000)
 })
 
@@ -186,7 +189,6 @@ onUnmounted(() => {
       <div class="head-actions">
         <el-button size="small" :loading="loading" @click="load">刷新</el-button>
         <el-button
-          v-if="unlocked"
           size="small"
           type="danger"
           plain
@@ -207,28 +209,17 @@ onUnmounted(() => {
       class="note"
     />
 
-    <section v-if="!unlocked" class="lock-panel">
-      <StateBlock
-        type="degraded"
-        title="风控强平需打赏解锁"
-        description="打赏后会获得兑换码；输入兑换码即可开启自动风控与手动强平。"
-        action-text="输入兑换码解锁"
-        action-type="primary"
-        @action="rewardDialogVisible = true"
-      />
-    </section>
-
-    <template v-else>
-      <section class="panel">
-        <div class="panel-head">
+    <section class="panel">
+      <div class="panel-head">
           <span class="panel-title">总开关</span>
           <el-switch
             :model-value="enabled"
             :loading="saving"
-            active-text="自动风控已开启"
-            inactive-text="自动风控已关闭"
             @change="(v: string | number | boolean) => toggleEnabled(Boolean(v))"
           />
+          <span class="switch-state" :class="{ on: enabled }">
+            {{ enabled ? '自动风控已开启' : '自动风控已关闭' }}
+          </span>
           <span class="panel-note">
             {{ status?.trading ? '当前在交易时段，引擎每 30 秒扫描一次' : '当前非交易时段，引擎不扫描' }}
           </span>
@@ -267,7 +258,7 @@ onUnmounted(() => {
                 style="width: 90px"
                 @change="(v: string) => setParam(r, v || '14:55')"
               />
-              <span class="unit">{{ paramHint(r.type) }}</span>
+              <span class="unit">{{ paramHint(r.type, numericParam(r)) }}</span>
             </span>
             <span class="rule-desc">{{ r.scope === 'SYSTEM' ? '系统级' : '单标的' }}</span>
           </div>
@@ -336,13 +327,6 @@ onUnmounted(() => {
           <el-table-column prop="reason" label="原因" min-width="240" show-overflow-tooltip />
         </el-table>
       </section>
-    </template>
-
-    <RewardUnlockDialog
-      v-model="rewardDialogVisible"
-      feature="risk_control"
-      @unlocked="load"
-    />
   </div>
 </template>
 
@@ -413,6 +397,16 @@ onUnmounted(() => {
 .panel-note {
   font-size: 11px;
   color: var(--kk-text-faint);
+}
+
+/* 开关状态用单行文字表达：原来 active/inactive 两段同时显示，关闭时也能看到"已开启" */
+.switch-state {
+  font-size: 12px;
+  color: var(--kk-text-muted);
+
+  &.on {
+    color: var(--kk-color-success, #12b76a);
+  }
 }
 
 .rule-table {

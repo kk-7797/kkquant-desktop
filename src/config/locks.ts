@@ -11,11 +11,3 @@
  *  - 代码里保留理由（"为什么原本要锁"），不至于把合规要求一起丢掉。
  */
 export const DISABLE_ALL_LOCKS = true
-
-/**
- * 关锁时用来把**引擎侧** fail-closed 校验也打通的内置兑换码。
- * 引擎 `quant_desk/rewards.py` 的 `REWARD_CODES` 里 `KK-ALL-2026` 一次解锁
- * `live_trading` + `risk_control`；走的是正常兑换链路（兑换码校验 + sqlite 落库），
- * 所以不需要改引擎代码，也不会绕开"谁解锁了什么"的记录。
- */
-export const TEST_UNLOCK_CODE = 'KK-ALL-2026'

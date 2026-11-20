@@ -153,6 +153,7 @@
         </template>
         <el-form-item>
           <el-button type="primary" :disabled="!canSave" @click="save">保存并启用</el-button>
+          <span v-if="saveDisabledReason" class="save-reason">{{ saveDisabledReason }}</span>
         </el-form-item>
       </el-form>
     </div>
@@ -204,10 +205,16 @@ const form = reactive({
   modelId: '',
 })
 
-const canSave = computed(() => {
-  if (!form.label.trim()) return false
-  if (form.providerType === 'scripted') return true
-  return !!form.baseUrl.trim() && !!form.apiKey.trim() && !!form.modelId.trim()
+const canSave = computed(() => !saveDisabledReason.value)
+
+/** 保存按钮为什么不能点：弹窗内 ElMessage 会被遮罩挡住，原因必须内联显示 */
+const saveDisabledReason = computed(() => {
+  if (!form.label.trim()) return '填写配置名称（列表里用来区分）。'
+  if (form.providerType === 'scripted') return ''
+  if (!form.baseUrl.trim()) return '填写接口地址（Base URL）。'
+  if (!form.apiKey.trim()) return '填写 API Key。'
+  if (!form.modelId.trim()) return '填写模型名。'
+  return ''
 })
 
 function providerLabel(t: ProviderType): string {
@@ -421,6 +428,12 @@ defineExpose({ open })
 
 .model-form {
   margin-top: 8px;
+}
+
+.save-reason {
+  margin-left: 10px;
+  font-size: 12px;
+  color: var(--el-color-warning);
 }
 
 .model-list {

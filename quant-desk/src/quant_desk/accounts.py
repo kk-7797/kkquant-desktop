@@ -1,0 +1,164 @@
+"""多账户管理（方案 4.9）。
+
+guling-trader 底层支持 switch_account(slot)，本层封装：
+- 账户元数据持久化（名称/券商/账号/slot/启用状态）
+- 当前账户追踪
+- 切换前约束检查（在飞委托、待确认建议）
+- 信任等级账户级独立
+- 紧急处置只作用于当前账户
+"""
+from __future__ import annotations
+
+import json
+import logging
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+from typing import Any
+
+logger = logging.getLogger(__name__)
+
+__all__ = ["AccountService", "Account", "SwitchBlockedError"]
+
+
+@dataclass
+class Account:
+    slot: int                        # guling-trader 账户序号（从 1 开始）
+    name: str = ""
+    broker: str = ""
+    account_no: str = ""
+    enabled: bool = True
+    # 该账户的分配资金（元）：新建账户时填的初始额度；启动策略时默认带出，
+    # 也可在启动弹窗里逐次改。0 表示"未分配"。
+    capital: float = 0.0
+
+
+@dataclass
+class AccountState:
+    accounts: list[Account] = field(default_factory=list)
+    current_slot: int = 1
+
+
+class SwitchBlockedError(RuntimeError):
+    """切换被阻止（有在飞委托或待确认建议）。"""
+
+
+class AccountService:
+    """多账户管理服务。账户配置存 JSON，当前账户状态内存持有。"""
+
+    def __init__(self, config_path: Path) -> None:
+        self.config_path = config_path
+        self.state = AccountState()
+        self._load()
+
+    def _load(self) -> None:
+        if not self.config_path.exists():
+            return
+        try:
+            data = json.loads(self.config_path.read_text(encoding="utf-8"))
+            self.state.accounts = [Account(**a) for a in data.get("accounts", [])]
+            self.state.current_slot = int(data.get("current_slot", 1))
+        except Exception as exc:
+            logger.warning("账户配置加载失败：%s", exc)
+
+    def _save(self) -> None:
+        self.config_path.parent.mkdir(parents=True, exist_ok=True)
+        data = {
+            "accounts": [asdict(a) for a in self.state.accounts],
+            "current_slot": self.state.current_slot,
+        }
+        self.config_path.write_text(
+            json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    # --- CRUD ---------------------------------------------------------------
+
+    def list(self) -> list[Account]:
+        return list(self.state.accounts)
+
+    def get(self, slot: int) -> Account | None:
+        for a in self.state.accounts:
+            if a.slot == slot:
+                return a
+        return None
+
+    def add(self, account: Account) -> Account:
+        existing = self.get(account.slot)
+        if existing:
+            raise ValueError(f"账户 slot {account.slot} 已存在")
+        self.state.accounts.append(account)
+        if len(self.state.accounts) == 1:
+            # 第一个账户自动成为当前账户（原实现 append 后判空，永远不成立）
+            self.state.current_slot = account.slot
+        self._save()
+        return account
+
+    def update(self, slot: int, **fields) -> Account | None:
+        account = self.get(slot)
+        if account is None:
+            return None
+        for k, v in fields.items():
+            if hasattr(account, k):
+                setattr(account, k, v)
+        self._save()
+        return account
+
+    def delete(self, slot: int) -> bool:
+        before = len(self.state.accounts)
+        self.state.accounts = [a for a in self.state.accounts if a.slot != slot]
+        deleted = len(self.state.accounts) < before
+        if deleted and self.state.current_slot == slot:
+            enabled = [a for a in self.state.accounts if a.enabled]
+            self.state.current_slot = enabled[0].slot if enabled else (
+                self.state.accounts[0].slot if self.state.accounts else 1)
+        self._save()
+        return deleted
+
+    @property
+    def current(self) -> Account | None:
+        return self.get(self.state.current_slot)
+
+    async def switch(self, slot: int, trader, advice_service) -> dict[str, Any]:
+        """切换当前账户。
+
+        切换前检查：
+        1. 目标账户存在且启用
+        2. 当前账户无在飞委托
+        3. 当前账户无 proposed 状态的待确认建议
+
+        通过后调用 guling-trader 的 switch_account。
+        """
+        target = self.get(slot)
+        if target is None:
+            raise SwitchBlockedError(f"账户 slot {slot} 不存在")
+        if not target.enabled:
+            raise SwitchBlockedError(f"账户 {target.name} 已停用")
+        if slot == self.state.current_slot:
+            return {"switched": False, "reason": "已是当前账户",
+                    "current_slot": slot}
+
+        # 检查在飞委托
+        try:
+            orders_result = await trader.orders_active()
+            orders = orders_result.data if isinstance(
+                orders_result.data, list) else []
+            if orders:
+                raise SwitchBlockedError(
+                    f"当前账户有 {len(orders)} 笔在飞委托，请先撤单再切换")
+        except Exception:
+            # 受控端离线时不阻塞切换（用户可能就是要切到能用的账户）
+            logger.info("查询在飞委托失败，跳过检查")
+
+        # 检查待确认建议
+        pending = await advice_service.list(status="proposed")
+        if pending:
+            raise SwitchBlockedError(
+                f"当前账户有 {len(pending)} 条待确认建议，请先处理再切换")
+
+        # 调用底层切换
+        result = await trader.switch_account(slot)
+        if not result.ok:
+            raise SwitchBlockedError(f"底层切换失败：{result.error}")
+
+        self.state.current_slot = slot
+        self._save()
+        return {"switched": True, "current_slot": slot,
+                "account": asdict(target)}

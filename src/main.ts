@@ -141,18 +141,6 @@ if (windowLabel === 'tray-popover') {
     // 主窗口挂载后立即通知 Rust 侧收起 splash、显示主窗口。
     // 不能依赖 Layout.vue：未登录时路由跳 /login-entry，Layout 不挂载，窗口会永远停在 splash。
     if (windowLabel === 'main') {
-      // 测试版关锁（config/locks.ts）：启动就把引擎侧 fail-closed 打通（内置全量兑换码）。
-      // 引擎由客户端拉起，可能比界面慢几秒，所以这里按间隔重试几次；
-      // 兑换是幂等的（引擎侧 upsert），重复调用没有副作用。
-      const { DISABLE_ALL_LOCKS } = await import('./config/locks')
-      if (DISABLE_ALL_LOCKS) {
-        const { fetchRewardStatus } = await import('./config/rewards')
-        const kick = (attempt: number) => {
-          void fetchRewardStatus()
-          if (attempt < 6) setTimeout(() => kick(attempt + 1), 3000)
-        }
-        kick(1)
-      }
       import('@tauri-apps/api/event')
         .then(({ emit }) => emit('app:ready'))
         .catch(() => {})

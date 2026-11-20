@@ -225,24 +225,40 @@ const modelDialogRef = ref<InstanceType<typeof AiModelDialog> | null>(null)
 const isDragging = ref(false)
 const isResizing = ref(false)
 const isMobile = ref(false)
+/** 视口尺寸做成响应式：主窗口缩小时浮窗要跟着收窄，否则右侧/底部控件被裁掉 */
+const viewport = ref({ w: window.innerWidth, h: window.innerHeight })
 
 function checkMobile() {
   isMobile.value = window.innerWidth <= 768
+  viewport.value = { w: window.innerWidth, h: window.innerHeight }
+}
+
+function onWindowResize() {
+  checkMobile()
+  clampIntoView()
 }
 
 const windowStyle = computed(() => {
   if (isMobile.value || chatStore.docked) {
     return {}
   }
+  const { w: vw, h: vh } = viewport.value
   const pos = chatStore.position
   const sz = chatStore.size
-  const x = pos.x === -1 ? window.innerWidth - sz.width - 32 : pos.x
-  const y = pos.y === -1 ? window.innerHeight - sz.height - 32 : pos.y
+  // 尺寸不超过视口；位置也不超出右/下边界
+  const width = Math.min(sz.width, vw - 8)
+  const height = Math.min(sz.height, vh - 8)
+  const x = pos.x === -1
+    ? vw - width - 32
+    : Math.min(Math.max(0, pos.x), Math.max(0, vw - width))
+  const y = pos.y === -1
+    ? vh - height - 32
+    : Math.min(Math.max(0, pos.y), Math.max(0, vh - height))
   return {
     left: `${x}px`,
     top: `${y}px`,
-    width: `${sz.width}px`,
-    height: `${sz.height}px`,
+    width: `${width}px`,
+    height: `${height}px`,
   }
 })
 
@@ -348,12 +364,12 @@ function onKeydown(e: KeyboardEvent) {
 // ==================== 生命周期 ====================
 onMounted(() => {
   checkMobile()
-  window.addEventListener('resize', checkMobile)
+  window.addEventListener('resize', onWindowResize)
   window.addEventListener('keydown', onKeydown)
 })
 
 onUnmounted(() => {
-  window.removeEventListener('resize', checkMobile)
+  window.removeEventListener('resize', onWindowResize)
   window.removeEventListener('keydown', onKeydown)
   document.removeEventListener('mousemove', onDragMove)
   document.removeEventListener('mouseup', onDragEnd)
@@ -370,8 +386,11 @@ function clampIntoView() {
   const pos = chatStore.position
   if (pos.x === -1 || pos.y === -1) return
   const sz = chatStore.size
-  const maxX = Math.max(0, window.innerWidth - Math.min(sz.width, window.innerWidth))
-  const maxY = Math.max(0, window.innerHeight - 48)
+  // 按"实际可显示尺寸"算边界：窗口比浮窗还小时，浮窗顶部/左侧仍要能看到
+  const w = Math.min(sz.width, window.innerWidth - 8)
+  const h = Math.min(sz.height, window.innerHeight - 8)
+  const maxX = Math.max(0, window.innerWidth - w)
+  const maxY = Math.max(0, window.innerHeight - h)
   const x = Math.min(Math.max(0, pos.x), maxX)
   const y = Math.min(Math.max(0, pos.y), maxY)
   if (x !== pos.x || y !== pos.y) chatStore.setPosition({ x, y })

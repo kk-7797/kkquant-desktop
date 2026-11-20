@@ -41,7 +41,8 @@ $ErrorActionPreference = 'Stop'
 
 $here = Split-Path -Parent $PSScriptRoot
 if (-not $ProjectDir) {
-  $ProjectDir = Join-Path (Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $here))) 'python-services\quant-desk'
+  # 引擎源码就在本仓库根目录（2026-11-20 起 kkquant-desktop 是客户端唯一源码仓库）
+  $ProjectDir = Join-Path $here 'quant-desk'
 }
 $resources = Join-Path $here 'src-tauri\resources'
 $pyDir = Join-Path $resources "python\$PythonVersion"

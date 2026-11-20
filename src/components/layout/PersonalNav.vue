@@ -5,43 +5,47 @@
       <span class="pn-brand-text">量化终端</span>
     </div>
 
-    <div class="pn-items">
-      <button
-        v-for="item in activities"
-        :key="item.id"
-        class="pn-item"
-        :class="{ active: item.id === activeId, locked: !!lockedActivities[item.id] }"
-        :title="lockedActivities[item.id] ? lockedActivities[item.id].reason : item.label + '（' + item.shortcut + '）'"
-        :aria-disabled="lockedActivities[item.id] ? 'true' : 'false'"
-        @click="onSelect(item.id)"
-      >
-        <el-icon class="pn-icon">
-          <component :is="iconMap[item.icon] || HomeFilled" />
-        </el-icon>
-        <span class="pn-label">{{ item.label }}</span>
-        <span
-          v-if="lockedActivities[item.id]"
-          class="pn-locked"
-        >需在线</span>
-        <span
-          v-if="badges[item.id]"
-          class="pn-badge"
-        >{{ badges[item.id] }}</span>
-      </button>
-    </div>
-
-    <div class="pn-spacer" />
-
-    <!-- 信任等级：demo 里是导航底部常驻进度条，L2 → L3 由数据挣来，不该藏进设置页 -->
-    <div v-if="trust" class="pn-trust" :title="trustNote">
-      <div class="pn-trust-head">
-        <span>信任等级</span>
-        <b>{{ levelText }}</b>
+    <!-- 可滚动的菜单区：窗口变矮（如 720 高）时这里自己滚，「通知」固定在侧栏底部不参与滚动，
+         否则信任等级卡会把通知整个顶出可视区 -->
+    <div class="pn-scroll">
+      <div class="pn-items">
+        <button
+          v-for="item in activities"
+          :key="item.id"
+          class="pn-item"
+          :class="{ active: item.id === activeId, locked: !!lockedActivities[item.id] }"
+          :title="lockedActivities[item.id] ? lockedActivities[item.id].reason : item.label + '（' + item.shortcut + '）'"
+          :aria-disabled="lockedActivities[item.id] ? 'true' : 'false'"
+          @click="onSelect(item.id)"
+        >
+          <el-icon class="pn-icon">
+            <component :is="iconMap[item.icon] || HomeFilled" />
+          </el-icon>
+          <span class="pn-label">{{ item.label }}</span>
+          <span
+            v-if="lockedActivities[item.id]"
+            class="pn-locked"
+          >需在线</span>
+          <span
+            v-if="badges[item.id]"
+            class="pn-badge"
+          >{{ badges[item.id] }}</span>
+        </button>
       </div>
-      <div class="pn-trust-bar">
-        <i :style="{ width: trustPct + '%' }" />
+
+      <div class="pn-spacer" />
+
+      <!-- 信任等级：demo 里是导航底部常驻进度条，L2 → L3 由数据挣来，不该藏进设置页 -->
+      <div v-if="trust" class="pn-trust" :title="trustNote">
+        <div class="pn-trust-head">
+          <span>信任等级</span>
+          <b>{{ levelText }}</b>
+        </div>
+        <div class="pn-trust-bar">
+          <i :style="{ width: trustPct + '%' }" />
+        </div>
+        <div class="pn-trust-note">{{ trustNote }}</div>
       </div>
-      <div class="pn-trust-note">{{ trustNote }}</div>
     </div>
 
     <button
@@ -268,10 +272,32 @@ onUnmounted(() => {
   }
 }
 
+/* 菜单区吃掉剩余高度并允许内部滚动（min-height:0 是 flex 子项可收缩的前提），
+   通知按钮留在容器外，始终贴底可见 */
+.pn-scroll {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-width: thin;
+
+  &::-webkit-scrollbar {
+    width: 4px;
+  }
+
+  &::-webkit-scrollbar-thumb {
+    border-radius: 2px;
+    background: var(--kk-border);
+  }
+}
+
 .pn-items {
   display: flex;
   flex-direction: column;
   gap: 4px;
+  flex-shrink: 0;
 }
 
 .pn-spacer {

@@ -24,17 +24,11 @@
         @click="switchMode('LIVE')"
       >
         <span class="tm-dot" />
-        实盘{{ liveUnlocked ? '' : ' · 未解锁' }}
+        实盘
       </button>
     </div>
     <span v-if="liveHint" class="tm-hint" :class="`is-${liveLevel}`" :title="liveHint">{{ liveHint }}</span>
   </div>
-
-  <RewardUnlockDialog
-    v-model="rewardDialogVisible"
-    feature="live_trading"
-    @unlocked="onUnlocked"
-  />
 </template>
 
 <script setup lang="ts">
@@ -44,8 +38,6 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { useTradingModeStore } from '@/stores/trading-mode'
 import { useUserStore } from '@/stores/user'
 import type { TradingMode } from '@/types/trading-mode'
-import RewardUnlockDialog from '@/components/business/RewardUnlockDialog.vue'
-import { cachedRewardUnlocked, fetchRewardStatus } from '@/config/rewards'
 import { getLocalTradeChannels, type LocalTradeChannel } from '@/api/modules/local'
 import { useEngineStatus } from '@/composables/useEngineStatus'
 
@@ -55,14 +47,11 @@ import { useEngineStatus } from '@/composables/useEngineStatus'
  * 与手机端共用后端设置键 `quant.trading_mode`，任一端切换后其它端初始化即同步。
  * 注意必须走 storeToRefs：直接读 store.mode 拿到的是 ref 对象，比较会失真。
  *
- * 实盘是高危能力：未打赏解锁时先弹兑换码；已解锁也要二次确认，避免误触。
+ * 实盘是高危能力：切换前必须二次确认，避免误触（2026-11-20 起不再需要兑换码解锁）。
  */
 const tradingMode = useTradingModeStore()
 const { mode, isSim, isLive, saving } = storeToRefs(tradingMode)
 const userStore = useUserStore()
-
-const liveUnlocked = ref(cachedRewardUnlocked('live_trading'))
-const rewardDialogVisible = ref(false)
 
 /** 单机模式没有服务端写入口：只落本地，不能当作"保存失败"回滚 */
 const localOnly = computed(() => userStore.sessionMode !== 'ONLINE')
@@ -139,7 +128,6 @@ const liveHint = computed(() => {
 })
 
 const liveTitle = computed(() => {
-  if (!liveUnlocked.value) return '实盘需打赏解锁'
   if (readyList.value.length === 0 && channelProbed.value) return '当前没有可启动实盘的通道，点开看原因'
   return '切换到实盘账户（真实资金）'
 })
@@ -173,14 +161,7 @@ function liveStateText(): string {
 }
 
 async function refreshStatus() {
-  // 单机/弱网时这个请求会失败：失败就沿用本地缓存的解锁状态，
-  // 否则异常会把后面的确认弹窗整段吞掉（实测：点实盘没反应）。
-  try {
-    const status = await fetchRewardStatus()
-    liveUnlocked.value = Boolean(status.unlocked.live_trading)
-  } catch {
-    liveUnlocked.value = cachedRewardUnlocked('live_trading')
-  }
+  // 兑换门槛已取消：保留空实现，避免旧调用点报错
 }
 
 async function switchMode(next: TradingMode) {
@@ -188,12 +169,6 @@ async function switchMode(next: TradingMode) {
   switching.value = true
   try {
     if (next === 'LIVE') {
-      // 单机/离线只认本地解锁缓存：等云端打赏接口会让按钮长时间"点了没反应"
-      if (!localOnly.value) await refreshStatus()
-      if (!liveUnlocked.value) {
-        rewardDialogVisible.value = true
-        return
-      }
       // 用已有通道状态立即弹确认；force 探测放后台（FQGate 实测 1~3s，不能卡住按钮）
       void probeChannels(true)
       const noReady = channelProbed.value && readyList.value.length === 0
@@ -241,11 +216,6 @@ onMounted(() => {
 onUnmounted(() => {
   engine.dispose()
 })
-
-async function onUnlocked() {
-  liveUnlocked.value = true
-  // 解锁后不自动切换：用户仍需要看到一次实盘确认
-}
 </script>
 
 <style scoped lang="scss">

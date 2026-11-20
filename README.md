@@ -3,7 +3,7 @@
 ![KK 量化](docs/brand/repo-cover.png)
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
-[![Version](https://img.shields.io/badge/version-1.0.0-blue.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-1.0.2-blue.svg)](CHANGELOG.md)
 [![Tauri](https://img.shields.io/badge/Tauri-2.x-24C8DB.svg)](https://v2.tauri.app/)
 [![Vue](https://img.shields.io/badge/Vue-3-42B883.svg)](https://vuejs.org/)
 [![Platform](https://img.shields.io/badge/platform-Windows%20x64-lightgrey.svg)](#下载与安装)
@@ -225,3 +225,15 @@ pnpm build:tauri   # Windows: msi / nsis；macOS: dmg / app
 | 微信支付 | 支付宝 |
 |:--:|:--:|
 | ![微信](docs/donate/wechat.jpg) | ![支付宝](docs/donate/alipay.jpg) |
+
+## 仓库结构（开发者）
+
+本仓库是客户端**唯一源码仓库**（2026-11-20 起）。
+
+- 根目录：Tauri 2 + Vue 3 前端（`src/`、`public/`）
+- `src-tauri/`：Rust 侧（窗口 / 托盘 / 拉起本机引擎）；`src-tauri/resources/` 放打包运行时（python 与 wheels，体积大，已在 `.gitignore` 忽略，用 `scripts/prepare-offline-runtime.ps1` 重新下载）
+- `quant-desk/`：本机 Python 引擎源码（作为资源打进安装包，映射见 `src-tauri/tauri.conf.json` 的 `bundle.resources`）
+- `packages/agent-core/`：本地包，`@kk/agent-core` 别名直接指向源码
+
+构建：`pnpm install` → `pnpm build` → `pnpm build:tauri`（Windows 需 Rust 工具链与 NSIS）。
+

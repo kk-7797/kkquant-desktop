@@ -35,6 +35,9 @@ const paperGate = ref<PaperGateLike | null>(null)
 const paper = ref<LocalPaperSummary | null>(null)
 const loading = ref(true)
 const engineOk = ref<boolean | null>(null)
+/** 引擎未就绪（冷启动或断线重连的 10–25s 窗口）时，0 值不是"没有"，
+ *  一律显示「连接中…」，避免把 0 个策略 / 0.00 资金读成数据丢失 */
+const engineReady = computed(() => engineOk.value === true)
 /** hero 卡被「稍后再说」收起来的本地状态（不落盘，刷新即回到默认） */
 const heroHidden = ref(false)
 
@@ -198,8 +201,8 @@ const hero = computed<HeroView>(() => {
     tag: '入门引导',
     title: holdingCount.value ? '今天没有需要你拍板的事' : '还没有开始第一次练习',
     metrics: [
-      { v: `${holdingCount.value} 只`, l: '当前持仓只数' },
-      { v: `${strategies.value.length} 个`, l: '已有策略' },
+      { v: engineReady.value ? `${holdingCount.value} 只` : '连接中…', l: '当前持仓只数' },
+      { v: engineReady.value ? `${strategies.value.length} 个` : '连接中…', l: '已有策略' },
       { v: trust.value?.current_level ?? 'L0', l: '信任等级' }
     ],
     explain: holdingCount.value
@@ -296,7 +299,9 @@ defineExpose({ load })
             <i />
             {{ engineOk === false ? '本机引擎未连接' : marketOnline ? '行情已连接（模拟盘）' : '行情未连接（仅本机数据）' }}
           </span>
-          <span class="bk-chip"><i />可用资金 {{ money(paper?.cash) }} 元</span>
+          <span class="bk-chip" :class="{ warn: !engineReady }">
+            <i />可用资金 {{ engineReady ? money(paper?.cash) + ' 元' : '连接中…' }}
+          </span>
           <span class="bk-chip" :class="{ warn: pendingCount > 0 }">
             <i />{{ pendingCount > 0 ? `${pendingCount} 条待确认` : '暂无待确认' }}
           </span>
@@ -340,7 +345,7 @@ defineExpose({ load })
       <!-- 折叠区：持仓 -->
       <details class="bk-fold">
         <summary>
-          <span class="acc-t"><b>持仓一览</b><span>{{ holdingCount }} 只 · 按持仓成本估算占比</span></span>
+          <span class="acc-t"><b>持仓一览</b><span>{{ engineReady ? `${holdingCount} 只 · 按持仓成本估算占比` : '连接中…' }}</span></span>
           <span class="bk-chev">▾</span>
         </summary>
         <div class="bk-fold-body">
@@ -364,11 +369,12 @@ defineExpose({ load })
       <!-- 折叠区：策略 -->
       <details class="bk-fold">
         <summary>
-          <span class="acc-t"><b>策略库</b><span>{{ strategies.length }} 个</span></span>
+          <span class="acc-t"><b>策略库</b><span>{{ engineReady ? strategies.length + ' 个' : '连接中…' }}</span></span>
           <span class="bk-chev">▾</span>
         </summary>
         <div class="bk-fold-body">
-          <div v-if="!strategies.length" class="empty">
+          <div v-if="!engineReady" class="empty">策略库正在连接本机引擎，读完后自动显示。</div>
+          <div v-else-if="!strategies.length" class="empty">
             还没有策略。让 AI 按你的想法写一个示例，再用历史行情跑回测看看效果。
             <button class="bk-btn ghost sm" @click="go('/standalone/chat-desk')">让 AI 帮我写策略</button>
           </div>
@@ -441,9 +447,9 @@ defineExpose({ load })
           <span class="bk-chev">▾</span>
         </summary>
         <div class="bk-fold-body">
-          <div class="set-row"><span>初始模拟资金</span><b>{{ money(paper?.initial_cash) }} 元</b></div>
-          <div class="set-row"><span>当前可用资金</span><b>{{ money(paper?.cash) }} 元</b></div>
-          <div class="set-row"><span>成交笔数 / 交易天数</span><b>{{ paper?.trades ?? 0 }} 笔 / {{ paper?.trading_days ?? 0 }} 天</b></div>
+          <div class="set-row"><span>初始模拟资金</span><b>{{ engineReady ? money(paper?.initial_cash) + ' 元' : '连接中…' }}</b></div>
+          <div class="set-row"><span>当前可用资金</span><b>{{ engineReady ? money(paper?.cash) + ' 元' : '连接中…' }}</b></div>
+          <div class="set-row"><span>成交笔数 / 交易天数</span><b>{{ engineReady ? `${paper?.trades ?? 0} 笔 / ${paper?.trading_days ?? 0} 天` : '连接中…' }}</b></div>
           <button class="bk-btn ghost sm" @click="go('/agent/settings')">打开设置</button>
         </div>
       </details>
