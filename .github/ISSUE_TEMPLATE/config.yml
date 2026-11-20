@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 安全问题
+    url: https://gitee.com/qink3636/kkquant-desktop/blob/master/SECURITY.md
+    about: 请不要公开提交安全漏洞细节，按 SECURITY.md 的方式私下联系
+  - name: 使用文档
+    url: https://www.kkquant.com/docs.html
+    about: 快速开始、常见问题与功能说明
+  - name: 安装包下载
+    url: https://gitee.com/qink3636/kkquant-releases/releases
+    about: 客户端安装包与更新说明

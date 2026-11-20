@@ -7,12 +7,11 @@
   "description": "KK 量化桌面客户端（统一实现：k-desktop 业务视图 + apps/desktop 原生能力）",
   "repository": {
     "type": "git",
-    "url": "https://github.com/your-org/wang-z.git",
-    "directory": "apps/frontend/kk-desktop"
+    "url": "https://gitee.com/qink3636/kkquant-desktop.git"
   },
-  "homepage": "https://github.com/your-org/wang-z#readme",
+  "homepage": "https://www.kkquant.com",
   "bugs": {
-    "url": "https://github.com/your-org/wang-z/issues"
+    "url": "https://gitee.com/qink3636/kkquant-desktop/issues"
   },
   "author": "KK Team",
   "engines": {
