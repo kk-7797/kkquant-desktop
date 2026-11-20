@@ -146,25 +146,30 @@ public/              # 内置帮助文档与静态资源
 pnpm build:tauri   # Windows: msi / nsis；macOS: dmg / app
 ```
 
-构建前需要两样不入库内容：
+构建前需要准备一样不入库的内容：
 
-1. **离线 Python 运行时与 wheels** —— `src-tauri/resources/python/3.11.9`、`src-tauri/resources/wheels`、`resources/wheels-extra/`，以及 `resources/libsodium-26.dll`。用 [scripts/prepare-offline-runtime.ps1](scripts/prepare-offline-runtime.ps1) 准备，或在私有流水线里同步。
-2. **量化引擎源码** —— `src-tauri/tauri.conf.json` 的 `bundle.resources` 引用了 `../../../python-services/quant-desk/`，开源仓不含该目录，私有构建时放在同级 `apps/python-services/quant-desk/` 下。
+**离线 Python 运行时与 wheels** —— `src-tauri/resources/python/3.11.9`、`src-tauri/resources/wheels`、`resources/wheels-extra/`，以及 `resources/libsodium-26.dll`。用 [scripts/prepare-offline-runtime.ps1](scripts/prepare-offline-runtime.ps1) 准备，或在私有流水线里同步。
 
-缺少上述内容时 `tauri build` 会在打包阶段失败，`pnpm dev` / `pnpm dev:tauri` 不受影响（本地引擎缺失时桌面端走远程网关）。
+量化引擎源码已随仓库提供（`quant-desk/`），`bundle.resources` 直接引用 `../quant-desk/src`、`../quant-desk/pyproject.toml` 与 `../quant-desk/README.md`，不需要另行放置。
+
+缺少运行时资源时 `tauri build` 会在打包阶段失败；`pnpm dev` / `pnpm dev:tauri` 不受影响（本地引擎缺失时桌面端走远程网关）。
 
 ## 开源范围
 
-本仓库是客户端的**源码发布仓**，MIT 协议（见 [LICENSE](LICENSE)），包含前端全部业务视图、`agent-core` 本地内核、Rust 侧命令与打包配置。
+本仓库是**客户端 + 本机量化引擎的完整源码仓**，MIT 协议（见 [LICENSE](LICENSE)），包含：
+
+- `src/`：前端全部业务视图、组合式函数、设计令牌（亮 / 暗双主题）
+- `packages/agent-core/`：本地智能体内核（12 个只打本机的工具）
+- `src-tauri/`：Rust 侧命令、托盘、快捷键、自动更新与打包配置
+- `quant-desk/`：本机 Python 量化引擎源码（回测、风控、MCP 服务端、Octop 技能）
 
 不包含、也不受 MIT 覆盖的内容：
 
-- 服务端（网关、行情、交易、风控、调度）
-- 量化引擎 Python 源码，以及打包用的运行时 / wheels
-- 签名私钥、证书、CI Secret、部署凭据
-- 内网配置与真实账户信息
+- 云端服务端（网关、行情/交易代理、调度与计费）
+- 打包用的 Python 运行时与 wheels（第三方二进制，按各自许可证分发）
+- 签名私钥、证书、CI Secret、部署凭据与真实账户信息
 
-也就是说：前端与桌面壳可以自由阅读、修改、二次开发、再分发；要自行构建出"能实盘跑起来的完整客户端"，需要自备网关服务并补齐上述资源。云端服务（托管、云端算力、深度分析）是独立订阅的商业服务，与开源代码解耦，不影响本地功能的完整可用。
+也就是说：客户端与本机引擎都可以自由阅读、修改、二次开发、再分发；要跑通在线模式的云端能力，仍需自备网关服务。云端服务（托管、云端算力、深度分析）是独立订阅的商业服务，与开源代码解耦，不影响本地功能的完整可用。
 
 ## 签名与发布
 
@@ -200,7 +205,7 @@ pnpm build:tauri   # Windows: msi / nsis；macOS: dmg / app
 
 **单机模式需要联网吗？** 不需要。策略、回测、模拟盘、台账都在本机，断网完全可用。
 
-**不开源的部分会不会影响使用？** 不影响下载安装版的使用；只影响"从源码自己构建完整可用客户端"，需要自备网关与引擎资源，详见[开源范围](#开源范围)。
+**不开源的部分会不会影响使用？** 不影响下载安装版的使用，也不影响本地构建客户端与本机引擎；只影响在线模式的云端能力（需要自备服务端或订阅），详见[开源范围](#开源范围)。
 
 **策略会上传到云端吗？** 不会自动上传。在线模式下也需要显式点「转存到云端」并二次确认。
 
