@@ -1,0 +1,44 @@
+name: 任务认领
+description: 认领一个待办任务（文档、样式、测试、CI 等非新功能类改动）
+title: "[任务] "
+labels: ["good-first-issue", "documentation"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        这类任务的目标、产出和验收都写清楚，方便第一次参与的人直接开工。
+        动手前请先读 [CONTRIBUTING.md](https://gitee.com/qink3636/kkquant-desktop/blob/master/CONTRIBUTING.md)；认领后在这条 Issue 下回一句「我来做」，避免两人撞车。
+  - type: textarea
+    id: goal
+    attributes:
+      label: 任务目标
+      description: 一句话说清要解决什么，以及为什么值得做
+    validations:
+      required: true
+  - type: textarea
+    id: deliverable
+    attributes:
+      label: 期望产出
+      description: 要改哪些文件、产出什么文档或代码，越具体越好
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: 验收标准
+      description: 评审时按什么判断做完（可执行的检查项，而不是「看起来不错」）
+    validations:
+      required: true
+  - type: textarea
+    id: prerequisites
+    attributes:
+      label: 环境前提
+      description: 是否需要跑本机引擎、是否需要 Mac、是否需要额外账号等
+  - type: dropdown
+    id: effort
+    attributes:
+      label: 预计耗时
+      options:
+        - 30 分钟
+        - 1 小时
+        - 2 小时以上
