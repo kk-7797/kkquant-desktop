@@ -1,0 +1,80 @@
+* {
+  box-sizing: border-box;
+}
+
+/* Element Plus 主色统一为 Octop 章鱼靛紫 */
+:root {
+  --el-color-primary: #6366f1;
+  --el-color-primary-light-3: #8b8ef5;
+  --el-color-primary-light-5: #a5a8f8;
+  --el-color-primary-light-7: #c4c6fb;
+  --el-color-primary-light-8: #d6d8fc;
+  --el-color-primary-light-9: #eceefd;
+  --el-color-primary-dark-2: #4f52d4;
+}
+
+body {
+  margin: 0;
+  font-family: 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
+  background: linear-gradient(180deg, #f5f3ff 0%, #eef2ff 100%);
+  color: #1f2937;
+}
+
+.qd-page {
+  padding: 18px;
+}
+
+.qd-card {
+  background: #fff;
+  border: 1px solid #e5e7eb;
+  border-radius: 8px;
+  padding: 16px;
+  margin-bottom: 16px;
+}
+
+.qd-card h3 {
+  margin: 0 0 12px;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.qd-row {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.qd-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px;
+}
+
+.qd-stat {
+  background: #fff;
+  border: 1px solid #e5e7eb;
+  border-radius: 8px;
+  padding: 14px 16px;
+}
+
+.qd-stat .label {
+  font-size: 12px;
+  color: #6b7280;
+}
+
+.qd-stat .value {
+  font-size: 20px;
+  font-weight: 600;
+  margin-top: 4px;
+}
+
+.qd-mono {
+  font-family: 'Cascadia Mono', Consolas, monospace;
+  font-size: 12px;
+}
+
+.qd-muted {
+  color: #6b7280;
+  font-size: 12px;
+}
