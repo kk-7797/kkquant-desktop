@@ -101,8 +101,10 @@ http.interceptors.request.use((config: InternalAxiosRequestConfig) => {
   // 运行时读取：生产为用户配置的网关地址，纯浏览器 dev 为 ''（走 vite proxy）
   config.baseURL = getApiBaseUrl()
   const userStore = useUserStore()
-  // 登录/验证码等公开接口不带 Authorization/X-Tenant-Id，避免残留 token 触发 TenantPropagationFilter 403
-  const isAuthEndpoint = typeof config.url === 'string' && /\/auth\/(login|logout|captcha|refresh)/.test(config.url)
+  // 登录/验证码等公开接口不带 Authorization/X-Tenant-Id，避免残留 token 触发 TenantPropagationFilter 403。
+  // 注意**不包含 logout**：退出登录必须带 token 去服务端销毁会话，否则本地清了、服务端
+  // 会话还活着（共享设备/抓包场景下等于假退出），见 2026-11-21 代码审查。
+  const isAuthEndpoint = typeof config.url === 'string' && /\/auth\/(login|captcha|refresh)/.test(config.url)
   // 单机模式零出网（硬约束，2026-11-16）：这个 axios 实例只会打云端网关，单机模式下
   // 任何一次走它都说明调用的功能本该被能力矩阵挡住。与其让它打到网关拿 401、再触发
   // "登录态失效"的连锁反应，不如在发出前就拒掉，并把原因说清楚。登录等公开接口放行。

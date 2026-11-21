@@ -109,14 +109,29 @@ describe('useOffline', () => {
       })
     })
 
-    it('should enter offline mode when navigator is offline', () => {
+    it('在线模式：navigator 断网进入离线态', () => {
       withNavigatorOnline(false, () => {
         const wrapper = mountUseOffline()
+        const user = useUserStore()
+        user.sessionMode = 'ONLINE'
         const store = useDesktopStore()
         const { startMonitoring, isOffline } = useOffline()
         startMonitoring(5000)
         expect(isOffline.value).toBe(true)
         expect(store.offline).toBe(true)
+        wrapper.unmount()
+      })
+    })
+
+    it('单机模式不写离线态（本来就不连服务端，断网不算异常）', () => {
+      withNavigatorOnline(false, () => {
+        const wrapper = mountUseOffline()
+        const store = useDesktopStore()
+        store.enterOfflineMode()
+        const { startMonitoring, isOffline } = useOffline()
+        startMonitoring(5000)
+        expect(isOffline.value).toBe(false)
+        expect(store.offline).toBe(false)
         wrapper.unmount()
       })
     })
@@ -166,7 +181,9 @@ describe('useOffline', () => {
     it('should periodically check connectivity', () => {
       withNavigatorOnline(true, () => {
         const wrapper = mountUseOffline()
-        const { startMonitoring, isOffline } = useOffline()
+        const user = useUserStore()
+        user.sessionMode = 'ONLINE'
+        const { startMonitoring, isOffline, exitOfflineMode } = useOffline()
         startMonitoring(5000)
 
         expect(isOffline.value).toBe(false)
@@ -177,6 +194,9 @@ describe('useOffline', () => {
         expect(isOffline.value).toBe(true)
 
         withNavigatorOnline(true, () => {
+          // 在线模式网络恢复不会自动清除离线态（网关可能仍不可达）：
+          // 由真实请求成功来清（api/base.ts 调 exitOfflineMode）
+          exitOfflineMode()
           vi.advanceTimersByTime(5000)
         })
         expect(isOffline.value).toBe(false)

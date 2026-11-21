@@ -99,6 +99,30 @@ async def test_max_loss_amount_triggers_even_without_pct(tmp_path: Path) -> None
 
 
 @pytest.mark.asyncio
+async def test_price_unavailable_is_visible_and_deduped(tmp_path: Path) -> None:
+    """行情取不到价时不再静默跳过：留一条事件，同因只记一次。"""
+    service, paper, rewards = make_service(tmp_path, {"600000": 0.0})
+    rewards.redeem("KK-RISK-2026")
+    service.update(enabled=True, rules=[
+        {"type": "STOP_LOSS", "enabled": True, "params": {}},
+    ])
+
+    paper.buy("600000", 1000, 10.0)
+    paper.positions["600000"].available_qty = 1000
+
+    first = await service.scan()
+    assert len(first) == 1
+    assert first[0]["rule"] == "price_unavailable"
+    assert first[0]["ok"] is False
+    assert "行情不可用" in first[0]["reason"]
+    # 持仓没被乱卖
+    assert "600000" in paper.positions
+
+    second = await service.scan()
+    assert second == []  # 同一原因不重复刷事件
+
+
+@pytest.mark.asyncio
 async def test_manual_force_close_all(tmp_path: Path) -> None:
     service, paper, rewards = make_service(
         tmp_path, {"600000": 10.0, "000001": 12.0})

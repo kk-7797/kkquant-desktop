@@ -50,23 +50,6 @@ impl Default for DialogPathRegistry {
     }
 }
 
-fn read_whitelist() -> Result<Vec<PathBuf>, String> {
-    let mut whitelist = Vec::new();
-    if let Some(app_data) = dirs::data_dir() {
-        whitelist.push(app_data.join("com.kk.desktop"));
-    }
-    if let Some(docs) = dirs::document_dir() {
-        whitelist.push(docs);
-    }
-    if whitelist.is_empty() {
-        return Err("无法构建读取白名单".to_string());
-    }
-    Ok(whitelist
-        .into_iter()
-        .filter_map(|p| std::fs::canonicalize(&p).ok())
-        .collect())
-}
-
 #[tauri::command]
 pub async fn open_dialog(
     app: AppHandle,
@@ -130,9 +113,11 @@ pub async fn write_binary_file(
 }
 
 #[tauri::command]
-pub async fn read_file(path: String) -> Result<String, String> {
-    let whitelist = read_whitelist()?;
-    let canon = path_guard::validate_read_path(&path, &whitelist)?;
+pub async fn read_file(app: AppHandle, path: String) -> Result<String, String> {
+    // 读也走对话框注册表（与写一致）：只依赖"文档目录"白名单等于允许渲染层被注入后
+    // 静默读用户任意文档。正常调用都是 open_dialog 拿到路径后再读，用户已明确选过文件。
+    let registry = app.state::<DialogPathRegistry>();
+    let canon = registry.validate(&path)?;
     std::fs::read_to_string(&canon).map_err(|e| e.to_string())
 }
 

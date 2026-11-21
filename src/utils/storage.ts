@@ -1,3 +1,13 @@
+/**
+ * 本机持久化（**注意：不是加密存储**）
+ *
+ * `secure-storage.json` 这个名字来自历史命名，实际是 Tauri plugin-store 的明文 JSON，
+ * 浏览器 dev 下还会回落到 localStorage。里面放的是 token、租户、租约等**敏感但可重新
+ * 获取**的凭证，不是不可泄露的密钥：
+ *  - 能读你用户目录的进程，本来也能读本地数据库与备份，明文落盘没有额外扩大威胁面；
+ *  - 但请不要在这里存"泄露即造成资金损失"的长期密钥（如券商主密码）；
+ *  - 真要加密，需要接 DPAPI / Stronghold，属于另一项工程，别靠改名制造安全感。
+ */
 import { load, type Store } from '@tauri-apps/plugin-store'
 import { isTauriEnv } from '@/config/server'
 

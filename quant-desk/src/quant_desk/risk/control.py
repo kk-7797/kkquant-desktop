@@ -212,7 +212,13 @@ class RiskControlService:
         return rows
 
     async def scan(self) -> list[dict[str, Any]]:
-        """扫描一次模拟盘持仓；未解锁或未启用时不动作。"""
+        """扫描一次模拟盘持仓；未解锁或未启用时不动作。
+
+        范围说明（2026-11-21 审查）：这里**只覆盖模拟盘**。实盘持仓的止损/止盈由每个
+        run 自己的 tick 循环执行（``runner/manager.py::_risk_exits``），本后台不碰实盘：
+        tick 停摆（休市、引擎重启恢复失败、通道卡死）时实盘没有第二道兜底，属于已知限制。
+        取不到行情价时不再静默跳过，会落一条 ``price_unavailable`` 事件（同因去重）。
+        """
         if not self.is_unlocked() or not self.enabled:
             return []
 
@@ -221,6 +227,13 @@ class RiskControlService:
         for symbol, pos in list(self.paper.positions.items()):
             price = await self._last_price(symbol)
             if price <= 0:
+                # 取不到价以前是静默 continue：用户以为风控在守，其实这一轮什么都没查。
+                # 至少留一条事件（同因去重，不对每个 tick 刷屏），让"风控没生效"可见。
+                skip_reason = "行情不可用（取不到有效价），本轮跳过风控检查"
+                if self._skip_noted.get(symbol) != skip_reason:
+                    self._skip_noted[symbol] = skip_reason
+                    fired.append(self._add_event(
+                        symbol, "price_unavailable", skip_reason, price=0.0, ok=False))
                 continue
             if price > (pos.highest_price or 0):
                 pos.highest_price = price

@@ -24,14 +24,18 @@ export function useOffline() {
   }
 
   function checkConnectivity() {
+    // 单机模式没有"离线"这个概念：本来就不连服务端，断网也不影响。
+    // 不写 offline，避免状态条出现"离线模式已启用"与"单机模式（本机运行）"两套说法打架。
+    if (userStore.isStandalone) {
+      exitOfflineMode()
+      return
+    }
     if (!navigator.onLine) {
-      // 系统层面断网：两种模式都能判定为"没网"
       enterOfflineMode()
       return
     }
     // 在线模式：navigator.onLine=true 不代表网关可达（WebView 里它几乎恒为 true），
     // 离线态由真实请求结果驱动（见 api/base.ts），这里不抢着把它清掉。
-    if (userStore.isStandalone) exitOfflineMode()
   }
 
   /** 系统网络恢复：单机模式直接恢复；在线模式等一次真实请求成功再恢复（网关可能仍不可达） */

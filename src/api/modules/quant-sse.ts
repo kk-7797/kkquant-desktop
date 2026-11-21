@@ -289,6 +289,16 @@ async function doConnect(): Promise<void> {
       signal: conn.signal
     })
 
+    if (resp.status === 401 || resp.status === 403) {
+      // token 过期/无权限：这条流不退避重连，否则每 30s 撞一次 401 而界面永远"连接中"。
+      // 交给统一登出流程（与 axios 侧 401 同一套 expireLogin），重新登录后重新建流。
+      console.warn('[QuantSSE] 鉴权失败，停止重连并标记登录失效')
+      setStatus('error')
+      stopWatchdog()
+      useUserStore().expireLogin()
+      return
+    }
+
     if (!resp.ok || !resp.body) {
       throw new Error(`SSE 连接失败：HTTP ${resp.status}`)
     }

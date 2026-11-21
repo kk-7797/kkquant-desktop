@@ -78,6 +78,9 @@ def ast_audit(tree: ast.AST) -> Optional[str]:
     危险属性访问（``__class__``/``__subclasses__`` 等逃逸路径）以及通过
     ``getattr``/``setattr``/``hasattr`` 间接访问危险属性的行为。
 
+    间接访问的判定是"属性名必须是字面量"：动态拼接属性名（getattr(x, a + b)）
+    直接拒绝，否则黑名单可以被 ``"__cla" + "ss__"`` 这类写法绕过。
+
     返回拒绝原因字符串；通过返回 ``None``。
     """
     for node in ast.walk(tree):
@@ -89,10 +92,18 @@ def ast_audit(tree: ast.AST) -> Optional[str]:
                     f"(line {getattr(node, 'lineno', '?')})")
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) \
                 and node.func.id in ("getattr", "setattr", "delattr", "hasattr"):
-            for arg in node.args[1:2]:
-                if isinstance(arg, ast.Constant) and arg.value in _AST_DANGEROUS_ATTRS:
-                    return (f"策略沙箱禁止通过 {node.func.id} 访问属性 '{arg.value}' "
-                            f"(line {getattr(node, 'lineno', '?')})")
+            # 只允许**字面量**属性名。曾经这里只看"常量参数里是否含危险属性"：
+            # getattr(x, "__cla" + "ss__") 参数是 BinOp，直接绕过了黑名单，
+            # 顺着 object.__subclasses__ → __globals__ 就能拿回完整 builtins（RCE）。
+            # 现在动态属性名一律拒绝，黑名单从"举例"变成"穷举"才有意义。
+            attr_arg = node.args[1] if len(node.args) > 1 else None
+            if attr_arg is not None and not (
+                    isinstance(attr_arg, ast.Constant) and isinstance(attr_arg.value, str)):
+                return (f"策略沙箱禁止 {node.func.id} 使用动态属性名 "
+                        f"(line {getattr(node, 'lineno', '?')})")
+            if isinstance(attr_arg, ast.Constant) and attr_arg.value in _AST_DANGEROUS_ATTRS:
+                return (f"策略沙箱禁止通过 {node.func.id} 访问属性 '{attr_arg.value}' "
+                        f"(line {getattr(node, 'lineno', '?')})")
         if isinstance(node, ast.Name):
             if node.id in _AST_DANGEROUS_NAMES:
                 return (f"策略沙箱禁止使用名称 '{node.id}' "
@@ -137,7 +148,11 @@ def load_strategy_class(code: str) -> type:
     try:
         import backtrader as bt  # noqa: PLC0415
     except ImportError as exc:
-        raise StrategyLoadError("回测需要可选依赖：pip install -e \".[backtest]\"") from exc
+        logger.warning("策略加载时 backtrader 导入失败：%s: %s", type(exc).__name__, exc)
+        raise StrategyLoadError(
+            "本机回测组件不可用：backtrader 没能加载。"
+            "请打开「设置 → 本机引擎」点「一键修复」，装好后重新点一次回测。"
+        ) from exc
 
     namespace: dict[str, Any] = {
         "__builtins__": _SAFE_BUILTINS,

@@ -23,9 +23,19 @@ async def svc(tmp_path: Path) -> StrategyService:
 # --- 沙箱校验 -------------------------------------------------------------
 
 def test_sandbox_clean_code_passes():
-    code = "import backtrader as bt\nimport numpy as np\nx = np.mean([1,2,3])"
+    # 只有历史模板那一行 import 放行（加载器会剥掉）；策略本身用 bt 命名空间
+    code = "import backtrader as bt\nclass S(bt.Strategy):\n    pass"
     result = check_sandbox(code)
     assert result.passed, result.errors
+
+
+def test_sandbox_extra_import_rejected():
+    """以前这里放行 numpy，但加载器 exec 根本没有 __import__：
+    保存能过、回测才报错，反馈点在错误的地方。现在两边统一为"不允许 import"。"""
+    code = "import numpy as np\nx = np.mean([1,2,3])"
+    result = check_sandbox(code)
+    assert not result.passed
+    assert any("import" in e for e in result.errors)
 
 
 def test_sandbox_dangerous_import_rejected():

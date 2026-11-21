@@ -72,6 +72,9 @@ pub fn validate_write_path(
     Err(format!("path_not_from_dialog: {}", path))
 }
 
+/// 读取白名单校验（当前读文件改走对话框注册表，见 `file.rs::read_file`；
+/// 保留给"后台/无对话框但限定目录"的场景，并有独立单测，别删）
+#[allow(dead_code)]
 pub fn validate_read_path(
     path: &str,
     whitelist: &[PathBuf],

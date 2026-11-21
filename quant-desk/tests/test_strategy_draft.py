@@ -190,3 +190,21 @@ def test_legacy_template_import_is_stripped():
 def test_legacy_strip_only_allows_that_one_statement():
     code = "import os\nx = 1"
     assert ast_audit(ast.parse(strip_legacy_bt_import(code))) is not None
+
+
+def test_audit_rejects_dynamic_getattr_names():
+    """getattr(x, "__cla" + "ss__") 这类动态拼接曾经能绕过黑名单（RCE 逃逸路径）。"""
+    code = 'cls = getattr((), "__cla" + "ss__")'
+    assert ast_audit(ast.parse(code)) is not None
+
+
+def test_audit_allows_constant_getattr_names():
+    """字面量属性名仍然可用（只是黑名单里的名字拒绝），不影响正常策略写法。"""
+    code = 'value = getattr(self, "weight", 0.0)'
+    assert ast_audit(ast.parse(code)) is None
+
+
+def test_audit_rejects_constant_dangerous_getattr():
+    code = 'base = getattr((), "__bases__")'
+    assert ast_audit(ast.parse(code)) is not None
+
