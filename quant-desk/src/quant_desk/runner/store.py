@@ -25,6 +25,9 @@ class RunInstance:
     capital: float = 100_000.0
     tick_interval: int = 60      # 交易时段 tick 间隔（秒）
     status: str = "running"      # running | stopped | error
+    # 运行阶段：trading=盯盘，waiting_open=非交易时段等待开盘
+    phase: str = ""
+    next_open_at: str = ""
     last_error: str = ""
     tick_count: int = 0
     last_tick_at: str = ""
@@ -51,6 +54,8 @@ class RunInstance:
             "capital": self.capital,
             "tickInterval": self.tick_interval,
             "status": self.status,
+            "phase": self.phase,
+            "nextOpenAt": self.next_open_at,
             "lastError": self.last_error,
             "tickCount": self.tick_count,
             "lastTickAt": self.last_tick_at,
@@ -75,6 +80,8 @@ CREATE TABLE IF NOT EXISTS strategy_run (
     capital REAL NOT NULL DEFAULT 100000.0,
     tick_interval INTEGER NOT NULL DEFAULT 60,
     status TEXT NOT NULL DEFAULT 'running',
+    phase TEXT NOT NULL DEFAULT '',
+    next_open_at TEXT NOT NULL DEFAULT '',
     last_error TEXT NOT NULL DEFAULT '',
     tick_count INTEGER NOT NULL DEFAULT 0,
     last_tick_at TEXT NOT NULL DEFAULT '',
@@ -99,11 +106,51 @@ CREATE TABLE IF NOT EXISTS run_event (
     detail TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_run_event_run ON run_event(run_id, id);
+CREATE TABLE IF NOT EXISTS run_order (
+    client_order_id TEXT PRIMARY KEY,
+    run_id TEXT NOT NULL,
+    symbol TEXT NOT NULL,
+    market TEXT NOT NULL DEFAULT 'USHA',
+    side TEXT NOT NULL,
+    qty INTEGER NOT NULL,
+    price REAL NOT NULL DEFAULT 0,
+    signal_date TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'submitted',
+    filled_qty INTEGER NOT NULL DEFAULT 0,
+    applied_qty INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL DEFAULT '',
+    updated_at TEXT NOT NULL DEFAULT '',
+    detail TEXT NOT NULL DEFAULT '{}'
+);
+CREATE INDEX IF NOT EXISTS idx_run_order_run ON run_order(run_id, status);
 """
 
 
 def _now() -> str:
     return datetime.now().isoformat(timespec="seconds")
+
+
+def _row_to_order(row: sqlite3.Row) -> dict:
+    try:
+        detail = json.loads(row["detail"] or "{}")
+    except (ValueError, TypeError):
+        detail = {}
+    return {
+        "client_order_id": row["client_order_id"],
+        "run_id": row["run_id"],
+        "symbol": row["symbol"],
+        "market": row["market"],
+        "side": row["side"],
+        "qty": int(row["qty"]),
+        "price": float(row["price"]),
+        "signal_date": row["signal_date"],
+        "status": row["status"],
+        "filled_qty": int(row["filled_qty"]),
+        "applied_qty": int(row["applied_qty"]),
+        "created_at": row["created_at"],
+        "updated_at": row["updated_at"],
+        "detail": detail if isinstance(detail, dict) else {},
+    }
 
 
 def _json_dict(row: sqlite3.Row, column: str) -> dict:
@@ -136,6 +183,12 @@ class RunStore:
             if "risk_state" not in cols:
                 conn.execute(
                     "ALTER TABLE strategy_run ADD COLUMN risk_state TEXT NOT NULL DEFAULT '{}'")
+            if "phase" not in cols:
+                conn.execute(
+                    "ALTER TABLE strategy_run ADD COLUMN phase TEXT NOT NULL DEFAULT ''")
+            if "next_open_at" not in cols:
+                conn.execute(
+                    "ALTER TABLE strategy_run ADD COLUMN next_open_at TEXT NOT NULL DEFAULT ''")
 
     def _conn(self) -> sqlite3.Connection:
         conn = sqlite3.connect(self._db_path, timeout=10)
@@ -154,6 +207,9 @@ class RunStore:
             capital=float(row["capital"]),
             tick_interval=int(row["tick_interval"]),
             status=row["status"],
+            phase=row["phase"] if "phase" in row.keys() else "",
+            next_open_at=(row["next_open_at"]
+                          if "next_open_at" in row.keys() else ""),
             last_error=row["last_error"],
             tick_count=int(row["tick_count"]),
             last_tick_at=row["last_tick_at"],
@@ -173,16 +229,17 @@ class RunStore:
             conn.execute(
                 """INSERT INTO strategy_run
                    (id, strategy_id, strategy_name, mode, channel, symbols,
-                    capital, tick_interval, status, last_error, tick_count,
-                    last_tick_at, created_at, stopped_at, owner_scope,
-                    owner_id, account_slot, positions, position_meta, risk_state)
-                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                    capital, tick_interval, status, phase, next_open_at,
+                    last_error, tick_count, last_tick_at, created_at,
+                    stopped_at, owner_scope, owner_id, account_slot, positions,
+                    position_meta, risk_state)
+                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                 (run.id, run.strategy_id, run.strategy_name, run.mode,
                  run.channel, json.dumps(run.symbols, ensure_ascii=False),
-                 run.capital, run.tick_interval, run.status, run.last_error,
-                 run.tick_count, run.last_tick_at, run.created_at,
-                 run.stopped_at, run.owner_scope, run.owner_id,
-                 int(run.account_slot or 0),
+                 run.capital, run.tick_interval, run.status, run.phase,
+                 run.next_open_at, run.last_error, run.tick_count,
+                 run.last_tick_at, run.created_at, run.stopped_at,
+                 run.owner_scope, run.owner_id, int(run.account_slot or 0),
                  json.dumps(run.positions, ensure_ascii=False),
                  json.dumps(run.position_meta, ensure_ascii=False),
                  json.dumps(run.risk_state, ensure_ascii=False)))
@@ -222,6 +279,62 @@ class RunStore:
                    WHERE id=?""",
                 (status, last_error, stopped_at, stopped_at, run_id))
 
+    def update_phase(self, run_id: str, phase: str,
+                     next_open_at: str = "") -> None:
+        with self._conn() as conn:
+            conn.execute(
+                "UPDATE strategy_run SET phase=?, next_open_at=? WHERE id=?",
+                (phase, next_open_at, run_id))
+
+    # --- 实盘委托台账（提交 ≠ 成交，成交确认后才更新持仓/建议） ---------------
+
+    def create_order(self, client_order_id: str, run_id: str, symbol: str,
+                     market: str, side: str, qty: int, price: float,
+                     signal_date: str, detail: dict | None = None) -> None:
+        now = _now()
+        with self._conn() as conn:
+            conn.execute(
+                """INSERT OR REPLACE INTO run_order
+                   (client_order_id, run_id, symbol, market, side, qty, price,
+                    signal_date, status, filled_qty, applied_qty, created_at,
+                    updated_at, detail)
+                   VALUES (?,?,?,?,?,?,?,?, 'submitted', 0, 0, ?, ?, ?)""",
+                (client_order_id, run_id, symbol, market, side, int(qty),
+                 float(price), signal_date, now, now,
+                 json.dumps(detail or {}, ensure_ascii=False)))
+
+    def list_open_orders(self, run_id: str) -> list[dict]:
+        with self._conn() as conn:
+            rows = conn.execute(
+                """SELECT * FROM run_order
+                   WHERE run_id=? AND status IN ('submitted','partial','unknown')
+                   ORDER BY created_at""", (run_id,)).fetchall()
+        return [_row_to_order(r) for r in rows]
+
+    def update_order(self, client_order_id: str, *, status: str | None = None,
+                     filled_qty: int | None = None,
+                     applied_qty: int | None = None,
+                     detail: dict | None = None) -> None:
+        fields: list[str] = ["updated_at=?"]
+        params: list = [_now()]
+        if status is not None:
+            fields.append("status=?")
+            params.append(status)
+        if filled_qty is not None:
+            fields.append("filled_qty=?")
+            params.append(int(filled_qty))
+        if applied_qty is not None:
+            fields.append("applied_qty=?")
+            params.append(int(applied_qty))
+        if detail is not None:
+            fields.append("detail=?")
+            params.append(json.dumps(detail, ensure_ascii=False))
+        params.append(client_order_id)
+        with self._conn() as conn:
+            conn.execute(
+                f"UPDATE run_order SET {', '.join(fields)} "
+                "WHERE client_order_id=?", params)
+
     def mark_tick(self, run_id: str) -> None:
         with self._conn() as conn:
             conn.execute(
@@ -252,6 +365,7 @@ class RunStore:
             cur = conn.execute(
                 "DELETE FROM strategy_run WHERE id=?", (run_id,))
             conn.execute("DELETE FROM run_event WHERE run_id=?", (run_id,))
+            conn.execute("DELETE FROM run_order WHERE run_id=?", (run_id,))
             return cur.rowcount > 0
 
     # --- 事件 ---------------------------------------------------------------

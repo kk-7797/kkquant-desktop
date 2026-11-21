@@ -837,7 +837,8 @@ async def lifespan(app: FastAPI):
         store=run_store, strategy_service=strategy_service, market=market,
         paper_account=paper_account, fqgate_trade=fqgate_trade,
         trader=trader, registry=registry, rewards=reward_store,
-        trading_rules=trading_rules, risk_control=risk_control)
+        trading_rules=trading_rules, risk_control=risk_control,
+        advice=advice_service)
     app.state.runs = run_manager
     app.state.run_store = run_store
     app.state.rewards = reward_store

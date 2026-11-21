@@ -12,8 +12,6 @@
 from __future__ import annotations
 
 import asyncio
-import sqlite3
-from datetime import datetime
 from pathlib import Path
 
 import pytest
@@ -134,6 +132,24 @@ def test_resolve_conflict_is_scoped_to_owner(service: AdviceService) -> None:
     still = service.store._conn.execute(
         "SELECT conflict_status FROM strategy_signal WHERE id=?", (conflict_id,)).fetchone()
     assert still["conflict_status"] == "conflict"
+
+
+def test_auto_executed_signal_is_not_converted(service: AdviceService) -> None:
+    """运行实例已成交的信号只留审计记录，不能再生成可二次确认的建议。"""
+    req = StrategySignalCreate(strategy_id="s-run", symbol="600010", market="CN",
+                               side="buy", qty=100, reason="策略信号已自动执行",
+                               is_paper=False, auto_executed=True)
+    sig = asyncio.run(service.create_signal(req))
+    assert sig.conflict_status == "executed"
+    assert not sig.advice_id
+    assert asyncio.run(service.list()) == []
+
+    # 已执行信号不参与冲突判定：后续同标的信号按「无冲突」正常转建议
+    fresh = StrategySignalCreate(strategy_id="s-run", symbol="600010",
+                                 market="CN", side="buy", qty=100, reason="r")
+    other = asyncio.run(service.create_signal(fresh))
+    assert other.conflict_status == "converted"
+    assert other.advice_id
 
 
 def test_guest_rows_carry_no_owner_id(service: AdviceService) -> None:

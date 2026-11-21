@@ -149,7 +149,11 @@ class StrategyRuntime:
         fresh = [b for b in bars if b["date"] > self._last_date]
         if not fresh:
             return []
-        batch = _Batch(bars=fresh, live=True, done=threading.Event())
+        # 跨了多根 bar（暂停/离线多日）：只有最新一根算实时信号，
+        # 其余先补进实例当历史，避免把几天的信号一次性全部补单。
+        if len(fresh) > 1:
+            self._enqueue(_Batch(bars=fresh[:-1], live=False))
+        batch = _Batch(bars=[fresh[-1]], live=True, done=threading.Event())
         self._last_date = fresh[-1]["date"]
         self._enqueue(batch)
         return self._wait(batch, timeout)
@@ -183,10 +187,6 @@ class StrategyRuntime:
         broker.setcommission(commission=self.commission)
         # 让 self.position / getcash 在同一根 bar 内保持连续；真实成交仍走通道。
         broker.set_coc(True)
-        if self.position_qty > 0:
-            pos = broker.getposition(data)
-            pos.size = float(self.position_qty)
-            pos.price = float(self.position_price or 0.0)
 
         self._feed = feed
         self._data = data
@@ -249,6 +249,11 @@ class StrategyRuntime:
         class _Wrapped(base):  # type: ignore[misc,valid-type]
             """在用户策略外面记录同 bar 的买卖意图。"""
 
+            def start(self) -> None:
+                super().start()
+                # broker.start() 会重置持仓，注入真实持仓必须放在这里
+                runtime._seed_broker(self)
+
             def next(self) -> None:
                 batch = runtime._current_batch
                 runtime._accept_orders = bool(batch and batch.live)
@@ -279,6 +284,17 @@ class StrategyRuntime:
 
         _Wrapped.__name__ = f"Persistent{getattr(base, '__name__', 'Strategy')}"
         return _Wrapped
+
+    def _seed_broker(self, strategy: Any) -> None:
+        """把 run 的真实持仓注入 broker，让 self.position 与账户一致。"""
+        if self.position_qty <= 0:
+            return
+        try:
+            pos = strategy.broker.getposition(strategy.data)
+            pos.size = float(self.position_qty)
+            pos.price = float(self.position_price or 0.0)
+        except Exception as exc:  # noqa: BLE001 - 注入失败不应阻断策略
+            logger.debug("注入持仓失败 symbol=%s：%s", self.symbol, exc)
 
     def _record_intent(self, side: str, strategy: Any,
                        size: Any) -> None:
@@ -325,6 +341,10 @@ class _LiveFeed:
 
             def _load(self) -> bool:
                 if self._batch is None or self._idx >= len(self._batch.bars):
+                    # 上一批的最后一根已经过完 next()（否则不会来取下一根）；
+                    # 即使策略因 minperiod 没调用 next()，也要释放等待方。
+                    if self._batch is not None and self._batch.done is not None:
+                        self._batch.done.set()
                     batch = self._q.get()
                     if batch is None:
                         return False

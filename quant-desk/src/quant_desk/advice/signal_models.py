@@ -6,13 +6,14 @@
 """
 from __future__ import annotations
 
-from typing import Any, Literal
+from typing import Literal
 
 from pydantic import BaseModel, Field
 
 __all__ = ["StrategySignal", "StrategySignalCreate", "SignalStatus"]
 
-SignalStatus = Literal["pending", "converted", "conflict", "merged", "rejected"]
+SignalStatus = Literal["pending", "converted", "conflict", "merged", "rejected",
+                       "executed"]
 
 
 class StrategySignalCreate(BaseModel):
@@ -26,6 +27,9 @@ class StrategySignalCreate(BaseModel):
     stop_loss: float | None = None
     reason: str = ""
     is_paper: bool = Field(False, description="是否模拟盘信号")
+    auto_executed: bool = Field(
+        False,
+        description="运行实例已自动成交：只记信号，不再转成可确认建议")
 
 
 class StrategySignal(BaseModel):

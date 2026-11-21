@@ -783,6 +783,10 @@ onUnmounted(() => {
         <template #default="{ row }">
           <span v-if="row.status === 'error'" class="err">{{ row.lastError || '运行异常' }}</span>
           <span v-else-if="row.status === 'running'">
+            <template v-if="row.phase === 'waiting_open'">
+              等待开盘 {{ (row.nextOpenAt || '').slice(11, 16) || '09:30' }} ·
+            </template>
+            <template v-else-if="row.phase === 'trading'">盯盘中 · </template>
             已执行 {{ row.tickCount }} 次 tick<template v-if="row.lastTickAt"> · 最近 {{ row.lastTickAt.slice(11, 19) }}</template>
           </span>
           <span v-else>停止于 {{ row.stoppedAt?.slice(0, 19) || '—' }}</span>
@@ -1061,7 +1065,18 @@ onUnmounted(() => {
           <div><span>执行账户</span><b>{{ accountLabel(detailRun.accountSlot) }}</b></div>
           <div><span>运行额度</span><b>{{ moneyText(detailRun.capital) }}</b></div>
           <div><span>标的</span><b>{{ detailRun.symbols.join('、') }}</b></div>
-          <div><span>状态</span><b>{{ statusMeta(detailRun.status).label }}</b></div>
+          <div>
+            <span>状态</span>
+            <b>
+              {{ statusMeta(detailRun.status).label }}
+              <template v-if="detailRun.status === 'running' && detailRun.phase === 'waiting_open'">
+                · 等待开盘 {{ (detailRun.nextOpenAt || '').slice(11, 16) || '09:30' }}
+              </template>
+              <template v-else-if="detailRun.status === 'running' && detailRun.phase === 'trading'">
+                · 盯盘中
+              </template>
+            </b>
+          </div>
           <div><span>tick 次数</span><b>{{ detailRun.tickCount }}</b></div>
           <div><span>启动时间</span><b>{{ detailRun.createdAt?.slice(0, 19) || '—' }}</b></div>
           <div>

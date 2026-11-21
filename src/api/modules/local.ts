@@ -2105,6 +2105,10 @@ export interface LocalRun {
   capital: number
   tickInterval: number
   status: 'running' | 'stopped' | 'error' | string
+  /** trading=盯盘；waiting_open=非交易时段等待开盘 */
+  phase?: 'trading' | 'waiting_open' | 'stopped' | string
+  /** 下一交易时段开始时间（ISO，仅 waiting_open 有值） */
+  nextOpenAt?: string
   lastError: string
   tickCount: number
   lastTickAt: string

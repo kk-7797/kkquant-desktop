@@ -126,24 +126,68 @@ class FakeRegistry:
 
 
 class FakeOrderClient:
-    """记录 buy/sell 调用的假通道客户端（fqgate_trade / trader 的同接口替身）。"""
+    """记录 buy/sell 调用的假通道客户端（fqgate_trade / trader 的同接口替身）。
+
+    实盘「提交 ≠ 成交」：buy/sell 只受理委托，成交由 fill_all() 模拟柜台回报，
+    再由 RunManager 对账（orders_filled / orders_active）回写持仓。
+    """
 
     def __init__(self, ok: bool = True, error: str | None = None) -> None:
         self.ok = ok
         self.error = error
         self.orders: list[dict] = []
+        self.fills: list[dict] = []
+        self.active: list[dict] = []
+        self._seq = 0
+
+    async def _submit(self, side: str, stock_no, amount, price,
+                      client_order_id):
+        self._seq += 1
+        coid = client_order_id or f"fake-{self._seq}"
+        self.orders.append({"side": side, "stock_no": stock_no,
+                            "amount": amount, "price": price,
+                            "client_order_id": coid})
+        if not self.ok:
+            return SimpleNamespace(ok=False, error=self.error,
+                                   data={}, message=self.error or "通道拒绝")
+        return SimpleNamespace(ok=True, error=None,
+                               data={"entrustNo": f"E{self._seq}"})
 
     async def buy(self, *, stock_no, amount, price, order_type,
                   client_order_id=None, device_id=None):
-        self.orders.append({"side": "buy", "stock_no": stock_no,
-                            "amount": amount, "price": price})
-        return SimpleNamespace(ok=self.ok, error=self.error)
+        return await self._submit("buy", stock_no, amount, price,
+                                  client_order_id)
 
     async def sell(self, *, stock_no, amount, price, order_type,
                    client_order_id=None, device_id=None):
-        self.orders.append({"side": "sell", "stock_no": stock_no,
-                            "amount": amount, "price": price})
-        return SimpleNamespace(ok=self.ok, error=self.error)
+        return await self._submit("sell", stock_no, amount, price,
+                                  client_order_id)
+
+    def fill_all(self, price: float | None = None) -> None:
+        """模拟柜台把已提交的委托全部成交（成交回报按 clientOrderId 匹配）。"""
+        done = {f["clientOrderId"] for f in self.fills}
+        for order in self.orders:
+            coid = order["client_order_id"]
+            if coid in done:
+                continue
+            self.fills.append({
+                "clientOrderId": coid,
+                "status": "全部成交",
+                "成交数量": order["amount"],
+                "成交价格": price if price is not None else order["price"],
+            })
+
+    def reject_all(self, note: str = "废单") -> None:
+        """模拟柜台把已提交的委托全部废单。"""
+        for order in self.orders:
+            self.fills.append({"clientOrderId": order["client_order_id"],
+                               "status": note})
+
+    async def orders_filled(self, **kw):
+        return SimpleNamespace(ok=True, data=list(self.fills), error=None)
+
+    async def orders_active(self, **kw):
+        return SimpleNamespace(ok=True, data=list(self.active), error=None)
 
     async def summary(self):
         """实盘启动会回读券商可用资金（manager._live_funds）；假客户端固定给 10 万。"""
@@ -262,10 +306,13 @@ def test_store_crud(run_store: RunStore):
         "r1", {"600000": {"avg_cost": 10.5, "high": 11.0}})
     run_store.save_risk_state(
         "r1", {"config": {}, "state": {"daily_signals": 1}})
+    run_store.update_phase("r1", "waiting_open", "2026-01-05T09:30")
     got = run_store.get("r1")
     assert got.positions["600000"] == 100
     assert got.position_meta["600000"]["avg_cost"] == 10.5
     assert got.risk_state["state"]["daily_signals"] == 1
+    assert got.phase == "waiting_open"
+    assert got.next_open_at == "2026-01-05T09:30"
 
     assert run_store.delete("r1") is True
     assert run_store.get("r1") is None
@@ -337,7 +384,8 @@ async def test_start_run_empty_symbols_uses_strategy_symbol(svc, run_store, pape
         run = await mgr.start_run(strategy_id=strategy.id, mode="sim", symbols=[])
         assert run.symbols == ["600519"]
         events = run_store.list_events(run.id)
-        assert "strategy" in events[0]["detail"]
+        assert any('"symbolsSource": "strategy"' in str(e["detail"])
+                   for e in events)
     finally:
         mgr.shutdown()
 
@@ -537,9 +585,23 @@ async def test_sim_sell_t_plus_1_blocks_then_retries(manager: RunManager, svc, p
     assert "600000" not in paper.positions
 
 
+async def test_sim_multi_symbol_splits_budget(manager: RunManager, svc, paper):
+    """两个标的按 capital/2 分配预算，避免先 tick 的标的吃光全部本金。"""
+    sid = await _create_strategy(svc)
+    run = await manager.start_run(strategy_id=sid, mode="sim",
+                                  symbols=["600000", "600519"],
+                                  capital=100_000)
+    result = await manager.manual_tick(run.id)
+    assert len(result["executed"]) == 2
+    for symbol in ("600000", "600519"):
+        pos = paper.positions[symbol]
+        assert pos.qty * pos.avg_cost <= 50_000 + 1e-6
+
+
 # --- RunManager：live 执行 ----------------------------------------------------
 
 async def test_live_tick_places_channel_order(manager: RunManager, svc):
+    """提交 ≠ 成交：先落委托，柜台回报成交后才更新持仓。"""
     sid = await _create_strategy(svc)
     client = FakeOrderClient()
     live_mgr = RunManager(
@@ -554,12 +616,63 @@ async def test_live_tick_places_channel_order(manager: RunManager, svc):
 
     result = await live_mgr.manual_tick(run.id)
     assert len(result["executed"]) == 1
+    assert result["executed"][0]["pending"] is True
     assert len(client.orders) == 1
     order = client.orders[0]
     assert order["side"] == "buy" and order["stock_no"] == "600000"
     assert order["amount"] > 0 and order["amount"] % 100 == 0
+    # 委托已落库，但持仓不动（避免把已提交当已成交）
+    got = live_mgr.store.get(run.id)
+    assert got.positions == {}
+    assert live_mgr.store.list_open_orders(run.id)[0]["qty"] == order["amount"]
+
+    # 柜台回报全部成交 → 对账后持仓才更新
+    client.fill_all()
+    await live_mgr._reconcile_orders(live_mgr.store.get(run.id))
     got = live_mgr.store.get(run.id)
     assert got.positions.get("600000", 0) == order["amount"]
+    assert live_mgr.store.list_open_orders(run.id) == []
+    live_mgr.shutdown()
+
+
+async def test_live_rejected_order_keeps_position_unchanged(manager: RunManager, svc):
+    """柜台废单：持仓不变，委托标记 rejected，并落错误事件。"""
+    sid = await _create_strategy(svc)
+    client = FakeOrderClient()
+    live_mgr = RunManager(
+        store=manager.store, strategy_service=svc, market=FakeMarket(),
+        paper_account=PaperTradingAccount(), fqgate_trade=client,
+        trader=FakeOrderClient(), registry=FakeRegistry(ready=True))
+    run = await live_mgr.start_run(strategy_id=sid, mode="live",
+                                   channel="fqgate", symbols=["600000"])
+    await live_mgr.manual_tick(run.id)
+    client.reject_all()
+    await live_mgr._reconcile_orders(live_mgr.store.get(run.id))
+    got = live_mgr.store.get(run.id)
+    assert got.positions == {}
+    assert live_mgr.store.list_open_orders(run.id) == []
+    events = live_mgr.store.list_events(run.id, kind="error")
+    assert any("order_rejected" in str(e["detail"]) for e in events)
+    live_mgr.shutdown()
+
+
+async def test_live_orders_use_unique_client_order_ids(manager: RunManager, svc):
+    """同一秒内两个标的下单，client_order_id 不能相撞。"""
+    sid = await _create_strategy(svc)
+    client = FakeOrderClient()
+    live_mgr = RunManager(
+        store=manager.store, strategy_service=svc, market=FakeMarket(),
+        paper_account=PaperTradingAccount(), fqgate_trade=client,
+        trader=FakeOrderClient(), registry=FakeRegistry(ready=True))
+    run = await live_mgr.start_run(strategy_id=sid, mode="live",
+                                   channel="fqgate",
+                                   symbols=["600000", "600519"],
+                                   capital=200_000.0)
+    result = await live_mgr.manual_tick(run.id)
+    assert len(result["executed"]) == 2
+    ids = [o["client_order_id"] for o in client.orders]
+    assert len(ids) == 2 and len(set(ids)) == 2
+    assert all(i.startswith(f"qd-{run.id}-") for i in ids)
     live_mgr.shutdown()
 
 
@@ -610,12 +723,23 @@ async def test_live_sell_uses_run_positions(manager: RunManager, svc):
         trader=FakeOrderClient(), registry=FakeRegistry(ready=True))
     run = await live_mgr.start_run(strategy_id=sid, mode="live",
                                    channel="fqgate", symbols=["600000"])
-    await live_mgr.manual_tick(run.id)  # buy
+    await live_mgr.manual_tick(run.id)  # 买入：提交委托
+    client.fill_all()  # 柜台成交
+    await live_mgr._reconcile_orders(live_mgr.store.get(run.id))
+    held = live_mgr.store.get(run.id).positions.get("600000", 0)
+    assert held > 0
+
     live_mgr.market.advance()  # 下一个交易日 → 策略平仓
     result = await live_mgr.manual_tick(run.id)
     assert len(result["executed"]) == 1
+    assert result["executed"][0]["pending"] is True
     sell_orders = [o for o in client.orders if o["side"] == "sell"]
-    assert len(sell_orders) == 1
+    assert len(sell_orders) == 1 and sell_orders[0]["amount"] == held
+    # 卖出委托提交但未成交，持仓仍在
+    assert live_mgr.store.get(run.id).positions.get("600000", 0) == held
+
+    client.fill_all()
+    await live_mgr._reconcile_orders(live_mgr.store.get(run.id))
     got = live_mgr.store.get(run.id)
     assert "600000" not in got.positions
     live_mgr.shutdown()
@@ -713,9 +837,80 @@ async def test_stop_loss_forces_sell_before_strategy_signal(manager, svc, paper)
         assert result["executed"][0]["source"] == "risk"
         assert "600000" not in paper.positions
         events = mgr.store.list_events(run.id, kind="signal")
-        assert any(e["detail"].get("riskExit") for e in events)
+        assert any('"riskExit": true' in str(e["detail"]) for e in events)
     finally:
         mgr.shutdown()
+
+
+# --- 策略信号 → 建议台账 -------------------------------------------------------
+
+class FakeAdvice:
+    def __init__(self, fail: bool = False) -> None:
+        self.fail = fail
+        self.calls: list[tuple[object, dict]] = []
+
+    async def create_signal(self, req, **kwargs):
+        if self.fail:
+            raise RuntimeError("ledger down")
+        self.calls.append((req, kwargs))
+        return "sig-test"
+
+
+def _manager_with(manager: RunManager, svc, paper, **kwargs) -> RunManager:
+    return RunManager(
+        store=manager.store, strategy_service=svc, market=FakeMarket(),
+        paper_account=paper, fqgate_trade=FakeOrderClient(),
+        trader=FakeOrderClient(), registry=FakeRegistry(), **kwargs)
+
+
+async def test_executed_signal_writes_strategy_ledger(manager, svc, paper):
+    advice = FakeAdvice()
+    mgr = _manager_with(manager, svc, paper, advice=advice)
+    try:
+        sid = await _create_strategy(svc)
+        run = await mgr.start_run(strategy_id=sid, mode="sim",
+                                  symbols=["600000"])
+        result = await mgr.manual_tick(run.id)
+        assert len(result["executed"]) == 1
+        assert len(advice.calls) == 1
+        req, kwargs = advice.calls[0]
+        assert req.strategy_id == sid
+        assert req.symbol == "600000" and req.market == "USHA"
+        assert req.side == "buy" and req.is_paper is True
+        assert req.qty == result["executed"][0]["qty"] > 0
+        assert "自动执行" in req.reason
+        assert kwargs["owner_scope"] == "GUEST"
+    finally:
+        mgr.shutdown()
+
+
+async def test_signal_ledger_failure_does_not_block_trade(manager, svc, paper):
+    advice = FakeAdvice(fail=True)
+    mgr = _manager_with(manager, svc, paper, advice=advice)
+    try:
+        sid = await _create_strategy(svc)
+        run = await mgr.start_run(strategy_id=sid, mode="sim",
+                                  symbols=["600000"])
+        result = await mgr.manual_tick(run.id)
+        assert len(result["executed"]) == 1
+        assert "600000" in paper.positions
+        events = mgr.store.list_events(run.id, kind="error")
+        assert any('signal_ledger_failed' in str(e["detail"]) for e in events)
+    finally:
+        mgr.shutdown()
+
+
+async def test_run_off_hours_reports_waiting_open(manager, svc):
+    sid = await _create_strategy(svc)
+    run = await manager.start_run(strategy_id=sid, mode="sim",
+                                  symbols=["600000"])
+    assert run.phase == "waiting_open"
+    assert run.next_open_at
+    stored = manager.store.get(run.id)
+    assert stored is not None and stored.phase == "waiting_open"
+    assert stored.next_open_at == run.next_open_at
+    events = manager.store.list_events(run.id, kind="info")
+    assert any('"waiting_open"' in str(e["detail"]) for e in events)
 
 
 # --- RunManager：跳过原因可见 -------------------------------------------------

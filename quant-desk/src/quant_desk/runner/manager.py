@@ -10,12 +10,15 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import uuid
 from dataclasses import asdict
-from datetime import datetime
+from datetime import datetime, timedelta
+from datetime import time as dt_time
 from typing import Any
 
+from ..advice import StrategySignalCreate
 from ..backtest.engine import BacktestUnavailable
 from ..clients.market import MarketService, MarketUnavailable
 from ..monitor.engine import is_trading_hours
@@ -39,6 +42,8 @@ LIVE_CHANNELS = frozenset({"fqgate", "guling"})
 _OFFLINE_SLEEP_SECS = 120
 # 预热 K 线根数：覆盖常见指标最长周期（60/120），留足预热
 _WINDOW_BARS = 200
+# 实盘委托超过该时长仍查不到成交/活动记录，标记 expired 并提示人工核对
+_ORDER_STALE_SECS = 900
 
 
 def _split_symbol(symbol: str) -> tuple[str, str] | None:
@@ -49,6 +54,143 @@ def _split_symbol(symbol: str) -> tuple[str, str] | None:
     if s.isdigit() and len(s) == 6:
         return ("USHA" if s[0] in ("5", "6", "9") else "USZA"), s
     return None
+
+
+def _collect_dicts(node: Any):
+    if isinstance(node, dict):
+        yield node
+        for value in node.values():
+            yield from _collect_dicts(value)
+    elif isinstance(node, list):
+        for value in node:
+            yield from _collect_dicts(value)
+
+
+def _row_text(row: dict) -> str:
+    try:
+        return json.dumps(row, ensure_ascii=False)
+    except (TypeError, ValueError):
+        return str(row)
+
+
+def _digits(value: Any) -> int | None:
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        return int(abs(value))
+    if isinstance(value, str):
+        cleaned = "".join(ch for ch in value if ch.isdigit())
+        if cleaned:
+            return int(cleaned)
+    return None
+
+
+_FILL_QTY_KEYS = ("成交数量", "成交量", "成交股数", "filledQty",
+                  "filled_qty", "filledAmount", "dealQty", "dealAmount")
+_WEAK_QTY_KEYS = ("amount", "qty", "数量")
+_FILL_PRICE_KEYS = ("成交均价", "成交价格", "filledPrice", "avgPrice",
+                    "dealPrice", "price")
+_REJECT_WORDS = ("废单", "已撤", "拒绝", "REJECTED", "CANCEL")
+
+
+def _looks_filled(text: str) -> bool:
+    return any(word in text for word in
+               ("全部成交", "已成", "FILLED", "filled", "部成", "部分成交"))
+
+
+def _extract_filled_qty(row: dict) -> int:
+    for key in _FILL_QTY_KEYS:
+        if key in row:
+            qty = _digits(row[key])
+            if qty is not None:
+                return qty
+    # amount/qty 在部分网关里是委托数量，只有明确“已成交”时才采用
+    if _looks_filled(_row_text(row)):
+        for key in _WEAK_QTY_KEYS:
+            if key in row:
+                qty = _digits(row[key])
+                if qty is not None:
+                    return qty
+    return 0
+
+
+def _extract_fill_price(row: dict) -> float:
+    for key in _FILL_PRICE_KEYS:
+        if key in row:
+            try:
+                price = float(row[key])
+            except (TypeError, ValueError):
+                continue
+            if price > 0:
+                return price
+    return 0.0
+
+
+def _rows_rejected(rows: list[dict]) -> bool:
+    return any(any(word in _row_text(row) for word in _REJECT_WORDS)
+               for row in rows)
+
+
+def _fill_info(rows: list[dict], order: dict) -> tuple[str, int, float]:
+    total = 0
+    price = 0.0
+    rejected = False
+    for row in rows:
+        text = _row_text(row)
+        total = max(total, _extract_filled_qty(row))
+        price = _extract_fill_price(row) or price
+        if any(word in text for word in _REJECT_WORDS):
+            rejected = True
+        if total <= 0 and any(word in text for word in
+                              ("全部成交", "已成", "FILLED")):
+            total = int(order["qty"])
+    if total >= int(order["qty"]):
+        status = "filled"
+    elif total > 0:
+        status = "partial"
+    elif rejected:
+        status = "rejected"
+    else:
+        status = "submitted"
+    return status, total, price or float(order["price"])
+
+
+def _extract_entrust_no(result: Any) -> str:
+    for row in _collect_dicts(getattr(result, "data", None)):
+        for key in ("entrustNo", "entrust_no", "委托编号", "orderId",
+                    "order_id", "entrustId"):
+            value = row.get(key)
+            if value:
+                return str(value)
+    return ""
+
+
+def _age_seconds(created_at: Any) -> float | None:
+    try:
+        created = datetime.fromisoformat(str(created_at))
+    except (TypeError, ValueError):
+        return None
+    return max(0.0, (datetime.now() - created).total_seconds())
+
+
+def _next_session_start(now: datetime) -> datetime | None:
+    """下一个 A 股交易时段开始时间（周一至周五 09:30 / 13:00）。"""
+    for offset in range(0, 10):
+        day = (now + timedelta(days=offset)).date()
+        if day.weekday() >= 5:
+            continue
+        for hour, minute in ((9, 30), (13, 0)):
+            start = datetime.combine(day, dt_time(hour, minute))
+            if start > now:
+                return start
+    return None
+
+
+def _current_phase(now: datetime) -> tuple[str, str]:
+    if is_trading_hours(now):
+        return "trading", ""
+    nxt = _next_session_start(now)
+    return "waiting_open", (nxt.isoformat(timespec="minutes") if nxt else "")
 
 
 def _lot_size(cash: float, price: float, ratio: float = 0.95) -> int:
@@ -143,7 +285,8 @@ class RunManager:
                  registry: ChannelRegistry,
                  rewards: Any = None,
                  trading_rules: Any = None,
-                 risk_control: Any = None) -> None:
+                 risk_control: Any = None,
+                 advice: Any = None) -> None:
         self.store = store
         self.strategy_service = strategy_service
         self.market = market
@@ -154,7 +297,10 @@ class RunManager:
         self.rewards = rewards
         self.trading_rules = trading_rules
         self.risk_control = risk_control
+        self.advice = advice
         self._tasks: dict[str, asyncio.Task] = {}
+        # run_id → (phase, next_open_at)，避免非交易时段每轮重复写库/落事件
+        self._phases: dict[str, tuple[str, str]] = {}
         # (run_id, symbol) → 常驻策略实例
         self._runtimes: dict[tuple[str, str], StrategyRuntime] = {}
         # run_id → 策略级风控闸门（状态随 run 持久化）
@@ -273,6 +419,8 @@ class RunManager:
             owner_id=owner_id,
             account_slot=int(account_slot or 0),
         )
+        run.phase, run.next_open_at = _current_phase(datetime.now())
+        self._phases[run.id] = (run.phase, run.next_open_at)
         self._init_risk_gate(run, strategy)
         self.store.create(run)
         self._launch(run)
@@ -283,6 +431,14 @@ class RunManager:
                                      "capitalSource": "channel" if mode == "live" and funds_source != "manual" else "manual",
                                      "symbols": clean_symbols,
                                      "symbolsSource": symbols_source})
+        if run.phase == "waiting_open":
+            at = (run.next_open_at[11:16]
+                  if len(run.next_open_at) >= 16 else "09:30")
+            self.store.add_event(
+                run.id, "info",
+                detail={"event": "waiting_open",
+                        "nextOpenAt": run.next_open_at,
+                        "note": f"等待开盘 {at}"})
         await self._sync_strategy_status(run, "start")
         return run
 
@@ -295,6 +451,8 @@ class RunManager:
             task.cancel()
         self._stop_runtimes(run_id)
         self._risk_gates.pop(run_id, None)
+        self._phases.pop(run_id, None)
+        self.store.update_phase(run_id, "stopped")
         self.store.update_status(run_id, "stopped")
         self.store.add_event(run_id, "info", detail={"event": "stopped"})
         run.status = "stopped"
@@ -309,6 +467,7 @@ class RunManager:
             raise ValueError("运行中的实例不能删除，请先停止")
         self._stop_runtimes(run_id)
         self._risk_gates.pop(run_id, None)
+        self._phases.pop(run_id, None)
         self.store.delete(run_id)
 
     async def manual_tick(self, run_id: str) -> dict[str, Any]:
@@ -329,34 +488,87 @@ class RunManager:
         self._tasks[run.id] = asyncio.create_task(self._loop(run.id))
 
     async def _loop(self, run_id: str) -> None:
-        """tick 主循环：交易时段内按 tick_interval 执行，时段外长休眠。"""
+        """tick 主循环：交易时段按 tick_interval，收盘后显示等待开盘。"""
         while True:
             try:
-                run = self.store.get(run_id)
-                if run is None or run.status != "running":
+                if not await self._loop_once(run_id):
                     return
-                if is_trading_hours(datetime.now()):
-                    try:
-                        await self._tick(run)
-                    except Exception as exc:  # noqa: BLE001
-                        logger.warning("运行实例 %s tick 失败：%s", run_id, exc)
-                        self.store.update_status(run_id, "running",
-                                                 f"最近 tick 失败：{exc}")
-                        self.store.add_event(run_id, "error",
-                                             detail={"event": "tick_failed",
-                                                     "error": str(exc)})
-                    await asyncio.sleep(run.tick_interval)
-                else:
-                    await asyncio.sleep(_OFFLINE_SLEEP_SECS)
             except asyncio.CancelledError:
                 raise
             except Exception as exc:  # noqa: BLE001 - 循环本身不允许死
                 logger.exception("运行实例 %s 循环异常：%s", run_id, exc)
                 await asyncio.sleep(_OFFLINE_SLEEP_SECS)
 
+    async def _loop_once(self, run_id: str) -> bool:
+        run = self.store.get(run_id)
+        if run is None or run.status != "running":
+            return False
+        now = datetime.now()
+        if is_trading_hours(now):
+            self._set_phase(run_id, "trading")
+            try:
+                await self._tick(run)
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("运行实例 %s tick 失败：%s", run_id, exc)
+                self.store.update_status(run_id, "running",
+                                         f"最近 tick 失败：{exc}")
+                self.store.add_event(run_id, "error",
+                                     detail={"event": "tick_failed",
+                                             "error": str(exc)})
+            await asyncio.sleep(run.tick_interval)
+        else:
+            phase, next_open = _current_phase(now)
+            self._set_phase(run_id, phase, next_open)
+            sleep_secs = _OFFLINE_SLEEP_SECS
+            if next_open:
+                try:
+                    remain = (datetime.fromisoformat(next_open)
+                              - now).total_seconds()
+                    sleep_secs = max(15, min(_OFFLINE_SLEEP_SECS,
+                                             remain + 5))
+                except ValueError:
+                    pass
+            await asyncio.sleep(sleep_secs)
+        return True
+
+    def _set_phase(self, run_id: str, phase: str,
+                   next_open_at: str = "") -> None:
+        """只在阶段变化时写库/落事件，避免非交易时段每轮刷屏。"""
+        current = (phase, next_open_at)
+        previous = self._phases.get(run_id)
+        if previous == current:
+            return
+        self._phases[run_id] = current
+        self.store.update_phase(run_id, phase, next_open_at)
+        if phase == "waiting_open":
+            at = next_open_at[11:16] if len(next_open_at) >= 16 else "09:30"
+            self.store.add_event(
+                run_id, "info",
+                detail={"event": "waiting_open", "nextOpenAt": next_open_at,
+                        "note": f"等待开盘 {at}"})
+        elif phase == "trading" and previous and previous[0] == "waiting_open":
+            self.store.add_event(run_id, "info",
+                                 detail={"event": "market_open"})
+
     async def _tick(self, run: RunInstance, *, manual: bool = False) -> dict[str, Any]:
         executed: list[dict[str, Any]] = []
         skipped: list[dict[str, Any]] = []
+        open_symbols: set[str] = set()
+        if run.mode == "live":
+            # 先对账未完成委托：成交后才更新持仓/建议，避免把“已提交”当“已成交”
+            try:
+                await self._reconcile_orders(run)
+                refreshed = self.store.get(run.id)
+                if refreshed is not None:
+                    run = refreshed
+            except Exception as exc:  # noqa: BLE001 - 对账失败不阻断本 tick
+                logger.warning("运行实例 %s 委托对账失败：%s", run.id, exc)
+                self.store.add_event(
+                    run.id, "error",
+                    detail={"event": "order_reconcile_failed",
+                            "error": str(exc)})
+            open_symbols = {o["symbol"]
+                            for o in self.store.list_open_orders(run.id)}
         for symbol in run.symbols:
             parts = _split_symbol(symbol)
             if parts is None:
@@ -379,6 +591,15 @@ class RunManager:
                                 "reason": "行情不可用（仅离线样例），实盘 tick 拒绝执行"})
                 continue
 
+            # 同一标的还有未确认成交的委托时不再发新单，避免重复买入/卖出
+            if symbol in open_symbols:
+                skipped.append({"symbol": symbol,
+                                "reason": "有未完成的实盘委托，等待成交确认"})
+                continue
+
+            # 止损止盈独立于策略：即使策略实例异常，也要保护已有持仓
+            risk_intents = self._risk_exits(run, symbol, klines)
+            intents: list[TradeIntent] = []
             try:
                 strategy = await self.strategy_service.get(run.strategy_id)
                 if strategy is None:
@@ -388,17 +609,13 @@ class RunManager:
             except (SignalProbeError, BacktestUnavailable) as exc:
                 self._drop_runtime(run.id, symbol)
                 skipped.append({"symbol": symbol, "reason": str(exc)})
-                continue
             except Exception as exc:  # noqa: BLE001
                 self._drop_runtime(run.id, symbol)
                 skipped.append({"symbol": symbol, "reason": f"信号探测失败：{exc}"})
-                continue
 
             # 主动止损/止盈优先于策略信号；命中后本 bar 不再处理策略买入
             pending: list[tuple[TradeIntent, bool]] = [
-                (intent, True) for intent in
-                self._risk_exits(run, symbol, klines)
-            ]
+                (intent, True) for intent in risk_intents]
             pending.extend((intent, False) for intent in intents
                            if intent.side in ("buy", "sell"))
             if not pending:
@@ -411,8 +628,10 @@ class RunManager:
                     seen = self.store.latest_signal_date(run.id, symbol)
                     if seen == intent.date:
                         continue  # 同一根 K 线只执行一次（防重启/重复推送）
-                outcome = await self._execute(run, symbol, code, intent, klines)
+                outcome = await self._execute(run, symbol, market_name, code,
+                                              intent, klines)
                 if outcome["ok"]:
+                    is_pending = bool(outcome.get("pending"))
                     executed.append({**outcome, "side": intent.side,
                                      "symbol": symbol,
                                      "signalDate": intent.date,
@@ -424,7 +643,17 @@ class RunManager:
                                 "marketSource": source,
                                 "mode": run.mode, "channel": run.channel,
                                 "riskExit": is_risk_exit,
+                                "execution": ("submitted" if is_pending
+                                              else "filled"),
+                                "clientOrderId": outcome.get("clientOrderId", ""),
                                 "detail": outcome.get("detail", "")})
+                    if is_pending:
+                        # 提交成功但未成交：实例内部已模拟成交，必须丢弃重建，
+                        # 下次用真实持仓重放；成交结果由对账回写。
+                        self._drop_runtime(run.id, symbol)
+                        break
+                    await self._record_signal_ledger(
+                        run, market_name, code, intent, outcome, is_risk_exit)
                     if is_risk_exit:
                         break  # 已清仓，不再执行同一根 bar 的策略信号
                 else:
@@ -464,8 +693,8 @@ class RunManager:
             self.store.update_status(run.id, "running", "")
         return {"executed": executed, "skipped": skipped}
 
-    async def _execute(self, run: RunInstance, symbol: str, code: str,
-                       intent: TradeIntent,
+    async def _execute(self, run: RunInstance, symbol: str, market: str,
+                       code: str, intent: TradeIntent,
                        klines: list[dict[str, Any]]) -> dict[str, Any]:
         """把一个买卖意图经过风控后落到 sim 账本或 live 通道。"""
         price = float(intent.price or self._last_price(klines))
@@ -473,60 +702,60 @@ class RunManager:
             return {"ok": False, "reason": f"最新价异常（{price}），跳过执行"}
         bar = self._bar_context(klines, intent.date)
         if intent.side == "buy":
-            return await self._exec_buy(run, symbol, code, price, intent, bar)
+            return await self._exec_buy(run, symbol, market, code, price,
+                                        intent, bar)
         if intent.side == "sell":
-            return await self._exec_sell(run, symbol, code, price, intent, bar)
+            return await self._exec_sell(run, symbol, market, code, price,
+                                         intent, bar)
         return {"ok": False, "reason": f"未知信号方向 {intent.side}"}
 
-    async def _exec_buy(self, run: RunInstance, symbol: str, code: str,
-                        price: float, intent: TradeIntent,
+    async def _exec_buy(self, run: RunInstance, symbol: str, market: str,
+                        code: str, price: float, intent: TradeIntent,
                         bar: dict[str, Any]) -> dict[str, Any]:
-        if run.mode == "sim":
-            max_qty = _lot_size(self.paper.cash, price)
-            qty = _desired_qty(intent, max_qty)
-            if qty <= 0:
-                return {"ok": False, "reason": f"模拟盘资金不足（现金 {self.paper.cash:.0f}）"}
-            ok, reason = self._pre_buy(run, symbol, code, price, qty, bar)
-            if not ok:
-                return {"ok": False, "reason": reason}
-            result = self.paper.buy(symbol, qty, price)
-            if not result.get("ok"):
-                return {"ok": False, "reason": f"模拟盘买入失败：{result.get('reason')}"}
-            self._sync_from_paper(run, symbol)
-            self._after_buy(run, symbol, qty, price)
-            return {"ok": True, "qty": qty, "detail": f"模拟盘买入 {symbol} x{qty} @ {price:.2f}"}
-
-        # 每个标的均分运行资金：否则 N 个标的各按 capital×95% 下单会超配 N 倍
-        budget = run.capital / max(len(run.symbols), 1)
-        # 常驻实例已能看到本 run 持仓，重复买入也在这里兜底忽略
-        if int(run.positions.get(symbol, 0)) > 0:
-            return {"ok": False,
-                    "reason": f"本 run 已持有 {symbol}，忽略重复买入信号"}
-        max_qty = _lot_size(budget, price)
+        budget = self._symbol_budget(run)
+        max_qty = _lot_size(min(budget, self.paper.cash), price) \
+            if run.mode == "sim" else _lot_size(budget, price)
         qty = _desired_qty(intent, max_qty)
         if qty <= 0:
             return {"ok": False, "reason": f"单标的可用资金不足（{budget:.0f}）"}
         ok, reason = self._pre_buy(run, symbol, code, price, qty, bar)
         if not ok:
             return {"ok": False, "reason": reason}
+
+        if run.mode == "sim":
+            result = self.paper.buy(symbol, qty, price)
+            if not result.get("ok"):
+                return {"ok": False, "reason": f"模拟盘买入失败：{result.get('reason')}"}
+            self._sync_from_paper(run, symbol)
+            self._after_buy(run, symbol, qty, price)
+            return {"ok": True, "qty": qty,
+                    "detail": f"模拟盘买入 {symbol} x{qty} @ {price:.2f}"}
+
+        # 常驻实例已能看到本 run 持仓，重复买入也在这里兜底忽略
+        if int(run.positions.get(symbol, 0)) > 0:
+            return {"ok": False,
+                    "reason": f"本 run 已持有 {symbol}，忽略重复买入信号"}
         gate = await self._channel_readiness(run.channel)
         if not gate["ready"]:
             return {"ok": False, "reason": f"通道 {run.channel} 未就绪：{gate['reason']}"}
         client = self.fqgate_trade if run.channel == "fqgate" else self.trader
+        coid = self._new_client_order_id(run, code)
         res = await client.buy(
             stock_no=code, amount=qty, price=round(price, 2),
-            order_type="LIMIT",
-            client_order_id=f"qd-run-{run.id}-{datetime.now():%Y%m%d%H%M%S}")
+            order_type="LIMIT", client_order_id=coid)
         if not getattr(res, "ok", False):
             reason = getattr(res, "error", None) or getattr(res, "message", "") or "通道拒绝"
             return {"ok": False, "reason": f"{run.channel} 买入失败：{reason}"}
-        self._apply_fill(run, symbol, "buy", qty, price)
-        self._after_buy(run, symbol, qty, price)
-        return {"ok": True, "qty": qty,
-                "detail": f"{run.channel} 买入 {code} x{qty} @ {price:.2f}"}
+        # 提交成功 ≠ 成交：先记委托，等对账确认成交后再更新持仓/建议
+        self.store.create_order(coid, run.id, symbol, market, "buy", qty,
+                                price, intent.date,
+                                detail={"channel": run.channel,
+                                        "entrustNo": _extract_entrust_no(res)})
+        return {"ok": True, "qty": qty, "pending": True, "clientOrderId": coid,
+                "detail": f"{run.channel} 买入委托已提交 {code} x{qty} @ {price:.2f}，待成交确认"}
 
-    async def _exec_sell(self, run: RunInstance, symbol: str, code: str,
-                         price: float, intent: TradeIntent,
+    async def _exec_sell(self, run: RunInstance, symbol: str, market: str,
+                         code: str, price: float, intent: TradeIntent,
                          bar: dict[str, Any]) -> dict[str, Any]:
         if run.mode == "sim":
             pos = self.paper.positions.get(symbol)
@@ -547,7 +776,8 @@ class RunManager:
                 return {"ok": False, "reason": f"模拟盘卖出失败：{result.get('reason')}"}
             self._sync_from_paper(run, symbol)
             self._after_sell(run, symbol, intent)
-            return {"ok": True, "qty": qty, "detail": f"模拟盘卖出 {symbol} x{qty} @ {price:.2f}"}
+            return {"ok": True, "qty": qty,
+                    "detail": f"模拟盘卖出 {symbol} x{qty} @ {price:.2f}"}
 
         held = int(run.positions.get(symbol, 0))
         if held <= 0:
@@ -561,17 +791,57 @@ class RunManager:
         if not gate["ready"]:
             return {"ok": False, "reason": f"通道 {run.channel} 未就绪：{gate['reason']}"}
         client = self.fqgate_trade if run.channel == "fqgate" else self.trader
+        coid = self._new_client_order_id(run, code)
         res = await client.sell(
             stock_no=code, amount=qty, price=round(price, 2),
-            order_type="LIMIT",
-            client_order_id=f"qd-run-{run.id}-{datetime.now():%Y%m%d%H%M%S}")
+            order_type="LIMIT", client_order_id=coid)
         if not getattr(res, "ok", False):
             reason = getattr(res, "error", None) or getattr(res, "message", "") or "通道拒绝"
             return {"ok": False, "reason": f"{run.channel} 卖出失败：{reason}"}
-        self._apply_fill(run, symbol, "sell", qty, price)
-        self._after_sell(run, symbol, intent)
-        return {"ok": True, "qty": qty,
-                "detail": f"{run.channel} 卖出 {code} x{qty} @ {price:.2f}"}
+        self.store.create_order(coid, run.id, symbol, market, "sell", qty,
+                                price, intent.date,
+                                detail={"channel": run.channel,
+                                        "entrustNo": _extract_entrust_no(res)})
+        return {"ok": True, "qty": qty, "pending": True, "clientOrderId": coid,
+                "detail": f"{run.channel} 卖出委托已提交 {code} x{qty} @ {price:.2f}，待成交确认"}
+
+    async def _record_signal_ledger(self, run: RunInstance, market: str,
+                                    code: str, intent: TradeIntent,
+                                    outcome: dict[str, Any],
+                                    is_risk_exit: bool) -> None:
+        """已执行信号写入 strategy_signal，复用冲突检测/转建议闭环。
+
+        台账写入失败绝不能影响交易主链路，只记一条 run 事件。
+        """
+        if self.advice is None:
+            return
+        prefix = "风控强制卖出" if is_risk_exit else "策略信号已自动执行"
+        reason = f"[运行实例 {run.id}] {prefix}（{run.mode}）"
+        if intent.reason:
+            reason += f"：{intent.reason}"
+        elif outcome.get("detail"):
+            reason += f"：{outcome['detail']}"
+        try:
+            req = StrategySignalCreate(
+                strategy_id=run.strategy_id,
+                symbol=code,
+                market=market,
+                side=intent.side,
+                qty=int(outcome.get("qty") or 0),
+                price_ref=float(intent.price) if intent.price else None,
+                stop_loss=None,
+                reason=reason,
+                is_paper=(run.mode == "sim"),
+                auto_executed=True,
+            )
+            await self.advice.create_signal(
+                req, owner_scope=run.owner_scope, owner_id=run.owner_id)
+        except Exception as exc:  # noqa: BLE001 - 台账故障不阻断交易
+            logger.warning("运行实例 %s 写入策略信号台账失败：%s", run.id, exc)
+            self.store.add_event(
+                run.id, "error",
+                detail={"event": "signal_ledger_failed",
+                        "error": str(exc), "signalDate": intent.date})
 
     # --- 风控与状态同步 -------------------------------------------------------
 
@@ -682,15 +952,24 @@ class RunManager:
         self._runtimes[key] = runtime
         return runtime
 
+    def _symbol_budget(self, run: RunInstance) -> float:
+        """单标的可用预算：策略实例与执行层共用同一口径，避免实例里是全仓。"""
+        return max(0.0, float(run.capital) / max(len(run.symbols), 1))
+
+    def _new_client_order_id(self, run: RunInstance, code: str) -> str:
+        # 必须包含标的信息与随机串：同一秒多标的下单不能撞 id
+        return f"qd-{run.id}-{code}-{uuid.uuid4().hex[:10]}"
+
     def _seed_account(self, run: RunInstance, symbol: str) -> tuple[float, int, float]:
         """把 run 的真实资金/持仓注入策略实例，避免策略从空仓、虚拟现金起步。"""
+        budget = self._symbol_budget(run)
         if run.mode == "sim":
             pos = self.paper.positions.get(symbol)
-            return (float(self.paper.cash),
+            return (budget,
                     int(pos.qty) if pos else 0,
                     float(pos.avg_cost) if pos else 0.0)
         meta = run.position_meta.get(symbol) or {}
-        return (float(run.capital),
+        return (budget,
                 int(run.positions.get(symbol, 0)),
                 float(meta.get("avg_cost") or 0.0))
 
@@ -755,6 +1034,112 @@ class RunManager:
         run.position_meta = meta
         self.store.save_positions(run.id, positions)
         self.store.save_position_meta(run.id, meta)
+
+    # --- 实盘委托对账 ---------------------------------------------------------
+
+    async def _reconcile_orders(self, run: RunInstance) -> None:
+        """查成交回报；只有确认成交才更新持仓/成本/建议。"""
+        orders = self.store.list_open_orders(run.id)
+        if not orders:
+            return
+        client = self.fqgate_trade if run.channel == "fqgate" else self.trader
+        filled = await client.orders_filled()
+        active = await client.orders_active()
+        filled_rows = _collect_dicts(
+            filled.data if getattr(filled, "ok", False) else None)
+        active_rows = _collect_dicts(
+            active.data if getattr(active, "ok", False) else None)
+
+        for order in orders:
+            coid = order["client_order_id"]
+            detail = order.get("detail") or {}
+            needles = [coid]
+            entrust = str(detail.get("entrustNo") or "")
+            if entrust:
+                needles.append(entrust)
+
+            def matches(row: dict) -> bool:
+                text = _row_text(row)
+                return any(n and n in text for n in needles)
+
+            frows = [row for row in filled_rows if matches(row)]
+            if frows:
+                status, filled_qty, fill_price = _fill_info(frows, order)
+                if status == "rejected":
+                    self._reject_order(run, order, "柜台废单/撤单")
+                elif filled_qty > int(order["applied_qty"]):
+                    await self._apply_order_fill(
+                        run, order, filled_qty, fill_price)
+                continue
+
+            arows = [row for row in active_rows if matches(row)]
+            if arows:
+                if _rows_rejected(arows):
+                    self._reject_order(run, order, "柜台废单/撤单")
+                continue
+
+            age = _age_seconds(order.get("created_at"))
+            if age is not None and age > _ORDER_STALE_SECS:
+                self.store.update_order(
+                    coid, status="expired",
+                    detail={**detail, "note": "超时未确认成交，请人工核对"})
+                self.store.add_event(
+                    run.id, "error", symbol=order["symbol"],
+                    side=order["side"], qty=order["qty"],
+                    price=order["price"],
+                    detail={"event": "order_expired",
+                            "clientOrderId": coid,
+                            "signalDate": order["signal_date"],
+                            "reason": "委托超时未确认成交，请人工核对"})
+                self._drop_runtime(run.id, order["symbol"])
+
+    async def _apply_order_fill(self, run: RunInstance, order: dict,
+                                filled_qty: int, fill_price: float) -> None:
+        delta = int(filled_qty) - int(order["applied_qty"])
+        if delta <= 0:
+            return
+        symbol = order["symbol"]
+        side = order["side"]
+        price = float(fill_price or order["price"])
+        self._apply_fill(run, symbol, side, delta, price)
+        intent = TradeIntent(side=side, date=order["signal_date"],
+                             price=price, size=delta, reason="实盘成交")
+        if side == "buy":
+            self._after_buy(run, symbol, delta, price)
+        else:
+            self._after_sell(run, symbol, intent)
+        applied = int(order["applied_qty"]) + delta
+        status = "filled" if applied >= int(order["qty"]) else "partial"
+        self.store.update_order(
+            order["client_order_id"], status=status,
+            filled_qty=int(filled_qty), applied_qty=applied)
+        self.store.add_event(
+            run.id, "signal", symbol=symbol, side=side, qty=delta,
+            price=price,
+            detail={"signalDate": order["signal_date"],
+                    "execution": "filled",
+                    "clientOrderId": order["client_order_id"],
+                    "marketSource": run.channel})
+        await self._record_signal_ledger(
+            run, order.get("market") or "USHA", symbol, intent,
+            {"qty": delta, "detail": f"{run.channel} 成交 {delta} 股"},
+            False)
+        # 实例内部成交价/数量只是近似，成交后丢弃，下个 tick 用真实持仓重建
+        self._drop_runtime(run.id, symbol)
+
+    def _reject_order(self, run: RunInstance, order: dict,
+                      reason: str) -> None:
+        self.store.update_order(
+            order["client_order_id"], status="rejected",
+            detail={**(order.get("detail") or {}), "note": reason})
+        self.store.add_event(
+            run.id, "error", symbol=order["symbol"], side=order["side"],
+            qty=order["qty"], price=order["price"],
+            detail={"event": "order_rejected",
+                    "clientOrderId": order["client_order_id"],
+                    "signalDate": order["signal_date"],
+                    "reason": reason})
+        self._drop_runtime(run.id, order["symbol"])
 
     # --- 风险闸门 -------------------------------------------------------------
 

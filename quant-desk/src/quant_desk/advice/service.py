@@ -271,6 +271,15 @@ class AdviceService:
             req.price_ref, req.stop_loss, req.reason, req.is_paper,
             owner_scope=owner_scope, owner_id=owner_id)
 
+        if req.auto_executed:
+            # 运行实例已经真实成交：只留信号审计记录，绝不生成可确认建议，
+            # 否则用户再点一次「接受」会重复下单。
+            await asyncio.to_thread(
+                self.store.update_signal, sid, conflict_status="executed")
+            signal = await asyncio.to_thread(self.store.get_signal, sid)
+            assert signal is not None
+            return signal
+
         pending = await asyncio.to_thread(
             self.store.find_active_signals, req.symbol, req.is_paper,
             owner_scope=owner_scope, owner_id=owner_id)
@@ -327,7 +336,8 @@ class AdviceService:
             qty=req.qty, price_ref=req.price_ref, stop_loss=req.stop_loss,
             thesis=f"[策略信号] {req.reason}" if req.reason else "策略信号",
             confidence="medium",
-            evidence={"signal_id": signal_id, "strategy_id": req.strategy_id},
+            evidence={"signal_id": signal_id, "strategy_id": req.strategy_id,
+                      "is_paper": req.is_paper},
             source="octop")
         return await self.create(advice_req, owner_scope=owner_scope, owner_id=owner_id)
 
