@@ -45,7 +45,7 @@ Tauri 2 + Vue 3 + TypeScript，安装包随带 Python 运行时，双击即用�
 | 复盘台账 | 每条建议的去向与 T+5 结算可追溯，没结算就显示「待结算」 |
 | 策略智能体 | 本机 `agent-core`，12 个只打本机的工具，用自然语言查诊断、跑回测；模型 BYOK |
 
-完整的 14 个模块逐页说明、网页控制台与移动端截图，见 [docs/features.md](docs/features.md)。
+完整的 14 个模块逐页说明（左侧 7 项并列导航 + 页签聚合的完整映射表）、网页控制台与移动端截图，见 [docs/features.md](docs/features.md)。
 
 ## 它接什么：FQGate、guling-trader、backtrader
 
