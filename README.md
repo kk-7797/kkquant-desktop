@@ -228,7 +228,7 @@ pnpm build:tauri   # Windows: msi / nsis；macOS: dmg / app
 ## 相关文章
 
 - 知乎：为什么我把量化终端做成了「默认不联网」的桌面软件 —— 五个取舍的完整复盘 → <https://zhuanlan.zhihu.com/p/2107459074396903033>
-- 掘金：我用 Tauri 2 + backtrader 做了个「断网也能跑」的量化终端 —— 从打包到风控的实现细节 → <https://juejin.cn/spost/7710178154623418422>
+- 掘金：我用 Tauri 2 + backtrader 做了个「断网也能跑」的量化终端 —— 从打包到风控的实现细节 → <https://juejin.cn/post/7710178154623418422>
 
 两篇讲的都是同一套代码：一篇偏产品与取舍，一篇偏技术实现。
 
