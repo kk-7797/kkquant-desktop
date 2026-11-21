@@ -70,7 +70,10 @@ async function run() {
   } catch (e) {
     const msg = errText(e)
     ElMessage.error(msg)
-    if (msg.includes('backtest')) ElMessage.info('安装可选依赖：pip install -e ".[backtest]"')
+    // 浏览器版没有「一键修复」按钮可点，给一条能照做的说明：桌面客户端点设置里的修复
+    if (msg.includes('回测组件') || msg.includes('可选依赖') || /backtrader/i.test(msg)) {
+      ElMessage.info('本机引擎缺少回测组件：在客户端「设置 → 本机引擎」点「一键修复」即可自动补齐')
+    }
   } finally {
     running.value = false
   }

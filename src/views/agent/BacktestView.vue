@@ -2,7 +2,7 @@
 // 个人端「回测」：demo 导航第三项，此前客户端没有独立落地页。
 // 所有数字都来自本机 quant-desk（FQGate 行情 + backtrader），算不出来的指标写「判不了」，不补 0。
 import { computed, onMounted, ref } from 'vue'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { ElLoading, ElMessage, ElMessageBox } from 'element-plus'
 import { useRouter } from 'vue-router'
 import BacktestReport from '@/components/agent/BacktestReport.vue'
 import RunTargetSwitch from '@/components/business/RunTargetSwitch.vue'
@@ -10,6 +10,7 @@ import {
   listLocalBacktestStrategies,
   listLocalStrategies,
   listLocalStrategyBacktests,
+  repairLocalRuntime,
   runLocalOverfit,
   runLocalParamSweep,
   runLocalPortfolioBacktest,
@@ -27,6 +28,13 @@ import { CLOUD_PAID_MESSAGE, hasCloudSubscription } from '@/config/entitlements'
 import { strategyStatusText } from '@/utils/live-gate'
 import { strategySymbol } from '@/utils/strategy-symbol'
 import { fromLocalBacktest, pctToRatio } from '@/utils/backtestMetrics'
+import {
+  RUNTIME_REPAIR_CANCEL,
+  RUNTIME_REPAIR_CONFIRM,
+  RUNTIME_REPAIR_TEXT,
+  RUNTIME_REPAIR_TITLE,
+  isRuntimeDependencyError,
+} from '@/utils/runtime-repair'
 
 const router = useRouter()
 const strategies = ref<LocalStrategy[]>([])
@@ -156,6 +164,43 @@ async function loadHistory() {
   }
 }
 
+/** 回测失败统一出口：缺回测组件时给「一键修复」，其余错误照原样报。
+ *
+ * 为什么不在失败处直接 ElMessage.error：引擎缺 backtrader / pandas 时后端回的是
+ * "安装可选依赖"那类开发机口径，用户看不懂也没法照做。这里换成一步能点的修复动作，
+ * 修完让用户自己再点回测——不替他偷偷重跑，免得他以为第一次就成功了。 */
+async function handleBacktestFailure(msg: string, prefix = '回测失败') {
+  failure.value = msg
+  if (!isRuntimeDependencyError(msg)) {
+    ElMessage.error(`${prefix}：${msg}`)
+    return
+  }
+  try {
+    await ElMessageBox.confirm(RUNTIME_REPAIR_TEXT, RUNTIME_REPAIR_TITLE, {
+      confirmButtonText: RUNTIME_REPAIR_CONFIRM,
+      cancelButtonText: RUNTIME_REPAIR_CANCEL,
+      type: 'warning',
+    })
+  } catch {
+    return
+  }
+  const busy = ElLoading.service({
+    lock: true,
+    text: '正在修复本机引擎…',
+    background: 'rgba(0, 0, 0, 0.65)',
+  })
+  try {
+    const r = await repairLocalRuntime((p) => busy.setText(p.message || '正在修复本机引擎…'))
+    if (r.ok) {
+      ElMessage.success('本机引擎已修复，回到这里再点一次回测即可')
+    } else {
+      void ElMessageBox.alert(r.detail, '修复未完成', { confirmButtonText: '知道了' })
+    }
+  } finally {
+    busy.close()
+  }
+}
+
 async function run() {
   if (!strategyId.value) {
     ElMessage.warning('先选一份本机策略')
@@ -187,8 +232,7 @@ async function run() {
       count: Number(count.value),
     })
     if (!r.ok || !r.backtest) {
-      failure.value = r.error || '后端没回结果'
-      ElMessage.error(failure.value)
+      await handleBacktestFailure(r.error || '后端没回结果')
       return
     }
     report.value = r.backtest
@@ -199,8 +243,7 @@ async function run() {
       `回测完成（${usedCode.value}）：${r.backtest.bars} 根 K 线，总收益 ${pct(r.backtest.return_pct)}`
     )
   } catch (e) {
-    failure.value = (e as Error)?.message || '接口异常'
-    ElMessage.error(`回测失败：${failure.value}`)
+    await handleBacktestFailure((e as Error)?.message || '接口异常')
   } finally {
     running.value = false
   }
@@ -338,7 +381,7 @@ async function runPortfolio() {
       count: Number(count.value),
     })
   } catch (e) {
-    ElMessage.error(`组合回测失败：${(e as Error)?.message || '接口异常'}`)
+    await handleBacktestFailure((e as Error)?.message || '接口异常', '组合回测失败')
   } finally {
     robustBusy.value = ''
   }

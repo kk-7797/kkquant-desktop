@@ -21,8 +21,15 @@ def _load_bt():
         import backtrader as bt  # noqa: PLC0415
         import pandas as pd  # noqa: PLC0415
     except ImportError as exc:
+        # 把真实原因留在日志里（客户端、脚本、CI 都可能读到），给用户的文案只讲动作：
+        # 打开设置点一键修复，而不是让他在桌面客户端里敲 pip。
+        logger.warning("回测组件导入失败：%s: %s", type(exc).__name__, exc)
+        name = getattr(exc, "name", "") or ""
+        detail = f"（缺 {name}）" if name else ""
         raise BacktestUnavailable(
-            "回测需要可选依赖：pip install -e \".[backtest]\""
+            f"本机回测组件不可用{detail}：backtrader / pandas 没能加载。"
+            "请打开「设置 → 本机引擎」点「一键修复」，装好后回到这里重新点一次回测；"
+            "历史回测记录不会受影响。"
         ) from exc
     return bt, pd
 

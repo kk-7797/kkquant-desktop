@@ -341,6 +341,30 @@ def _state(app: FastAPI, key: str) -> Any:
     return getattr(app.state, key)
 
 
+# 回测必需的组件。缺了不是"少个可选依赖"，是核心闭环断掉，health 要说清缺哪些。
+_RUNTIME_DEPS = ("backtrader", "pandas")
+
+
+def _runtime_info() -> dict[str, Any]:
+    """当前解释器与回测组件状态。
+
+    桌面壳用它在两处判事：
+    1. 端口上那个实例是不是"该复用的那个"（python 路径对不上就说明跑的是回退解释器）；
+    2. 回测组件在不在（缺了前端直接给「一键修复」，而不是等用户点回测才报错）。
+    只查 spec 不 import，代价接近零；health 本身有 5 秒缓存。
+    """
+    import importlib.util  # noqa: PLC0415
+    import sys  # noqa: PLC0415
+
+    missing = [m for m in _RUNTIME_DEPS if importlib.util.find_spec(m) is None]
+    return {
+        "python": sys.executable,
+        "python_version": f"{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}",
+        "backtest_ready": not missing,
+        "missing": missing,
+    }
+
+
 def _enqueue_sync_order(
     app: FastAPI, *, owner: Any, client_order_id: str,
     symbol: str, side: str, qty: int, price: Any, channel: str,
@@ -941,6 +965,9 @@ def create_app() -> FastAPI:
         lf_status.process_running = await asyncio.to_thread(lf.is_fqgate_process_running)
         payload = {
             "ok": True,
+            # 解释器自报家门：桌面壳靠它判断"端口上那个实例是不是我该复用的那个"，
+            # 以及回测组件在不在（回退到没装依赖的解释器时，这里会明确说缺什么）
+            "runtime": _runtime_info(),
             "market": {"online": market_ok, "error": market_err,
                        "base_url": fqgate.base_url},
             "trader": {"online": hub.online, "sessions": hub.snapshot()},

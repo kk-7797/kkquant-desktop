@@ -22,6 +22,28 @@ use tauri::{AppHandle, Emitter, Manager, State};
 
 /// 首选监听端口；占用则回落到随机空闲端口
 pub const PREFERRED_PORT: u16 = 18788;
+
+/// 去掉 Windows 的 verbatim 前缀（`\\?\C:\...`）。
+///
+/// Tauri 的 `resource_dir()` 在 Windows 上返回的就是 verbatim 路径，原样交给
+/// `python -m venv` 会把这个前缀写进 venv 的 `pyvenv.cfg`（`home = \\?\C:\...`），
+/// 而 CPython 的 getpath 认不出带前缀的 base 路径——venv 里的解释器连 `encodings`
+/// 都找不到（`Fatal Python error: init_fs_encoding`），随后引擎只能回退到没装依赖的
+/// 随包 python，用户点回测就看到「需要可选依赖 pip install -e .[backtest]」。
+/// 所有要交给子进程的路径都先过这一层。
+fn plain_path(p: &Path) -> PathBuf {
+    #[cfg(windows)]
+    {
+        let s = p.to_string_lossy();
+        if let Some(rest) = s.strip_prefix(r"\\?\UNC\") {
+            return PathBuf::from(format!(r"\\{rest}"));
+        }
+        if let Some(rest) = s.strip_prefix(r"\\?\") {
+            return PathBuf::from(rest.to_string());
+        }
+    }
+    p.to_path_buf()
+}
 /// 健康轮询单次总时长上限。首次冷启动要 import onnxruntime（首次解压/初始化可能
 /// 超过 30 秒），给短了会把"正在启动"误判成"起不来"，然后白白换端口重启一遍。
 const HEALTH_TIMEOUT: Duration = Duration::from_secs(60);
@@ -685,7 +707,7 @@ fn resolve_python(resources: &std::path::Path) -> Result<(PathBuf, bool), String
     if let Ok(raw) = std::env::var("KK_RUNTIME_PYTHON") {
         let path = PathBuf::from(raw.trim());
         if path.exists() {
-            return Ok((path, false));
+            return Ok((plain_path(&path), false));
         }
     }
     // 用户在环境设置里选定的本机 Python（作为建 venv 的基础解释器）。
@@ -694,12 +716,13 @@ fn resolve_python(resources: &std::path::Path) -> Result<(PathBuf, bool), String
     if choice.mode == "custom" && !choice.custom_path.trim().is_empty() {
         let path = PathBuf::from(choice.custom_path.trim());
         if path.exists() {
-            return Ok((path, false));
+            return Ok((plain_path(&path), false));
         }
     }
     let bundled = bundled_python_path(resources);
     if bundled.exists() {
-        return Ok((bundled, true));
+        // 见 plain_path 的注释：base 解释器路径绝不能带 `\\?\`，否则 venv 必坏
+        return Ok((plain_path(&bundled), true));
     }
     // 开发回退：系统 python（生产必须由打包阶段放入私有 python）
     for name in ["python", "python3"] {
@@ -759,6 +782,36 @@ fn interpreter_ready(python: &Path) -> bool {
         .unwrap_or(false)
 }
 
+/// 引擎必需模块里缺了哪几个（空表 = 齐了）。
+///
+/// 与 `interpreter_ready` 的区别：那个只回答"能不能用"，这个要回答"少了什么"，
+/// 因为用户看到的提示必须具体到包名，否则又会退化成"某个依赖有问题请自己 pip"。
+/// 用 `find_spec` 逐个查，避免前一个导入失败就把后面的一起掩盖。
+fn missing_runtime_modules(python: &Path) -> Vec<String> {
+    const MODULES: [&str; 5] = ["fastapi", "uvicorn", "backtrader", "pandas", "numpy"];
+    let mut cmd = Command::new(python);
+    sanitize_python_env(&mut cmd);
+    let out = cmd
+        .args([
+            "-c",
+            "import importlib.util as u;print(','.join(m for m in ('fastapi','uvicorn','backtrader','pandas','numpy') if u.find_spec(m) is None))",
+        ])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .output();
+    match out {
+        Ok(o) if o.status.success() => String::from_utf8_lossy(&o.stdout)
+            .trim()
+            .split(',')
+            .filter(|s| !s.is_empty())
+            .map(|s| s.to_string())
+            .collect(),
+        // 解释器自己都起不来（典型是坏 venv 的 init_fs_encoding）：把目标模块全报成缺失，
+        // 让上层走"删 venv 重建"，同时日志里留一行可定位的原因
+        _ => MODULES.iter().map(|s| s.to_string()).collect(),
+    }
+}
+
 /// 取解释器版本号，仅用于日志/自检；失败返回 unknown，不影响启动
 fn probe_version(python: &Path) -> String {
     let mut cmd = Command::new(python);
@@ -780,6 +833,23 @@ fn probe_version(python: &Path) -> String {
     }
 }
 
+/// 基础解释器能不能独立跑起来（标准库齐全、不是半截拷贝）。
+///
+/// 为什么单开一个检查：`interpreter_ready` 判的是 venv 里装没装包，而这里判的是
+/// "这个 python.exe 本身还活着没有"。安装版真出现过 `Lib\os.py` 丢失的目录——这种
+/// 解释器连 `encodings` 都加载不了，却仍然能过 exists()，于是建 venv 报一堆天书。
+/// 与其让用户猜，不如当场说"随包运行时不完整，重装客户端"。
+fn base_python_runnable(python: &Path) -> bool {
+    let mut cmd = Command::new(python);
+    sanitize_python_env(&mut cmd);
+    cmd.args(["-c", "import os, encodings"])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false)
+}
+
 /// 确保隔离 venv 就绪：缺失则创建并安装 quant-desk
 fn ensure_venv(
     resources: &Path,
@@ -795,9 +865,11 @@ fn ensure_venv(
                 &format!("[runtime] 使用 KK_RUNTIME_PYTHON={}", path.display()),
             );
             if !interpreter_ready(&path) {
+                let missing = missing_runtime_modules(&path);
                 return Err(format!(
-                    "KK_RUNTIME_PYTHON 指向的解释器缺少依赖（{}）：请先 pip install -e 'quant-desk[backtest]'",
-                    path.display()
+                    "KK_RUNTIME_PYTHON 指定的解释器（{}）缺少组件：{}。请在「设置 → 本机引擎」改回随包运行时并点「一键修复」，或自行给该解释器装好 quant-desk[backtest]",
+                    path.display(),
+                    if missing.is_empty() { "解释器无法启动".to_string() } else { missing.join("、") }
                 ));
             }
             return Ok(path);
@@ -823,17 +895,54 @@ fn ensure_venv(
         );
         let _ = std::fs::remove_dir_all(venv_dir);
     }
-    // 目录在 ≠ 可用：上次安装中断会留下半个 venv，只查存在性会让后续启动一直失败
-    if venv_python.exists() && interpreter_ready(&venv_python) {
+    // 目录在 ≠ 可用：上次安装中断会留下半个 venv，只查存在性会让后续启动一直失败。
+    // 旧版本还把 `\\?\` 前缀写进了 pyvenv.cfg，那种 venv 连 stdlib 都找不到、pip
+    // 也跑不起来——必须先删再建，否则下面的 pip install 必然失败。
+    if venv_python.exists() {
+        if interpreter_ready(&venv_python) {
+            let _ = append_line(
+                log_path,
+                &format!("[runtime] 复用已有 venv：{}", venv_python.display()),
+            );
+            return Ok(venv_python);
+        }
+        let missing = missing_runtime_modules(&venv_python);
         let _ = append_line(
             log_path,
-            &format!("[runtime] 复用已有 venv：{}", venv_python.display()),
+            &format!(
+                "[runtime] 已有 venv 不可用（缺：{}），删除后重建",
+                if missing.is_empty() { "解释器本身起不来".to_string() } else { missing.join("、") }
+            ),
         );
-        return Ok(venv_python);
+        match std::fs::remove_dir_all(venv_dir) {
+            Ok(()) => {}
+            Err(e) => {
+                return Err(format!(
+                    "旧运行环境损坏（缺 {}）且无法删除（{}）：{e}。请关闭客户端后重新打开再试",
+                    if missing.is_empty() { "解释器无法启动".to_string() } else { missing.join("、") },
+                    venv_dir.display()
+                ))
+            }
+        }
     }
 
     // 只有真要建 venv / 装依赖时，才需要一个 Python 安装包
     let python = resolve_python(resources)?;
+    if !base_python_runnable(&python.0) {
+        let _ = append_line(
+            log_path,
+            &format!(
+                "[runtime] 基础解释器无法启动（标准库可能不完整）：{}",
+                python.0.display()
+            ),
+        );
+        return Err(format!(
+            "随包 Python 无法启动（标准库不完整，典型是 Lib\\os.py 缺失）：{}。\
+             请用最新版安装包重新安装客户端（安装包自带完整运行时）；\
+             若你选的是本机 Python，请在「设置 → 本机引擎」改回「随包运行时」再点「一键修复」",
+            python.0.display()
+        ));
+    }
     let _ = append_line(
         log_path,
         &format!(
@@ -974,6 +1083,20 @@ fn ensure_venv(
             "安装 quant-desk[backtest] 失败：随包 wheels 缺失或为空，联网安装也没成功（详情见 %APPDATA%/KK/runtime/quant-desk.log）"
                 .into(),
         );
+    }
+    // 装完再验一遍：pip 报成功不等于能 import（磁盘写坏、wheel 版本选错都会留下
+    // "装过但导不进"的环境）。这里失败要当场说清缺哪个包，而不是等用户点回测才看到。
+    let missing = missing_runtime_modules(&venv_python);
+    if !missing.is_empty() {
+        let _ = append_line(
+            log_path,
+            &format!("[runtime] 安装后自检失败，仍缺：{}", missing.join("、")),
+        );
+        return Err(format!(
+            "本机运行环境安装后仍缺组件：{}。请在客户端「设置 → 本机引擎」点「一键修复」重新安装；若反复失败，把 {} 附给开发者",
+            missing.join("、"),
+            log_path.display()
+        ));
     }
     // 建好后记下基础解释器指纹：下次启动据此判断 venv 是否仍然匹配
     let mut choice = read_python_choice();
@@ -1117,9 +1240,10 @@ fn diagnose_text(app: &AppHandle, state: &LocalRuntime) -> String {
     lines.push(format!("资源目录：{}", resources.display()));
     let bundled = bundled_python_path(&resources);
     lines.push(format!(
-        "随包 Python：{}（{}）",
+        "随包 Python：{}（{}，可启动={}）",
         bundled.display(),
-        if bundled.exists() { "存在" } else { "缺失" }
+        if bundled.exists() { "存在" } else { "缺失" },
+        if bundled.exists() { base_python_runnable(&plain_path(&bundled)) } else { false }
     ));
     match resolve_python(&resources) {
         Ok((p, b)) => lines.push(format!(
@@ -1135,6 +1259,24 @@ fn diagnose_text(app: &AppHandle, state: &LocalRuntime) -> String {
         venv_dir.display(),
         if venv_dir.exists() { "存在" } else { "未创建" }
     ));
+    // 回测组件单独报一行：这是用户最容易撞上的"功能像坏了"的地方，
+    // 自检里直接写清是齐了还是缺哪个，省得来回猜。
+    let venv_python = if cfg!(target_os = "windows") {
+        venv_dir.join("Scripts/python.exe")
+    } else {
+        venv_dir.join("bin/python3")
+    };
+    let dep_line = if !venv_python.exists() {
+        "未创建（首次启动会自动安装）".to_string()
+    } else {
+        let missing = missing_runtime_modules(&venv_python);
+        if missing.is_empty() {
+            "齐（fastapi / uvicorn / backtrader / pandas）".to_string()
+        } else {
+            format!("缺 {}（点「一键修复」可自动补齐）", missing.join("、"))
+        }
+    };
+    lines.push(format!("回测组件：{dep_line}"));
     let wheel_count = count_wheels(&wheels_dir);
     lines.push(format!(
         "离线 wheel 目录：{}（{}）",
@@ -1229,6 +1371,24 @@ fn repair_inner(app: &AppHandle, state: &LocalRuntime) -> Result<String, String>
     std::fs::create_dir_all(&runtime_dir)
         .map_err(|e| format!("创建运行时目录失败（{}）: {e}", runtime_dir.display()))?;
     let _ = append_line(&log_path, "[repair] 一键修复开始：停止引擎，准备删除旧 venv");
+
+    // 端口上可能还蹲着"不是这次启动的"旧引擎：换过解释器、或上一版客户端遗留的实例。
+    // state.child 里没有它，不杀掉的话——重建完 venv，launch 又会复用它，等于白修一场。
+    let stale_port = *state.port.lock().unwrap();
+    if port_listening(stale_port) {
+        emit_repair(app, "stopping", "正在停止端口上残留的旧引擎…");
+        if let Some(pid) = pid_on_port(stale_port) {
+            if kill_python_on_pid(pid, &log_path) {
+                // taskkill 返回后端口还要几十毫秒才真正释放
+                for _ in 0..10 {
+                    if !port_listening(stale_port) {
+                        break;
+                    }
+                    std::thread::sleep(Duration::from_millis(200));
+                }
+            }
+        }
+    }
 
     state.set_status("修复中：删除损坏的运行环境…");
     emit_repair(app, "cleaning", "正在删除损坏的运行环境（venv）…");
@@ -1729,6 +1889,81 @@ fn is_healthy(port: u16) -> bool {
             return compact.contains("\"ok\":true");
         }
     }
+    false
+}
+
+// --- 端口占用清理（一键修复时用） -------------------------------------------
+
+/// 端口是否有人监听。只判"能连上"，不问健不健康。
+fn port_listening(port: u16) -> bool {
+    TcpStream::connect(SocketAddr::from(([127, 0, 0, 1], port))).is_ok()
+}
+
+/// 找出监听指定端口的进程 PID（仅 Windows，其它平台返回 None 由调用方跳过）。
+#[cfg(windows)]
+fn pid_on_port(port: u16) -> Option<u32> {
+    let out = Command::new("netstat")
+        .arg("-ano")
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .output()
+        .ok()?;
+    let text = String::from_utf8_lossy(&out.stdout);
+    let needle = format!("127.0.0.1:{port}");
+    for line in text.lines() {
+        if line.contains("LISTENING") && line.split_whitespace().any(|f| f == needle) {
+            if let Some(pid) = line.split_whitespace().last() {
+                if let Ok(v) = pid.parse::<u32>() {
+                    return Some(v);
+                }
+            }
+        }
+    }
+    None
+}
+
+#[cfg(not(windows))]
+fn pid_on_port(_port: u16) -> Option<u32> {
+    None
+}
+
+/// 杀掉占着端口的 python 进程。**只杀 python.exe**：端口理论上可能被别的服务占了，
+/// 一键修复不该去动别人的进程。杀不掉就把原因写进日志，由上层继续走
+/// （最差情况是端口复用旧实例，也不会把环境删一半）。
+#[cfg(windows)]
+fn kill_python_on_pid(pid: u32, log_path: &Path) -> bool {
+    let list = Command::new("tasklist")
+        .args(["/FI", &format!("PID eq {pid}"), "/FO", "CSV", "/NH"])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .output();
+    let name = match list {
+        Ok(o) => String::from_utf8_lossy(&o.stdout).to_lowercase(),
+        Err(_) => String::new(),
+    };
+    if !name.contains("python") {
+        let _ = append_line(
+            log_path,
+            &format!("[repair] 端口被 PID {pid} 占用，但它不是 python 进程，跳过不杀"),
+        );
+        return false;
+    }
+    let ok = Command::new("taskkill")
+        .args(["/PID", &pid.to_string(), "/F"])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false);
+    let _ = append_line(
+        log_path,
+        &format!("[repair] 结束残留引擎 PID {pid}：{}", if ok { "成功" } else { "失败" }),
+    );
+    ok
+}
+
+#[cfg(not(windows))]
+fn kill_python_on_pid(_pid: u32, _log_path: &Path) -> bool {
     false
 }
 
