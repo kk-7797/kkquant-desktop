@@ -62,6 +62,11 @@ function handleAuthFailure(data?: unknown, requestConfig?: AxiosRequestConfig): 
   // 在能力矩阵里就拦住（到这里的请求本身是缺陷），把人踢去 /login 只会让用户看到
   // "单机模式却在要登录"的错乱界面。
   if (userStore.isStandalone) return
+  // 记下当前页面：重新登录后回跳原位，别让人从"策略运行详情"被踢回工作台首页
+  const current = router.currentRoute.value
+  if (current && current.path !== '/login' && current.path !== '/login-entry' && current.name) {
+    userStore.setRedirectPath(current.fullPath)
+  }
   router.push('/login')
 }
 
