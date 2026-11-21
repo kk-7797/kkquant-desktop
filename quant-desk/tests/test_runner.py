@@ -120,6 +120,20 @@ class FakeOrderClient:
         return SimpleNamespace(ok=True, data={"available_cash": 100_000.0}, error=None)
 
 
+class FailingFundsClient(FakeOrderClient):
+    """就绪但资金读不到的通道替身：summary/balance 都返回失败。"""
+
+    def __init__(self, message: str = "交易端未登录") -> None:
+        super().__init__()
+        self.message = message
+
+    async def summary(self):
+        return SimpleNamespace(ok=False, data={}, message=self.message)
+
+    async def balance(self):
+        return SimpleNamespace(ok=False, data={}, message=self.message)
+
+
 @pytest.fixture
 def manager(run_store: RunStore, svc: StrategyService, paper: PaperTradingAccount,
             monkeypatch):
@@ -288,6 +302,78 @@ async def test_start_run_live_uses_channel_funds(svc, run_store, paper):
         run = await mgr.start_run(strategy_id=sid, mode="live", channel="fqgate",
                                   symbols=["600000"], capital=999_999)
         assert run.capital == 100_000.0
+    finally:
+        mgr.shutdown()
+
+
+async def test_live_fqgate_unreadable_funds_fail_closed(svc, run_store, paper):
+    """fqgate 就绪但 summary 读不到资金 → 拒绝启动，不许回退手填额度。"""
+    sid = await _create_strategy(svc)
+    mgr = RunManager(
+        store=run_store, strategy_service=svc, market=FakeMarket(),
+        paper_account=paper, fqgate_trade=FailingFundsClient(),
+        trader=FakeOrderClient(), registry=FakeRegistry(ready=True))
+    try:
+        with pytest.raises(ValueError, match="读不到券商可用资金"):
+            await mgr.start_run(strategy_id=sid, mode="live", channel="fqgate",
+                                symbols=["600000"], capital=100_000)
+        assert run_store.list(status="running") == []
+    finally:
+        mgr.shutdown()
+
+
+async def test_live_guling_unreadable_funds_fail_closed(svc, run_store, paper):
+    """guling 同样 fail-closed（2026-11-20 修：此前只有 fqgate 校验资金）。"""
+    sid = await _create_strategy(svc)
+    mgr = RunManager(
+        store=run_store, strategy_service=svc, market=FakeMarket(),
+        paper_account=paper, fqgate_trade=FakeOrderClient(),
+        trader=FailingFundsClient(), registry=FakeRegistry(ready=True))
+    try:
+        with pytest.raises(ValueError, match="读不到受控端可用资金"):
+            await mgr.start_run(strategy_id=sid, mode="live", channel="guling",
+                                symbols=["600000"], capital=100_000)
+        assert run_store.list(status="running") == []
+    finally:
+        mgr.shutdown()
+
+
+async def test_live_tiny_funds_kept_to_the_cent(svc, run_store, paper):
+    """券商可用资金 0.01 元不能被取整抹成 0（P1 回归）。"""
+    sid = await _create_strategy(svc)
+
+    class TinyFundsClient(FakeOrderClient):
+        async def summary(self):
+            return SimpleNamespace(ok=True, data={"availableAmount": 0.01}, message="")
+
+    mgr = RunManager(
+        store=run_store, strategy_service=svc, market=FakeMarket(),
+        paper_account=paper, fqgate_trade=TinyFundsClient(),
+        trader=FakeOrderClient(), registry=FakeRegistry(ready=True))
+    try:
+        run = await mgr.start_run(strategy_id=sid, mode="live", channel="fqgate",
+                                  symbols=["600000"], capital=100_000)
+        assert run.capital == 0.01
+    finally:
+        mgr.shutdown()
+
+
+async def test_live_zero_funds_rejected_with_explicit_amount(svc, run_store, paper):
+    """资金为 0 时提示里要带具体金额，方便用户知道是「没入金」而不是「没读到」。"""
+    sid = await _create_strategy(svc)
+
+    class ZeroFundsClient(FakeOrderClient):
+        async def summary(self):
+            return SimpleNamespace(ok=True, data={"availableAmount": 0.0}, message="")
+
+    mgr = RunManager(
+        store=run_store, strategy_service=svc, market=FakeMarket(),
+        paper_account=paper, fqgate_trade=ZeroFundsClient(),
+        trader=FakeOrderClient(), registry=FakeRegistry(ready=True))
+    try:
+        with pytest.raises(ValueError, match="可用资金为 0.00 元"):
+            await mgr.start_run(strategy_id=sid, mode="live", channel="fqgate",
+                                symbols=["600000"], capital=100_000)
     finally:
         mgr.shutdown()
 
