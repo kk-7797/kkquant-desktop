@@ -9,11 +9,11 @@
         </p>
       </div>
       <div class="wb-chips">
-        <span class="wb-chip" :class="engineOnline ? (marketOnline ? 'ok' : 'warn') : 'warn'">
-          <i />{{ !engineOnline ? (engineWarming ? '引擎启动中…' : '引擎未连接') : marketOnline ? `行情正常 ${marketBase}` : '行情不可用' }}
+        <span class="wb-chip" :class="engineOnline ? (marketOnline ? 'ok' : 'warn') : (engineIdle ? 'muted' : 'warn')">
+          <i />{{ !engineOnline ? (engineIdle ? '引擎待启动（按需）' : engineWarming ? '引擎启动中…' : '引擎未连接') : marketOnline ? `行情正常 ${marketBase}` : '行情不可用' }}
         </span>
-        <span class="wb-chip" :class="traderSessions ? 'ok' : 'warn'">
-          <i />{{ !engineOnline ? (engineWarming ? '引擎启动中…' : '引擎未连接') : traderSessions ? `执行通道 ${traderSessions} 会话` : '执行通道未连接' }}
+        <span class="wb-chip" :class="traderSessions ? 'ok' : (engineIdle ? 'muted' : 'warn')">
+          <i />{{ !engineOnline ? (engineIdle ? '本机执行通道待启动' : engineWarming ? '引擎启动中…' : '引擎未连接') : traderSessions ? `执行通道 ${traderSessions} 会话` : '执行通道未连接' }}
         </span>
         <span class="wb-chip amber">
           <i />{{ trust ? `${trust.current_level} · ${trust.current_level === 'L2' ? '不下真钱' : '限额执行'}` : '信任等级读取中' }}
@@ -599,6 +599,11 @@ const trust = ref<LocalTrust | null>(null)
 const engine = useEngineStatus()
 /** 冷启动 30s 宽限期：这段时间连不上是「启动中」，不弹「引擎未连接」错误横幅 */
 const engineWarming = engine.warming
+/** 在线模式下本机引擎按需启动：没响应是「还没被叫起来」，首屏不渲染成故障。
+ *  若本机请求真的失败（engineError 有值）就不算 idle，红色横幅照常出现，别把失败藏起来。 */
+const engineIdle = computed(
+  () => userStore.isOnline && !engine.health.value && !engineWarming.value && !engineError.value,
+)
 // B5：行情/引擎状态跟随全局单例刷新，不再每页独立轮询 /api/health
 watch(
   () => engine.lastUpdatedAt.value,

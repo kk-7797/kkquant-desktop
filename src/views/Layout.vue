@@ -251,7 +251,7 @@ onMounted(async () => {
     if (userStore.isStandalone) {
       // B：兜底启动本机引擎。setup 已自动起过一次，这里只补"那次失败"的情况；
       // 重试在后台跑，只有最终仍失败才把「运行环境自检」弹给用户看。
-      // 在线模式不兜底：本机运行策略时由 ensureLocalRuntimeOnce 按需拉起。
+      // 在线模式不兜底：本机运行策略时由本机请求层按需拉起（local.ts 的 kickLocalRuntime）。
       bootstrapLocalRuntime().then((r) => {
         if (!r.ok) {
           ElMessageBox.alert(r.detail, '本机量化引擎启动失败', {

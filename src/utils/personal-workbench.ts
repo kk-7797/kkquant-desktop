@@ -23,13 +23,27 @@ export interface StatusText {
   tip: string
 }
 
-/** 行情状态：后端 online=false 时只给文字，绝不给价格 */
+/**
+ * 行情状态：后端 online=false 时只给文字，绝不给价格。
+ *
+ * `engineIdle`：在线模式下本机引擎**按设计不常驻**（默认吃云端算力，本机功能
+ * 触发时才拉起，见 `api/modules/local.ts` 的 kickLocalRuntime）。此时「引擎未响应」
+ * 不是故障，状态条不能报成红色错误，否则用户一开软件就是一屏红字。
+ */
 export function marketStatusText(
   health?: LocalHealth | null,
   engineError?: string,
   warming = false,
+  engineIdle = false,
 ): StatusText {
   if (!health) {
+    if (engineIdle) {
+      return {
+        label: '本机引擎待启动',
+        tone: 'muted',
+        tip: '在线模式下本机引擎按需启动：打开策略运行、回测等本机功能时会自动拉起；云端能力不受影响。',
+      }
+    }
     // 冷启动宽限期：引擎还在拉 Python/依赖，说「启动中」比「未连接」准确，
     // 也不会把用户赶去改环境设置（2026-11-21）。
     if (warming) {

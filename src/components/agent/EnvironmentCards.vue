@@ -9,6 +9,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { getLocalHealth, getPythonChoice, type LocalHealth, type PythonChoiceInfo } from '@/api/modules/local'
 import { useAgentModelStore } from '@/stores/agent'
+import { useUserStore } from '@/stores/user'
 import { marketStatusText, type Tone } from '@/utils/personal-workbench'
 
 const emit = defineEmits<{
@@ -17,11 +18,15 @@ const emit = defineEmits<{
 }>()
 
 const models = useAgentModelStore()
+const userStore = useUserStore()
 
 const health = ref<LocalHealth | null>(null)
 const engineError = ref('')
 const choice = ref<PythonChoiceInfo | null>(null)
 const loading = ref(true)
+
+/** 在线模式下本机引擎按需启动（默认不常驻），「没响应」不等于环境坏了 */
+const engineIdle = computed(() => userStore.isOnline && !health.value && !loading.value)
 
 interface EnvCard {
   key: string
@@ -65,6 +70,15 @@ const modelCard = computed<EnvCard>(() => {
 
 const engineCard = computed<EnvCard>(() => {
   if (!health.value) {
+    if (engineIdle.value) {
+      return {
+        key: 'engine',
+        title: '本机引擎',
+        tone: 'muted',
+        desc: '在线模式：本机引擎按需启动（默认吃云端算力，不常驻）。打开策略运行、回测等本机功能时会自动拉起。',
+        actionLabel: '环境设置',
+      }
+    }
     return {
       key: 'engine',
       title: '本机引擎',
@@ -91,7 +105,7 @@ const engineCard = computed<EnvCard>(() => {
 })
 
 const marketCard = computed<EnvCard>(() => {
-  const status = marketStatusText(health.value, engineError.value)
+  const status = marketStatusText(health.value, engineError.value, false, engineIdle.value)
   return {
     key: 'market',
     title: '行情连接',
@@ -109,7 +123,9 @@ const notReadyTitles = computed(() =>
 const bannerTone = computed<Tone>(() => (notReadyTitles.value.length === 0 ? 'ok' : 'warn'))
 const bannerText = computed(() =>
   notReadyTitles.value.length === 0
-    ? '环境就绪：可以开始写策略、跑回测'
+    ? engineIdle.value
+      ? '在线模式：云端能力可用；本机引擎按需启动，打开本机功能时自动拉起'
+      : '环境就绪：可以开始写策略、跑回测'
     : `先处理：${notReadyTitles.value.join('、')}`,
 )
 
@@ -138,7 +154,7 @@ function onAction(card: EnvCard) {
         <header class="card-head">
           <span class="card-title">{{ card.title }}</span>
           <span class="card-pill" :class="`pill--${card.tone}`">{{
-            card.tone === 'ok' ? '就绪' : card.tone === 'error' ? '未连接' : '待处理'
+            card.tone === 'ok' ? '就绪' : card.tone === 'error' ? '未连接' : card.tone === 'muted' ? '待启动' : '待处理'
           }}</span>
         </header>
         <p class="card-desc">{{ card.desc }}</p>

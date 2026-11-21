@@ -744,7 +744,25 @@ onUnmounted(() => {
 
     <el-table :data="visibleRuns" size="small">
       <template #empty>
+        <!-- 在线模式首次打开这一页要先按需拉起本机引擎（最长约 40s），
+             之前这里直接显示「还没有运行实例」，会被读成"我的实例丢了" -->
         <StateBlock
+          v-if="loading"
+          type="loading"
+          title="正在读取运行实例…"
+          description="在线模式下本机引擎按需启动，首次打开可能需要 10–30 秒；引擎就绪后会自动加载。"
+        />
+        <StateBlock
+          v-else-if="lastError"
+          type="error"
+          title="读取运行实例失败"
+          :description="lastError"
+          action-text="重试"
+          action-type="primary"
+          @action="load"
+        />
+        <StateBlock
+          v-else
           type="empty"
           title="还没有运行实例"
           description="先在策略开发保存一份策略，再从这里启动模拟或实盘运行"

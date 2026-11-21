@@ -42,11 +42,14 @@ import { Connection, Cloudy, Coin, Clock } from '@element-plus/icons-vue'
 import { storeToRefs } from 'pinia'
 import { useDesktopStore } from '@/stores/desktop'
 import { useTradingModeStore } from '@/stores/trading-mode'
+import { useUserStore } from '@/stores/user'
 import { useAppVersion } from '@/composables/useAppVersion'
 import { getMonitorRelayStatus, getMonitorPortfolio } from '@/api/modules/quant'
+import { getLocalPaperSummaryTyped } from '@/api/modules/local'
 import TradingModeSwitch from './TradingModeSwitch.vue'
 
 const desktopStore = useDesktopStore()
+const userStore = useUserStore()
 const isOnline = computed(() => !desktopStore.offline)
 const tradingMode = useTradingModeStore()
 const { isLive } = storeToRefs(tradingMode)
@@ -56,8 +59,11 @@ const { version, loadVersion } = useAppVersion()
 const marketLatency = ref<string>('—')
 // 模拟余额
 const simBalance = ref<string>('0.00')
-// 离线模式提示
-const offlineModeText = computed(() => desktopStore.offline ? '离线模式已启用' : '离线模式未启用')
+// 离线模式提示：单机模式本来就不连服务端，别把"断网"渲染成离线模式
+const offlineModeText = computed(() => {
+  if (userStore.isStandalone) return '单机模式（本机运行）'
+  return desktopStore.offline ? '离线模式已启用' : '在线模式'
+})
 // 实时时钟 HH:mm:ss
 const currentTime = ref<string>('')
 
@@ -92,6 +98,17 @@ async function loadRelayStatus() {
 }
 
 async function loadSimBalance() {
+  if (userStore.isStandalone) {
+    // 单机模式的模拟盘账本在本机引擎里（云端余额接口在单机模式必然被拦），
+    // 不接这段的话状态栏会恒显 ¥0.00，看上去像"模拟资金丢了"
+    try {
+      const s = await getLocalPaperSummaryTyped()
+      simBalance.value = formatBalance(s?.cash)
+    } catch {
+      // 引擎还没被按需拉起：保持上一帧，不报错
+    }
+    return
+  }
   try {
     const resp = await getMonitorPortfolio()
     const data = (resp as any)?.data ?? resp
@@ -103,6 +120,9 @@ async function loadSimBalance() {
 }
 
 async function refresh() {
+  // 单机模式零出网：这两个都是云端网关接口，打出去只会被请求拦截器拒掉
+  // （每 10s 一条 STANDALONE_BLOCK_MESSAGE 噪声），本机模式也没有云端行情/余额可读
+  if (userStore.isStandalone) return
   await Promise.allSettled([loadRelayStatus(), loadSimBalance()])
 }
 

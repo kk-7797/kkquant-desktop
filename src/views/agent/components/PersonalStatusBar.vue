@@ -30,7 +30,7 @@
       <!-- 模拟/实盘视图：个人模式下状态栏也要常驻，不能只埋在账户设置页 -->
       <TradingModeSwitch />
       <span
-        v-if="engine.engineError.value && !engine.warming.value"
+        v-if="engine.engineError.value && !engine.warming.value && !engineIdle"
         class="psb-item error"
         :title="engine.engineError.value"
       >状态刷新失败</span>
@@ -44,6 +44,7 @@ import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { Connection, Link, Lock } from '@element-plus/icons-vue'
 import TradingModeSwitch from '@/components/layout/TradingModeSwitch.vue'
 import { useEngineStatus } from '@/composables/useEngineStatus'
+import { useUserStore } from '@/stores/user'
 import {
   channelStatusText,
   clockText,
@@ -53,10 +54,19 @@ import {
 
 // B5：不再自己轮询 /api/health + /api/trust，订阅全局单例
 const engine = useEngineStatus()
+const userStore = useUserStore()
 const clock = ref(clockText(new Date()))
 
+/** 在线模式下本机引擎按需启动：没响应是「还没被叫起来」，不是故障 */
+const engineIdle = computed(() => userStore.isOnline && !engine.health.value)
+
 const market = computed(() =>
-  marketStatusText(engine.health.value, engine.engineError.value, engine.warming.value))
+  marketStatusText(
+    engine.health.value,
+    engine.engineError.value,
+    engine.warming.value,
+    engineIdle.value,
+  ))
 const channel = computed(() => channelStatusText(engine.health.value, engine.detecting.value))
 const trustInfo = computed(() => trustStatusText(engine.trust.value))
 

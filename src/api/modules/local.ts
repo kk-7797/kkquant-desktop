@@ -365,6 +365,10 @@ let engineReady = false
 let engineWait: Promise<boolean> | null = null
 /** 本次会话是否已请求过"按需拉起引擎"（只踢一次，避免每个失败请求都去 spawn） */
 let runtimeKickStarted = false
+/** 上一次踢的时间：上一次没踢起来（环境缺依赖、用户正在装）时，冷却期后要允许再踢一次，
+ *  否则用户修好环境还得重启客户端才能生效；60s 内不重复，避免每轮探活都 spawn。 */
+let lastKickAt = 0
+const KICK_COOLDOWN_MS = 60_000
 
 function sleepMs(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms))
@@ -383,8 +387,10 @@ function sleepMs(ms: number): Promise<void> {
  * "already running"（见 `runtime.rs` 的 launch_inner），不会 spawn 第二个引擎去抢 sqlite。
  */
 function kickLocalRuntime(): void {
-  if (runtimeKickStarted) return
+  const now = Date.now()
+  if (runtimeKickStarted && now - lastKickAt < KICK_COOLDOWN_MS) return
   runtimeKickStarted = true
+  lastKickAt = now
   try {
     const p = invoke('start_local_runtime') as unknown as Promise<string>
     // 失败不外抛：探活循环自己会超时报错，这里再抛一次只会掩盖真实原因

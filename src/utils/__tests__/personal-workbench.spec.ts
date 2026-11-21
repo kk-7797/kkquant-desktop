@@ -43,6 +43,21 @@ describe('marketStatusText', () => {
     expect(r.tip).toContain('10–30 秒')
   })
 
+  it('在线模式引擎未常驻时算「待启动」，不报红色故障', () => {
+    const r = marketStatusText(null, 'Failed to fetch', false, true)
+    expect(r.label).toBe('本机引擎待启动')
+    expect(r.tone).toBe('muted')
+    expect(r.tip).toContain('按需启动')
+    // 不能把原始网络错误原文甩给用户
+    expect(r.tip).not.toContain('Failed to fetch')
+  })
+
+  it('在线模式「待启动」优先于冷启动宽限文案（避免常驻引擎缺失被当成启动中）', () => {
+    const r = marketStatusText(null, '', true, true)
+    expect(r.label).toBe('本机引擎待启动')
+    expect(r.tone).toBe('muted')
+  })
+
   it('行情不可用时只说"不可用"，不出现任何数字', () => {
     const r = marketStatusText(health())
     expect(r.label).toBe('行情不可用')

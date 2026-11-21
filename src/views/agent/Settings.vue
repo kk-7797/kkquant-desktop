@@ -82,20 +82,34 @@ async function loadRuntime() {
   runtimeLoading.value = false
 }
 
+/** 在线模式本机引擎按需启动：没响应不是故障，别在这一页判成红色「未连接」 */
+const engineIdle = computed(() => user.isOnline && !health.value && !runtimeLoading.value)
+
 const runtimeTone = computed(() => {
-  if (!health.value) return 'error'
+  if (!health.value) return engineIdle.value ? 'muted' : 'error'
   return health.value.ok && choice.value?.venv_ready !== false ? 'ok' : 'warn'
 })
 const runtimeLabel = computed(() =>
-  runtimeTone.value === 'ok' ? '就绪' : runtimeTone.value === 'error' ? '未连接' : '待处理'
+  runtimeTone.value === 'ok'
+    ? '就绪'
+    : runtimeTone.value === 'error'
+      ? '未连接'
+      : runtimeTone.value === 'muted'
+        ? '按需启动'
+        : '待处理'
 )
 const runtimeDetail = computed(() => {
-  if (!health.value) return runtimeError.value || '本机引擎未响应'
+  if (!health.value) {
+    return engineIdle.value
+      ? '在线模式下本机引擎不常驻：打开策略运行、回测等本机功能时自动拉起'
+      : runtimeError.value || '本机引擎未响应'
+  }
   const py = choice.value?.current_version || 'Python 未检测'
   const deps = choice.value?.venv_ready ? '依赖已就绪' : '依赖待安装'
   return `${py} · ${deps}`
 })
-const market = computed(() => marketStatusText(health.value, runtimeError.value))
+const market = computed(() =>
+  marketStatusText(health.value, runtimeError.value, false, engineIdle.value))
 
 const spaceLabel = computed(() => {
   const t = user.spaceType
@@ -370,7 +384,7 @@ onMounted(() => {
       <div class="st-row">
         <div class="row-main">
           <div class="row-title">Python 与依赖</div>
-          <div class="row-desc">{{ runtimeDetail }} · 引擎{{ health?.ok ? '已响应' : '未响应' }}</div>
+          <div class="row-desc">{{ runtimeDetail }} · 引擎{{ health?.ok ? '已响应' : engineIdle ? '待启动' : '未响应' }}</div>
         </div>
         <div class="row-action">
           <el-button size="small" plain :icon="Tools" @click="openEnvSetup">环境设置</el-button>
@@ -693,6 +707,11 @@ onMounted(() => {
 .pill--error {
   color: var(--el-color-danger);
   border-color: rgba(229, 72, 77, 0.4);
+}
+
+.pill--muted {
+  color: var(--kk-text-muted);
+  border-color: var(--kk-border-card);
 }
 
 .st-advanced {

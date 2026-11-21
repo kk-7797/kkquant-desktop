@@ -257,6 +257,15 @@ async function doConnect(): Promise<void> {
     controller = null
   }
 
+  // 单机模式零出网：实时流走云端网关，这里直接不建连。
+  // 只靠下面的"无 token 不连"兜底不够——刚从在线切到单机时 token 可能还没
+  // 被清干净，重连定时器也会沿用它继续打云端。
+  if (useUserStore().isStandalone) {
+    console.info('[QuantSSE] 单机模式不连接云端实时流（零出网）')
+    setStatus('closed')
+    return
+  }
+
   setStatus('connecting')
 
   const token = getToken()

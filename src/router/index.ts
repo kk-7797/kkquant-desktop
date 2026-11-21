@@ -362,6 +362,21 @@ const router = createRouter({
   routes
 })
 
+/**
+ * 已注册的动态菜单路由名。
+ * 登录/换账号/重新登录会再次 generateRoutes + addRoute，不摘掉旧名字就会同名覆盖，
+ * 上一个会话的菜单路由也残留在路由表里（vue-router 还会连刷 "already been added" 警告）。
+ */
+let dynamicRouteNames: string[] = []
+
+/** 仅供单测复位 */
+export function resetDynamicRoutesForTest(): void {
+  dynamicRouteNames.forEach((name) => {
+    if (router.hasRoute(name)) router.removeRoute(name)
+  })
+  dynamicRouteNames = []
+}
+
 router.beforeEach(async (to, _from, next) => {
   const userStore = useUserStore()
   document.title = (to.meta.title as string) || 'KK量化'
@@ -469,9 +484,16 @@ router.beforeEach(async (to, _from, next) => {
     }
     if (!lastError) {
       menuErrorNotified = false
+      // 重登 / 换账号 / 退出后重进都会再走一遍这里：先摘掉上一轮注册的名字，
+      // 否则 addRoute 会以同名覆盖并留下上一个账号的菜单路由（vue-router 还会刷重复命名警告）
+      dynamicRouteNames.forEach((name) => {
+        if (router.hasRoute(name)) router.removeRoute(name)
+      })
+      dynamicRouteNames = []
       const dyn = generateRoutes(userStore.menuTree)
       dyn.forEach((r) => {
         router.addRoute('Layout', r)
+        if (r.name) dynamicRouteNames.push(String(r.name))
       })
       // 不能用 next({ ...to })：整页加载时 to 在动态路由添加前已被解析为
       // NotFound（携带 name），而 vue-router 对 name 优先于 path，会导致
