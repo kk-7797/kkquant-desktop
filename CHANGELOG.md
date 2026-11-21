@@ -25,6 +25,15 @@
 - **回测失败文案改成能照做的动作**：引擎侧不再抛 `pip install -e ".[backtest]"`，改为"本机回测组件不可用，请在「设置 → 本机引擎」点「一键修复」"；桌面端命中这类错误会弹「一键修复」确认框，装完提示"回来再点一次回测"（不替你偷偷重跑）。
 - `/api/health` 增加 `runtime` 段：解释器路径、Python 版本、`backtest_ready`、缺失模块列表。桌面端自检也会多出一行"回测组件：齐 / 缺 xxx"。
 
+### 安全
+
+- **退出登录真正撤销服务端会话**：`api/base.ts` 公开接口白名单收敛为 `/auth/login`、`/auth/captcha`、`/auth/refresh`，退出请求带上 `Authorization`，令牌在后端失效，不再出现"本地清了登录态、服务端令牌还活着"。
+- **行情 SSE 遇 401/403 停重连**：`quant-sse.ts` 收到 401/403 立即 `setStatus('error')`、停看门狗并 `expireLogin()`，不再带失效令牌无限重连。
+- **策略沙箱收紧**：`sandbox.py` 运行期一律禁止 `import`（仅保留整行 `import backtrader as bt` 的历史兼容写法）；`loader.py` 的 `ast_audit` 要求 `getattr/setattr/delattr/hasattr` 的属性名必须是字符串字面量，堵住 `getattr((), "__cla" + "ss__")` 这类拼接绕过，错误在保存草稿时给出可读提示。
+- **本地读文件只读用户选过的路径**：`commands/file.rs::read_file` 改为按对话框登记表（`DialogPathRegistry`）校验后读取，删掉"整个文档目录可读"的旧白名单。
+- **风控不再静默跳过**：`risk/control.py::scan` 取不到行情价格时落 `price_unavailable` 事件（同因去重），避免"没检查"被当成"检查通过"。
+- **单机模式不写离线态**：`useOffline.ts` 单机分支先清离线态再返回，离线状态只由真实请求结果驱动。
+
 ## [1.0.3] - 2026-11-21
 
 ### 变更
