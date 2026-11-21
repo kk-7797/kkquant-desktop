@@ -19,6 +19,7 @@ import {
   type CreatedAgentToken
 } from '@/api/modules/agent-token'
 import { unwrapApi } from '@/utils/api-response'
+import { SPONSOR_CARDS } from '@/constants/sponsor'
 import { syncMcpMode, mcpClient } from '@/agent/runtime'
 import { hasRealLogin } from '@/agent/auth-bridge'
 import { getLocalHealth, getPythonChoice, type LocalHealth, type PythonChoiceInfo } from '@/api/modules/local'
@@ -150,18 +151,8 @@ async function testMcp() {
 }
 
 // ── 支持作者（打赏收款码）────────────────────────────────────
-// 图片放到 public/sponsor/ 后，把对应项的 src 填成 '/sponsor/xxx.png'；
-// 未提供图片时 src 留空，弹窗里显示占位框，不影响其他设置项。
-interface SponsorCard {
-  key: 'wechat' | 'alipay'
-  label: string
-  src: string
-  hint: string
-}
-const sponsorCards = ref<SponsorCard[]>([
-  { key: 'wechat', label: '微信', src: '/sponsor/wechat-pay.png', hint: '微信扫码' },
-  { key: 'alipay', label: '支付宝', src: '/sponsor/alipay.png', hint: '支付宝扫码' }
-])
+// 卡片配置与「打赏作者」页共用 src/constants/sponsor.ts，避免两处各写一份后漂移。
+const sponsorCards = SPONSOR_CARDS
 const sponsorOpen = ref(false)
 function openSponsor() {
   sponsorOpen.value = true

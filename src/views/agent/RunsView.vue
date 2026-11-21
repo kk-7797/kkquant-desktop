@@ -101,18 +101,17 @@ const currentSlot = ref(0)
 /** 实盘需要用户显式勾选确认（对应实施文档的实盘启动确认卡） */
 const liveConfirmed = ref(false)
 
-// --- 实盘资金（券商端为准）-------------------------------------------------
+// --- 实盘资金（券商/受控端为准）---------------------------------------------
 // 单机账户里的「分配资金」只是本机台账的额度；实盘真正能下多少单取决于券商可用资金。
-// 所以实盘模式下去 FQGate 回读资金快照，并把金额改成只读——避免拿手填的 10 万去算下单量
-// 后被券商连续拒单（引擎启动时也会再回读一次做二次核验）。
+// fqgate 读 /v2/trade/summary，guling 读受控端 balance，两边都映射成 availableAmount，
+// 金额一律只读——避免拿手填的 10 万去算下单量后被券商连续拒单（引擎启动时还会再核验一次）。
 const liveFunds = ref<LocalChannelAccount | null>(null)
 const liveFundsLoading = ref(false)
 const liveFundsError = ref('')
 const liveFundsAt = ref('')
 
-/** 券商可用资金；通道不是 fqgate、或快照未返回时为 null */
+/** 券商/受控端可用资金；快照未返回或字段缺失时为 null（两个实盘通道同一口径） */
 const liveAvailable = computed<number | null>(() => {
-  if (form.value.channel !== 'fqgate') return null
   if (!liveFunds.value?.ok) return null
   const v = liveFunds.value.account?.availableAmount
   return typeof v === 'number' && Number.isFinite(v) ? v : null
@@ -124,7 +123,7 @@ async function loadLiveFunds(channel = 'fqgate') {
   try {
     liveFunds.value = await getLocalChannelAccount(channel)
     liveFundsAt.value = liveFunds.value?.account?.observedAtUtc || new Date().toISOString()
-    if (channel === 'fqgate' && liveAvailable.value !== null) {
+    if (liveAvailable.value !== null) {
       // 用券商可用资金覆盖手填额度；实盘不再允许"凭空调大"。
       // 不取整：券商余额带小数（实测 0.01 元），取整会把额度抹成 0。
       form.value.capital = roundMoney(liveAvailable.value)
@@ -132,7 +131,8 @@ async function loadLiveFunds(channel = 'fqgate') {
   } catch (e) {
     liveFunds.value = null
     liveFundsError.value =
-      (e as Error)?.message || '读取实盘资金失败（本机引擎未启动或 FQGate 插件不可用）'
+      (e as Error)?.message ||
+      `读取实盘资金失败（本机引擎未启动或 ${channelLabelText(channel)} 未登录）`
   } finally {
     liveFundsLoading.value = false
   }
@@ -148,17 +148,11 @@ function roundMoney(v: number): number {
   return Math.round(v * 100) / 100
 }
 
-/** 切换运行模式/通道就重新取资金：实盘看到的就是券商此刻的可用资金 */
+/** 切换运行模式/通道就重新取资金：实盘看到的就是通道此刻的可用资金 */
 watch(
   [() => form.value.mode, () => form.value.channel],
   ([mode, channel]) => {
     if (mode !== 'live') return
-    if (channel && channel !== 'fqgate') {
-      // guling 的资金由受控端 balance 提供，引擎启动时会校验；这里不强行覆盖手填额度
-      liveFunds.value = null
-      liveFundsError.value = ''
-      return
-    }
     void loadLiveFunds(channel || 'fqgate')
   }
 )
@@ -172,10 +166,9 @@ const canSubmit = computed(() => {
   if (!selectedPublished.value) return false
   if (form.value.mode === 'live') {
     if (!form.value.channel) return false
-    // FQGate 实盘必须读到券商可用资金：读不到就不让点（引擎侧也会 fail-closed）
-    if (form.value.channel === 'fqgate') {
-      if (liveAvailable.value === null || liveAvailable.value <= 0) return false
-    }
+    // 两个实盘通道都必须读到真实可用资金：读不到就不让点（引擎侧同样 fail-closed）
+    if (liveFundsLoading.value) return false
+    if (liveAvailable.value === null || liveAvailable.value <= 0) return false
     if (!liveConfirmed.value) return false
   }
   return true
@@ -195,14 +188,13 @@ const submitDisabledReason = computed(() => {
   if (!selectedPublished.value) return '该策略还没发布：到「策略开发」发布后才能启动。'
   if (form.value.mode === 'live') {
     if (!form.value.channel) return '选择实盘交易通道。'
-    if (form.value.channel === 'fqgate') {
-      if (liveFundsLoading.value) return '正在读取券商可用资金…'
-      if (liveFundsError.value) return `读取券商资金失败：${liveFundsError.value}`
-      if (liveAvailable.value === null) {
-        return '读不到券商可用资金：先在 FQGate 交易端登录，再点「刷新资金」。'
-      }
-      if (liveAvailable.value <= 0) return '券商可用资金为 0，不足以实盘：先入金或刷新资金快照。'
+    const chName = channelLabelText(form.value.channel)
+    if (liveFundsLoading.value) return `正在读取${chName}可用资金…`
+    if (liveFundsError.value) return `读取${chName}资金失败：${liveFundsError.value}`
+    if (liveAvailable.value === null) {
+      return `读不到${chName}可用资金：先在该交易端登录，再点「刷新资金」。`
     }
+    if (liveAvailable.value <= 0) return `${chName}可用资金为 0，不足以实盘：先入金或刷新资金快照。`
     if (!liveConfirmed.value) return '勾选下方风险确认后才能启动实盘。'
   }
   return ''
@@ -544,12 +536,34 @@ const EMERGENCY_META = {
   },
 } as const
 
+/**
+ * 应急动作要作用在「真正在跑实盘的那个通道」上：优先取运行中实盘实例的通道，
+ * 没有运行中的就退回表单当前选中的实盘通道，全都没有才按 fqgate 兜底。
+ * 之前这里写死 fqgate，跑 guling 实盘时点全平会打到错误的通道。
+ */
+const emergencyChannels = computed<string[]>(() => {
+  const live = runs.value.filter((r) => r.mode === 'live' && r.status === 'running')
+  const used = [...new Set(live.map((r) => r.channel).filter((c): c is string => Boolean(c)))]
+  if (used.length) return used
+  if (form.value.mode === 'live' && form.value.channel) return [form.value.channel]
+  return ['fqgate']
+})
+
+const emergencyChannelText = computed(() => {
+  const list = emergencyChannels.value.map((c) => channelLabelText(c)).join('、')
+  return `通道 ${list}`
+})
+
 async function onEmergency(kind: keyof typeof EMERGENCY_META) {
   const meta = EMERGENCY_META[kind]
+  const isChannelAction = kind === 'close' || kind === 'cancel'
+  const confirmText = isChannelAction
+    ? `${meta.text}\n\n将作用于：${emergencyChannelText.value}。`
+    : meta.text
   try {
     if (kind === 'close') {
       await ElMessageBox.prompt(
-        `${meta.text}\n\n如确认执行，请输入「确认」。`,
+        `${confirmText}\n\n如确认执行，请输入「确认」。`,
         meta.title,
         {
           type: 'warning',
@@ -560,7 +574,7 @@ async function onEmergency(kind: keyof typeof EMERGENCY_META) {
         }
       )
     } else {
-      await ElMessageBox.confirm(meta.text, meta.title, {
+      await ElMessageBox.confirm(confirmText, meta.title, {
         type: 'warning',
         confirmButtonText: meta.button,
         cancelButtonText: '取消',
@@ -572,14 +586,31 @@ async function onEmergency(kind: keyof typeof EMERGENCY_META) {
   emergencyBusy.value = kind
   emergencyError.value = ''
   try {
-    const result =
-      kind === 'stop'
-        ? await emergencyAllStop()
-        : kind === 'close'
-          ? await emergencyAllClose('fqgate')
-          : kind === 'cancel'
-            ? await emergencyCancel('fqgate')
-            : await emergencyTighten()
+    let result: Record<string, unknown>
+    if (kind === 'stop') {
+      result = await emergencyAllStop()
+    } else if (kind === 'tighten') {
+      result = await emergencyTighten()
+    } else {
+      // 多个通道同时有实盘在跑时逐个执行，结果按通道归拢，别只报最后一笔
+      const byChannel: Record<string, unknown> = {}
+      const errors: string[] = []
+      for (const ch of emergencyChannels.value) {
+        try {
+          byChannel[ch] =
+            kind === 'close' ? await emergencyAllClose(ch) : await emergencyCancel(ch)
+          byChannel[`${ch}__ok`] = true
+        } catch (e) {
+          byChannel[`${ch}__error`] = (e as Error)?.message || '执行失败'
+          errors.push(`${channelLabelText(ch)}：${byChannel[`${ch}__error`]}`)
+        }
+      }
+      result = byChannel
+      if (errors.length && errors.length === emergencyChannels.value.length) {
+        throw new Error(errors.join('；'))
+      }
+      if (errors.length) emergencyError.value = errors.join('；')
+    }
     emergencyResult.value = result
     ElMessage.success(`${meta.title}已执行`)
     await loadEmergencyAudit()
@@ -651,7 +682,7 @@ onUnmounted(() => {
           <b>紧急处置</b>
           <span class="emergency-sub">直接作用于本机执行通道；冷却与幂等由引擎侧兜底</span>
         </div>
-        <span class="emergency-channel">通道 fqgate</span>
+        <span class="emergency-channel">{{ emergencyChannelText }}</span>
       </div>
       <div class="emergency-actions">
         <el-button size="small" type="danger" :loading="emergencyBusy === 'stop'" @click="onEmergency('stop')">
@@ -875,17 +906,17 @@ onUnmounted(() => {
           </div>
           <div class="field-note block">
             账户会记在运行实例上（谁跑的、跑在哪个 slot），账户停用时引擎拒绝启动；
-            <template v-if="form.mode === 'live' && form.channel === 'fqgate'">
-              实盘资金与下单额度以 FQGate 回读的券商余额为准，这里的「分配资金」只是本机台账额度。
+            <template v-if="form.mode === 'live'">
+              实盘资金与下单额度以{{ channelLabelText(form.channel) }}回读的可用资金为准，这里的「分配资金」只是本机台账额度。
             </template>
             <template v-else>去「账户管理」可改账户分配额度。</template>
           </div>
         </el-form-item>
-        <el-form-item :label="form.mode === 'live' && form.channel === 'fqgate' ? '运行额度（券商可用资金）' : '账户额度'">
-          <template v-if="form.mode === 'live' && form.channel === 'fqgate'">
+        <el-form-item :label="form.mode === 'live' ? `运行额度（${channelLabelText(form.channel)}可用资金）` : '账户额度'">
+          <template v-if="form.mode === 'live'">
             <div class="live-capital">
               <b>{{ liveFundsText(liveAvailable) }}</b>
-              <span class="field-note">实盘额度按券商可用资金计算（只读）；要改额度请在券商端出入金后点「刷新资金」</span>
+              <span class="field-note">实盘额度按交易端可用资金计算（只读）；要改额度请在该端口出入金后点「刷新资金」</span>
             </div>
           </template>
           <template v-else>
@@ -898,22 +929,22 @@ onUnmounted(() => {
           </template>
         </el-form-item>
 
-        <el-form-item v-if="form.mode === 'live' && form.channel === 'fqgate'" label="实盘资金账户">
+        <el-form-item v-if="form.mode === 'live'" :label="`实盘资金账户（${channelLabelText(form.channel)}）`">
           <div class="live-funds">
             <div class="lf-head">
               <span class="lf-name">
-                {{ liveFunds?.account?.accountName || '券商账户（未读取）' }}
+                {{ liveFunds?.account?.accountName || `${channelLabelText(form.channel)} 账户（未读取）` }}
               </span>
               <span class="lf-tag" :class="{ off: liveFunds?.account?.loggedIn !== true }">
-                {{ liveFunds?.account?.loggedIn === true ? 'FQGate 已登录' : 'FQGate 未登录' }}
+                {{ liveFunds?.account?.loggedIn === true ? `${channelLabelText(form.channel)} 已登录` : `${channelLabelText(form.channel)} 未登录` }}
               </span>
-              <el-button size="small" :loading="liveFundsLoading" @click="loadLiveFunds('fqgate')">
+              <el-button size="small" :loading="liveFundsLoading" @click="loadLiveFunds(form.channel || 'fqgate')">
                 刷新资金
               </el-button>
             </div>
             <div class="lf-grid">
               <div class="lf-cell">
-                <label>券商可用资金</label>
+                <label>可用资金</label>
                 <b>{{ liveFundsText(liveAvailable) }}</b>
               </div>
               <div class="lf-cell">

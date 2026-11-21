@@ -977,20 +977,50 @@ def create_app() -> FastAPI:
         fqgate 走 FQGate 的 /v2/trade/summary——字段已带溯源（*Source）与
         partial 标记，未登录时快照本身也有 loggedIn=false，原样透传即可，
         是否可交易由渠道页的 enablement 判断，这里只负责如实同步。
+        guling 走受控端 balance（available_cash / cash），映射成同一套
+        availableAmount 字段，前端两种通道用同一个卡片展示，口径一致。
         """
         code_channel = (channel or "fqgate").strip().lower()
         client = _read_client(app, code_channel)
         summary = getattr(client, "summary", None)
-        if summary is None:
-            raise HTTPException(status_code=422, detail=f"通道 {code_channel} 不支持账户资金同步")
-        result = await summary()
-        data = result.data if isinstance(result.data, dict) else {}
-        return {
-            "ok": bool(result.ok),
-            "channel": code_channel,
-            "message": (result.message or result.code or "") if not result.ok else "",
-            "account": data,
-        }
+        if summary is not None:
+            result = await summary()
+            data = result.data if isinstance(result.data, dict) else {}
+            return {
+                "ok": bool(result.ok),
+                "channel": code_channel,
+                "message": (result.message or result.code or "") if not result.ok else "",
+                "account": data,
+            }
+        balance = getattr(client, "balance", None)
+        if balance is not None:
+            result = await balance()
+            data = result.data if isinstance(result.data, dict) else {}
+            cash = data.get("available_cash")
+            if cash is None:
+                cash = data.get("cash")
+
+            def _pick(*names: str) -> Any:
+                for n in names:
+                    if data.get(n) is not None:
+                        return data.get(n)
+                return None
+
+            account: dict[str, Any] = {
+                "availableAmount": cash if isinstance(cash, (int, float)) else None,
+                "cash": data.get("cash"),
+                "loggedIn": bool(result.ok),
+                "totalAsset": _pick("totalAsset", "total_asset", "totalAssets"),
+                "marketValue": _pick("marketValue", "market_value"),
+                "source": "guling.balance",
+            }
+            return {
+                "ok": bool(result.ok) and account["availableAmount"] is not None,
+                "channel": code_channel,
+                "message": (result.message or result.code or "") if not result.ok else "",
+                "account": account,
+            }
+        raise HTTPException(status_code=422, detail=f"通道 {code_channel} 不支持账户资金同步")
 
     @app.get("/api/trade-config")
     async def get_trade_config() -> dict[str, Any]:

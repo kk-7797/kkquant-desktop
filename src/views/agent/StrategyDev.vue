@@ -105,7 +105,12 @@ const filtered = computed(() => {
   })
 })
 
-const publishedCount = computed(() => strategies.value.filter((s) => s.status === 'verified').length)
+// 「已发布」按"已发布过"算：启动运行后状态会变成 simulating/live，仍属于已发布，
+// 否则会出现「已发布 0 份 · 运行中 1 份」这种自相矛盾的口径。
+const PUBLISHED_STATUS = new Set(['verified', 'simulating', 'live'])
+const publishedCount = computed(() =>
+  strategies.value.filter((s) => PUBLISHED_STATUS.has(s.status || '')).length
+)
 const stoppedCount = computed(() => strategies.value.filter((s) => s.status === 'stopped').length)
 const runningCount = computed(() => strategies.value.filter((s) => RUNNING_STATUS.has(s.status || '')).length)
 
@@ -435,7 +440,8 @@ onMounted(load)
       <div>
         <h2>策略开发</h2>
         <p class="sd-sub">
-          共 {{ strategies.length }} 份 · 已发布 {{ publishedCount }} 份 · 运行中 {{ runningCount }} 份 · 已停用
+          共 {{ strategies.length }} 份 · 已发布 {{ publishedCount }} 份（含运行中） · 运行中
+          {{ runningCount }} 份 · 已停用
           {{ stoppedCount }} 份。启动运行时要求策略处于「已发布」状态，启动它的状态会转为运行中。
         </p>
       </div>

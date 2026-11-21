@@ -5,28 +5,28 @@
  * 兑换码解锁已全部取消——本页只展示收款码，不再有输入框、不再影响任何功能。
  * 参考 FQGate 的做法：把「帮助/支持作者」这类非业务入口单独列一项，而不是塞进设置里。
  *
- * 图片在 `public/sponsor/`：`wechat-pay.png` / `alipay.png`，替换图片不用改代码。
+ * 图片在 `public/sponsor/`：`wechat-pay.png` / `alipay.png`；配置统一放
+ * `src/constants/sponsor.ts`，与设置页共用一份，避免两处漂移。
  */
 <script setup lang="ts">
 import { ref } from 'vue'
 import { Star } from '@element-plus/icons-vue'
+import { SPONSOR_CARDS, type SponsorCard } from '@/constants/sponsor'
 
-interface SponsorCard {
-  key: 'wechat' | 'alipay'
-  label: string
-  src: string
-  hint: string
+const cards = ref<SponsorCard[]>(SPONSOR_CARDS)
+
+/** 图缺失时不要让用户盯着白框：标记出来并提示联系作者换图 */
+const brokenKeys = ref<string[]>([])
+
+function onQrError(card: SponsorCard) {
+  if (!brokenKeys.value.includes(card.key)) brokenKeys.value.push(card.key)
 }
-
-const cards = ref<SponsorCard[]>([
-  { key: 'wechat', label: '微信', src: '/sponsor/wechat-pay.png', hint: '微信扫码打赏' },
-  { key: 'alipay', label: '支付宝', src: '/sponsor/alipay.png', hint: '支付宝扫码打赏' }
-])
 
 const previewSrc = ref('')
 const previewOpen = ref(false)
 
 function openPreview(card: SponsorCard) {
+  if (brokenKeys.value.includes(card.key)) return
   previewSrc.value = card.src
   previewOpen.value = true
 }
@@ -51,8 +51,20 @@ function openPreview(card: SponsorCard) {
       </div>
       <div class="qr-grid">
         <figure v-for="card in cards" :key="card.key" class="qr-item">
-          <button class="qr-frame" type="button" :title="card.hint" @click="openPreview(card)">
-            <img :src="card.src" :alt="`${card.label}收款码`" class="qr-img" />
+          <button
+            class="qr-frame"
+            type="button"
+            :title="brokenKeys.includes(card.key) ? '收款码图片缺失' : card.hint"
+            @click="openPreview(card)"
+          >
+            <img
+              v-if="!brokenKeys.includes(card.key)"
+              :src="card.src"
+              :alt="`${card.label}收款码`"
+              class="qr-img"
+              @error="onQrError(card)"
+            />
+            <span v-else class="qr-missing">收款码图片缺失<br />请联系作者重新上传</span>
           </button>
           <figcaption>{{ card.label }}</figcaption>
         </figure>
@@ -181,6 +193,20 @@ function openPreview(card: SponsorCard) {
   width: 100%;
   height: 100%;
   object-fit: contain;
+}
+
+/* 图缺失占位：白底框里给出明确原因，别留一片空白 */
+.qr-missing {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  font-size: 12px;
+  line-height: 1.7;
+  color: #999;
+  text-align: center;
+  cursor: default;
 }
 
 .footnote {
