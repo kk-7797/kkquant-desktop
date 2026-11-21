@@ -1,10 +1,10 @@
 # 可认领任务
 
-这里的每一条都不需要理解整套架构，克隆下来就能动手。想认领就直接提 PR，PR 描述第一行写 `Task: T1`（编号见下文）；如果你更习惯先讨论，在 Issue 区开一条写「想认领 T1」也可以。
+这里的每一条都不需要理解整套架构，克隆下来就能动手，也都已经在 Issues 里建好（带 `good-first-issue` 标签，点标题右侧的编号即可跳转）。想认领就直接提 PR，描述第一行写 `Task: T1`；想先讨论就在对应 Issue 下留言。
 
 复杂度按 ✅ 递增：✅ 纯文档，✅✅ 纯前端，✅✅✅ 需要跑本机引擎。
 
-## T1 · 英文 README ✅
+## T1 · 英文 README ✅ ｜ [#IKX0S5](https://gitee.com/qink3636/kkquant-desktop/issues/IKX0S5)
 
 **背景**：仓库目前只有中文 README，镜像到 GitHub 或给海外同行看时缺一个入口。
 
@@ -14,7 +14,7 @@
 
 **验收**：两版顶部都有语言切换、所有链接可点开、PR 里附一小段中英对照。
 
-## T2 · Gitee 与 GitHub 的 Issue 模板对齐 ✅
+## T2 · Gitee 与 GitHub 的 Issue 模板对齐 ✅ ｜ [#IKX0S8](https://gitee.com/qink3636/kkquant-desktop/issues/IKX0S8)
 
 **背景**：`.github/ISSUE_TEMPLATE/` 下已有 `bug_report.yml`、`feature_request.yml`、`task.yml` 三个结构化表单，但 `.gitee/ISSUE_TEMPLATE.md` 还是早期的单文件通用模板，从 Gitee 侧反馈的人拿不到「复现步骤」「环境」这些关键项。
 
@@ -24,7 +24,7 @@
 
 **验收**：Gitee 点「新建 Issue」能看到模板，字段与 GitHub 版对齐（附两张对照截图）。
 
-## T3 · README 与 `docs/features.md` 一致性校对 ✅
+## T3 · README 与 `docs/features.md` 一致性校对 ✅ ｜ [#IKX0SA](https://gitee.com/qink3636/kkquant-desktop/issues/IKX0SA)
 
 **背景**：README 写「完整的 14 个模块逐页说明」，`docs/features.md` 也补了 7 项导航与页签聚合的映射表。文档随代码迭代很容易对不上：模块数变了、标题改了导致锚点失效、截图引用了不存在的文件。
 
@@ -32,7 +32,7 @@
 
 **验收**：PR 里用「原文 / 实际 / 改后」三列对照列出改动。
 
-## T4 · 亮色主题下表格对比度不足 ✅✅
+## T4 · 亮色主题下表格对比度不足 ✅✅ ｜ [#IKX0SD](https://gitee.com/qink3636/kkquant-desktop/issues/IKX0SD)
 
 **背景**：切到亮色主题后，回测历史表格、持仓表格的表头背景与行分隔线相对背景偏弱，长表格容易串行。
 
@@ -42,7 +42,7 @@
 
 **验收**：亮 / 暗各截一张（回测历史表格页即可），暗色截图与改动前一致；改动只涉及样式文件。
 
-## T5 · `.env.example` 注释与截图 alt ✅
+## T5 · `.env.example` 注释与截图 alt ✅ ｜ [#IKX0SI](https://gitee.com/qink3636/kkquant-desktop/issues/IKX0SI)
 
 **背景**：两处小坑——`.env.example` 只有变量名没有说明，新用户不知道该填什么；README 里截图没写 alt，读屏软件和图片加载失败时全是空白。
 
