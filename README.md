@@ -64,14 +64,16 @@ Tauri 2 + Vue 3 + TypeScript，安装包随带 Python 运行时，双击即用�
 
 ## 下载与安装
 
-所有安装包在本仓库的 [Releases](https://gitee.com/qink3636/kkquant-desktop/releases) 发布，下载最新版即可：
+当前最新版 **v1.0.2**，安装包在本仓库 [Releases](https://gitee.com/qink3636/kkquant-desktop/releases/tag/v1.0.2) 直接下载：
 
-| 平台 | 文件 | 说明 |
-| --- | --- | --- |
-| Windows x64 | `KKQuant_x.y.z_x64-setup.exe` | 推荐，双击安装，自动检查更新 |
-| Windows x64 | `KKQuant_x.y.z_x64_zh-CN.msi` | 批量分发 / 静默安装 |
+| 平台 | 文件 | 大小 | 说明 |
+| --- | --- | --- | --- |
+| Windows x64 | [`KK量化_1.0.2_x64-setup.exe`](https://gitee.com/qink3636/kkquant-desktop/releases/download/v1.0.2/KK%E9%87%8F%E5%8C%96_1.0.2_x64-setup.exe) | 75 MB | 推荐，双击安装，装到当前用户目录，无需管理员权限 |
+| Windows x64 | [`KK量化_1.0.2_x64_zh-CN.msi`](https://gitee.com/qink3636/kkquant-desktop/releases/download/v1.0.2/KK%E9%87%8F%E5%8C%96_1.0.2_x64_zh-CN.msi) | 83 MB | 批量分发 / 静默安装（`msiexec /i ... /qn`） |
 
-**系统要求**：Windows 10 1809 及以上（x64）。首次启动会初始化本地量化引擎运行时，需要网络可用。
+**系统要求**：Windows 10 1809 及以上（x64），WebView2 运行时（Win10/11 一般已自带）。首次启动会初始化本地量化引擎运行时，需要网络可用。
+
+安装包未做代码签名，SmartScreen 可能提示"未知发布者"，点「更多信息 → 仍要运行」即可。自动更新暂未启用签名密钥，升级请手动下载新版本覆盖安装。
 
 macOS / Linux 目前没有官方签名包，可按 [构建安装包](#构建安装包) 自行编译；代码本身跨平台。
 
