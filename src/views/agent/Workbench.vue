@@ -10,10 +10,10 @@
       </div>
       <div class="wb-chips">
         <span class="wb-chip" :class="engineOnline ? (marketOnline ? 'ok' : 'warn') : 'warn'">
-          <i />{{ !engineOnline ? '引擎未连接' : marketOnline ? `行情正常 ${marketBase}` : '行情不可用' }}
+          <i />{{ !engineOnline ? (engineWarming ? '引擎启动中…' : '引擎未连接') : marketOnline ? `行情正常 ${marketBase}` : '行情不可用' }}
         </span>
         <span class="wb-chip" :class="traderSessions ? 'ok' : 'warn'">
-          <i />{{ !engineOnline ? '引擎未连接' : traderSessions ? `执行通道 ${traderSessions} 会话` : '执行通道未连接' }}
+          <i />{{ !engineOnline ? (engineWarming ? '引擎启动中…' : '引擎未连接') : traderSessions ? `执行通道 ${traderSessions} 会话` : '执行通道未连接' }}
         </span>
         <span class="wb-chip amber">
           <i />{{ trust ? `${trust.current_level} · ${trust.current_level === 'L2' ? '不下真钱' : '限额执行'}` : '信任等级读取中' }}
@@ -43,7 +43,17 @@
     </div>
 
     <el-alert
-      v-if="engineError"
+      v-if="engineWarming"
+      class="wb-engine"
+      type="info"
+      :closable="false"
+      show-icon
+      title="正在启动本机引擎"
+      description="首次启动要装 Python 依赖，通常 10–30 秒；连上后会自动恢复，不用去改环境设置。"
+    />
+
+    <el-alert
+      v-if="engineError && !engineWarming"
       class="wb-engine"
       type="error"
       :closable="false"
@@ -587,6 +597,8 @@ const stats = ref<LocalAdviceStats | null>(null)
 const trust = ref<LocalTrust | null>(null)
 /** 头部 chips：行情/执行通道/信任（demo 首屏右上角三枚状态点） */
 const engine = useEngineStatus()
+/** 冷启动 30s 宽限期：这段时间连不上是「启动中」，不弹「引擎未连接」错误横幅 */
+const engineWarming = engine.warming
 // B5：行情/引擎状态跟随全局单例刷新，不再每页独立轮询 /api/health
 watch(
   () => engine.lastUpdatedAt.value,

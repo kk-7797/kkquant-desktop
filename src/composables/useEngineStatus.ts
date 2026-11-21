@@ -32,6 +32,10 @@ const engineError = ref('')
 const lastUpdatedAt = ref<number | null>(null)
 /** B8：引擎健康但交易端 session 还没建链期间为 true，避免误报「未连接」 */
 const detecting = ref(false)
+/** 冷启动宽限期（30s）：引擎还在拉 Python/依赖，此时「未连接」是「正在启动」不是故障。
+ *  初始为 true：首帧还没拿到 health 时也不能先闪一下「未连接」。 */
+const warming = ref(true)
+const WARMUP_GRACE_MS = 30_000
 
 let timer: ReturnType<typeof setTimeout> | null = null
 let subscribers = 0
@@ -71,6 +75,7 @@ async function tick(): Promise<void> {
     health.value = h.value
     engineError.value = ''
     lastUpdatedAt.value = Date.now()
+    warming.value = false
     // B8：引擎健康、行情也已就绪，只有交易端 session 还在建链时才算「检测中」；
     // 行情都没连上就降级为「未连接」，避免把真正的离线误报成"正在连接"。
     const sessionCount = h.value.trader?.sessions?.length ?? 0
@@ -80,6 +85,8 @@ async function tick(): Promise<void> {
     health.value = null
     engineError.value = h.reason instanceof Error ? h.reason.message : String(h.reason ?? '本机引擎未响应')
     detecting.value = Date.now() - startedAt < 30_000
+    // 启动后 30s 内连不上，按「正在启动」处理：别在首屏吓得用户去改环境设置
+    warming.value = Date.now() - startedAt < WARMUP_GRACE_MS
   }
   trust.value = t.status === 'fulfilled' ? t.value : null
   channels.value = c.status === 'fulfilled' ? (c.value.channels ?? []) : []
@@ -136,6 +143,7 @@ export function resetEngineStatusForTest(): void {
   engineError.value = ''
   lastUpdatedAt.value = null
   detecting.value = false
+  warming.value = false
 }
 
 /** 立即刷新一次并重置退避（页面恢复可见、用户点刷新时调用） */
@@ -172,6 +180,7 @@ export function useEngineStatus(options: { enabled?: boolean } = {}) {
     engineError: engineError as Ref<string>,
     lastUpdatedAt: lastUpdatedAt as Ref<number | null>,
     detecting: detecting as Ref<boolean>,
+    warming: warming as Ref<boolean>,
     engineOnline,
     channelOnline,
     sessions,

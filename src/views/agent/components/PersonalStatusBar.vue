@@ -30,7 +30,7 @@
       <!-- 模拟/实盘视图：个人模式下状态栏也要常驻，不能只埋在账户设置页 -->
       <TradingModeSwitch />
       <span
-        v-if="engine.engineError.value"
+        v-if="engine.engineError.value && !engine.warming.value"
         class="psb-item error"
         :title="engine.engineError.value"
       >状态刷新失败</span>
@@ -55,7 +55,8 @@ import {
 const engine = useEngineStatus()
 const clock = ref(clockText(new Date()))
 
-const market = computed(() => marketStatusText(engine.health.value, engine.engineError.value))
+const market = computed(() =>
+  marketStatusText(engine.health.value, engine.engineError.value, engine.warming.value))
 const channel = computed(() => channelStatusText(engine.health.value, engine.detecting.value))
 const trustInfo = computed(() => trustStatusText(engine.trust.value))
 

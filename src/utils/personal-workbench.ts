@@ -24,8 +24,21 @@ export interface StatusText {
 }
 
 /** 行情状态：后端 online=false 时只给文字，绝不给价格 */
-export function marketStatusText(health?: LocalHealth | null, engineError?: string): StatusText {
+export function marketStatusText(
+  health?: LocalHealth | null,
+  engineError?: string,
+  warming = false,
+): StatusText {
   if (!health) {
+    // 冷启动宽限期：引擎还在拉 Python/依赖，说「启动中」比「未连接」准确，
+    // 也不会把用户赶去改环境设置（2026-11-21）。
+    if (warming) {
+      return {
+        label: '引擎启动中…',
+        tone: 'warn',
+        tip: '首次启动要装 Python 依赖，通常 10–30 秒；连上后会自动恢复，不用改环境设置。',
+      }
+    }
     return {
       label: '本机引擎未连接',
       tone: 'error',

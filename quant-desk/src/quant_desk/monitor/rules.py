@@ -186,6 +186,17 @@ def _evaluate_one(rule: Rule, snap: MarketSnapshot) -> AlertTrigger | None:
     return None
 
 
+def _system_state(snap: MarketSnapshot) -> str:
+    """系统健康状态串：用于把「持续离线」变成边沿事件（只在掉线那一次告警）。"""
+    trader_down = bool(snap.trader_expected and not snap.trader_online)
+    parts: list[str] = []
+    if not snap.market_online:
+        parts.append("market")
+    if trader_down:
+        parts.append("trader")
+    return "degraded:" + "+".join(parts) if parts else "ok"
+
+
 class RuleEngine:
     """规则引擎：管理规则 + 防骚扰（冷却 + 每日上限 + 超限合并汇总）。
 
@@ -205,6 +216,8 @@ class RuleEngine:
         self._suppressed: dict[str, tuple[str, int]] = {}
         # 已发过汇总的 key（当天）
         self._digest_sent: set[str] = set()
+        # 系统健康状态（rule_id -> ok/degraded:...），用于 edge_only 规则
+        self._last_system_state: dict[str, str] = {}
 
     def add(self, rule: Rule) -> None:
         self.rules[rule.id] = rule
@@ -231,6 +244,15 @@ class RuleEngine:
                 continue
             if types is not None and rule.type not in types:
                 continue
+            # edge_only（默认的通道掉线规则）：只在「正常 → 异常」的那一次告警。
+            # 开机就离线、或一直离线，都由状态条常驻展示，不再每 10 分钟写一条 P0；
+            # 否则没装 FQGate 的机器每次启动都堆一条，告警中心很快变垃圾桶。
+            if rule.type == "system_degraded" and rule.params.get("edge_only"):
+                state = _system_state(snap)
+                prev = self._last_system_state.get(rule.id)
+                self._last_system_state[rule.id] = state
+                if state == "ok" or prev is None or prev == state:
+                    continue
             raw = _evaluate_one(rule, snap)
             if raw is None:
                 continue

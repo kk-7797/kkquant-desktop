@@ -82,6 +82,8 @@ def test_stop_loss_rule_triggers_p0():
 def test_system_degraded_triggers_p0():
     engine = RuleEngine()
     ensure_default_rules(engine)
+    # 默认规则是边沿触发（2026-11-21）：先来一帧正常，再掉线，才产警
+    engine.evaluate(_snap(market_online=True))
     triggers = engine.evaluate(_snap(market_online=False))
     assert len(triggers) == 1
     assert triggers[0].level == "P0"
@@ -111,10 +113,15 @@ async def test_health_check_respects_cooldown(advice_svc: AdviceService):
     ensure_default_rules(engine)
     monitor = MonitorEngine(engine, advice_svc)
 
+    state = {"online": True}
+
     async def collector():
-        return _snap(market_online=False)
+        return _snap(market_online=state["online"])
 
     monitor.set_collector(collector)
+    # 先在线，再掉线：掉线那一次写一条；持续离线不再写（边沿触发 + 冷却双保险）
+    await monitor._check_system_health()
+    state["online"] = False
     await monitor._check_system_health()
     await monitor._check_system_health()
     alerts = await advice_svc.list_alerts()

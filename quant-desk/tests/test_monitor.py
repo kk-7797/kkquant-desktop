@@ -110,6 +110,44 @@ def test_system_degraded_triggers_p0():
     assert result[0].level == "P0"
 
 
+def test_system_degraded_edge_only_skips_startup_offline():
+    """开机就离线不再写 P0（默认规则 2026-11-21 起 edge_only）。"""
+    rule = Rule(id="r-edge", type="system_degraded", params={"edge_only": True})
+    engine = RuleEngine()
+    engine.add(rule)
+    # 首帧就是离线：状态条会常驻展示，不该再产生告警
+    assert engine.evaluate(_snap(market_online=False)) == []
+
+
+def test_system_degraded_edge_only_fires_on_transition():
+    """正常 → 掉线 只报一次；持续离线不重复。"""
+    rule = Rule(id="r-edge", type="system_degraded",
+                params={"edge_only": True}, cooldown_secs=0)
+    engine = RuleEngine()
+    engine.add(rule)
+    assert engine.evaluate(_snap(market_online=True)) == []
+    dropped = engine.evaluate(_snap(market_online=False))
+    assert len(dropped) == 1
+    assert "行情网关" in dropped[0].message
+    # 同一状态持续：不再告警
+    assert engine.evaluate(_snap(market_online=False)) == []
+    # 恢复后再次掉线：算新事件，再报一次
+    assert engine.evaluate(_snap(market_online=True)) == []
+    assert len(engine.evaluate(_snap(market_online=False))) == 1
+
+
+def test_ensure_default_rules_migrates_edge_only():
+    """升级用户的旧 monitor_rules.json 没有 edge_only，启动时必须补上。"""
+    from quant_desk.monitor import ensure_default_rules
+    engine = RuleEngine()
+    engine.add(Rule(id="rule-default-system-degraded",
+                    type="system_degraded", params={}))
+    changed = ensure_default_rules(engine)
+    # 缺的两条都会补：迁移旧的掉线规则 + 新增额度规则
+    assert any(r.id == "rule-default-system-degraded" for r in changed)
+    assert engine.rules["rule-default-system-degraded"].params["edge_only"] is True
+
+
 def test_risk_cap_usage_triggers():
     rule = Rule(id="r1", type="risk_cap_usage", params={"pct": 80.0})
     snap = _snap(risk_used_pct=85.0)

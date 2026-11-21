@@ -38,6 +38,8 @@ const engineOk = ref<boolean | null>(null)
 /** 引擎未就绪（冷启动或断线重连的 10–25s 窗口）时，0 值不是"没有"，
  *  一律显示「连接中…」，避免把 0 个策略 / 0.00 资金读成数据丢失 */
 const engineReady = computed(() => engineOk.value === true)
+/** 冷启动宽限期：引擎还在拉起时，「未连接」应显示为「启动中」，别当故障 */
+const engineWarming = engine.warming
 /** hero 卡被「稍后再说」收起来的本地状态（不落盘，刷新即回到默认） */
 const heroHidden = ref(false)
 
@@ -297,7 +299,7 @@ defineExpose({ load })
         <div class="bk-chips status-row">
           <span class="bk-chip" :class="{ warn: !marketOnline, off: engineOk === false }">
             <i />
-            {{ engineOk === false ? '本机引擎未连接' : marketOnline ? '行情已连接（模拟盘）' : '行情未连接（仅本机数据）' }}
+            {{ engineOk === null ? '正在连接引擎…' : engineOk === false ? (engineWarming ? '引擎启动中…' : '本机引擎未连接') : marketOnline ? '行情已连接（模拟盘）' : '行情未连接（仅本机数据）' }}
           </span>
           <span class="bk-chip" :class="{ warn: !engineReady }">
             <i />模拟盘现金 {{ engineReady ? money(paper?.cash) + ' 元' : '连接中…' }}
@@ -309,10 +311,17 @@ defineExpose({ load })
       </section>
 
       <!-- 引擎没起来：给修复入口，而不是空看板 -->
-      <section v-if="engineOk === false" class="bk-card engine-down">
+      <section v-if="engineOk === false && engineWarming" class="bk-card engine-down engine-warm">
+        <div>
+          <b>正在启动本机引擎…</b>
+          <p>首次启动要装 Python 依赖，通常 10–30 秒；连上后这里会自动恢复，不用去改环境设置。</p>
+        </div>
+      </section>
+
+      <section v-if="engineOk === false && !engineWarming" class="bk-card engine-down">
         <div>
           <b>本机引擎还没连上</b>
-          <p>策略、回测、模拟盘数据都来自本机引擎（127.0.0.1:18788）。它在客户端启动后会自动拉起，通常等 10–30 秒就好。</p>
+          <p>策略、回测、模拟盘数据都来自本机引擎（127.0.0.1:18788）。已等超过 30 秒仍未连上，再按下面的入口排查。</p>
         </div>
         <button class="bk-btn" @click="go('/agent/settings')">去环境设置检查</button>
       </section>
@@ -582,6 +591,24 @@ defineExpose({ load })
   margin: 4px 0 0;
   font-size: 12.5px;
   color: var(--bk-muted);
+}
+/* 启动中：同一位置用中性金边而不是红边，避免首屏读成"坏了" */
+.engine-warm {
+  border-color: var(--bk-accent-line);
+}
+.engine-warm b::before {
+  content: '';
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-right: 8px;
+  border-radius: 50%;
+  background: var(--bk-accent);
+  animation: warm-pulse 1.4s ease-in-out infinite;
+}
+@keyframes warm-pulse {
+  0%, 100% { opacity: 0.35; }
+  50% { opacity: 1; }
 }
 /* hero */
 .hero-card {

@@ -24,7 +24,7 @@ DEFAULT_RULES = (
         id="rule-default-system-degraded",
         type="system_degraded",
         target="",
-        params={},
+        params={"edge_only": True},
         # 掉线 30s 巡检一次，冷却 10 分钟：够快，又不至于刷屏
         cooldown_secs=600,
         daily_limit=3,
@@ -50,11 +50,20 @@ STOP_LOSS_PREFIX = "rule-stop-"
 def ensure_default_rules(engine: RuleEngine) -> list[Rule]:
     """确保系统级 P0 规则存在；已存在则不动（用户可能改过阈值）。
 
-    返回本次新增的规则，便于日志与测试断言。
+    唯一例外：老的「通道掉线」规则补上 ``edge_only``（只在掉线那一次告警）。
+    2026-11-21 起持久化规则默认边沿触发，但升级用户的历史 json 里没有这个
+    key，必须迁移，否则「每次启动都堆一条 P0」的旧行为会继续。
+
+    返回本次新增或迁移过的规则，便于调用方落盘与测试断言。
     """
     added: list[Rule] = []
     for rule in DEFAULT_RULES:
-        if rule.id in engine.rules:
+        current = engine.rules.get(rule.id)
+        if current is not None:
+            if (current.type == "system_degraded"
+                    and "edge_only" not in (current.params or {})):
+                current.params = {**(current.params or {}), "edge_only": True}
+                added.append(current)
             continue
         # 深拷贝：DEFAULT_RULES 是模块级常量，直接把对象塞进引擎会让
         # 「用户改了阈值」变成「改了默认值」，后续进程/测试都跟着变

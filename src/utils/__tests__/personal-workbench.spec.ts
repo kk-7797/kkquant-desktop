@@ -36,6 +36,13 @@ describe('marketStatusText', () => {
     expect(r.tip).toContain('quant-desk')
   })
 
+  it('冷启动宽限期内说"启动中"，不给故障结论', () => {
+    const r = marketStatusText(null, 'ECONNREFUSED', true)
+    expect(r.label).toBe('引擎启动中…')
+    expect(r.tone).toBe('warn')
+    expect(r.tip).toContain('10–30 秒')
+  })
+
   it('行情不可用时只说"不可用"，不出现任何数字', () => {
     const r = marketStatusText(health())
     expect(r.label).toBe('行情不可用')

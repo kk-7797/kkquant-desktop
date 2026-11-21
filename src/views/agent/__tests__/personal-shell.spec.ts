@@ -116,8 +116,9 @@ describe('PersonalStatusBar', () => {
     const wrapper = mount(PersonalStatusBar, { global: { stubs } })
     await flushPromises()
 
-    expect(wrapper.text()).toContain('本机引擎未连接')
-    expect(wrapper.text()).toContain('状态刷新失败')
+    // 冷启动 30s 宽限期内，状态条先说「启动中」，不把用户赶去改环境设置
+    expect(wrapper.text()).toContain('引擎启动中…')
+    expect(wrapper.text()).not.toContain('状态刷新失败')
     wrapper.unmount()
   })
 })
