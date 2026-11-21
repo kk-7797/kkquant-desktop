@@ -223,7 +223,7 @@ pnpm build:tauri   # Windows: msi / nsis；macOS: dmg / app
 - 安全问题请按 [SECURITY.md](SECURITY.md) 私下联系，不要开公开 Issue
 - 版本变更见 [CHANGELOG.md](CHANGELOG.md)
 
-欢迎从 `good first issue` 开始，文档补全、多语言、UI 细节都可以提 PR。
+没想好从哪下手？这里有一份[可认领任务清单](docs/tasks.md)：5 条新人任务（文档补全、模板对齐、样式细节，都不需要跑引擎）加 5 条进阶任务，每条都写了背景、约束和验收标准，提 PR 时在描述里标一句 `Task: T1` 即可。
 
 ## 常见问题
 
