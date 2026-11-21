@@ -300,7 +300,7 @@ defineExpose({ load })
             {{ engineOk === false ? '本机引擎未连接' : marketOnline ? '行情已连接（模拟盘）' : '行情未连接（仅本机数据）' }}
           </span>
           <span class="bk-chip" :class="{ warn: !engineReady }">
-            <i />可用资金 {{ engineReady ? money(paper?.cash) + ' 元' : '连接中…' }}
+            <i />模拟盘现金 {{ engineReady ? money(paper?.cash) + ' 元' : '连接中…' }}
           </span>
           <span class="bk-chip" :class="{ warn: pendingCount > 0 }">
             <i />{{ pendingCount > 0 ? `${pendingCount} 条待确认` : '暂无待确认' }}
@@ -448,7 +448,7 @@ defineExpose({ load })
         </summary>
         <div class="bk-fold-body">
           <div class="set-row"><span>初始模拟资金</span><b>{{ engineReady ? money(paper?.initial_cash) + ' 元' : '连接中…' }}</b></div>
-          <div class="set-row"><span>当前可用资金</span><b>{{ engineReady ? money(paper?.cash) + ' 元' : '连接中…' }}</b></div>
+          <div class="set-row"><span>当前模拟盘现金</span><b>{{ engineReady ? money(paper?.cash) + ' 元' : '连接中…' }}</b></div>
           <div class="set-row"><span>成交笔数 / 交易天数</span><b>{{ engineReady ? `${paper?.trades ?? 0} 笔 / ${paper?.trading_days ?? 0} 天` : '连接中…' }}</b></div>
           <button class="bk-btn ghost sm" @click="go('/agent/settings')">打开设置</button>
         </div>

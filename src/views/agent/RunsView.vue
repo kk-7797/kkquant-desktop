@@ -45,12 +45,23 @@ const channels = ref<LocalRunChannel[]>([])
 const loading = ref(false)
 const lastError = ref('')
 
-// 顶部「模拟盘 / 实盘」是账户视图，不是装饰：本页列表默认只列当前视图的实例，
-// 启动弹窗的运行模式也跟随它，避免"看着模拟盘却启动了实盘"。
+// 页内「模拟盘 / 实盘」不再只是列表筛选，它就是当前交易环境：点了会同步顶部模式，
+// 启动弹窗、标题 chip 全部跟着走；「全部」只筛历史实例，不改环境（2026-11-21 统一口径）。
 const modeFilter = ref<'sim' | 'live' | ''>(tradingMode.isLive ? 'live' : 'sim')
+
+function onScopeChange(v: string | number | boolean | undefined) {
+  const next = String(v ?? '')
+  if (next !== 'sim' && next !== 'live') return
+  const target = next === 'live' ? 'LIVE' : 'SIM'
+  if (tradingMode.mode === target) return
+  void tradingMode.setMode(target, { localOnly: userStore.sessionMode !== 'ONLINE' })
+}
+
 watch(
   () => tradingMode.mode,
   (m) => {
+    // 用户主动选了「全部」时不要被顶部模式切回来
+    if (modeFilter.value === '') return
     modeFilter.value = m === 'LIVE' ? 'live' : 'sim'
   }
 )
@@ -692,12 +703,12 @@ onUnmounted(() => {
     </section>
 
     <div class="scope-bar">
-      <el-radio-group v-model="modeFilter" size="small">
+      <el-radio-group v-model="modeFilter" size="small" @change="onScopeChange">
         <el-radio-button value="sim">模拟盘</el-radio-button>
         <el-radio-button value="live">实盘</el-radio-button>
         <el-radio-button value="">全部</el-radio-button>
       </el-radio-group>
-      <span class="scope-note">默认跟随顶部「模拟盘 / 实盘」；切到「全部」可看另一视图的实例</span>
+      <span class="scope-note">页签就是当前交易环境，切换会同步顶部「模拟盘 / 实盘」；「全部」只筛历史实例，不改环境</span>
     </div>
 
     <el-table :data="visibleRuns" size="small">
@@ -727,7 +738,7 @@ onUnmounted(() => {
       <el-table-column label="执行账户" width="130" show-overflow-tooltip>
         <template #default="{ row }">{{ accountLabel(row.accountSlot) }}</template>
       </el-table-column>
-      <el-table-column label="分配金额" width="100">
+      <el-table-column label="运行额度" width="100">
         <template #default="{ row }">{{ moneyText(row.capital) }}</template>
       </el-table-column>
       <el-table-column label="状态" width="80">
@@ -851,7 +862,7 @@ onUnmounted(() => {
               >
                 <span>{{ a.name || '账户 ' + a.slot }}</span>
                 <span class="opt-side">
-                  slot {{ a.slot }} · {{ a.enabled ? '可用资金 ' + moneyText(a.capital) : '已停用' }}
+                  slot {{ a.slot }} · {{ a.enabled ? '分配额度 ' + moneyText(a.capital) : '已停用' }}
                 </span>
               </el-option>
             </el-select>
@@ -867,10 +878,10 @@ onUnmounted(() => {
             <template v-if="form.mode === 'live' && form.channel === 'fqgate'">
               实盘资金与下单额度以 FQGate 回读的券商余额为准，这里的「分配资金」只是本机台账额度。
             </template>
-            <template v-else>去「账户管理」可改分配资金。</template>
+            <template v-else>去「账户管理」可改账户分配额度。</template>
           </div>
         </el-form-item>
-        <el-form-item :label="form.mode === 'live' && form.channel === 'fqgate' ? '运行额度（券商可用资金）' : '分配金额'">
+        <el-form-item :label="form.mode === 'live' && form.channel === 'fqgate' ? '运行额度（券商可用资金）' : '账户分配额度'">
           <template v-if="form.mode === 'live' && form.channel === 'fqgate'">
             <div class="live-capital">
               <b>{{ liveFundsText(liveAvailable) }}</b>
@@ -879,9 +890,9 @@ onUnmounted(() => {
           </template>
           <template v-else>
             <el-input-number v-model="form.capital" :min="0" :step="1000" controls-position="right" />
-            <span class="field-note">选账户时自动带出该账户的分配资金，可按本次运行调整</span>
+            <span class="field-note">选账户时自动带出该账户的分配额度，可按本次运行调整（模拟本金按你填的算，不再自动抬到 1 万）</span>
             <div v-if="selectedAccount && form.capital > Number(selectedAccount.capital ?? 0) && Number(selectedAccount.capital ?? 0) > 0" class="field-warn">
-              本次分配 {{ form.capital.toLocaleString('zh-CN') }} 超过该账户分配资金
+              本次运行额度 {{ form.capital.toLocaleString('zh-CN') }} 超过该账户分配额度
               {{ Number(selectedAccount.capital).toLocaleString('zh-CN') }}，请确认是否要手动放宽
             </div>
           </template>
@@ -902,7 +913,7 @@ onUnmounted(() => {
             </div>
             <div class="lf-grid">
               <div class="lf-cell">
-                <label>可用资金</label>
+                <label>券商可用资金</label>
                 <b>{{ liveFundsText(liveAvailable) }}</b>
               </div>
               <div class="lf-cell">
@@ -967,7 +978,7 @@ onUnmounted(() => {
             </el-form-item>
             <el-form-item v-if="form.mode === 'live'" label="下单口径">
               <span class="field-note inline">
-                分配金额按标的均分后 ×95% 计算股数（整百）；模拟运行按「模拟盘」账本结算，分配金额只做记录
+                运行额度按标的均分后 ×95% 计算股数（整百）；模拟运行按「模拟盘」账本结算，运行额度只做记录
               </span>
             </el-form-item>
           </el-collapse-item>
@@ -1021,7 +1032,7 @@ onUnmounted(() => {
           <div><span>模式</span><b>{{ modeMeta(detailRun.mode).label }}</b></div>
           <div><span>通道</span><b>{{ channelText(detailRun) }}</b></div>
           <div><span>执行账户</span><b>{{ accountLabel(detailRun.accountSlot) }}</b></div>
-          <div><span>分配金额</span><b>{{ moneyText(detailRun.capital) }}</b></div>
+          <div><span>运行额度</span><b>{{ moneyText(detailRun.capital) }}</b></div>
           <div><span>标的</span><b>{{ detailRun.symbols.join('、') }}</b></div>
           <div><span>状态</span><b>{{ statusMeta(detailRun.status).label }}</b></div>
           <div><span>tick 次数</span><b>{{ detailRun.tickCount }}</b></div>
@@ -1099,6 +1110,15 @@ onUnmounted(() => {
   align-items: center;
   gap: 10px;
   margin-bottom: 10px;
+}
+
+/* 环境页签的选中态要明显：金底深字 + 加粗，避免和未选中只差一点点底色 */
+.scope-bar :deep(.el-radio-button.is-active .el-radio-button__inner) {
+  background: var(--kk-brand);
+  border-color: var(--kk-brand);
+  color: #17140f;
+  font-weight: 700;
+  box-shadow: none;
 }
 
 .scope-note {

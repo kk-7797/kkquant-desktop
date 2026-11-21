@@ -157,6 +157,11 @@ class RunManager:
         else:
             channel = "paper"
             funds_source = "manual"
+            # 模拟盘本金按用户填的算，不再静默抬到 1 万（2026-11-21 修）：
+            # 前端输入框已允许小额，引擎再改数会让用户以为"我填的没生效"。
+            if float(capital) <= 0:
+                raise ValueError(
+                    f"模拟盘本金必须大于 0（当前 {float(capital):.2f} 元）")
 
         dup = [r for r in self.store.list(status="running")
                if r.strategy_id == strategy_id]
@@ -170,7 +175,8 @@ class RunManager:
             mode=mode,
             channel=channel,
             symbols=clean_symbols,
-            capital=max(float(capital), 10_000.0) if mode == "sim" else float(capital),
+            # 不再对 sim 做 1 万下限：前端输入什么就落什么（0 已在上面拒绝）
+            capital=float(capital),
             tick_interval=max(int(tick_interval), 15),
             status="running",
             owner_scope=owner_scope,

@@ -97,9 +97,12 @@ function select(key: string) {
   }
 
   &.active {
+    /* 选中态要一眼能看出来：金色左标 + 淡金底 + 加粗，别只靠一点底色差 */
     background: var(--kk-bg-nav-active);
-    border-color: rgba(216, 162, 74, 0.28);
+    border-color: rgba(216, 162, 74, 0.55);
     color: var(--kk-text-primary);
+    font-weight: 600;
+    box-shadow: inset 3px 0 0 var(--kk-brand);
   }
 }
 

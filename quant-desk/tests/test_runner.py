@@ -378,6 +378,22 @@ async def test_live_zero_funds_rejected_with_explicit_amount(svc, run_store, pap
         mgr.shutdown()
 
 
+async def test_sim_capital_kept_as_entered(manager: RunManager, svc):
+    """模拟盘本金不再被引擎静默抬到 1 万（2026-11-21 修）。"""
+    sid = await _create_strategy(svc)
+    run = await manager.start_run(strategy_id=sid, mode="sim",
+                                 symbols=["600000"], capital=2000)
+    assert run.capital == 2000.0
+
+
+async def test_sim_zero_capital_rejected(manager: RunManager, svc):
+    """填 0 直接拒绝并给出金额，而不是悄悄改成 1 万。"""
+    sid = await _create_strategy(svc)
+    with pytest.raises(ValueError, match="模拟盘本金必须大于 0"):
+        await manager.start_run(strategy_id=sid, mode="sim",
+                                symbols=["600000"], capital=0)
+
+
 async def test_start_run_rejects_duplicate_running(manager: RunManager, svc):
     sid = await _create_strategy(svc)
     await manager.start_run(strategy_id=sid, mode="sim", symbols=["600000"])

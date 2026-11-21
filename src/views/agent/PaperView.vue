@@ -185,7 +185,7 @@ onMounted(load)
       </div>
       <div class="kpis">
         <div class="kpi"><span class="k">初始资金</span><b>{{ money(summary?.initial_cash) }}</b></div>
-        <div class="kpi"><span class="k">可用资金</span><b>{{ money(summary?.cash) }}</b></div>
+        <div class="kpi"><span class="k">模拟盘现金</span><b>{{ money(summary?.cash) }}</b></div>
         <div class="kpi"><span class="k">持仓成本</span><b>{{ money(positions.reduce((a, p) => a + p.cost, 0)) }}</b></div>
         <div class="kpi"><span class="k">占用比例</span><b>{{ usedPct }}%</b></div>
         <div class="kpi"><span class="k">模拟交易日</span><b>{{ summary?.trading_days ?? 0 }} 天</b></div>

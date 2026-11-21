@@ -565,7 +565,7 @@ onMounted(() => {
         <div class="field"><label>券商</label><b>{{ localCurrent.broker || '未填' }}</b></div>
         <div class="field"><label>账号</label><b>{{ localCurrent.account_no || '未填' }}</b></div>
         <div class="field"><label>账号序号</label><b>slot {{ localCurrent.slot }}</b></div>
-        <div class="field"><label>分配资金</label><b>{{ money(localCurrent.capital ?? 0) }}</b></div>
+        <div class="field"><label>账户分配额度</label><b>{{ money(localCurrent.capital ?? 0) }}</b></div>
       </div>
       <div v-else class="empty">还没有账户，点右上角「新增账户」添加第一个</div>
     </section>
@@ -664,7 +664,7 @@ onMounted(() => {
         </el-table-column>
         <el-table-column prop="broker" label="券商" width="110" />
         <el-table-column prop="accountNo" label="账号" min-width="140" show-overflow-tooltip />
-        <el-table-column label="分配资金" width="130">
+        <el-table-column label="账户分配额度" width="130">
           <template #default="{ row }">{{ money(row.capital) }}</template>
         </el-table-column>
         <el-table-column label="启用" width="90">
@@ -720,7 +720,7 @@ onMounted(() => {
       </div>
       <div class="money-grid">
         <div class="money-item"><label>初始资金</label><b>{{ money(paper?.initial_cash) }}</b></div>
-        <div class="money-item"><label>可用资金</label><b>{{ money(paper?.cash) }}</b></div>
+        <div class="money-item"><label>模拟盘现金</label><b>{{ money(paper?.cash) }}</b></div>
         <div class="money-item"><label>持仓只数</label><b>{{ positionCount }}</b></div>
         <div class="money-item"><label>成交笔数</label><b>{{ paper?.trades ?? '—' }}</b></div>
         <div class="money-item"><label>交易日</label><b>{{ paper?.trading_days ?? '—' }}</b></div>
@@ -758,7 +758,7 @@ onMounted(() => {
         <el-form-item v-if="source === 'server' && !editing" label="初始资金">
           <el-input-number v-model="form.initialCapital" :min="0" :step="100000" />
         </el-form-item>
-        <el-form-item v-if="source !== 'server'" label="分配资金">
+        <el-form-item v-if="source !== 'server'" label="账户分配额度">
           <el-input-number v-model="form.capital" :min="0" :step="10000" controls-position="right" />
           <span class="hint">该账户可用的运行额度；启动策略时默认带出，可在启动弹窗里改</span>
         </el-form-item>
@@ -1072,3 +1072,4 @@ onMounted(() => {
   color: var(--kk-text-faint);
 }
 </style>
+
