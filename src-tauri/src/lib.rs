@@ -128,6 +128,8 @@ pub fn run() {
                 .on_menu_event(|app, event| match event.id.as_ref() {
                     "show" => {
                         if let Some(window) = app.get_webview_window("main") {
+                            // 最小化状态下 show() 不会还原窗口，必须先 unminimize
+                            let _ = window.unminimize();
                             let _ = window.show();
                             let _ = window.set_focus();
                         }
@@ -146,6 +148,8 @@ pub fn run() {
                             ..
                         } => {
                             if let Some(window) = app.get_webview_window("main") {
+                                // 与菜单「显示主窗口」一致：先还原再显示
+                                let _ = window.unminimize();
                                 let _ = window.show();
                                 let _ = window.set_focus();
                             }
