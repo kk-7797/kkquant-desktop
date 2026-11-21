@@ -148,7 +148,8 @@ describe('/standalone 是单机模式专属页', () => {
   it('在线用户手敲 /standalone 被挡在 noAuth 放行之前', () => {
     // 这条是源码级守卫：真正 mount 路由需要浏览器 history，这里只守"顺序不能反"——
     // 一旦有人把模式校验挪到 noAuth 放行之后，在线用户就又能误入单机页。
-    const guardCheck = router.indexOf("to.path === '/standalone' && !userStore.isStandalone")
+    // 守卫用前缀匹配（/standalone/chat-desk 等子页同样属于单机模式）
+    const guardCheck = router.indexOf("to.path.startsWith('/standalone') && !userStore.isStandalone")
     const noAuthAllow = router.indexOf('if (to.meta.noAuth)')
     expect(guardCheck, '必须有 /standalone 的模式校验').toBeGreaterThan(-1)
     expect(noAuthAllow, 'noAuth 放行仍在').toBeGreaterThan(-1)

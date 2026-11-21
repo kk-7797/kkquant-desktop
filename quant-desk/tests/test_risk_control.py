@@ -32,12 +32,16 @@ def make_service(tmp_path: Path, prices: dict[str, float]) -> tuple[
 
 
 @pytest.mark.asyncio
-async def test_locked_service_rejects_changes(tmp_path: Path) -> None:
+async def test_service_allows_changes_without_reward(tmp_path: Path) -> None:
+    """兑换码已取消：风控强平直接可用，不再有 PermissionError 门槛。"""
     service, _paper, _rewards = make_service(tmp_path, {"600000": 10.0})
-    with pytest.raises(PermissionError):
-        service.update(enabled=True)
-    with pytest.raises(PermissionError):
-        await service.force_close_all()
+    service.update(enabled=True)
+    st = await service.status()
+    assert st.get("enabled") is True
+    assert st.get("unlocked") is True
+    # 没有持仓时强平是空操作，不应抛 PermissionError
+    result = await service.force_close_all()
+    assert result.get("closed") == []
 
 
 @pytest.mark.asyncio

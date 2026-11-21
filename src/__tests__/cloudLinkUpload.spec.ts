@@ -77,7 +77,8 @@ describe('uploadLocalStrategyToCloud', () => {
 
     const link = fetchMock.mock.calls.find((c) => String(c[0]).endsWith('/cloud-link'))
     expect(link).toBeTruthy()
-    expect(JSON.parse(String((link as any)[1].body))).toEqual({ cloud_id: '778', rev: 1 })
+    // 回写 cloud-link 时 rev 取本机最新版本号（latest.version），样例里最新是 v3
+    expect(JSON.parse(String((link as any)[1].body))).toEqual({ cloud_id: '778', rev: 3 })
   })
 
   it('本机策略没有代码就停在本机，不发云端请求', async () => {

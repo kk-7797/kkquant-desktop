@@ -111,6 +111,14 @@ class FakeOrderClient:
                             "amount": amount, "price": price})
         return SimpleNamespace(ok=self.ok, error=self.error)
 
+    async def summary(self):
+        """实盘启动会回读券商可用资金（manager._live_funds）；假客户端固定给 10 万。"""
+        return SimpleNamespace(ok=True, data={"availableAmount": 100_000.0}, error=None)
+
+    async def balance(self):
+        """guling 通道的受控端余额回读替身。"""
+        return SimpleNamespace(ok=True, data={"available_cash": 100_000.0}, error=None)
+
 
 @pytest.fixture
 def manager(run_store: RunStore, svc: StrategyService, paper: PaperTradingAccount,
@@ -265,22 +273,21 @@ async def test_start_run_empty_symbols_without_strategy_symbol_rejected(manager,
         await manager.start_run(strategy_id=sid, mode="sim", symbols=[])
 
 
-async def test_start_run_live_requires_reward_unlock(svc, run_store, paper):
-    """未打赏解锁时实盘 fail-closed，即使通道就绪也不放行。"""
-    class LockedRewards:
-        def is_unlocked(self, feature: str) -> bool:
-            return False
+async def test_start_run_live_uses_channel_funds(svc, run_store, paper):
+    """实盘额度以通道回读的可用资金为准，手填 capital 被覆盖（兑换门槛已取消）。
 
+    2026-11-20：取消兑换码后，实盘不再校验 rewards，改为校验通道资金；
+    手填 999999 也必须被券商可用资金（假客户端 100000）覆盖。
+    """
     sid = await _create_strategy(svc)
     mgr = RunManager(
         store=run_store, strategy_service=svc, market=FakeMarket(),
         paper_account=paper, fqgate_trade=FakeOrderClient(),
-        trader=FakeOrderClient(), registry=FakeRegistry(),
-        rewards=LockedRewards())
+        trader=FakeOrderClient(), registry=FakeRegistry())
     try:
-        with pytest.raises(ValueError, match="打赏"):
-            await mgr.start_run(strategy_id=sid, mode="live", channel="fqgate",
-                                symbols=["600000"])
+        run = await mgr.start_run(strategy_id=sid, mode="live", channel="fqgate",
+                                  symbols=["600000"], capital=999_999)
+        assert run.capital == 100_000.0
     finally:
         mgr.shutdown()
 

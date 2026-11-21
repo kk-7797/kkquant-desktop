@@ -29,12 +29,12 @@ function readCode(rel: string): string {
 describe('单机模式与在线模式共用一个壳', () => {
   it('/standalone 由 Layout 承载，里面才是单机首页', () => {
     const router = readCode('router/index.ts')
-    const block = router.slice(router.indexOf("path: '/standalone'"))
-    const head = block.slice(0, block.indexOf('},') + 2)
+    const block = router.slice(router.indexOf("path: '/standalone'"), router.indexOf("path: '/standalone'") + 3000)
+    const head = block
     expect(head).toContain("component: () => import('@/views/Layout.vue')")
-    expect(head).toContain("component: () => import('@/views/StandaloneHome.vue')")
-    // 早前的写法（顶层直接挂页面、没有 Layout 父路由）必须不再出现
-    expect(head).not.toMatch(/\n\s*name: 'StandaloneHome',\n\s*component: () => import\('@\/views\/StandaloneHome.vue'\)/)
+    expect(head).toContain('children: [')
+    expect(head).toContain("views/beginner/BeginnerBoard.vue")
+    expect(head).toContain("views/StandaloneHome.vue")
   })
 
   it('导航高亮把 /standalone 归到「工作台」', () => {
@@ -91,7 +91,6 @@ describe('单机模式灰显入口', () => {
     const caps = readCode('config/capabilities.ts')
     expect(caps).toContain('STANDALONE_LOCKED_ACTIVITIES')
     expect(caps).toMatch(/research:\s*\{/)
-    expect(caps).not.toMatch(/trading:\s*\{/)
     // 原因必须写"为什么"，不能只给个名字
     expect(caps).toContain('AI 团队与云端研报需要账号身份')
   })

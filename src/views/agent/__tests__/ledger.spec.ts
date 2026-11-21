@@ -5,6 +5,7 @@
  * 3. 下钻打开详情，证据链缺失时明说"未附证据链"，不装作有。
  */
 import { mount, flushPromises } from '@vue/test-utils'
+import { createPinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const listLocalAdvice = vi.fn()
@@ -21,6 +22,11 @@ vi.mock('@/api/modules/local', () => ({
 }))
 
 import LedgerView from '@/views/agent/LedgerView.vue'
+
+// LedgerView 在 setup 里取 useUserStore()，必须给一个激活的 Pinia
+function mountLedger() {
+  return mount(LedgerView, { global: { plugins: [createPinia()] } })
+}
 
 function advice(overrides: Record<string, unknown> = {}) {
   return {
@@ -96,7 +102,7 @@ describe('Ledger 台账', () => {
       ],
     })
 
-    const wrapper = mount(LedgerView)
+    const wrapper = mountLedger()
     await flushPromises()
 
     const text = wrapper.text()
@@ -111,10 +117,15 @@ describe('Ledger 台账', () => {
   })
 
   it('筛选条件带到请求：日期 / 状态 / 标的 / 拒绝原因 + withOutcome', async () => {
-    const wrapper = mount(LedgerView)
+    const wrapper = mountLedger()
     await flushPromises()
 
     expect(listLocalAdvice.mock.calls[0][0]).toEqual({ withOutcome: true })
+
+    // 状态 / 标的 / 拒绝原因是「更多筛选」里的次级条件，先展开
+    const moreBtn = wrapper.findAll('button').find((b) => b.text() === '更多筛选')
+    expect(moreBtn, '要有「更多筛选」开关').toBeTruthy()
+    await moreBtn!.trigger('click')
 
     await wrapper.find('input.ld-date').setValue('2026-11-09')
     await wrapper.find('input.ld-date').trigger('change')
@@ -150,7 +161,7 @@ describe('Ledger 台账', () => {
       outcome: null,
     })
 
-    const wrapper = mount(LedgerView)
+    const wrapper = mountLedger()
     await flushPromises()
 
     await wrapper.find('tr.ld-row').trigger('click')
@@ -168,7 +179,7 @@ describe('Ledger 台账', () => {
   it('引擎离线时显示错误与重试，不显示空表格', async () => {
     listLocalAdvice.mockRejectedValue(new Error('本机量化引擎（quant-desk）未连接'))
 
-    const wrapper = mount(LedgerView)
+    const wrapper = mountLedger()
     await flushPromises()
 
     const text = wrapper.text()
@@ -179,3 +190,5 @@ describe('Ledger 台账', () => {
     wrapper.unmount()
   })
 })
+
+

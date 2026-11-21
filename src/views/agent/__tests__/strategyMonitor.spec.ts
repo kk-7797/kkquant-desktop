@@ -6,12 +6,29 @@
  */
 import { mount, flushPromises } from '@vue/test-utils'
 import ElementPlus from 'element-plus'
+import { createPinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const pushMock = vi.fn()
 
+// 组件链会经 stores/user → @/api/base → @/router 加载真实路由，模块加载期就调 createRouter()，
+// 所以 mock 里必须带上 createRouter（缺它会报 No "createRouter" export）。
 vi.mock('vue-router', () => ({
+  // createRouter 在模块加载期就被调用，此时 pushMock 还没初始化，必须用惰性包装
+  createRouter: () => ({
+    push: (...args: unknown[]) => pushMock(...args),
+    replace: () => {},
+    beforeEach: () => {},
+    beforeResolve: () => {},
+    afterEach: () => {},
+    onError: () => {},
+    isReady: () => Promise.resolve(),
+    resolve: () => Promise.resolve({ matched: [], href: '/' }),
+    addRoute: () => {},
+  }),
+  createWebHistory: () => ({}),
   useRouter: () => ({ push: pushMock }),
+  useRoute: () => ({ path: '/agent/monitor', query: {}, meta: {} }),
 }))
 
 const listLocalRuns = vi.fn()
@@ -54,7 +71,8 @@ function run(overrides: Record<string, unknown> = {}) {
 let wrapper: ReturnType<typeof mount>
 
 async function mountPage() {
-  wrapper = mount(StrategyMonitor, { global: { plugins: [ElementPlus] } })
+  // 页面里取 useUserStore()（实盘/单机口径），必须给激活的 Pinia
+  wrapper = mount(StrategyMonitor, { global: { plugins: [ElementPlus, createPinia()] } })
   await flushPromises()
   return wrapper
 }
@@ -77,11 +95,18 @@ describe('策略监控', () => {
   it('默认只列运行中的实例', async () => {
     await mountPage()
 
+    // 默认按顶部模式收口：模拟盘视图只列 mode=sim 的运行实例（实盘要去实盘视图看）
     const rows = wrapper.findAll('.el-table__row')
-    expect(rows.length).toBe(2)
+    expect(rows.length).toBe(1)
     expect(wrapper.text()).toContain('20 日均线金叉')
+    expect(wrapper.text()).not.toContain('RSI 超卖')
     expect(wrapper.text()).not.toContain('旧策略')
     expect(wrapper.text()).not.toContain('坏策略')
+
+    // 切「全部模式」后，实盘运行实例也要出现（红色「实盘」标记由下一条用例守）
+    ;(wrapper.vm as unknown as { modeFilter: string }).modeFilter = ''
+    await flushPromises()
+    expect(wrapper.findAll('.el-table__row').length).toBe(2)
     wrapper.unmount()
   })
 
@@ -119,3 +144,4 @@ describe('策略监控', () => {
     wrapper.unmount()
   })
 })
+

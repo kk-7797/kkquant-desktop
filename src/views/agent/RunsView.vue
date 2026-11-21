@@ -114,8 +114,9 @@ async function loadLiveFunds(channel = 'fqgate') {
     liveFunds.value = await getLocalChannelAccount(channel)
     liveFundsAt.value = liveFunds.value?.account?.observedAtUtc || new Date().toISOString()
     if (channel === 'fqgate' && liveAvailable.value !== null) {
-      // 用券商可用资金覆盖手填额度；实盘不再允许"凭空调大"
-      form.value.capital = Math.floor(liveAvailable.value)
+      // 用券商可用资金覆盖手填额度；实盘不再允许"凭空调大"。
+      // 不取整：券商余额带小数（实测 0.01 元），取整会把额度抹成 0。
+      form.value.capital = roundMoney(liveAvailable.value)
     }
   } catch (e) {
     liveFunds.value = null
@@ -129,6 +130,11 @@ async function loadLiveFunds(channel = 'fqgate') {
 function liveFundsText(v: number | null | undefined): string {
   if (v === null || v === undefined) return '—'
   return v.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+}
+
+/** 金额保留两位小数：券商可用资金可能是 0.01 这类小数，不能用 floor 抹成 0 */
+function roundMoney(v: number): number {
+  return Math.round(v * 100) / 100
 }
 
 /** 切换运行模式/通道就重新取资金：实盘看到的就是券商此刻的可用资金 */
@@ -333,7 +339,7 @@ async function submitStart() {
         form.value.mode === 'live' &&
         form.value.channel === 'fqgate' &&
         liveAvailable.value !== null
-          ? Math.floor(liveAvailable.value)
+          ? roundMoney(liveAvailable.value)
           : form.value.capital,
       tickInterval: form.value.tickInterval,
       accountSlot: form.value.accountSlot || undefined,
@@ -872,7 +878,7 @@ onUnmounted(() => {
             </div>
           </template>
           <template v-else>
-            <el-input-number v-model="form.capital" :min="10000" :step="10000" controls-position="right" />
+            <el-input-number v-model="form.capital" :min="0" :step="1000" controls-position="right" />
             <span class="field-note">选账户时自动带出该账户的分配资金，可按本次运行调整</span>
             <div v-if="selectedAccount && form.capital > Number(selectedAccount.capital ?? 0) && Number(selectedAccount.capital ?? 0) > 0" class="field-warn">
               本次分配 {{ form.capital.toLocaleString('zh-CN') }} 超过该账户分配资金

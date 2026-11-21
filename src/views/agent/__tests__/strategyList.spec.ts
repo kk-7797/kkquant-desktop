@@ -105,14 +105,13 @@ describe('策略开发 · 策略列表', () => {
     mountPage()
     await flushPromises()
 
-    const draftButtons = buttonsOf(0)
-    const draftRun = draftButtons.find((b) => b.text() === '启动运行')
-    expect(draftRun, '草稿行要有启动运行按钮（禁用）').toBeTruthy()
-    expect(draftRun!.attributes('disabled')).toBeDefined()
+    const draftButtons = buttonsOf(0).map((b) => b.text())
+    expect(draftButtons, '草稿行不给启动运行').not.toContain('启动运行')
+    expect(draftButtons, '草稿行直接摆「发布」按钮').toContain('发布')
 
     const publishedButtons = buttonsOf(1)
     const publishedRun = publishedButtons.find((b) => b.text() === '启动运行')
-    expect(publishedRun).toBeTruthy()
+    expect(publishedRun, '已发布行要给启动运行').toBeTruthy()
     expect(publishedRun!.attributes('disabled')).toBeUndefined()
     wrapper.unmount()
   })
@@ -131,8 +130,10 @@ describe('策略开发 · 策略列表', () => {
     mountPage()
     await flushPromises()
 
+    // 「发布」已从 ··· 菜单提到行内主按钮，草稿行直接可见
+    expect(buttonsOf(0).map((b) => b.text())).toContain('发布')
     await openMoreMenu(0)
-    expect(dropdownItems()).toContain('发布')
+    expect(dropdownItems()).not.toContain('发布')
     await openMoreMenu(1)
     expect(dropdownItems()).toContain('撤回发布')
     wrapper.unmount()

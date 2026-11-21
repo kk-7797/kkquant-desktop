@@ -142,12 +142,16 @@ class RunManager:
             # 去算下单量，真实可用只有几百块时会连续被券商拒单。
             synced_cash, funds_source = await self._live_funds(channel)
             if synced_cash is None:
+                # 两个实盘通道都 fail-closed：读不到真实可用资金就不允许启动，
+                # 否则会拿默认/手填额度去算下单量，真实可用不足时连续被柜台拒单。
                 if channel == "fqgate":
                     raise ValueError(
                         f"读不到券商可用资金（{funds_source}）：先在 FQGate 完成交易端登录并刷新资金后重试")
+                raise ValueError(
+                    f"读不到受控端可用资金（{funds_source}）：先在 guling-trader 受控端登录并刷新资金后重试")
             elif synced_cash <= 0:
                 raise ValueError(
-                    f"券商可用资金为 {synced_cash:.2f} 元，不足以启动实盘：请先入金或刷新资金快照")
+                    f"可用资金为 {synced_cash:.2f} 元，不足以启动实盘：请先入金或刷新资金快照")
             else:
                 capital = synced_cash
         else:
