@@ -237,7 +237,7 @@ const overallTone = computed<Tone>(() => {
 const footerText = computed(() => {
   if (probeError.value && !snapshot.value) return `探活失败：${probeError.value}`
   if (!checkedAt.value) return '左键点击托盘打开主窗口'
-  return `更新于 ${checkedAt.value}　·　左键托盘打开主窗口`
+  return `更新于 ${checkedAt.value} · 左键托盘打开主窗口`
 })
 </script>
 

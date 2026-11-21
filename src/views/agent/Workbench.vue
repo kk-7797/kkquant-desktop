@@ -613,7 +613,7 @@ const dateLine = computed(() => {
  * "未连接"，是因为这两个都是 quant-desk 的上游，中间这层没起来就读不到任何数据。
  */
 const engineHelp = computed(
-  () => `${engineError.value}　FQGate 与 guling-trader 是本机引擎的上游：只启动它们、不启动 quant-desk，前端读不到行情与账户。`
+  () => `${engineError.value} —— FQGate 与 guling-trader 是本机引擎的上游：只启动它们、不启动 quant-desk，前端读不到行情与账户。`
 )
 const risk = ref<PositionRisk>({ source: 'none', count: 0, maxWeightPct: null, note: '尚未读取持仓' })
 const riskView = ref<RiskOverviewView | null>(null)

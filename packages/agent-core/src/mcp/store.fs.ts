@@ -19,6 +19,8 @@ export class FsStore implements StoreBackend {
   // 1) token 携带的用户名/邮箱不会直接出现在文件名里（避免隐私/特殊字符问题）；
   // 2) 规避 Windows 文件名非法字符（: / \ 等），比把 userId 拼进文件名更稳妥。
   private userDir(userId: string) {
+    // 控制字符必须过滤掉，正则里显式写 \x00-\x1f 是有意的
+    // eslint-disable-next-line no-control-regex
     const safe = userId.replace(/[<>:"/\\|?*\x00-\x1f]/g, '_')
     const d = this.path.join(this.dir, 'coll', safe)
     this.fs.mkdirSync(d, { recursive: true })

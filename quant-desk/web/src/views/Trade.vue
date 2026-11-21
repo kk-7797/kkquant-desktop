@@ -365,7 +365,7 @@ async function switchAcc(slot: number) {
         <el-table-column v-for="(v, k) in (rows(accountsData)[0] || {})" :key="String(k)"
                          :prop="String(k)" :label="String(k)" />
         <el-table-column label="操作" width="100">
-          <template #default="{ row, $index }">
+          <template #default="{ $index }">
             <el-button size="small" @click="switchAcc($index + 1)">切换</el-button>
           </template>
         </el-table-column>

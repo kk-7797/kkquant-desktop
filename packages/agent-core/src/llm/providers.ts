@@ -556,7 +556,7 @@ interface StrategyIntent {
 }
 
 function parseIntent(text: string): StrategyIntent {
-  const sym = text.match(/([A-Za-z]{3,5})\s*[\/-]\s*([A-Za-z]{3,5})/)
+  const sym = text.match(/([A-Za-z]{3,5})\s*[/-]\s*([A-Za-z]{3,5})/)
   const symbol = sym ? `${sym[1].toUpperCase()}/${sym[2].toUpperCase()}` : 'BTC/USDT'
   const daysM = text.match(/(\d+)\s*天/)
   const days = daysM ? Math.min(3650, Math.max(30, parseInt(daysM[1], 10))) : 365
