@@ -881,7 +881,7 @@ onUnmounted(() => {
             <template v-else>去「账户管理」可改账户分配额度。</template>
           </div>
         </el-form-item>
-        <el-form-item :label="form.mode === 'live' && form.channel === 'fqgate' ? '运行额度（券商可用资金）' : '账户分配额度'">
+        <el-form-item :label="form.mode === 'live' && form.channel === 'fqgate' ? '运行额度（券商可用资金）' : '账户额度'">
           <template v-if="form.mode === 'live' && form.channel === 'fqgate'">
             <div class="live-capital">
               <b>{{ liveFundsText(liveAvailable) }}</b>
