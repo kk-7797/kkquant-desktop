@@ -110,7 +110,7 @@ function skip() {
             <summary>我已了解，选择单机 / 在线模式（高级）</summary>
             <div class="adv-body">
               <div class="adv-row"><b>单机模式</b><span>不需要登录，断网可用；策略、回测、模拟盘都在本机完成，数据只存在这台电脑。</span></div>
-              <div class="adv-row"><b>在线模式</b><span>登录账号后，策略可存云端，可使用云端运行、手机远程查看等能力（部分为付费订阅）。</span></div>
+              <div class="adv-row"><b>在线模式</b><span>登录账号后，策略可存云端，云端运行、云端回测、手机远程查看等能力都开放（客户端不收费）。</span></div>
             </div>
           </details>
 
@@ -147,7 +147,7 @@ function skip() {
                 </span>
                 <h3>登录后存云端</h3>
               </div>
-              <p>登录账号后可把策略和记录存到云端，多台设备可查看；云端运行、远程监控为付费能力。</p>
+              <p>登录账号后可把策略和记录存到云端，多台设备可查看；云端运行、远程监控都开放，客户端不收费。</p>
               <div class="opt-cta">登录后再同步 →</div>
             </button>
           </div>

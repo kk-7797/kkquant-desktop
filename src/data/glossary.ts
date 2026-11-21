@@ -25,7 +25,7 @@ export const GLOSSARY: Record<string, TermDef> = {
   test: { label: 'AI测试', definition: '用大模型对策略做自动化回测、压力测试与体检。' },
   report: { label: '报表', definition: '绩效报表与归因分析，用于复盘策略表现。' },
   notice: { label: '通知', definition: '系统消息、成交回报与风险告警的汇总。' },
-  account: { label: '我的', definition: '账户设置、风险偏好、订阅与个人资料。' },
+  account: { label: '我的', definition: '账户设置、风险偏好与个人资料。' },
 
   // ===== 量化/交易常用术语 =====
   margin_ratio: {

@@ -16,14 +16,14 @@ import { useUserStore } from '@/stores/user'
 const router = useRouter()
 const userStore = useUserStore()
 
-/** 两种模式的核心差别（与 §4/§5 能力矩阵同一口径） */
+/** 两种模式的核心差别（与 §4/§5 能力矩阵同一口径；客户端不设锁、不收费） */
 const COMPARISON: Array<{ label: string; standalone: string; online: string }> = [
   { label: '账号', standalone: '不需要，打开即用', online: '需登录（用户名 / 密码）' },
-  { label: '本机完整流程', standalone: '免费：策略开发 → 回测 → 模拟盘 → 复盘 → 导出', online: '同样免费（登录后也用本机引擎）' },
+  { label: '本机完整流程', standalone: '全部开放：策略开发 → 回测 → 模拟/实盘 → 复盘 → 导出', online: '同样开放，也走本机引擎' },
   { label: '策略与数据存哪', standalone: '本机文件数据库（.quant-desk）', online: '可存云端，也可只留本机' },
-  { label: '策略在哪运行', standalone: '只在本机（本地 Python 引擎）', online: '本机免费；云端运行需订阅' },
-  { label: '云端算力 / 云端回测', standalone: '不可用（可用本机回测）', online: '付费订阅；免费档不送云端额度' },
-  { label: '手机远程监控', standalone: '不可用', online: '付费订阅（托管能力）' },
+  { label: '策略在哪运行', standalone: '只在本机（本地 Python 引擎）', online: '本机或云端；云端需先把策略转存' },
+  { label: '云端算力 / 云端回测', standalone: '不可用（可用本机回测）', online: '开放，不收费' },
+  { label: '手机远程监控', standalone: '不可用', online: '开放，不收费' },
   { label: '断网可用', standalone: '完全可用', online: '登录与云端能力不可用，本机仍可用' },
   { label: '数据同步', standalone: '不自动上传', online: '可转存到云端（不自动）' }
 ]
@@ -112,8 +112,8 @@ function goOnline() {
 
       <p class="le-tip">
         两种模式随时可切换：单机模式的数据留在本机，转到在线模式后可以再决定是否同步到云端（不会自动上传）。
-        单机策略若要放到云端运行，必须先把策略转存到云端存储；云端运行、云端回测、托管与手机直控云端策略均为付费订阅，
-        免费使用范围只限本机。
+        单机策略若要放到云端运行，先把策略转存到云端存储即可；客户端不设锁、不收费，
+        云端运行、云端回测、托管与手机直控云端策略都开放，不需要购买或兑换码。
       </p>
     </div>
   </div>

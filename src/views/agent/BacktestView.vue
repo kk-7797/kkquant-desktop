@@ -168,10 +168,10 @@ async function run() {
     return
   }
   symbolBlocked.value = false
-  // 云端回测是付费订阅能力（2026-11-17 口径）+ 执行通道属 P3：两件事分别说清，
-  // 不假装跑完给一份本机结果
+  // 云端回测：客户端不收费、不设锁，只剩通道是否接通（P3）。不假装跑完给一份本机结果。
   if (runTarget.value === 'cloud') {
     if (!hasCloudSubscription()) {
+      // 兜底：客户端已恒为开放，这条只在将来恢复分档时才会触发
       ElMessage.info(CLOUD_PAID_MESSAGE)
       return
     }

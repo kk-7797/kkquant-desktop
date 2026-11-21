@@ -4,6 +4,7 @@ import { defineComponent, h } from 'vue'
 import { setActivePinia, createPinia } from 'pinia'
 import { useOffline } from './useOffline'
 import { useDesktopStore } from '@/stores/desktop'
+import { useUserStore } from '@/stores/user'
 
 function withNavigatorOnline(online: boolean, fn: () => void) {
   const original = navigator.onLine
@@ -112,6 +113,21 @@ describe('useOffline', () => {
       withNavigatorOnline(false, () => {
         const wrapper = mountUseOffline()
         const store = useDesktopStore()
+        const { startMonitoring, isOffline } = useOffline()
+        startMonitoring(5000)
+        expect(isOffline.value).toBe(true)
+        expect(store.offline).toBe(true)
+        wrapper.unmount()
+      })
+    })
+
+    it('在线模式下 navigator 说"有网"也不清掉网关不可达的离线态（交给真实请求判定）', () => {
+      withNavigatorOnline(true, () => {
+        const wrapper = mountUseOffline()
+        const user = useUserStore()
+        user.sessionMode = 'ONLINE'
+        const store = useDesktopStore()
+        store.enterOfflineMode()
         const { startMonitoring, isOffline } = useOffline()
         startMonitoring(5000)
         expect(isOffline.value).toBe(true)

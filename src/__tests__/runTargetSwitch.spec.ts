@@ -35,11 +35,10 @@ vi.mock('element-plus', () => ({
 }))
 
 import RunTargetSwitch from '@/components/business/RunTargetSwitch.vue'
-import { setCloudSubscription } from '@/config/entitlements'
 import { useUserStore } from '@/stores/user'
 
 beforeEach(() => {
-  // 云端权益是本机存储态：每条用例从"未订阅"开始，避免上一条把它写成已订阅
+  // 每条用例从干净的本机存储开始（历史订阅记录不应再影响任何判断）
   localStorage.clear()
   setActivePinia(createPinia())
   confirm.mockReset()
@@ -102,28 +101,14 @@ describe('RunTargetSwitch', () => {
     expect(wrapper.emitted('select')).toBeUndefined()
   })
 
-  it('在线 + 已转存 + 未订阅：准入过了但云端收费，先讲订阅，不切目标', async () => {
+  it('在线 + 已转存 + 没有任何订阅记录：客户端不收费，付费不再拦，只剩通道未接通（P3）', async () => {
     const user = useUserStore()
     user.sessionMode = 'ONLINE'
     const wrapper = mountSwitch({ storageState: 'cloud_linked' })
 
-    // 2026-11-17 口径：云端必须收费，未订阅时首先挡住的是"钱"，不是"通道"
-    expect(wrapper.text()).toContain('付费订阅')
-
-    await wrapper.find('[data-target="cloud"]').trigger('click')
-    await flushPromises()
-
-    expect(warning).toHaveBeenCalled()
-    expect(wrapper.emitted('select')).toBeUndefined()
-  })
-
-  it('在线 + 已转存 + 已订阅：付费不再拦，只剩通道未接通（P3）', async () => {
-    setCloudSubscription({ planId: 'cloud-pro', expiresAt: '2999-01-01T00:00:00Z' })
-    const user = useUserStore()
-    user.sessionMode = 'ONLINE'
-    const wrapper = mountSwitch({ storageState: 'cloud_linked' })
-
+    // 2026-11-21 产品裁决：客户端不设锁、不收费，云端选项不再因为"钱"被挡
     expect(wrapper.text()).toContain('P3')
+    expect(wrapper.text()).not.toContain('订阅')
 
     await wrapper.find('[data-target="cloud"]').trigger('click')
     await flushPromises()

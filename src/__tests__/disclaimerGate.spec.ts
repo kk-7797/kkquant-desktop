@@ -44,7 +44,7 @@ describe('免责声明：首次提示', () => {
       expect(wrapper.text()).toContain(p.slice(0, 10))
     }
     expect(wrapper.text()).toContain('历史收益不代表未来表现')
-    expect(wrapper.text()).toContain('付费订阅')
+    expect(wrapper.text()).toContain('不收费')
   })
 
   it('没到校验一致之前「同意并继续」是禁用的，点了也不放行', async () => {

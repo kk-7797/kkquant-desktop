@@ -1,8 +1,10 @@
 import { ref, onMounted, onUnmounted } from 'vue'
 import { useDesktopStore } from '@/stores/desktop'
+import { useUserStore } from '@/stores/user'
 
 export function useOffline() {
   const desktopStore = useDesktopStore()
+  const userStore = useUserStore()
   const isOffline = ref(desktopStore.offline)
   const checkInterval = ref(5000)
   let timer: ReturnType<typeof setInterval> | null = null
@@ -22,18 +24,26 @@ export function useOffline() {
   }
 
   function checkConnectivity() {
-    if (navigator.onLine) {
-      exitOfflineMode()
-    } else {
+    if (!navigator.onLine) {
+      // 系统层面断网：两种模式都能判定为"没网"
       enterOfflineMode()
+      return
     }
+    // 在线模式：navigator.onLine=true 不代表网关可达（WebView 里它几乎恒为 true），
+    // 离线态由真实请求结果驱动（见 api/base.ts），这里不抢着把它清掉。
+    if (userStore.isStandalone) exitOfflineMode()
+  }
+
+  /** 系统网络恢复：单机模式直接恢复；在线模式等一次真实请求成功再恢复（网关可能仍不可达） */
+  function onNetworkOnline() {
+    if (userStore.isStandalone) exitOfflineMode()
   }
 
   function startMonitoring(intervalMs = 5000) {
     checkInterval.value = intervalMs
     checkConnectivity()
     timer = setInterval(checkConnectivity, intervalMs)
-    window.addEventListener('online', exitOfflineMode)
+    window.addEventListener('online', onNetworkOnline)
     window.addEventListener('offline', enterOfflineMode)
   }
 
@@ -42,7 +52,7 @@ export function useOffline() {
       clearInterval(timer)
       timer = null
     }
-    window.removeEventListener('online', exitOfflineMode)
+    window.removeEventListener('online', onNetworkOnline)
     window.removeEventListener('offline', enterOfflineMode)
   }
 

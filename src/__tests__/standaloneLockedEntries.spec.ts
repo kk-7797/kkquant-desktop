@@ -66,7 +66,7 @@ beforeEach(() => {
 })
 
 describe('单机模式入口灰显', () => {
-  it('六个能力入口全部列出并标记为不可用（实盘已解锁，不在灰显列表）', async () => {
+  it('四项客观不可用的入口全部列出并标记为不可用（不列支付/充值/提现，实盘已开放）', async () => {
     const wrapper = mount(StandaloneHome)
     await flushPromises()
 
@@ -74,8 +74,6 @@ describe('单机模式入口灰显', () => {
     expect(keys).toEqual([
       'community',
       'market',
-      'payment',
-      'withdraw',
       'cloud_run',
       'cloud_backtest'
     ])
@@ -131,8 +129,8 @@ describe('单机本机完整流程入口', () => {
     for (const label of ['策略开发', '回测', '策略运行', '策略监控', '模拟盘', '复盘', '告警']) {
       expect(flow.text()).toContain(label)
     }
-    // 云端收费必须在这条链路旁边讲清楚，不能让人以为"完整流程"含云端
-    expect(flow.text()).toContain('付费订阅')
+    // 客户端不收费：这条链路旁边讲清"云端要转存、不要钱"，不能让人以为完整流程含云端
+    expect(flow.text()).toContain('不收费')
 
     // 第 3 站是策略运行（模拟/实盘），第 4 站是策略监控（盯运行中的实例）
     await cards[2].trigger('click')

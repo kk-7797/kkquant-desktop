@@ -1,5 +1,6 @@
 import axios, { type AxiosInstance, type AxiosRequestConfig, type InternalAxiosRequestConfig, type AxiosResponse, type AxiosError } from 'axios'
 import { useUserStore } from '@/stores/user'
+import { useDesktopStore } from '@/stores/desktop'
 import router from '@/router'
 import { getApiBaseUrl, isTauriEnv } from '@/config/server'
 import { tauriAdapter } from './tauri-adapter'
@@ -20,6 +21,24 @@ interface BusinessError extends Error {
 /** 单机模式（零出网）的拒绝文案：拦截器抛、响应拦截器都要认这一句，别改字面 */
 export const STANDALONE_BLOCK_MESSAGE =
   '单机模式不连接服务端：该功能需要切到在线模式并登录后使用'
+
+/**
+ * 用真实请求结果维护"离线模式"状态（在线模式专用）。
+ *
+ * `navigator.onLine` 在 WebView2 里近似恒 true，网关不可达时它仍然是 true，
+ * 状态条就永远显示"在线"。真正能说明网关可达性的只有请求本身：拿到响应 = 可达，
+ * 连响应都没有（网络错误）= 不可达。单机模式不参与（本来就不出网）。
+ */
+function syncOfflineStateFromNetwork(reachable: boolean): void {
+  try {
+    if (useUserStore().isStandalone) return
+    const desktop = useDesktopStore()
+    if (reachable) desktop.exitOfflineMode()
+    else desktop.enterOfflineMode()
+  } catch {
+    // 非应用上下文（单测里没有 active pinia）时忽略：离线态只是展示用途
+  }
+}
 
 /**
  * 401 认证失败处理（P0-1 加固，与 kk-vue config.ts 同步）
@@ -112,6 +131,8 @@ http.interceptors.request.use((config: InternalAxiosRequestConfig) => {
 http.interceptors.response.use(
   (response: AxiosResponse) => {
     const { data, status } = response
+    // 拿到网关响应 = 网关可达（在线模式的"离线模式"状态以此为准，不信 navigator.onLine）
+    syncOfflineStateFromNetwork(true)
     if (data instanceof Blob) return response
     if (status >= 200 && status < 300) {
       if (data && typeof data === 'object' && 'code' in data) {
@@ -153,6 +174,8 @@ http.interceptors.response.use(
       // "网络连接失败"会让人去查网线，实际是模式边界
       !String(error.message || '').startsWith(STANDALONE_BLOCK_MESSAGE)
     ) {
+      // 连响应都没有：网关不可达（掉线 / 网关没起 / 地址填错），离线态由这里置上
+      syncOfflineStateFromNetwork(false)
       error.message = '网络连接失败，请检查网络设置'
     }
     return Promise.reject(error)

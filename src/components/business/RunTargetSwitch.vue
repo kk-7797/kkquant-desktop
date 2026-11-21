@@ -44,10 +44,10 @@ const gate = computed(() =>
   })
 )
 
-/** 云端不可选的真实原因：先讲准入，再讲收费，最后讲通道，三层都不许含糊 */
+/** 云端不可选的真实原因：先讲准入，再讲通道，两层都不许含糊（客户端不收费，不再有"钱"这一层） */
 const cloudBlockedReason = computed(() => {
   if (!gate.value.ok) return gate.value.reason ?? ''
-  // 云端必须收费（2026-11-17）：没有订阅就不放开"云端"这个选项，而不是点了再报错
+  // 裁决（2026-11-21）：客户端不设锁、不收费。这里只在将来恢复分档时才会有内容
   if (!hasCloudSubscription()) return CLOUD_PAID_MESSAGE
   if (!props.cloudRunnerAvailable) {
     return '云端执行通道尚未接入（P3）：现在只有本机可以真跑，接通后这里可直接切云端'

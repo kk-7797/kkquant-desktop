@@ -258,7 +258,7 @@ async function send(text?: string) {
   }
 }
 
-/** 单机完整流程：每一站都是本机能力页（运行策略=模拟/实盘，实盘走本机通道）；云端能力一律付费，不在这条链路里 */
+/** 单机完整流程：每一站都是本机能力页（运行策略=模拟/实盘，实盘走本机通道）；云端能力不在这条链路里（要先在线 + 转存） */
 const FLOW_STEPS: Array<{ label: string; desc: string; route: string }> = [
   { label: '策略开发', desc: '一句话生成 / 发布 / 版本', route: '/agent/strategy' },
   { label: '回测', desc: '本机 backtrader 跑历史数据', route: '/agent/backtest' },
@@ -530,7 +530,7 @@ async function runRepair() {
           </button>
         </div>
         <p class="gs-hint">
-          云端运行 / 云端回测 / 关机托管 / 手机直控云端策略属于付费订阅，未订阅时本机结果与云端口径一致。
+          以上本机全流程均免费开放；云端运行 / 云端回测 / 托管 / 手机直控云端策略需要在在线模式里先把策略转存到云端，客户端不收费。
         </p>
       </section>
 
