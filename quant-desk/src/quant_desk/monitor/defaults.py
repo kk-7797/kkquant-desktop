@@ -70,6 +70,15 @@ def ensure_default_rules(engine: RuleEngine) -> list[Rule]:
         copy = rule.model_copy(deep=True)
         engine.add(copy)
         added.append(copy)
+    # 历史 json 里还可能有别的 system_degraded 规则（例如早期手建的
+    # rule-test01）：它们没有 edge_only，会在每次巡检重复写告警。统一补上，
+    # 一个事件只报一次。
+    for rule_id, rule in engine.rules.items():
+        if (rule.type == "system_degraded"
+                and "edge_only" not in (rule.params or {})):
+            rule.params = {**(rule.params or {}), "edge_only": True}
+            if rule not in added:
+                added.append(rule)
     return added
 
 

@@ -2598,6 +2598,16 @@ def create_app() -> FastAPI:
         alert = await _state(app, "advice").create_alert(req)
         return alert.model_dump()
 
+    @app.post("/api/alerts/ack-all")
+    async def alerts_ack_all(before: str | None = None) -> dict[str, Any]:
+        """批量确认（一次性归档）历史告警。
+
+        不删除记录，只写 ack_at：历史仍可回看，未确认计数归零。``before``
+        可只归档该时间点之前的，默认全部。
+        """
+        n = await _state(app, "advice").ack_all_alerts(before=before)
+        return {"acked": n}
+
     @app.post("/api/alerts/{alert_id}/ack")
     async def alerts_ack(alert_id: str) -> dict[str, Any]:
         ok = await _state(app, "advice").ack_alert(alert_id)

@@ -1454,6 +1454,12 @@ export function ackLocalAlert(id: string) {
     `/api/alerts/${encodeURIComponent(id)}/ack`, { method: 'POST' })
 }
 
+/** 批量确认历史告警（一次性归档）：只写 ack_at，不删记录；before 可选 */
+export function ackAllLocalAlerts(before?: string) {
+  const q = before ? `?before=${encodeURIComponent(before)}` : ''
+  return localJson<{ acked: number }>(`/api/alerts/ack-all${q}`, { method: 'POST' })
+}
+
 /** 「为什么推给我」（W6-3）：规则 + 当时的值 + 判级理由 + 防骚扰计数 */
 export interface LocalAlertWhy {
   alert_id: string

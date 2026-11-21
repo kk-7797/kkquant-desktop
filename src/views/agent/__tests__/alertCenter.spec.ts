@@ -10,6 +10,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const listLocalAlerts = vi.fn()
 const ackLocalAlert = vi.fn()
+const ackAllLocalAlerts = vi.fn()
 const getLocalAlertWhy = vi.fn()
 const notifyDesktop = vi.fn()
 
@@ -17,7 +18,13 @@ vi.mock('@/api/modules/local', () => ({
   LocalApiError: class LocalApiError extends Error {},
   listLocalAlerts: (...a: unknown[]) => listLocalAlerts(...a),
   ackLocalAlert: (...a: unknown[]) => ackLocalAlert(...a),
+  ackAllLocalAlerts: (...a: unknown[]) => ackAllLocalAlerts(...a),
   getLocalAlertWhy: (...a: unknown[]) => getLocalAlertWhy(...a),
+}))
+
+vi.mock('element-plus', () => ({
+  ElMessage: { success: vi.fn(), error: vi.fn(), info: vi.fn() },
+  ElMessageBox: { confirm: vi.fn().mockResolvedValue('confirm') },
 }))
 
 vi.mock('@/utils/desktop-notify', () => ({
@@ -41,11 +48,13 @@ function alert(overrides: Record<string, unknown> = {}) {
   }
 }
 
-beforeEach(() => {
+beforeEach(async () => {
   vi.clearAllMocks()
   notifyDesktop.mockResolvedValue('sent')
   listLocalAlerts.mockResolvedValue({ count: 0, items: [] })
   ackLocalAlert.mockResolvedValue({ acked: true })
+  ackAllLocalAlerts.mockResolvedValue({ acked: 2 })
+  vi.mocked((await import('element-plus')).ElMessageBox.confirm).mockResolvedValue('confirm' as never)
 })
 
 describe('AlertCenter 告警中心', () => {
@@ -86,6 +95,22 @@ describe('AlertCenter 告警中心', () => {
 
     await w.find('.ac-acked input').setValue(false)
     expect(w.find('.ac-acked-tag').exists()).toBe(true)
+  })
+
+  it('一键归档把未确认全部标记已确认，记录仍留档', async () => {
+    listLocalAlerts.mockResolvedValue({
+      count: 2,
+      items: [alert(), alert({ id: 'al-2', level: 'P1', message: '跌幅超阈值' })],
+    })
+    const w = mount(AlertCenter)
+    await flushPromises()
+
+    expect(w.find('.ac-bulk-ack').text()).toContain('归档 2 个未确认')
+    await w.find('.ac-bulk-ack').trigger('click')
+    await flushPromises()
+
+    expect(ackAllLocalAlerts).toHaveBeenCalled()
+    expect(listLocalAlerts).toHaveBeenCalledTimes(2) // 归档后重新拉一次
   })
 
   it('读取失败时显式报错，不显示"还没有任何告警记录"', async () => {

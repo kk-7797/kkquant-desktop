@@ -119,12 +119,26 @@ def test_system_degraded_edge_only_skips_startup_offline():
     assert engine.evaluate(_snap(market_online=False)) == []
 
 
-def test_system_degraded_edge_only_fires_on_transition():
-    """正常 → 掉线 只报一次；持续离线不重复。"""
+def test_system_degraded_startup_probe_flip_is_not_an_event():
+    """启动宽限：探测结果从"未探测(ok)"翻成"离线"是启动噪声，120s 内不告警。"""
     rule = Rule(id="r-edge", type="system_degraded",
                 params={"edge_only": True}, cooldown_secs=0)
     engine = RuleEngine()
     engine.add(rule)
+    assert engine.evaluate(_snap(market_online=True)) == []
+    # 网关探测刚跑完就报离线：这是"还没连上"，不是掉线
+    assert engine.evaluate(_snap(market_online=False)) == []
+    # 宽限期内持续离线也不补报
+    assert engine.evaluate(_snap(market_online=False)) == []
+
+
+def test_system_degraded_edge_only_fires_on_transition():
+    """正常 → 掉线 只报一次；持续离线不重复（启动宽限过后）。"""
+    rule = Rule(id="r-edge", type="system_degraded",
+                params={"edge_only": True}, cooldown_secs=0)
+    engine = RuleEngine()
+    engine.add(rule)
+    engine._started_at -= 300          # 假装引擎已跑过 5 分钟，进入正常判定
     assert engine.evaluate(_snap(market_online=True)) == []
     dropped = engine.evaluate(_snap(market_online=False))
     assert len(dropped) == 1
@@ -146,6 +160,17 @@ def test_ensure_default_rules_migrates_edge_only():
     # 缺的两条都会补：迁移旧的掉线规则 + 新增额度规则
     assert any(r.id == "rule-default-system-degraded" for r in changed)
     assert engine.rules["rule-default-system-degraded"].params["edge_only"] is True
+
+
+def test_ensure_default_rules_migrates_legacy_system_degraded():
+    """不仅是默认 id，任何历史 system_degraded 规则都要补 edge_only。"""
+    from quant_desk.monitor import ensure_default_rules
+    engine = RuleEngine()
+    engine.add(Rule(id="rule-test01", type="system_degraded", params={},
+                    level="P1"))
+    changed = ensure_default_rules(engine)
+    assert engine.rules["rule-test01"].params["edge_only"] is True
+    assert any(r.id == "rule-test01" for r in changed)
 
 
 def test_risk_cap_usage_triggers():

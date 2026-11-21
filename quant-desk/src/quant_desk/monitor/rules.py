@@ -25,6 +25,10 @@ RULE_TYPES = (
     "ai_risk_high",
 )
 
+# 引擎刚启动的这段时间里，网关/受控端探测结果会从"未探测"翻成"离线"，
+# 这是启动噪声不是掉线事件，edge_only 规则在此窗口内不发告警。
+SYSTEM_WARMUP_SECS = 120.0
+
 
 class Rule(BaseModel):
     """监控规则。"""
@@ -218,6 +222,9 @@ class RuleEngine:
         self._digest_sent: set[str] = set()
         # 系统健康状态（rule_id -> ok/degraded:...），用于 edge_only 规则
         self._last_system_state: dict[str, str] = {}
+        # 引擎启动时刻：开机几十秒内网关探测结果会从"未探测"翻成"离线"，
+        # 那不是掉线，是还没连上；窗口内不把 degraded 当事件发出去。
+        self._started_at = time.monotonic()
 
     def add(self, rule: Rule) -> None:
         self.rules[rule.id] = rule
@@ -251,7 +258,9 @@ class RuleEngine:
                 state = _system_state(snap)
                 prev = self._last_system_state.get(rule.id)
                 self._last_system_state[rule.id] = state
-                if state == "ok" or prev is None or prev == state:
+                # 启动宽限：探测结果从"未探测"翻成"离线"是启动噪声，不是掉线事件
+                warming = time.monotonic() - self._started_at < SYSTEM_WARMUP_SECS
+                if state == "ok" or prev is None or prev == state or warming:
                     continue
             raw = _evaluate_one(rule, snap)
             if raw is None:

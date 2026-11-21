@@ -254,6 +254,24 @@ async def test_alert_ack(service: AdviceService):
     assert len(unacked) == 0
 
 
+@pytest.mark.asyncio
+async def test_alert_ack_all_archives_only_unacked(service: AdviceService):
+    """一次性归档：只补 ack_at、不删记录；已确认的不会被重复计数。"""
+    alerts = [
+        await service.create_alert(AlertCreate(rule_id=f"rule-{i}", message=f"a{i}"))
+        for i in range(3)
+    ]
+    assert await service.ack_alert(alerts[0].id)
+
+    n = await service.ack_all_alerts()
+
+    assert n == 2                       # 只归档当时仍两个未确认的
+    assert len(await service.list_alerts(acked=False)) == 0
+    assert len(await service.list_alerts()) == 3   # 记录仍在，可回看
+    # 重复调用不产生额外确认
+    assert await service.ack_all_alerts() == 0
+
+
 # --- 持久化 ---------------------------------------------------------------
 
 @pytest.mark.asyncio

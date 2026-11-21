@@ -359,6 +359,23 @@ class AdviceStore:
         self._conn.commit()
         return cur.rowcount > 0
 
+    def ack_all_alerts(self, *, before: str | None = None) -> int:
+        """批量确认历史告警（"一次性归档"）。
+
+        只改 ack_at、不删记录：用户还能回看当时发生了什么，但未确认计数归零，
+        不会因为几天前的一次掉线一直挂着红点。``before`` 给定时只归档该时间之前的。
+        """
+        now = _now_iso()
+        if before:
+            cur = self._conn.execute(
+                "UPDATE alert SET ack_at=? WHERE ack_at IS NULL AND triggered_at<?",
+                (now, before))
+        else:
+            cur = self._conn.execute(
+                "UPDATE alert SET ack_at=? WHERE ack_at IS NULL", (now,))
+        self._conn.commit()
+        return cur.rowcount
+
     # --- strategy_signal --------------------------------------------------
 
     def create_signal(self, strategy_id: str, symbol: str, market: str,

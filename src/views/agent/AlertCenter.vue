@@ -15,9 +15,20 @@
           P0 立即处理、P1 留在中心、P2 只进简报。巡检引擎每 30 秒评估一次规则；同一规则（rule_id + 标的 + 级别）的重复触发已折叠为一个事件<template v-if="rawCount > rows.length">（折叠前共 {{ rawCount }} 条记录）</template>。
         </p>
       </div>
-      <button class="ac-refresh" type="button" :disabled="loading" @click="load">
-        {{ loading ? '读取中…' : '刷新' }}
-      </button>
+      <div class="ac-head-actions">
+        <button
+          v-if="unackedCount > 0"
+          class="ac-bulk-ack"
+          type="button"
+          :disabled="bulkAcking"
+          @click="ackAll"
+        >
+          {{ bulkAcking ? '归档中…' : `归档 ${unackedCount} 个未确认` }}
+        </button>
+        <button class="ac-refresh" type="button" :disabled="loading" @click="load">
+          {{ loading ? '读取中…' : '刷新' }}
+        </button>
+      </div>
     </header>
 
     <p v-if="notifyHint" class="ac-notify" :class="notifyTone">
@@ -48,7 +59,8 @@
     </div>
 
     <div v-if="!loading && !error && !visibleRows.length" class="ac-empty">
-      {{ filter === 'ALL' ? '还没有任何告警记录。' : `${tierLabel(filter)} 档没有符合条件的告警。` }}
+      <template v-if="onlyUnacked">没有未确认告警——历史记录仍在，取消勾选「只看未确认」可回看。</template>
+      <template v-else>{{ filter === 'ALL' ? '还没有任何告警记录。' : `${tierLabel(filter)} 档没有符合条件的告警。` }}</template>
     </div>
 
     <ul v-if="visibleRows.length" class="ac-list">
@@ -155,6 +167,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import {
+  ackAllLocalAlerts,
   ackLocalAlert,
   getLocalAlertWhy,
   listAlertRules,
@@ -162,12 +175,15 @@ import {
   type LocalAlert,
   type LocalAlertWhy,
 } from '@/api/modules/local'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { notifyDesktop } from '@/utils/desktop-notify'
 
 const rows = ref<LocalAlert[]>([])
 /** 折叠前的原始记录条数：同一规则巡检一次写一条，原始数会远大于事件数 */
 const rawCount = ref(0)
 const loading = ref(false)
+/** 批量归档进行中：避免连点造成重复请求 */
+const bulkAcking = ref(false)
 const error = ref('')
 /** W6-3：展开"为什么推给我"的那一行，以及它的解释/错误 */
 const whyOpen = ref<string | null>(null)
@@ -215,7 +231,10 @@ function tierLabel(level: string): string {
 }
 
 function countOf(level: 'ALL' | 'P0' | 'P1' | 'P2'): number {
-  return rows.value.filter((r) => (level === 'ALL' ? true : r.level === level)).length
+  return rows.value
+    .filter((r) => (level === 'ALL' ? true : r.level === level))
+    .filter((r) => (onlyUnacked.value ? !r.ack_at : true))
+    .length
 }
 
 function clock(iso: string | null): string {
@@ -255,8 +274,36 @@ async function ack(id: string) {
     await ackLocalAlert(id)
     const row = rows.value.find((r) => r.id === id)
     if (row) row.ack_at = new Date().toISOString()
+    // 侧栏徽标按 60s 轮询，确认后立刻通知它重算，别让用户看着红点没消
+    window.dispatchEvent(new CustomEvent('kk:alerts-changed'))
   } catch (exc) {
     error.value = `确认告警失败：${exc instanceof Error ? exc.message : String(exc)}`
+  }
+}
+
+/** 一次性归档：只写 ack_at，不删历史；用于清掉积压几天的未确认计数 */
+async function ackAll() {
+  const n = unackedCount.value
+  try {
+    await ElMessageBox.confirm(
+      `把当前 ${n} 个未确认告警全部标记为已确认？\n\n记录不会删除，仍可在取消「只看未确认」后回看；只是红点与未确认计数归零。`,
+      '一键归档未确认告警',
+      { type: 'warning', confirmButtonText: '归档', cancelButtonText: '取消' }
+    )
+  } catch {
+    return
+  }
+  bulkAcking.value = true
+  error.value = ''
+  try {
+    const res = await ackAllLocalAlerts()
+    ElMessage.success(`已归档 ${res.acked} 条告警`)
+    window.dispatchEvent(new CustomEvent('kk:alerts-changed'))
+    await load()
+  } catch (exc) {
+    error.value = `归档失败：${exc instanceof Error ? exc.message : String(exc)}`
+  } finally {
+    bulkAcking.value = false
   }
 }
 
@@ -339,6 +386,31 @@ onMounted(async () => {
   margin: 4px 0 0;
   font-size: 12px;
   color: var(--kk-text-secondary);
+}
+
+.ac-head-actions {
+  display: flex;
+  gap: 8px;
+  flex: none;
+}
+
+.ac-bulk-ack {
+  border: 1px solid var(--kk-brand);
+  background: color-mix(in srgb, var(--kk-brand) 10%, transparent);
+  color: var(--kk-text-primary);
+  border-radius: 6px;
+  padding: 4px 12px;
+  font-size: 12px;
+  cursor: pointer;
+
+  &:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--kk-brand) 18%, transparent);
+  }
+
+  &:disabled {
+    opacity: 0.6;
+    cursor: default;
+  }
 }
 
 .ac-refresh {

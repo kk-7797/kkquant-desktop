@@ -244,6 +244,9 @@ class AdviceService:
     async def ack_alert(self, alert_id: str) -> bool:
         return await asyncio.to_thread(self.store.ack_alert, alert_id)
 
+    async def ack_all_alerts(self, *, before: str | None = None) -> int:
+        return await asyncio.to_thread(self.store.ack_all_alerts, before=before)
+
     async def get_alert(self, alert_id: str) -> Alert | None:
         return await asyncio.to_thread(self.store.get_alert, alert_id)
 

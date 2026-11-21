@@ -82,6 +82,7 @@ def test_stop_loss_rule_triggers_p0():
 def test_system_degraded_triggers_p0():
     engine = RuleEngine()
     ensure_default_rules(engine)
+    engine._started_at -= 300          # 过掉 120s 启动宽限，才算真实掉线
     # 默认规则是边沿触发（2026-11-21）：先来一帧正常，再掉线，才产警
     engine.evaluate(_snap(market_online=True))
     triggers = engine.evaluate(_snap(market_online=False))
@@ -111,6 +112,7 @@ async def advice_svc(tmp_path: Path) -> AdviceService:
 async def test_health_check_respects_cooldown(advice_svc: AdviceService):
     engine = RuleEngine()
     ensure_default_rules(engine)
+    engine._started_at -= 300          # 启动宽限内不发告警，这里要测的是冷却
     monitor = MonitorEngine(engine, advice_svc)
 
     state = {"online": True}

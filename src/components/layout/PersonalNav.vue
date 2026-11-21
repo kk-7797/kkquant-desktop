@@ -209,6 +209,11 @@ function openNotice() {
   router.push('/notice').catch(() => {})
 }
 
+/** 告警中心确认/归档后重算徽标（事件由 AlertCenter 派发） */
+function onAlertsChanged() {
+  void refreshBadges()
+}
+
 let timer: number | null = null
 
 onMounted(() => {
@@ -218,11 +223,14 @@ onMounted(() => {
     void refreshBadges()
     void refreshTrust()
   }, 60_000)
+  // 告警中心里确认/批量归档后立刻重算徽标，不等下一轮轮询（否则红点会多挂一分钟）
+  window.addEventListener('kk:alerts-changed', onAlertsChanged)
 })
 
 onUnmounted(() => {
   if (timer !== null) window.clearInterval(timer)
   timer = null
+  window.removeEventListener('kk:alerts-changed', onAlertsChanged)
 })
 </script>
 
