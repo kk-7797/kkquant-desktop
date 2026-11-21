@@ -1,4 +1,4 @@
-# 一键发版：前端构建 → Tauri 打包 → 替换 Gitee 发行版附件 → 校验字节数
+﻿# 一键发版：前端构建 → Tauri 打包 → 替换 Gitee 发行版附件 → 校验字节数
 #
 # 用法：
 #   powershell -ExecutionPolicy Bypass -File scripts\release.ps1
@@ -57,7 +57,7 @@ foreach ($f in $nsis, $msi) {
 
 # 2) 找/建发行版
 Write-Host '[3/5] 定位发行版…'
-$releases = Invoke-RestMethod "$api/releases?per_page=100&access_token=$token" -TimeoutSec 30
+$releases = Invoke-RestMethod "$api/releases?per_page=100" -Headers $auth -TimeoutSec 30
 $rel = $releases | Where-Object { $_.tag_name -eq $Tag } | Select-Object -First 1
 $body = if ($NotesFile -and (Test-Path $NotesFile)) { Get-Content $NotesFile -Raw } else { $null }
 if (-not $rel) {
@@ -72,7 +72,7 @@ $releaseId = $rel.id
 # 3) 删旧附件（保留源码压缩包，那两条不在 attach_files 里）
 if (-not $KeepOldAssets) {
   Write-Host '[4/5] 清理旧附件…'
-  $files = Invoke-RestMethod "$api/releases/$releaseId/attach_files?access_token=$token" -TimeoutSec 30
+  $files = Invoke-RestMethod "$api/releases/$releaseId/attach_files" -Headers $auth -TimeoutSec 30
   foreach ($f in $files) {
     try {
       Invoke-RestMethod -Method Delete -Uri "$api/releases/$releaseId/attach_files/$($f.id)" -Headers $auth -TimeoutSec 60 | Out-Null
@@ -92,7 +92,7 @@ foreach ($pair in @(@{ path = $nsis; name = 'KK量化_1.0.2_x64-setup.exe' }, @{
 
 # 5) 校验：下载链接的 Content-Length 必须和本地一致
 Write-Host '校验下载链接…'
-$rel2 = Invoke-RestMethod "$api/releases/$releaseId?access_token=$token" -TimeoutSec 30
+$rel2 = Invoke-RestMethod "$api/releases/$releaseId" -Headers $auth -TimeoutSec 30
 foreach ($a in $rel2.assets) {
   $local = @{ 'KK量化_1.0.2_x64-setup.exe' = $nsis; 'KK量化_1.0.2_x64_zh-CN.msi' = $msi }[$a.name]
   if (-not $local) { continue }
