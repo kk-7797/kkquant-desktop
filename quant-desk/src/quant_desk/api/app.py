@@ -828,17 +828,19 @@ async def lifespan(app: FastAPI):
     run_store = RunStore(settings.data_dir / "quant_desk.sqlite3")
     # 能力解锁状态（2026-11-20 起恒为已解锁，仅保留接口形状与落库记录）
     reward_store = RewardStore(settings.data_dir / "quant_desk.sqlite3")
-    run_manager = RunManager(
-        store=run_store, strategy_service=strategy_service, market=market,
-        paper_account=paper_account, fqgate_trade=fqgate_trade,
-        trader=trader, registry=registry, rewards=reward_store)
-    app.state.runs = run_manager
-    app.state.run_store = run_store
-    app.state.rewards = reward_store
-    # 本机系统级风控：自动扫描模拟盘持仓 + 手动一键强平
+    # 本机系统级风控：自动扫描模拟盘持仓 + 手动一键强平；
+    # 退出规则同时供 run 引擎做主动止损/止盈兜底（开关沿用 enabled）
     risk_control = RiskControlService(
         settings.data_dir / "quant_desk.sqlite3", paper_account, market,
         reward_store)
+    run_manager = RunManager(
+        store=run_store, strategy_service=strategy_service, market=market,
+        paper_account=paper_account, fqgate_trade=fqgate_trade,
+        trader=trader, registry=registry, rewards=reward_store,
+        trading_rules=trading_rules, risk_control=risk_control)
+    app.state.runs = run_manager
+    app.state.run_store = run_store
+    app.state.rewards = reward_store
     app.state.risk_control = risk_control
 
     # 本地 guling-trader 自动监测与拉起：quant-desk 启动即确保本机受控端连接

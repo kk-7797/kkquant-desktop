@@ -14,26 +14,48 @@ from types import SimpleNamespace
 
 import pytest
 
+import datetime as dt
+
 from quant_desk.backtest import sample_klines
 from quant_desk.paper_trading import PaperTradingAccount
+from quant_desk.risk.exit_rules import ExitRule
 from quant_desk.runner import RunManager, RunStore
-from quant_desk.runner.probe import probe_last_bar_signals
+from quant_desk.runner.probe import SignalProbeError, StrategyRuntime
 from quant_desk.strategy import StrategyCreate, StrategyService, StrategyStore
+from quant_desk.trading_rules import TradingRules
 
-# 在窗口重放里按 bar 序号交替开平仓：偶数 bar 买入、奇数 bar 平仓。
-# 201 根 K 线时最后一根 bar（201）执行的委托来自第 200 根 bar 的买入指令
-# → 探测结果恰好是最后一根 bar 上的 buy 信号，测试完全确定。
+# 按 bar 序号交替：奇数 bar 空仓则买入、偶数 bar 持仓则平仓。
+# 首轮 201 根 → 最后一根（201）买入；下一个新 bar（202）平仓，测试完全确定。
 PARITY_CODE = """
 import backtrader as bt
 
 class ParityFlip(bt.Strategy):
     def next(self):
-        if not self.position:
-            if len(self) >= 2:
+        if len(self) % 2 == 1:
+            if not self.position:
                 self.buy(size=100)
-        elif len(self) % 2 == 1:
+        elif self.position:
             self.close()
 """
+
+# 无论有没有仓位都发出卖出：验证「无持仓卖出」被跳过。
+SELL_ONLY_CODE = """
+import backtrader as bt
+
+class SellOnly(bt.Strategy):
+    def next(self):
+        if len(self) >= 2:
+            self.sell(size=100)
+"""
+
+
+def _shift_dates(rows: list[dict], days: int) -> list[dict]:
+    """把样例 K 线整体平移，用来模拟「出现了新交易日」。"""
+    out = []
+    for row in rows:
+        day = dt.date.fromisoformat(str(row["date"])) + dt.timedelta(days=days)
+        out.append({**row, "date": day.isoformat()})
+    return out
 
 
 @pytest.fixture
@@ -52,16 +74,28 @@ def paper() -> PaperTradingAccount:
 
 
 class FakeMarket:
-    """固定返回样例日线，来源可控。"""
+    """固定返回样例日线；advance() 模拟进入下一个交易日。"""
 
     def __init__(self, source: str = "test", count: int = 201) -> None:
         self.source = source
         self.count = count
+        self.offset = 0
+        self.override = None
         self.calls: list[tuple[str, str]] = []
+
+    def advance(self, days: int = 1) -> "FakeMarket":
+        self.count += days
+        self.offset += days
+        return self
 
     async def klines(self, market: str, code: str, **kw) -> tuple[str, list[dict]]:
         self.calls.append((market, code))
-        return self.source, sample_klines(market, code, self.count)
+        rows = sample_klines(market, code, self.count)
+        if self.offset:
+            rows = _shift_dates(rows, self.offset)
+        if self.override is not None:
+            rows = self.override(rows)
+        return self.source, rows
 
 
 class FakePregateResult:
@@ -155,31 +189,47 @@ async def _create_strategy(svc: StrategyService, code: str = PARITY_CODE,
     return s.id
 
 
-# --- 信号探测 ---------------------------------------------------------------
+# --- 持久策略实例 -------------------------------------------------------------
 
-def test_probe_last_bar_signals_buy():
-    klines = sample_klines("USHA", "600000", 201)
+def _runtime(code: str = PARITY_CODE) -> StrategyRuntime:
     from quant_desk.strategy.loader import make_strategy_factory
-    factory = make_strategy_factory(PARITY_CODE)
-    signals = probe_last_bar_signals(factory, klines)
-    assert len(signals) == 1
-    assert signals[0]["side"] == "buy"
-    assert signals[0]["qty"] == 100
+    return StrategyRuntime(make_strategy_factory(code), symbol="600000",
+                           initial_cash=1_000_000.0)
 
 
-def test_probe_last_bar_signals_sell():
-    klines = sample_klines("USHA", "600000", 202)
-    from quant_desk.strategy.loader import make_strategy_factory
-    factory = make_strategy_factory(PARITY_CODE)
-    signals = probe_last_bar_signals(factory, klines)
-    assert len(signals) == 1
-    assert signals[0]["side"] == "sell"
+def test_persistent_runtime_buys_on_first_live_bar():
+    runtime = _runtime()
+    try:
+        intents = runtime.push(sample_klines("USHA", "600000", 201))
+        assert len(intents) == 1
+        assert intents[0].side == "buy"
+        assert intents[0].size == 100
+    finally:
+        runtime.stop()
 
 
-def test_probe_rejects_empty_klines():
-    from quant_desk.strategy.loader import make_strategy_factory
-    with pytest.raises(Exception, match="K 线"):
-        probe_last_bar_signals(make_strategy_factory(PARITY_CODE), [])
+def test_persistent_runtime_keeps_state_across_new_bars():
+    """同一个实例跨 bar 保留持仓：202 这根新 bar 应平仓，而不是再次买入。"""
+    runtime = _runtime()
+    try:
+        assert [i.side for i in runtime.push(
+            sample_klines("USHA", "600000", 201))] == ["buy"]
+        assert [i.side for i in runtime.push(
+            _shift_dates(sample_klines("USHA", "600000", 202), 1))] == ["sell"]
+        # 同一根未收盘 bar 的重复推送不重复触发
+        assert runtime.push(
+            _shift_dates(sample_klines("USHA", "600000", 202), 1)) == []
+    finally:
+        runtime.stop()
+
+
+def test_persistent_runtime_rejects_empty_klines():
+    runtime = _runtime()
+    try:
+        with pytest.raises(SignalProbeError, match="K 线"):
+            runtime.push([])
+    finally:
+        runtime.stop()
 
 
 # --- Store ------------------------------------------------------------------
@@ -205,6 +255,17 @@ def test_store_crud(run_store: RunStore):
     events = run_store.list_events("r1")
     assert len(events) == 1 and events[0]["side"] == "buy"
     assert run_store.latest_signal_date("r1", "600000") == "2026-01-01"
+
+    # 持仓元数据/策略风控状态随 run 持久化（止损止盈与重启恢复依赖）
+    run_store.save_positions("r1", {"600000": 100})
+    run_store.save_position_meta(
+        "r1", {"600000": {"avg_cost": 10.5, "high": 11.0}})
+    run_store.save_risk_state(
+        "r1", {"config": {}, "state": {"daily_signals": 1}})
+    got = run_store.get("r1")
+    assert got.positions["600000"] == 100
+    assert got.position_meta["600000"]["avg_cost"] == 10.5
+    assert got.risk_state["state"]["daily_signals"] == 1
 
     assert run_store.delete("r1") is True
     assert run_store.get("r1") is None
@@ -433,14 +494,13 @@ async def test_sim_tick_dedupes_same_bar(manager: RunManager, svc, paper):
 
 
 async def test_sim_sell_requires_position(manager: RunManager, svc, paper):
-    """奇数根 K 线探测出 buy；换 202 根探测出 sell，但账本无持仓 → 跳过并记错误。"""
-    sid = await _create_strategy(svc)
-    manager.market = FakeMarket(count=202)  # 最后一根 bar 是 sell 信号
+    """策略发出卖出但账本无持仓 → 跳过并记错误。"""
+    sid = await _create_strategy(svc, code=SELL_ONLY_CODE, name="无脑卖出")
     run = await manager.start_run(strategy_id=sid, mode="sim",
                                  symbols=["600000"])
     result = await manager.manual_tick(run.id)
     assert result["executed"] == []
-    assert any("持仓" in x["reason"] for x in result["skipped"])
+    assert any("未持有" in x["reason"] for x in result["skipped"])
     events = manager.store.list_events(run.id, kind="error")
     assert len(events) == 1
 
@@ -452,13 +512,28 @@ async def test_sim_sell_closes_paper_position(manager: RunManager, svc, paper):
     await manager.manual_tick(run.id)  # buy
     assert "600000" in paper.positions
     paper.settle_day()  # T+1：次日可用量刷新
-    manager.market = FakeMarket(count=202)  # 最后一根 bar 是 sell 信号
-    import sqlite3
-    with sqlite3.connect(manager.store._db_path) as conn:
-        conn.execute("DELETE FROM run_event WHERE kind='signal'")  # 重置同日去重
+    manager.market.advance()  # 进入下一个交易日 → 策略平仓
     result = await manager.manual_tick(run.id)
     assert len(result["executed"]) == 1
     assert result["executed"][0]["side"] == "sell"
+    assert "600000" not in paper.positions
+
+
+async def test_sim_sell_t_plus_1_blocks_then_retries(manager: RunManager, svc, paper):
+    """T+1 拦截卖出后丢实例；结算后再 tick，应基于真实持仓重放并重试卖出。"""
+    sid = await _create_strategy(svc)
+    manager.trading_rules = TradingRules()
+    run = await manager.start_run(strategy_id=sid, mode="sim",
+                                 symbols=["600000"])
+    await manager.manual_tick(run.id)  # buy
+    manager.market.advance()  # 次日：策略想卖，但 paper 可用量仍是 0
+    blocked = await manager.manual_tick(run.id)
+    assert blocked["executed"] == []
+    assert any("T+1" in x["reason"] for x in blocked["skipped"])
+    paper.settle_day()
+    retried = await manager.manual_tick(run.id)
+    assert len(retried["executed"]) == 1
+    assert retried["executed"][0]["side"] == "sell"
     assert "600000" not in paper.positions
 
 
@@ -536,11 +611,7 @@ async def test_live_sell_uses_run_positions(manager: RunManager, svc):
     run = await live_mgr.start_run(strategy_id=sid, mode="live",
                                    channel="fqgate", symbols=["600000"])
     await live_mgr.manual_tick(run.id)  # buy
-    import sqlite3
-    with sqlite3.connect(live_mgr.store._db_path) as conn:
-        conn.execute("DELETE FROM run_event WHERE kind='signal'")
-    run = live_mgr.store.get(run.id)
-    live_mgr.market = FakeMarket(count=202)  # sell 信号
+    live_mgr.market.advance()  # 下一个交易日 → 策略平仓
     result = await live_mgr.manual_tick(run.id)
     assert len(result["executed"]) == 1
     sell_orders = [o for o in client.orders if o["side"] == "sell"]
@@ -548,6 +619,103 @@ async def test_live_sell_uses_run_positions(manager: RunManager, svc):
     got = live_mgr.store.get(run.id)
     assert "600000" not in got.positions
     live_mgr.shutdown()
+
+
+# --- RunManager：风控前置 -----------------------------------------------------
+
+class FakeRiskControl:
+    """RiskControlService 的最小替身：只提供 run 引擎用到的开关与规则。"""
+
+    def __init__(self, enabled: bool = True,
+                 rules: list[ExitRule] | None = None) -> None:
+        self.enabled = enabled
+        self.rules = rules or []
+
+
+async def test_trading_rules_blocks_limit_up_buy(manager: RunManager, svc, paper):
+    """收盘价贴着涨停时禁止买入，避免废单。"""
+    manager.trading_rules = TradingRules()
+
+    def limit_up(rows: list[dict]) -> list[dict]:
+        prev = float(rows[-2]["close"])
+        px = round(prev * 1.10 + 0.01, 2)
+        rows[-1] = {**rows[-1], "open": px, "high": px, "low": px, "close": px}
+        return rows
+
+    manager.market.override = limit_up
+    sid = await _create_strategy(svc)
+    run = await manager.start_run(strategy_id=sid, mode="sim",
+                                  symbols=["600000"])
+    result = await manager.manual_tick(run.id)
+    assert result["executed"] == []
+    assert any("涨停" in x["reason"] for x in result["skipped"])
+    assert "600000" not in paper.positions
+
+
+async def test_trading_rules_blocks_suspended_buy(manager: RunManager, svc, paper):
+    """停牌（成交量为 0）时禁止买入。"""
+    manager.trading_rules = TradingRules()
+
+    def suspended(rows: list[dict]) -> list[dict]:
+        rows[-1] = {**rows[-1], "volume": 0}
+        return rows
+
+    manager.market.override = suspended
+    sid = await _create_strategy(svc)
+    run = await manager.start_run(strategy_id=sid, mode="sim",
+                                  symbols=["600000"])
+    result = await manager.manual_tick(run.id)
+    assert result["executed"] == []
+    assert any("停牌" in x["reason"] for x in result["skipped"])
+
+
+async def test_strategy_risk_blocks_second_signal_same_day(manager: RunManager,
+                                                           svc, paper):
+    """策略级每日信号上限：第二次买入被拦，卖出不受影响。"""
+    strategy = await svc.create(StrategyCreate(
+        name="限额策略", code=PARITY_CODE,
+        params={"risk": {"max_signals_per_day": 1}}, explanation="测试"))
+    run = await manager.start_run(strategy_id=strategy.id, mode="sim",
+                                  symbols=["600000"])
+    first = await manager.manual_tick(run.id)
+    assert len(first["executed"]) == 1 and first["executed"][0]["side"] == "buy"
+    paper.settle_day()
+    manager.market.advance()
+    second = await manager.manual_tick(run.id)
+    assert len(second["executed"]) == 1 and second["executed"][0]["side"] == "sell"
+    manager.market.advance()
+    third = await manager.manual_tick(run.id)
+    assert third["executed"] == []
+    assert any("每日信号上限" in x["reason"] for x in third["skipped"])
+
+
+async def test_stop_loss_forces_sell_before_strategy_signal(manager, svc, paper):
+    """启用退出规则后，持仓亏损触发硬止损，先于策略自己的卖出执行。"""
+    risk = FakeRiskControl(rules=[ExitRule(
+        type="STOP_LOSS", enabled=True,
+        params={"stop_loss_pct": 0.01}, priority=10)])
+    mgr = RunManager(
+        store=manager.store, strategy_service=svc, market=FakeMarket(),
+        paper_account=paper, fqgate_trade=FakeOrderClient(),
+        trader=FakeOrderClient(), registry=FakeRegistry(),
+        risk_control=risk)
+    try:
+        sid = await _create_strategy(svc)
+        run = await mgr.start_run(strategy_id=sid, mode="sim",
+                                  symbols=["600000"])
+        await mgr.manual_tick(run.id)  # buy
+        paper.positions["600000"].avg_cost *= 1.5  # 浮亏 33%
+        paper.settle_day()
+        mgr.market.advance()
+        result = await mgr.manual_tick(run.id)
+        assert len(result["executed"]) == 1
+        assert result["executed"][0]["side"] == "sell"
+        assert result["executed"][0]["source"] == "risk"
+        assert "600000" not in paper.positions
+        events = mgr.store.list_events(run.id, kind="signal")
+        assert any(e["detail"].get("riskExit") for e in events)
+    finally:
+        mgr.shutdown()
 
 
 # --- RunManager：跳过原因可见 -------------------------------------------------

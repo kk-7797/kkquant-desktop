@@ -35,6 +35,10 @@ class RunInstance:
     # 执行账户（本机 accounts 的 slot，0=未指定）：回答"策略跑在哪个账户"
     account_slot: int = 0
     positions: dict[str, int] = field(default_factory=dict)  # run 内跟踪持仓
+    # 持仓元数据（成本价/最高价/建仓时间）：止损止盈与持仓超时规则要用
+    position_meta: dict[str, dict] = field(default_factory=dict)
+    # 策略级风控状态（日内额度/信号数/冷却期）：随 run 持久化，重启后不重置
+    risk_state: dict = field(default_factory=dict)
 
     def to_dict(self) -> dict:
         return {
@@ -56,6 +60,7 @@ class RunInstance:
             "ownerId": self.owner_id,
             "accountSlot": self.account_slot,
             "positions": self.positions,
+            "positionMeta": self.position_meta,
         }
 
 
@@ -78,7 +83,9 @@ CREATE TABLE IF NOT EXISTS strategy_run (
     owner_scope TEXT NOT NULL DEFAULT 'GUEST',
     owner_id TEXT NOT NULL DEFAULT '',
     account_slot INTEGER NOT NULL DEFAULT 0,
-    positions TEXT NOT NULL DEFAULT '{}'
+    positions TEXT NOT NULL DEFAULT '{}',
+    position_meta TEXT NOT NULL DEFAULT '{}',
+    risk_state TEXT NOT NULL DEFAULT '{}'
 );
 CREATE TABLE IF NOT EXISTS run_event (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -99,6 +106,17 @@ def _now() -> str:
     return datetime.now().isoformat(timespec="seconds")
 
 
+def _json_dict(row: sqlite3.Row, column: str) -> dict:
+    """读取 JSON 列；列缺失/内容损坏时回空 dict（老库迁移期不阻断）。"""
+    if column not in row.keys():
+        return {}
+    try:
+        value = json.loads(row[column] or "{}")
+        return value if isinstance(value, dict) else {}
+    except (ValueError, TypeError):
+        return {}
+
+
 class RunStore:
     """strategy_run / run_event 表的读写。"""
 
@@ -112,6 +130,12 @@ class RunStore:
             if "account_slot" not in cols:
                 conn.execute(
                     "ALTER TABLE strategy_run ADD COLUMN account_slot INTEGER NOT NULL DEFAULT 0")
+            if "position_meta" not in cols:
+                conn.execute(
+                    "ALTER TABLE strategy_run ADD COLUMN position_meta TEXT NOT NULL DEFAULT '{}'")
+            if "risk_state" not in cols:
+                conn.execute(
+                    "ALTER TABLE strategy_run ADD COLUMN risk_state TEXT NOT NULL DEFAULT '{}'")
 
     def _conn(self) -> sqlite3.Connection:
         conn = sqlite3.connect(self._db_path, timeout=10)
@@ -139,6 +163,8 @@ class RunStore:
             owner_id=row["owner_id"],
             account_slot=int(row["account_slot"]) if "account_slot" in row.keys() else 0,
             positions=json.loads(row["positions"] or "{}"),
+            position_meta=_json_dict(row, "position_meta"),
+            risk_state=_json_dict(row, "risk_state"),
         )
 
     def create(self, run: RunInstance) -> RunInstance:
@@ -149,15 +175,17 @@ class RunStore:
                    (id, strategy_id, strategy_name, mode, channel, symbols,
                     capital, tick_interval, status, last_error, tick_count,
                     last_tick_at, created_at, stopped_at, owner_scope,
-                    owner_id, account_slot, positions)
-                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                    owner_id, account_slot, positions, position_meta, risk_state)
+                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                 (run.id, run.strategy_id, run.strategy_name, run.mode,
                  run.channel, json.dumps(run.symbols, ensure_ascii=False),
                  run.capital, run.tick_interval, run.status, run.last_error,
                  run.tick_count, run.last_tick_at, run.created_at,
                  run.stopped_at, run.owner_scope, run.owner_id,
                  int(run.account_slot or 0),
-                 json.dumps(run.positions, ensure_ascii=False)))
+                 json.dumps(run.positions, ensure_ascii=False),
+                 json.dumps(run.position_meta, ensure_ascii=False),
+                 json.dumps(run.risk_state, ensure_ascii=False)))
         return run
 
     def get(self, run_id: str) -> RunInstance | None:
@@ -205,6 +233,19 @@ class RunStore:
             conn.execute(
                 "UPDATE strategy_run SET positions=? WHERE id=?",
                 (json.dumps(positions, ensure_ascii=False), run_id))
+
+    def save_position_meta(self, run_id: str,
+                           meta: dict[str, dict]) -> None:
+        with self._conn() as conn:
+            conn.execute(
+                "UPDATE strategy_run SET position_meta=? WHERE id=?",
+                (json.dumps(meta, ensure_ascii=False), run_id))
+
+    def save_risk_state(self, run_id: str, state: dict) -> None:
+        with self._conn() as conn:
+            conn.execute(
+                "UPDATE strategy_run SET risk_state=? WHERE id=?",
+                (json.dumps(state, ensure_ascii=False), run_id))
 
     def delete(self, run_id: str) -> bool:
         with self._conn() as conn:

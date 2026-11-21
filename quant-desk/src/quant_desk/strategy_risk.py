@@ -12,8 +12,6 @@ import time
 from dataclasses import dataclass, field
 from typing import Any
 
-from typing import Any
-
 __all__ = ["StrategyRiskGate", "StrategyRiskConfig", "SignalCheckResult"]
 
 
@@ -104,3 +102,42 @@ class StrategyRiskGate:
             "consecutive_stops": self._consecutive_stops,
             "cooling_down": time.time() < self._cooldown_until,
         }
+
+    # --- 持久化 -------------------------------------------------------------
+
+    def to_state(self) -> dict[str, Any]:
+        """导出可 JSON 化的状态，供 run 重启后恢复日内额度/冷却期。"""
+        return {
+            "daily_value": self._daily_value,
+            "daily_signals": self._daily_signals,
+            "current_date": self._current_date,
+            "consecutive_stops": self._consecutive_stops,
+            "cooldown_until": self._cooldown_until,
+            "positions": sorted(self._positions),
+        }
+
+    def restore_state(self, state: dict[str, Any] | None) -> None:
+        if not isinstance(state, dict):
+            return
+        self._daily_value = _as_float(state.get("daily_value"))
+        self._daily_signals = _as_int(state.get("daily_signals"))
+        self._current_date = str(state.get("current_date") or "")
+        self._consecutive_stops = _as_int(state.get("consecutive_stops"))
+        self._cooldown_until = _as_float(state.get("cooldown_until"))
+        positions = state.get("positions")
+        if isinstance(positions, list):
+            self._positions = {str(item) for item in positions if item}
+
+
+def _as_float(value: Any) -> float:
+    try:
+        return float(value or 0)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def _as_int(value: Any) -> int:
+    try:
+        return int(value or 0)
+    except (TypeError, ValueError):
+        return 0

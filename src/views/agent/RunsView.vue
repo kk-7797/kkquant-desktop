@@ -912,24 +912,19 @@ onUnmounted(() => {
             <template v-else>去「账户管理」可改账户分配额度。</template>
           </div>
         </el-form-item>
-        <el-form-item :label="form.mode === 'live' ? `运行额度（${channelLabelText(form.channel)}可用资金）` : '账户额度'">
-          <template v-if="form.mode === 'live'">
-            <div class="live-capital">
-              <b>{{ liveFundsText(liveAvailable) }}</b>
-              <span class="field-note">实盘额度按交易端可用资金计算（只读）；要改额度请在该端口出入金后点「刷新资金」</span>
-            </div>
-          </template>
-          <template v-else>
-            <el-input-number v-model="form.capital" :min="0" :step="1000" controls-position="right" />
-            <span class="field-note">选账户时自动带出该账户的分配额度，可按本次运行调整（模拟本金按你填的算，不再自动抬到 1 万）</span>
-            <div v-if="selectedAccount && form.capital > Number(selectedAccount.capital ?? 0) && Number(selectedAccount.capital ?? 0) > 0" class="field-warn">
-              本次运行额度 {{ form.capital.toLocaleString('zh-CN') }} 超过该账户分配额度
-              {{ Number(selectedAccount.capital).toLocaleString('zh-CN') }}，请确认是否要手动放宽
-            </div>
-          </template>
+        <!-- 实盘不再单列「运行额度」：额度就是通道可用资金，同一数字不该出现两处。
+             模拟模式仍需手填额度，这里只保留模拟分支。 -->
+        <el-form-item v-if="form.mode !== 'live'" label="账户额度">
+          <el-input-number v-model="form.capital" :min="0" :step="1000" controls-position="right" />
+          <span class="field-note">选账户时自动带出该账户的分配额度，可按本次运行调整（模拟本金按你填的算，不再自动抬到 1 万）</span>
+          <div v-if="selectedAccount && form.capital > Number(selectedAccount.capital ?? 0) && Number(selectedAccount.capital ?? 0) > 0" class="field-warn">
+            本次运行额度 {{ form.capital.toLocaleString('zh-CN') }} 超过该账户分配额度
+            {{ Number(selectedAccount.capital).toLocaleString('zh-CN') }}，请确认是否要手动放宽
+          </div>
         </el-form-item>
 
-        <el-form-item v-if="form.mode === 'live'" :label="`实盘资金账户（${channelLabelText(form.channel)}）`">
+        <!-- 标签不再拼通道名：通道已经在卡片头部的账户名/登录标签里，拼进来会挤成三行 -->
+        <el-form-item v-if="form.mode === 'live'" label="实盘资金">
           <div class="live-funds">
             <div class="lf-head">
               <span class="lf-name">
@@ -961,7 +956,8 @@ onUnmounted(() => {
               部分字段券商未提供（{{ (liveFunds?.account?.missingFields || []).join('、') || '见 warnings' }}）
             </div>
             <div class="lf-note">
-              实盘下单额度以券商可用资金为准（{{ liveFundsAt ? '快照 ' + liveFundsAt.slice(0, 19).replace('T', ' ') : '尚未同步' }}），
+              本次运行额度已按该可用资金自动填入（只读；要改额度请在该端出入金后点「刷新资金」）。
+              实盘下单额度以{{ channelLabelText(form.channel) }} 可用资金为准（{{ liveFundsAt ? '快照 ' + liveFundsAt.slice(0, 19).replace('T', ' ') : '尚未同步' }}），
               启动时引擎会再回读一次核验。
             </div>
           </div>
