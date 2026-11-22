@@ -5,6 +5,8 @@ import { computed, onMounted, ref } from 'vue'
 import { ElLoading, ElMessage, ElMessageBox } from 'element-plus'
 import { useRouter } from 'vue-router'
 import BacktestReport from '@/components/agent/BacktestReport.vue'
+import BacktestAnalytics from '@/components/quant/BacktestAnalytics.vue'
+import type { EquityLike, FillLike } from '@/utils/backtestAnalytics'
 import RunTargetSwitch from '@/components/business/RunTargetSwitch.vue'
 import {
   listLocalBacktestStrategies,
@@ -116,6 +118,22 @@ const noMetric = computed(() => {
 const fills = computed(() => {
   const raw = (report.value?.fills as Array<Record<string, unknown>> | undefined) ?? []
   return raw.slice(-12).reverse()
+})
+
+/** 成本统计要用全量成交（上面那份只留了 12 条给表格看），否则佣金会被截断 */
+const analyticsFills = computed<FillLike[]>(() => {
+  const raw = (report.value?.fills as Array<Record<string, unknown>> | undefined) ?? []
+  return raw as unknown as FillLike[]
+})
+
+const analyticsEquity = computed<EquityLike[]>(() => {
+  const curve = (report.value?.equity_curve as Array<{ date: string; value: number }> | undefined) ?? []
+  return curve
+})
+
+const analyticsCostStats = computed<Record<string, unknown> | null>(() => {
+  const raw = report.value?.cost_stats
+  return raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : null
 })
 
 function fmt(v: number | null | undefined): string {
@@ -702,6 +720,18 @@ onMounted(async () => {
       <BacktestReport v-if="chartResult" :result="chartResult" />
       <div v-else class="empty-hint">这段区间净值曲线是空的，画不出图。</div>
 
+      <!-- 月度收益热力图 + 年度成本/费用结构：桌面端窗口矮，只摊最近 8 年 -->
+      <div v-if="analyticsEquity.length" class="analytics-block">
+        <BacktestAnalytics
+          :equity="analyticsEquity"
+          :fills="analyticsFills"
+          :initial-cash="report.initial_cash ?? null"
+          :final-value="report.final_value ?? null"
+          :raw-cost-stats="analyticsCostStats"
+          :max-years="8"
+        />
+      </div>
+
       <div v-if="fills.length" class="fills">
         <div class="label">最近成交（{{ fills.length }}）</div>
         <el-table :data="fills" size="small" style="width: 100%">
@@ -962,6 +992,11 @@ onMounted(async () => {
 
 .fills {
   margin-top: 10px;
+}
+.analytics-block {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--kk-border-subtle, rgba(255, 255, 255, 0.08));
 }
 .label {
   font-size: 12px;

@@ -435,6 +435,17 @@
           />
         </el-tab-pane>
 
+        <!-- 成本与收益：三系列毛利/费用/净利 + 费用结构（云端无逐笔明细时自动降级说明口径） -->
+        <el-tab-pane label="成本与收益" name="costs">
+          <BacktestAnalytics
+            :equity="equityChartData"
+            :initial-cash="detailInitialCash"
+            :final-value="detailFinalValue"
+            :raw-cost-stats="detailCostStats"
+            :commission-rate="detailCommissionRate"
+          />
+        </el-tab-pane>
+
         <!-- 信号日志 -->
         <el-tab-pane label="信号日志" name="signals">
           <!-- RUNNING 时显示实时信号（追加展示） -->
@@ -504,6 +515,7 @@ import StateBlock from '@/components/common/StateBlock.vue'
 import BreadcrumbNav from '@/components/business/BreadcrumbNav.vue'
 import { fromCloudBacktestMetrics } from '@/utils/backtestMetrics'
 import BacktestCharts from './BacktestCharts.vue'
+import BacktestAnalytics from '@/components/quant/BacktestAnalytics.vue'
 import { useTray } from '@/composables/useTray'
 
 use([LineChart, GridComponent, TooltipComponent, LegendComponent, MarkLineComponent, CanvasRenderer])
@@ -869,6 +881,26 @@ const parsedMetrics = computed(() => {
       ? JSON.parse(detail.value.resultMetrics)
       : detail.value.resultMetrics
   } catch { return null }
+})
+
+/** 成本与收益 tab 的输入：云端任务一般只回指标 + 净值，没有逐笔成交明细 */
+const detailCostStats = computed<Record<string, unknown> | null>(() => {
+  const m = parsedMetrics.value as Record<string, unknown> | null
+  const raw = m?.cost_stats ?? m?.costStats
+  return (raw && typeof raw === 'object') ? (raw as Record<string, unknown>) : null
+})
+const detailInitialCash = computed<number | null>(() => {
+  const v = Number(detail.value.initialCapital ?? form.initialCapital ?? 0)
+  return Number.isFinite(v) && v > 0 ? v : null
+})
+const detailFinalValue = computed<number | null>(() => {
+  const last = equityChartData.value[equityChartData.value.length - 1]
+  const v = Number(last?.equity ?? NaN)
+  return Number.isFinite(v) ? v : null
+})
+const detailCommissionRate = computed<number | null>(() => {
+  const v = Number(form.commission)
+  return Number.isFinite(v) && v > 0 ? v : null
 })
 
 /**

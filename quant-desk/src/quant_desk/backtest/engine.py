@@ -52,9 +52,35 @@ def _equity_mixin(bt: Any) -> Any:
                 "value": round(float(self.broker.getvalue()), 2),
             })
 
-        def notify_order(self, order) -> None:
+    return EquityRecorder
+
+
+def _fill_recorder(strategy_cls: Any) -> Any:
+    """给任意策略补一层成交记录。
+
+    自定义策略代码一般不会写 ``notify_order``，成交明细只有内置策略的
+    EquityRecorder 记过；于是用户自己的策略跑回测时 ``fills`` 恒为空，
+    费用结构只能显示"暂不可拆"（明明有成交）。这里用子类包一层：先记成交，
+    再调用原策略自己的 ``notify_order``（如果它写了，不能被吞掉）。
+    """
+
+    base_notify = getattr(strategy_cls, "notify_order", None)
+
+    class _FillRecorder(strategy_cls):
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            super().__init__(*args, **kwargs)
+            if not isinstance(getattr(self, "fills", None), list):
+                self.fills = []
+
+        def notify_order(self, order: Any) -> None:
             if order.status in (order.Completed, order.Canceled, order.Margin,
                                 order.Rejected):
+                day = ""
+                try:
+                    if self.datas:
+                        day = self.datas[0].datetime.date(0).isoformat()
+                except Exception:  # noqa: BLE001 - 拿不到日期就留空，不阻断回测
+                    day = ""
                 self.fills.append({
                     "ref": order.ref,
                     "status": order.getstatusname(),
@@ -63,9 +89,15 @@ def _equity_mixin(bt: Any) -> Any:
                     "price": float(order.executed.price or 0),
                     "value": float(order.executed.value or 0),
                     "commission": float(order.executed.comm or 0),
+                    # 带日期：费用要按年拆分（年度成本占盈利比例那块），只回最后 100 笔
+                    # 给前端根本算不出分年数，所以聚合在引擎里做，这里只是留痕。
+                    "date": day,
                 })
+            if base_notify is not None:
+                base_notify(self, order)
 
-    return EquityRecorder
+    _FillRecorder.__name__ = f"{getattr(strategy_cls, '__name__', 'Strategy')}WithFills"
+    return _FillRecorder
 
 
 def _target_size(broker_cash: float, price: float, ratio: float = 0.95) -> int:
@@ -248,7 +280,8 @@ def _run_backtest_with_factory(
     df = _normalize_frame(pd, klines)
 
     cerebro = bt.Cerebro(stdstats=False)
-    cerebro.addstrategy(factory(bt, **strategy_params))
+    # 自定义策略不写 notify_order 也要有成交明细（费用结构靠它分项）
+    cerebro.addstrategy(_fill_recorder(factory(bt, **strategy_params)))
     cerebro.adddata(bt.feeds.PandasData(dataname=df))
     cerebro.broker.setcash(cash)
     cerebro.broker.setcommission(commission=commission)
@@ -303,6 +336,10 @@ def _run_backtest_with_factory(
         "fills": fills[-100:],
         "equity_curve": equity,
         "bars": len(df),
+        # 前端两张新图需要的聚合结果。fills 上面只回最后 100 笔，这里的统计
+        # 用**全量** fills 与整条净值曲线算，避免"图对数不对"。
+        "monthly_returns": _monthly_returns(equity),
+        "cost_stats": _cost_stats(equity, fills, cash, commission, final_value),
         **metrics,
     }
 
@@ -377,6 +414,170 @@ def run_portfolio_backtest(
         "equity_curve": [{"date": str(d), "value": round(float(v), 2)}
                          for d, v in portfolio_value.items()],
     }
+
+def _monthly_returns(equity: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """按月末净值算月度收益率矩阵（年份 × 12 月），单位 %。
+
+    首月没有"上月末"可比，留空而不是补 0——补 0 会被读成"这个月持平"。
+    """
+    month_end: dict[str, float] = {}
+    order: list[str] = []
+    for point in equity or []:
+        day = str(point.get("date", ""))[:10]
+        if len(day) < 7:
+            continue
+        ym = day[:7]
+        try:
+            value = float(point.get("value"))
+        except (TypeError, ValueError):
+            continue
+        if ym not in month_end:
+            order.append(ym)
+        month_end[ym] = value
+
+    if len(order) < 2:
+        return []
+
+    rows: dict[int, dict[str, Any]] = {}
+    prev: float | None = None
+    for ym in order:
+        value = month_end[ym]
+        ret = None if prev in (None, 0) else (value / prev - 1) * 100
+        prev = value
+        try:
+            year, month = (int(x) for x in ym.split("-")[:2])
+        except ValueError:
+            continue
+        row = rows.setdefault(year, {"year": year, "months": [None] * 12})
+        row["months"][month - 1] = round(ret, 2) if ret is not None else None
+    return [rows[y] for y in sorted(rows)]
+
+
+def _cost_stats(equity: list[dict[str, Any]], fills: list[dict[str, Any]],
+                cash: float, commission_rate: float,
+                final_value: float) -> dict[str, Any]:
+    """交易成本汇总：总量 + 分年 + 构成。
+
+    口径分两类，必须分开标，否则"综合费率"会被当成真实扣费：
+    - 真实扣费：佣金（backtrader broker 按 commission_rate 双边扣，净值里已经扣掉）
+    - 模拟估算：印花税（按卖出额与 2023-08-28 前后税率）、滑点（双边万分 5）
+    冲击成本本引擎不建模，固定 0 并写进注记，不编一个数上去。
+    """
+    completed = [f for f in fills or []
+                 if str(f.get("status", "")).lower() == "completed"]
+    initial = float(cash)
+    net = final_value - initial
+    fee = sum(float(f.get("commission") or 0) for f in completed)
+    gross = net + fee
+
+    turnover = sum(abs(float(f.get("value") or 0)) for f in completed)
+    sell_value = sum(abs(float(f.get("value") or 0)) for f in completed
+                     if not f.get("is_buy"))
+
+    # 印花税：2023-08-28 之前卖出千 1，之后万 5（只对卖出双边中的卖出侧计）
+    stamp = 0.0
+    stamp_known = True
+    for f in completed:
+        if f.get("is_buy"):
+            continue
+        day = str(f.get("date", ""))[:10]
+        if not day:
+            stamp_known = False
+            continue
+        rate = 0.001 if day < "2023-08-28" else 0.0005
+        stamp += abs(float(f.get("value") or 0)) * rate
+    if not stamp_known:
+        # 有成交没日期时按现行万 5 计，但要标明是估算
+        stamp = sell_value * 0.0005
+
+    # 滑点：双边万分 5。turnover 已经把买卖两侧都算进来，直接乘一次费率即可
+    slippage = turnover * 0.0005
+    cost_total = fee + stamp + slippage
+
+    # 分年：净利按年末净值差，佣金按成交日期累加；毛利 = 净利 + 当年佣金
+    year_ends: dict[int, float] = {}
+    for point in equity or []:
+        day = str(point.get("date", ""))[:10]
+        if len(day) < 4:
+            continue
+        try:
+            year = int(day[:4])
+            value = float(point.get("value"))
+        except (TypeError, ValueError):
+            continue
+        year_ends[year] = value  # 按日顺序覆盖，最后留下的就是年末
+
+    fee_by_year: dict[int, float] = {}
+    trades_by_year: dict[int, int] = {}
+    for f in completed:
+        day = str(f.get("date", ""))[:10]
+        if len(day) < 4:
+            continue
+        try:
+            year = int(day[:4])
+        except ValueError:
+            continue
+        fee_by_year[year] = fee_by_year.get(year, 0.0) + float(f.get("commission") or 0)
+        trades_by_year[year] = trades_by_year.get(year, 0) + 1
+
+    by_year: list[dict[str, Any]] = []
+    prev_end = initial
+    for year in sorted(year_ends):
+        end = year_ends[year]
+        year_net = end - prev_end
+        year_fee = fee_by_year.get(year, 0.0)
+        year_gross = year_net + year_fee
+        by_year.append({
+            "year": year,
+            "net": round(year_net, 2),
+            "fee": round(year_fee, 2),
+            "gross": round(year_gross, 2),
+            # 毛利为负时比率没有意义，给 None 让前端显示"—"而不是负百分比
+            "fee_ratio": round(year_fee / year_gross * 100, 2) if year_gross > 0 else None,
+            "trades": trades_by_year.get(year, 0),
+        })
+        prev_end = end
+
+    def _ratio(part: float) -> float:
+        return round(part / cost_total * 100, 2) if cost_total else 0.0
+
+    breakdown = [
+        {"key": "commission", "label": "佣金（双边实扣）",
+         "amount": round(fee, 2), "ratio": _ratio(fee), "source": "broker"},
+        {"key": "stamp_tax", "label": "印花税（卖出侧，估算）",
+         "amount": round(stamp, 2), "ratio": _ratio(stamp), "source": "model"},
+        {"key": "slippage", "label": "滑点（双边万 5，估算）",
+         "amount": round(slippage, 2), "ratio": _ratio(slippage), "source": "model"},
+        {"key": "impact", "label": "冲击成本（未建模）",
+         "amount": 0.0, "ratio": 0.0, "source": "model"},
+    ]
+
+    return {
+        "initial_cash": round(initial, 2),
+        "final_value": round(final_value, 2),
+        "net_profit": round(net, 2),
+        "gross_profit": round(gross, 2),
+        "fee": round(fee, 2),
+        "stamp_tax": round(stamp, 2),
+        "slippage": round(slippage, 2),
+        "cost_total": round(cost_total, 2),
+        "cost_ratio": round(cost_total / gross * 100, 2) if gross > 0 else None,
+        "fee_ratio": round(fee / gross * 100, 2) if gross > 0 else None,
+        "turnover": round(turnover, 2),
+        "sell_value": round(sell_value, 2),
+        "trades": len(completed),
+        "commission_rate": commission_rate,
+        "by_year": by_year,
+        "breakdown": breakdown,
+        "notes": [
+            f"佣金按 {commission_rate * 10000:.1f} 万分之双边实扣（交易日额 × 费率），净值里已经扣掉",
+            "印花税按卖出额计算：2023-08-28 之前千分之一、之后万分之五，属估算口径",
+            "滑点按成交额双边万分之五估算，未从净值扣除，只用于成本结构对比",
+            "冲击成本本引擎不建模，固定 0",
+        ],
+    }
+
+
 
 def _compute_extended_metrics(equity: list, fills: list, cash: float,
                               bars: int, won: int, lost: int) -> dict[str, Any]:
