@@ -9,12 +9,21 @@
  * 每次启动都停在这一页（`userStore.modeChoicePending`），所以下面那张表要把差别
  * 写清楚：用户是拿它当"说明书"看的，不是当装饰。
  */
+import { ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useUserStore } from '@/stores/user'
+import CloudServiceNoticeDialog from '@/components/business/CloudServiceNoticeDialog.vue'
 
 const router = useRouter()
 const userStore = useUserStore()
+
+/**
+ * 选在线模式先弹「云端服务还没部署」：云端运行 / 云端回测 / 托管 / 手机远程
+ * 都依赖云端服务器，目前没资金部署，必须把实情说清楚并给出打赏支持的出口。
+ * 已经在在线模式且仍有效（恢复上次登录）时不弹，避免每次启动都被拦一道。
+ */
+const cloudNoticeOpen = ref(false)
 
 /** 两种模式的核心差别（与 §4/§5 能力矩阵同一口径；客户端不设锁、不收费） */
 const COMPARISON: Array<{ label: string; standalone: string; online: string }> = [
@@ -22,8 +31,8 @@ const COMPARISON: Array<{ label: string; standalone: string; online: string }> =
   { label: '本机完整流程', standalone: '全部开放：策略开发 → 回测 → 模拟/实盘 → 复盘 → 导出', online: '同样开放，也走本机引擎' },
   { label: '策略与数据存哪', standalone: '本机文件数据库（.quant-desk）', online: '可存云端，也可只留本机' },
   { label: '策略在哪运行', standalone: '只在本机（本地 Python 引擎）', online: '本机或云端；云端需先把策略转存' },
-  { label: '云端算力 / 云端回测', standalone: '不可用（可用本机回测）', online: '开放，不收费' },
-  { label: '手机远程监控', standalone: '不可用', online: '开放，不收费' },
+  { label: '云端算力 / 云端回测', standalone: '不可用（可用本机回测）', online: '暂未部署（经费到位后开放，不收费）' },
+  { label: '手机远程监控', standalone: '不可用', online: '暂未部署（同上）' },
   { label: '断网可用', standalone: '完全可用', online: '登录与云端能力不可用，本机仍可用' },
   { label: '数据同步', standalone: '不自动上传', online: '可转存到云端（不自动）' }
 ]
@@ -57,16 +66,28 @@ async function enterStandalone() {
 }
 
 function goOnline() {
-  userStore.confirmModeChoice()
-  // 已经在在线模式且已登录：没必要再让人重登一次，直接回主界面
+  // 已经在在线模式且已登录：没必要再让人重登一次，也没必要再弹一遍云端未部署的说明
   if (userStore.isOnline && userStore.isLogin) {
+    userStore.confirmModeChoice()
     ElMessage.success('已恢复在线模式（上次登录仍然有效）')
     router.replace(userStore.consumeRedirectPath())
     return
   }
-  // 先不切模式：登录成功后 setToken 会把模式落成 ONLINE；登录失败就仍留在原模式，
-  // 不会出现"模式已切到在线、却没有身份"的空壳态。
+  cloudNoticeOpen.value = true
+}
+
+/** 看完说明仍然选择在线模式：先不切模式，登录成功后 setToken 才会落成 ONLINE */
+function proceedOnline() {
+  cloudNoticeOpen.value = false
+  userStore.confirmModeChoice()
+  // 登录失败就仍留在原模式，不会出现"模式已切到在线、却没有身份"的空壳态。
   router.push('/login')
+}
+
+/** 看完说明回单机模式：与直接点单机卡同一套代价确认 */
+function fallbackStandalone() {
+  cloudNoticeOpen.value = false
+  void enterStandalone()
 }
 </script>
 
@@ -84,8 +105,8 @@ function goOnline() {
         </button>
         <button class="le-mode le-online" @click="goOnline">
           <span class="le-mode-name">在线模式</span>
-          <span class="le-mode-desc">登录后可用云端算力与托管</span>
-          <span class="le-mode-points">策略存云端、可云端或本机运行；手机可远程查看与启停</span>
+          <span class="le-mode-desc">登录后使用云端能力（云端服务筹备部署中）</span>
+          <span class="le-mode-points">策略可存云端；本机运行照旧可用；手机远程随云服务一起上线</span>
         </button>
       </div>
 
@@ -112,10 +133,16 @@ function goOnline() {
 
       <p class="le-tip">
         两种模式随时可切换：单机模式的数据留在本机，转到在线模式后可以再决定是否同步到云端（不会自动上传）。
-        单机策略若要放到云端运行，先把策略转存到云端存储即可；客户端不设锁、不收费，
-        云端运行、云端回测、托管与手机直控云端策略都开放，不需要购买或兑换码。
+        客户端不设锁、不收费；云端运行、云端回测、托管与手机直控云端策略当前还在筹备部署，
+        经费到位后开放，届时同样不需要购买或兑换码。
       </p>
     </div>
+
+    <CloudServiceNoticeDialog
+      v-model="cloudNoticeOpen"
+      @continue="proceedOnline"
+      @standalone="fallbackStandalone"
+    />
   </div>
 </template>
 
