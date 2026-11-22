@@ -503,6 +503,53 @@ html.light {
   --font-weight-semibold: var(--kk-font-weight-semibold);
   --line-height-sm: var(--kk-line-height-sm);
 
+  // ==========================================================
+  // 历史变量补全（2026-11-22 走查）
+  // 这些名字在组件里被 var() 直接引用，但 tokens 从未定义：
+  // CSS 变量未定义时属性值在计算期失效（背景变透明、文字回退继承色），
+  // 表现就是"按钮/开关/卡片像没样式"。这里统一补一层别名，
+  // 值全部指向已有主题 token，所以暗色 / ink / 浅色三套主题自动跟随。
+  // ==========================================================
+  --kk-bg-page: var(--kk-bg-content);
+  --kk-bg-raised: var(--kk-bg-card-hover);
+  --kk-bg-elevated: var(--kk-bg-card-hover);
+  --kk-border-light: var(--kk-border-card);
+  --kk-border-subtle: var(--kk-border-card);
+  --kk-brand-bg: var(--kk-bg-badge);
+  --kk-color-info: var(--kk-color-primary);
+  --kk-danger: var(--kk-color-danger);
+  --kk-warn: var(--kk-color-warning);
+  --kk-success: var(--kk-color-success);
+  --kk-primary: var(--kk-color-primary);
+  --kk-mono: var(--kk-font-mono);
+
+  // 更早期的 kk-vue / 企业端命名
+  --border-base: var(--kk-border-divider);
+  --border-color-lighter: var(--kk-border-card);
+  --color-primary-bg: var(--kk-color-primary-50);
+  --color-success-bg: var(--kk-up-bg);
+  --color-success-light: var(--kk-color-success);
+  --text-color-inverse: var(--kk-text-invert);
+  --font-family-mono: var(--kk-font-family-numeric);
+  --font-size-h1: var(--kk-font-size-2xl);
+  --font-size-xxs: var(--kk-font-size-xs);
+  --primary-shadow: var(--kk-shadow-button);
+  --gray-950: var(--kk-bg-window);
+  --line-1: var(--kk-border-divider);
+  --line-2: var(--kk-border-card);
+  --up: var(--kk-up);
+  --down: var(--kk-down);
+
+  // 企业端头像/徽标用的渐变（原先全部未定义 → 背景塌成透明）
+  --gradient-primary: linear-gradient(135deg, var(--kk-color-primary) 0%, var(--kk-brand-2) 100%);
+  --gradient-secondary: linear-gradient(135deg, var(--kk-icon-purple) 0%, var(--kk-color-primary) 100%);
+  --gradient-success: linear-gradient(135deg, var(--kk-color-success) 0%, var(--kk-icon-green) 100%);
+  --gradient-warning: linear-gradient(135deg, var(--kk-color-warning) 0%, var(--kk-icon-orange) 100%);
+  --gradient-error: linear-gradient(135deg, var(--kk-color-danger) 0%, var(--kk-finance-danger) 100%);
+  --gradient-rose: linear-gradient(135deg, #f472b6 0%, var(--kk-color-danger) 100%);
+  --gradient-info: linear-gradient(135deg, var(--kk-icon-blue) 0%, var(--kk-brand-2) 100%);
+  --gradient-gold: linear-gradient(135deg, var(--kk-brand) 0%, var(--kk-color-warning) 100%);
+
   // Element Plus 主题变量映射
   --el-menu-bg-color: var(--kk-bg-card);
   --el-menu-hover-bg-color: var(--kk-bg-card-hover);

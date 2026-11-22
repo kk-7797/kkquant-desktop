@@ -182,9 +182,9 @@ async function disagree() {
   gap: 14px;
   padding: 24px 26px 18px;
   border-radius: 14px;
-  background: #161616;
-  border: 1px solid #2a2a2a;
-  color: #e6e6e6;
+  background: var(--kk-bg-card);
+  border: 1px solid var(--kk-border);
+  color: var(--kk-text-primary);
   box-shadow: 0 18px 50px rgba(0, 0, 0, 0.55);
 }
 .dg-head h1 {
@@ -195,27 +195,27 @@ async function disagree() {
 .dg-sub {
   margin: 6px 0 0;
   font-size: 12px;
-  color: #8b9198;
+  color: var(--kk-text-muted);
 }
 .dg-body {
   overflow: auto;
   padding: 14px 16px;
   border-radius: 10px;
-  background: #111;
-  border: 1px solid #242424;
+  background: var(--kk-bg-content);
+  border: 1px solid var(--kk-border);
   max-height: 42vh;
 }
 .dg-para {
   margin: 0 0 10px;
   font-size: 13px;
   line-height: 1.7;
-  color: #cfd3d8;
+  color: var(--kk-text-secondary);
 }
 .dg-para:last-child {
   margin-bottom: 0;
 }
 .dg-para strong {
-  color: #e8c88a;
+  color: var(--kk-brand);
   font-weight: 600;
 }
 .dg-confirm {
@@ -229,15 +229,15 @@ async function disagree() {
   gap: 10px;
   padding: 10px 12px;
   border-radius: 8px;
-  border: 1px dashed #3a3a3a;
-  background: #1a1a1a;
+  border: 1px dashed var(--kk-border-control);
+  background: var(--kk-bg-card-hover);
 }
 .dg-phrase {
   flex: 1;
   min-width: 0;
   font-size: 12.5px;
   line-height: 1.6;
-  color: #e2c07a;
+  color: var(--kk-brand);
   white-space: normal;
   word-break: break-all;
 }
@@ -245,48 +245,48 @@ async function disagree() {
   flex: 0 0 auto;
   padding: 5px 10px;
   border-radius: 6px;
-  border: 1px solid #3a3a3a;
-  background: #232323;
-  color: #cfd3d8;
+  border: 1px solid var(--kk-border-control);
+  background: var(--kk-border);
+  color: var(--kk-text-secondary);
   font-size: 12px;
   cursor: pointer;
 }
 .dg-copy-hint {
   margin: 0;
   font-size: 11.5px;
-  color: #6b7178;
+  color: var(--kk-text-muted);
 }
 .dg-input {
   width: 100%;
   resize: none;
   padding: 9px 11px;
   border-radius: 8px;
-  border: 1px solid #333;
-  background: #1e1e1e;
-  color: #e6e6e6;
+  border: 1px solid var(--kk-border-control);
+  background: var(--kk-bg-card-hover);
+  color: var(--kk-text-primary);
   font-size: 12.5px;
   line-height: 1.6;
   outline: none;
 }
 .dg-input:focus {
-  border-color: #2f6bff;
+  border-color: var(--kk-bg-button-primary);
 }
 .dg-state {
   margin: 0;
   font-size: 12px;
 }
 .dg-state.ok {
-  color: #4caf50;
+  color: var(--kk-color-success);
 }
 .dg-state.bad {
-  color: #8b9198;
+  color: var(--kk-text-muted);
 }
 .dg-foot {
   display: flex;
   justify-content: flex-end;
   gap: 10px;
   padding-top: 4px;
-  border-top: 1px solid #232323;
+  border-top: 1px solid var(--kk-border);
 }
 .dg-btn {
   padding: 8px 16px;
@@ -296,13 +296,13 @@ async function disagree() {
 }
 .dg-btn.ghost {
   background: transparent;
-  border: 1px solid #333;
-  color: #9aa0a6;
+  border: 1px solid var(--kk-border-control);
+  color: var(--kk-text-muted);
 }
 .dg-btn.primary {
-  background: #2f6bff;
+  background: var(--kk-bg-button-primary);
   border: none;
-  color: #fff;
+  color: var(--kk-text-on-primary);
 }
 .dg-btn.primary[disabled] {
   opacity: 0.45;

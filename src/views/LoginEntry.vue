@@ -152,23 +152,23 @@ function fallbackStandalone() {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: #0e0e0e;
+  background: var(--kk-bg-window);
 }
 .le-card {
   width: 660px;
   padding: 32px;
   border-radius: 14px;
-  background: #161616;
-  border: 1px solid #262626;
+  background: var(--kk-bg-card);
+  border: 1px solid var(--kk-border);
   text-align: center;
 }
 .le-logo {
   font-size: 26px;
   font-weight: 700;
-  color: #fff;
+  color: var(--kk-text-primary);
 }
 .le-sub {
-  color: #9aa0a6;
+  color: var(--kk-text-muted);
   margin: 8px 0 24px;
   font-size: 13px;
 }
@@ -188,13 +188,13 @@ function fallbackStandalone() {
 }
 .le-standalone {
   border: none;
-  background: #2f6bff;
-  color: #fff;
+  background: var(--kk-bg-button-primary);
+  color: var(--kk-text-on-primary);
 }
 .le-online {
-  border: 1px solid #333;
+  border: 1px solid var(--kk-border-control);
   background: transparent;
-  color: #cfd3d8;
+  color: var(--kk-text-secondary);
 }
 .le-mode-name {
   font-size: 16px;
@@ -214,24 +214,24 @@ function fallbackStandalone() {
   margin-top: 20px;
   border-collapse: collapse;
   font-size: 12px;
-  color: #cfd3d8;
+  color: var(--kk-text-secondary);
 }
 .le-compare th,
 .le-compare td {
   padding: 8px 10px;
   text-align: left;
-  border-bottom: 1px solid #242424;
+  border-bottom: 1px solid var(--kk-border);
   line-height: 1.5;
 }
 .le-compare thead th {
   font-size: 13px;
   font-weight: 600;
-  color: #fff;
-  border-bottom: 1px solid #333;
+  color: var(--kk-text-primary);
+  border-bottom: 1px solid var(--kk-border-control);
 }
 .le-compare .c-label {
   width: 150px;
-  color: #8b9198;
+  color: var(--kk-text-muted);
   font-weight: 400;
 }
 .le-compare .c-standalone {
@@ -249,13 +249,13 @@ function fallbackStandalone() {
   vertical-align: middle;
 }
 .dot-standalone {
-  background: #2f6bff;
+  background: var(--kk-bg-button-primary);
 }
 .dot-online {
-  background: #8b9198;
+  background: var(--kk-text-muted);
 }
 .le-tip {
-  color: #6b7178;
+  color: var(--kk-text-muted);
   font-size: 12px;
   margin-top: 16px;
   line-height: 1.6;

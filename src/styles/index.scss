@@ -22,6 +22,39 @@ button {
   appearance: none;
 }
 
+// 兜底：手写但忘了写 class 的 <button> 也要长得像按钮。
+// reset 之后这类按钮只剩纯文字，看起来"没样式"；这里给一层基础控件外观，
+// 任何带 class 的按钮都不受影响（:not([class]) 只命中零 class 的元素）。
+button:not([class]) {
+  padding: 7px 14px;
+  border: 1px solid var(--kk-border-control);
+  border-radius: var(--kk-radius-sm);
+  background: var(--kk-bg-card-hover);
+  color: var(--kk-text-primary);
+  font-size: 13px;
+  line-height: 1.4;
+  transition: background var(--kk-transition-fast), border-color var(--kk-transition-fast),
+    color var(--kk-transition-fast);
+
+  &:hover:not(:disabled) {
+    background: var(--kk-bg-hover);
+    border-color: var(--kk-border-hover);
+  }
+
+  &:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+  }
+}
+
+// 键盘可达性：focus 环统一走当前模式强调色（鼠标点击不出现）
+button:focus-visible,
+a:focus-visible,
+[role='button']:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--kk-mode-accent) 70%, transparent);
+  outline-offset: 2px;
+}
+
 html,
 body,
 #app {

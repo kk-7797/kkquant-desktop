@@ -2187,17 +2187,6 @@ onUnmounted(() => {
   color: var(--kk-text-muted);
 }
 
-.wb-link {
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--kk-mode-accent);
-  font-size: 11px;
-  cursor: pointer;
-
-  &:hover { text-decoration: underline; }
-}
-
 /* 回测概览：2×2 指标砖，数字优先，明细行在下面 */
 .wb-metric-grid {
   display: grid;
@@ -2206,7 +2195,9 @@ onUnmounted(() => {
   margin: 8px 0 10px;
 }
 
-.wb-metric {
+/* 回测概览的指标砖：只在 .wb-metric-grid 内生效，
+   避免影响 hero 区的账户指标（那里复用同名 .wb-metric） */
+.wb-metric-grid .wb-metric {
   display: flex;
   flex-direction: column;
   gap: 3px;
