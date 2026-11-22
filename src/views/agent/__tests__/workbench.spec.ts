@@ -11,6 +11,7 @@ import { mount, flushPromises } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const pushMock = vi.fn()
+const { liveMode } = vi.hoisted(() => ({ liveMode: { value: false } }))
 vi.mock('vue-router', () => ({ useRouter: () => ({ push: pushMock }) }))
 
 vi.mock('element-plus', () => ({ ElMessage: { success: vi.fn(), error: vi.fn() } }))
@@ -21,6 +22,13 @@ vi.mock('@/stores/user', () => ({
 vi.mock('@/stores/chat', () => ({
   useChatStore: () => ({ setDocked: vi.fn(), injectPrompt: vi.fn() }),
 }))
+vi.mock('@/stores/trading-mode', () => ({
+  useTradingModeStore: () => ({
+    get isLive() { return liveMode.value },
+    isSim: true,
+    mode: liveMode.value ? 'LIVE' : 'SIM',
+  }),
+}))
 
 const listLocalAdvice = vi.fn()
 const listLocalStrategies = vi.fn()
@@ -30,6 +38,7 @@ const getLocalRiskOverview = vi.fn()
 const getLocalTraderPosition = vi.fn()
 const getLocalPaperSummaryTyped = vi.fn()
 const getLocalHealth = vi.fn()
+const getLocalChannelAccount = vi.fn()
 const decideLocalAdvice = vi.fn()
 const reviseLocalAdvice = vi.fn()
 const getLocalConfirmState = vi.fn()
@@ -49,6 +58,7 @@ vi.mock('@/api/modules/local', () => ({
   getLocalTraderPosition: (...a: unknown[]) => getLocalTraderPosition(...a),
   getLocalPaperSummaryTyped: (...a: unknown[]) => getLocalPaperSummaryTyped(...a),
   getLocalHealth: (...a: unknown[]) => getLocalHealth(...a),
+  getLocalChannelAccount: (...a: unknown[]) => getLocalChannelAccount(...a),
   decideLocalAdvice: (...a: unknown[]) => decideLocalAdvice(...a),
   reviseLocalAdvice: (...a: unknown[]) => reviseLocalAdvice(...a),
   getLocalConfirmState: (...a: unknown[]) => getLocalConfirmState(...a),
@@ -135,6 +145,7 @@ function button(wrapper: ReturnType<typeof mount>, label: string) {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  liveMode.value = false
   pushMock.mockReturnValue(Promise.resolve())
   getLocalHealth.mockResolvedValue({
     ok: true,
@@ -164,6 +175,11 @@ beforeEach(() => {
   ackLocalAlert.mockResolvedValue({ acked: true })
   listLocalRuns.mockResolvedValue({ count: 0, items: [] })
   listLocalStrategyBacktests.mockResolvedValue({ count: 0, items: [] })
+  getLocalChannelAccount.mockResolvedValue({
+    ok: true,
+    channel: 'fqgate',
+    account: { loggedIn: true, totalAsset: 1_000_000, availableAmount: 1_000_000, positions: [] },
+  })
   getLocalAdviceStats.mockResolvedValue({
     period: 'week', total: 0, accepted: 0, rejected: 0, executed: 0,
     expired: 0, settled: 0, win_rate: 0, avg_pnl_pct: 0, accept_rate: 0,
@@ -177,6 +193,34 @@ beforeEach(() => {
 })
 
 describe('Workbench 持仓风险', () => {
+  it('切到实盘后 hero 与持仓卡换成券商快照口径', async () => {
+    liveMode.value = true
+    getLocalChannelAccount.mockResolvedValue({
+      ok: true,
+      channel: 'fqgate',
+      account: {
+        loggedIn: true,
+        totalAsset: 1_006_240,
+        availableAmount: 802_140,
+        marketValue: 204_100,
+        dayProfit: 3_860,
+        positions: [{ symbol: '600519', qty: 40, avgCost: 1_742 }],
+      },
+    })
+
+    const wrapper = mount(Workbench, { global: { stubs } })
+    await flushPromises()
+    const text = wrapper.text()
+
+    expect(getLocalChannelAccount).toHaveBeenCalledWith('fqgate')
+    expect(text).toContain('实盘')
+    expect(text).toContain('¥ 1,006,240.00')
+    expect(text).toContain('600519')
+    // 实盘下不再出现「模拟盘当前空仓」这种明显错口径的文案
+    expect(text).not.toContain('模拟盘当前空仓')
+    wrapper.unmount()
+  })
+
   it('今日浮亏不可用时显示"不可用"与原因，且不出现金额数字', async () => {
     getLocalRiskOverview.mockResolvedValue(overview())
 

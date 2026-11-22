@@ -93,6 +93,7 @@ declare module 'vue' {
     ModeBadge: typeof import('./components/layout/ModeBadge.vue')['default']
     ModuleWorkspace: typeof import('./components/business/ModuleWorkspace.vue')['default']
     MonthlyHeatmap: typeof import('./components/quant/MonthlyHeatmap.vue')['default']
+    NavGlyph: typeof import('./components/layout/NavGlyph.vue')['default']
     NewUserTour: typeof import('./components/business/NewUserTour.vue')['default']
     PaginationBar: typeof import('./components/business/PaginationBar.vue')['default']
     PersonalNav: typeof import('./components/layout/PersonalNav.vue')['default']

@@ -792,7 +792,7 @@ onMounted(load)
         <el-table-column label="创建时间" width="170" show-overflow-tooltip>
           <template #default="{ row }">{{ fmtTime(row.createdAt) }}</template>
         </el-table-column>
-        <el-table-column label="操作" width="168" fixed="right">
+        <el-table-column label="操作" width="168">
           <template #default="{ row }">
             <el-tooltip :content="reproHint(asShared(row))" placement="top">
               <el-button

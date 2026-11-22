@@ -28,9 +28,10 @@
           :aria-disabled="lockedActivities[item.id] ? 'true' : 'false'"
           @click="onSelect(item.id)"
         >
-          <el-icon class="pn-icon">
-            <component :is="iconMap[item.icon] || HomeFilled" />
-          </el-icon>
+          <NavGlyph
+            class="pn-icon"
+            :name="item.id"
+          />
           <span class="pn-label">{{ item.label }}</span>
           <span
             v-if="lockedActivities[item.id]"
@@ -63,9 +64,10 @@
       title="通知中心"
       @click="openNotice"
     >
-      <el-icon class="pn-icon">
-        <Bell />
-      </el-icon>
+      <NavGlyph
+        class="pn-icon"
+        name="notice"
+      />
       <span class="pn-label">通知</span>
       <span
         v-if="alertBadge"
@@ -78,11 +80,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import {
-  Bell, Coin, Connection, CreditCard, DataLine, Document, Files, HomeFilled, MagicStick, Monitor, Search,
-  TrendCharts, User, VideoPlay, Wallet, Warning,
-} from '@element-plus/icons-vue'
-import type { Component } from 'vue'
 import type { ActivityItem } from '@/config/activities'
 import { navLockedActivities } from '@/config/capabilities'
 import { getLocalTrust, listLocalAdvice, listLocalAlerts, type LocalTrust } from '@/api/modules/local'
@@ -90,6 +87,7 @@ import { getUnreadCount } from '@/api/modules/notice'
 import { useUserStore } from '@/stores/user'
 import { useAppStore } from '@/stores/app'
 import { ElMessage } from 'element-plus'
+import NavGlyph from './NavGlyph.vue'
 
 defineProps<{
   activities: ActivityItem[]
@@ -121,13 +119,6 @@ function onSelect(id: string) {
     return
   }
   emit('select', id)
-}
-
-const iconMap: Record<string, Component> = {
-  HomeFilled, Search, Document, Monitor, Files, MagicStick, Bell, User, TrendCharts,
-  DataLine, Wallet, Coin,
-  // 策略运行 / 风控强平 / 账户管理 / 渠道管理（此前缺映射会一律回退成房子图标）
-  VideoPlay, Warning, CreditCard, Connection,
 }
 
 const pendingAdvice = ref(0)

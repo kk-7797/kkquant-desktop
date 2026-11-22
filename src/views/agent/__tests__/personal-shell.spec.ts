@@ -144,6 +144,8 @@ describe('PersonalNav', () => {
     }
     expect(text).toContain('通知')
     expect(wrapper.findAll('.pn-badge').map((n) => n.text())).toEqual(['3', '2'])
+    // demo 同款线性图标：每项一枚 SVG，不再走 Element Plus 实心图标
+    expect(wrapper.findAll('.nav-glyph').length).toBe(PERSONAL_ACTIVITY_CONFIGS.length + 1)
 
     await wrapper.find('.pn-notice').trigger('click')
     expect(pushMock).toHaveBeenCalledWith('/notice')

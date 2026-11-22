@@ -6,12 +6,34 @@
  */
 import { mount, flushPromises } from '@vue/test-utils'
 import ElementPlus from 'element-plus'
+import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const pushMock = vi.fn()
+// vi.mock 的工厂会被提升到文件顶部执行，工厂里引用 pushMock 必须先用 vi.hoisted 建，
+// 否则会碰到 TDZ（Cannot access 'pushMock' before initialization）
+const { pushMock } = vi.hoisted(() => ({ pushMock: vi.fn() }))
 
 vi.mock('vue-router', () => ({
   useRouter: () => ({ push: pushMock }),
+  // StrategyDev 的依赖链会经 api/base 触发 @/router 的 createRouter()：
+  // 只 mock useRouter 会在模块导入阶段直接抛 "No createRouter export"
+  createRouter: () => ({
+    push: pushMock,
+    replace: vi.fn(),
+    beforeEach: vi.fn(),
+    afterEach: vi.fn(),
+    onError: vi.fn(),
+    addRoute: vi.fn(),
+    getRoutes: () => [],
+    resolve: () => ({ href: '/' }),
+  }),
+  createWebHistory: () => ({}),
+  createWebHashHistory: () => ({}),
+}))
+
+vi.mock('@/router', () => ({
+  default: { push: pushMock, replace: vi.fn(), beforeEach: vi.fn(), afterEach: vi.fn() },
+  router: { push: pushMock, replace: vi.fn(), beforeEach: vi.fn(), afterEach: vi.fn() },
 }))
 
 const listLocalStrategies = vi.fn()
@@ -70,6 +92,7 @@ let wrapper: ReturnType<typeof mount>
 
 beforeEach(() => {
   vi.clearAllMocks()
+  setActivePinia(createPinia())
   listLocalStrategies.mockResolvedValue({
     count: 3,
     items: [

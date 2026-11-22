@@ -4,7 +4,7 @@
     <section class="wb-hero">
       <div class="wb-hero-main">
         <div class="wb-hero-kicker">
-          {{ dateLine }} · 模拟盘
+          {{ dateLine }} · {{ isLive ? '实盘' : '模拟盘' }}
         </div>
         <div class="wb-hero-kpi font-numeric">
           {{ heroEquityText }}
@@ -16,7 +16,7 @@
       <div class="wb-hero-side">
         <div class="wb-mini">
           <span>持仓</span>
-          <b class="font-numeric">{{ paperPositionCount }}</b>
+          <b class="font-numeric">{{ displayPositionCount }}</b>
         </div>
         <div class="wb-mini">
           <span>最大单只</span>
@@ -105,7 +105,7 @@
           </li>
         </ul>
         <div v-else class="wb-empty">
-          没有运行中的策略
+          没有运行中的{{ isLive ? '实盘' : '模拟' }}策略
           <el-button link type="primary" @click="router.push('/agent/runs').catch(() => {})">
             去策略运行
           </el-button>
@@ -115,17 +115,17 @@
       <section class="wb-card">
         <header class="wb-card-head">
           <span class="wb-card-title">持仓</span>
-          <span class="wb-card-hint">按成本价 · {{ paperPositionCount }} 只</span>
+          <span class="wb-card-hint">{{ isLive ? '券商快照' : '按成本价' }} · {{ displayPositionCount }} 只</span>
         </header>
-        <ul v-if="paperPositions.length" class="wb-list wb-list--compact">
-          <li v-for="p in paperPositions.slice(0, 4)" :key="p.symbol" class="wb-strategy">
+        <ul v-if="displayPositions.length" class="wb-list wb-list--compact">
+          <li v-for="p in displayPositions.slice(0, 4)" :key="p.symbol" class="wb-strategy">
             <span class="wb-strategy-name font-numeric">{{ p.symbol }}</span>
             <span class="wb-strategy-origin font-numeric">{{ p.qty }} 股</span>
             <span class="wb-strategy-version font-numeric">{{ p.avgCost === null ? '成本 —' : p.avgCost.toFixed(2) }}</span>
           </li>
         </ul>
         <div v-else class="wb-empty">
-          模拟盘当前空仓
+          {{ isLive ? (liveError || '券商未返回持仓') : '模拟盘当前空仓' }}
         </div>
       </section>
 
@@ -636,6 +636,7 @@ import {
   decideLocalAdvice,
   getLocalAdviceStats,
   getLocalAdviceReceipt,
+  getLocalChannelAccount,
   getLocalConfirmState,
   getLocalHealth,
   getLocalPaperSummaryTyped,
@@ -650,6 +651,7 @@ import {
   type LocalAdviceStats,
   type LocalBacktestRecord,
   type LocalBacktestResult,
+  type LocalChannelAccount,
   type LocalPaperSummary,
   type LocalReceipt,
   type LocalRun,
@@ -678,6 +680,7 @@ import ConfirmCard from './components/ConfirmCard.vue'
 import ConfirmPinDialog from './components/ConfirmPinDialog.vue'
 import ReceiptCard from './components/ReceiptCard.vue'
 import { useP0Alerts } from '@/composables/useP0Alerts'
+import { useTradingModeStore } from '@/stores/trading-mode'
 
 const router = useRouter()
 const userStore = useUserStore()
@@ -753,6 +756,13 @@ const marketOnline = ref(false)
 const marketBase = ref('')
 const traderSessions = ref(0)
 
+/** 实盘/模拟是全局偏好：工作台的 hero、持仓、策略卡必须跟着换口径 */
+const tradingMode = useTradingModeStore()
+const isLive = computed(() => tradingMode.isLive)
+const liveAccount = ref<LocalChannelAccount | null>(null)
+const liveError = ref('')
+const liveLoading = ref(false)
+
 /** 模拟盘账户摘要：hero 权益、持仓卡共用同一份，不重复请求 */
 const paperSummary = ref<LocalPaperSummary | null>(null)
 /** 运行中的策略（/api/runs） */
@@ -762,7 +772,13 @@ const runsError = ref('')
 const backtests = ref<Array<{ strategyName: string; record: LocalBacktestRecord; result: LocalBacktestResult }>>([])
 const backtestError = ref('')
 
-const runningRuns = computed(() => runs.value.filter((r) => r.status === 'running' || r.phase === 'waiting_open'))
+const runningRuns = computed(() =>
+  runs.value.filter((r) => {
+    if (!(r.status === 'running' || r.phase === 'waiting_open')) return false
+    // 实盘只看 live run，模拟只看 sim；否则切到实盘还显示模拟策略在跑
+    return isLive.value ? r.mode === 'live' : r.mode !== 'live'
+  })
+)
 
 const paperPositions = computed(() =>
   Object.entries(paperSummary.value?.positions ?? {}).map(([symbol, p]) => ({
@@ -773,8 +789,51 @@ const paperPositions = computed(() =>
 )
 const paperPositionCount = computed(() => paperPositions.value.length)
 
-/** 权益按成本价口径：现金 + Σ(持仓数量×成本价)，和模拟盘页保持一致，不用市价冒充 */
+function strAt(row: Record<string, unknown>, ...keys: string[]): string {
+  for (const k of keys) {
+    const v = row[k]
+    if (v !== null && v !== undefined && String(v).trim() !== '') return String(v)
+  }
+  return ''
+}
+function numAt(row: Record<string, unknown>, ...keys: string[]): number | null {
+  for (const k of keys) {
+    const n = Number(row[k])
+    if (Number.isFinite(n)) return n
+  }
+  return null
+}
+
+/** 券商持仓字段各渠道命名不一，按多键名兼容；缺数量就跳过这一行 */
+const livePositions = computed(() =>
+  (liveAccount.value?.account.positions ?? [])
+    .map((raw) => {
+      const row = raw as Record<string, unknown>
+      const symbol = strAt(row, 'symbol', 'code', 'stockCode', 'secCode')
+      const qty = numAt(row, 'qty', 'quantity', 'volume', 'holdQty', 'position') ?? 0
+      return {
+        symbol: symbol || '—',
+        qty,
+        avgCost: numAt(row, 'avgCost', 'avg_cost', 'costPrice', 'cost', 'openPrice'),
+      }
+    })
+    .filter((p) => p.qty > 0 || p.symbol !== '—')
+)
+const livePositionCount = computed(
+  () => liveAccount.value?.account.positionRowCount ?? livePositions.value.length
+)
+
+const displayPositions = computed(() => (isLive.value ? livePositions.value : paperPositions.value))
+const displayPositionCount = computed(() => (isLive.value ? livePositionCount.value : paperPositionCount.value))
+
+const liveTotalAsset = computed<number | null>(() => {
+  const n = liveAccount.value?.account.totalAsset
+  return typeof n === 'number' && Number.isFinite(n) ? n : null
+})
+
+/** 模拟按成本价口径（现金 + 持仓成本），实盘按券商 totalAsset；都没有就显示「—」，不补 0 */
 const heroEquity = computed<number | null>(() => {
+  if (isLive.value) return liveTotalAsset.value
   const s = paperSummary.value
   if (!s) return null
   const cash = Number(s.cash)
@@ -784,6 +843,16 @@ const heroEquity = computed<number | null>(() => {
 })
 const heroEquityText = computed(() => (heroEquity.value === null ? '—' : fmtMoney(heroEquity.value)))
 const heroSub = computed(() => {
+  if (isLive.value) {
+    if (liveLoading.value) return '券商账户读取中…'
+    if (liveError.value) return liveError.value
+    const a = liveAccount.value?.account
+    if (!a) return '未读到券商账户'
+    const avail = typeof a.availableAmount === 'number' ? fmtMoney(a.availableAmount) : '—'
+    const market = typeof a.marketValue === 'number' ? fmtMoney(a.marketValue) : '—'
+    const day = typeof a.dayProfit === 'number' ? fmtMoney(a.dayProfit) : '—'
+    return `可用 ${avail} · 持仓市值 ${market} · 当日盈亏 ${day}`
+  }
   const s = paperSummary.value
   if (!s) return '模拟账户读取中…'
   return `初始资金 ${fmtMoney(Number(s.initial_cash))} · 持仓 ${paperPositionCount.value} 只 · 交易日 ${s.trading_days ?? 0}`
@@ -854,6 +923,27 @@ function runPhaseText(r: LocalRun): string {
   if (r.status === 'running') return '运行中'
   if (r.status === 'error') return '异常'
   return '已停止'
+}
+
+/** 实盘账户（只读快照）：切到实盘才请求，模拟下不发这次调用 */
+async function loadLiveAccount() {
+  if (!isLive.value) {
+    liveAccount.value = null
+    liveError.value = ''
+    return
+  }
+  liveLoading.value = true
+  liveError.value = ''
+  try {
+    const res = await getLocalChannelAccount('fqgate')
+    if (!res.ok) throw new Error(res.message || '券商账户不可用')
+    liveAccount.value = res
+  } catch (e) {
+    liveAccount.value = null
+    liveError.value = `实盘账户读取失败：${errorText(e)}`
+  } finally {
+    liveLoading.value = false
+  }
 }
 
 /** 运行中策略 + 各本机策略的最近成功回测；两者互不拖累，失败只标在自己的卡片上 */
@@ -1309,6 +1399,13 @@ function focusAgent(prompt: string) {
 
 onMounted(() => {
   void load()
+  // 首次进入就是实盘时，补拉券商快照；之后由 watch 跟随开关切换
+  void loadLiveAccount()
+})
+
+watch(isLive, () => {
+  void loadLiveAccount()
+  void loadRunsAndBacktests()
 })
 
 onUnmounted(() => {
