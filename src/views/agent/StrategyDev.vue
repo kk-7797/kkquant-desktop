@@ -16,6 +16,7 @@ import {
   rollbackLocalStrategy,
   saveLocalStrategyDraft,
   transitionLocalStrategy,
+  uploadLocalStrategyToCloud,
   type LocalBacktestResult,
   type LocalDraft,
   type LocalStrategy,
@@ -29,6 +30,7 @@ import {
   templateLabel,
   type LibraryStrategy
 } from '@/api/modules/strategy-library'
+import { useUserStore } from '@/stores/user'
 
 // --- 状态口径 ----------------------------------------------------------------
 // 引擎侧状态机：draft → verified → simulating → live；stopped 只能回 draft。
@@ -72,6 +74,7 @@ function isUnpublished(status?: string): boolean {
 // --- 列表 --------------------------------------------------------------------
 
 const router = useRouter()
+const userStore = useUserStore()
 const loading = ref(false)
 const strategies = ref<LocalStrategy[]>([])
 const keyword = ref('')
@@ -83,7 +86,7 @@ const busyId = ref('')
  * 它会 teleport 到 body 并做边界翻转，避免被表格单元格的 overflow:hidden 裁掉，
  * 同时自带方向键导航、Escape 关闭与 menu/menuitem 语义。
  */
-type MoreCommand = 'detail' | 'unpublish' | 'delete'
+type MoreCommand = 'detail' | 'unpublish' | 'delete' | 'transfer'
 interface MorePayload {
   action: MoreCommand
   row: LocalStrategy
@@ -99,6 +102,9 @@ function onMoreCommand(payload: MorePayload) {
       break
     case 'delete':
       void removeStrategy(row)
+      break
+    case 'transfer':
+      void transferToCloud(row)
       break
   }
 }
@@ -400,6 +406,54 @@ async function removeStrategy(row: LocalStrategy) {
   }
 }
 
+// --- 转存到云端（D3 前置）----------------------------------------------------
+// 只做"本机 → 云端策略库"这一步：上传 java 侧 /quant/strategy（originClientId 幂等），
+// 成功后让本机引擎记账（storage_state=cloud_linked + cloud_id），云端运行的准入才有据可依。
+// 上传是显式动作：先讲清楚"代码会上传并保存在云端"，用户确认后才发。
+
+function isCloudLinked(row: LocalStrategy): boolean {
+  return row.storage_state === 'cloud_linked' || Boolean(row.cloud_id)
+}
+
+async function transferToCloud(row: LocalStrategy) {
+  if (!userStore.isOnline) {
+    ElMessage.warning('转存到云端需要在线模式：先到「模式选择」切到在线并登录，再回来转存')
+    return
+  }
+  if (isCloudLinked(row)) {
+    ElMessage.info(`「${row.name}」已在云端有副本（id ${row.cloud_id || '已记录'}）`)
+    return
+  }
+  try {
+    await ElMessageBox.confirm(
+      `把「${row.name}」的最新版本代码上传到云端策略库？\n\n` +
+        '上传后云端会保存一份可运行的副本（同一份策略重复转存只更新、不会堆重复记录），' +
+        '本机仍保留原件；之后在在线模式下即可选择「云端运行」。',
+      '转存到云端',
+      { type: 'warning', confirmButtonText: '上传并转存', cancelButtonText: '取消' }
+    )
+  } catch {
+    return
+  }
+  busyId.value = row.id
+  try {
+    const r = await uploadLocalStrategyToCloud(row.id, row.name)
+    ElMessage.success(`已转存到云端（云端 id ${r.cloudId}）：在线模式下启动弹窗可选「云端」`)
+    await load()
+  } catch (e) {
+    const err = e as Error & { cloudId?: string }
+    if (err.cloudId) {
+      // 云端已落库、本机没记住位置：不要谎报失败，也别让用户重复上传
+      ElMessage.error(`云端已保存（id ${err.cloudId}），但本机记账失败：${err.message}`)
+      await load()
+    } else {
+      ElMessage.error(`转存失败：${err.message || '云端接口异常'}`)
+    }
+  } finally {
+    busyId.value = ''
+  }
+}
+
 // --- 新增策略（一句话生成）----------------------------------------------------
 // 本机确定性解析：认不出信号只反问、不编策略；假设补齐 + 过沙箱才允许保存。
 
@@ -650,6 +704,16 @@ onMounted(load)
             <el-tag v-if="isDemo(asStrategy(row))" size="small" type="info" effect="plain" class="sd-demo-tag">
               示例
             </el-tag>
+            <el-tag
+              v-if="isCloudLinked(asStrategy(row))"
+              size="small"
+              type="success"
+              effect="plain"
+              class="sd-demo-tag"
+              :title="`云端副本 id：${asStrategy(row).cloud_id || '已记录'}`"
+            >
+              云端
+            </el-tag>
           </template>
         </el-table-column>
         <el-table-column label="状态" width="110">
@@ -719,6 +783,12 @@ onMounted(load)
                     :disabled="busyId === asStrategy(row).id"
                   >
                     撤回发布
+                  </el-dropdown-item>
+                  <el-dropdown-item
+                    :command="{ action: 'transfer', row: asStrategy(row) }"
+                    :disabled="isCloudLinked(asStrategy(row)) || busyId === asStrategy(row).id"
+                  >
+                    {{ isCloudLinked(asStrategy(row)) ? '已转存云端' : '转存到云端' }}
                   </el-dropdown-item>
                   <el-dropdown-item
                     :command="{ action: 'delete', row: asStrategy(row) }"

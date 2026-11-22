@@ -40,6 +40,12 @@ import {
 } from '@/api/modules/strategy-library'
 import StateBlock from '@/components/common/StateBlock.vue'
 import { channelLabelText } from '@/utils/channel-label'
+import { checkRunTarget } from '@/config/runTarget'
+import {
+  getInstanceList,
+  startInstance as cloudStartInstance,
+  stopInstance as cloudStopInstance
+} from '@/api/modules/quant'
 import { useTradingModeStore } from '@/stores/trading-mode'
 import { useUserStore } from '@/stores/user'
 
@@ -98,6 +104,8 @@ const starting = ref(false)
 const advancedOpen = ref<string[]>([])
 const form = ref({
   strategyId: '',
+  /** 运行位置：本机引擎 / 云端托管实例（与会话模式正交） */
+  target: 'local' as 'local' | 'cloud',
   mode: 'sim' as 'sim' | 'live',
   channel: '',
   symbols: '',
@@ -173,9 +181,87 @@ watch(
 const selectedStrategy = computed(() => strategies.value.find((s) => s.id === form.value.strategyId) || null)
 const selectedPublished = computed(() => selectedStrategy.value?.status === 'verified')
 
+// --- 运行位置（本机 / 云端）--------------------------------------------------
+// 两段准入来自 config/runTarget：在线模式 + 策略已 cloud_linked（转存过）。
+// 第三段是"云端实例接口此刻是否可用"：打开弹窗探一次 /quant/instance/list，
+// 探不通就如实说通道不可达（可能是没部署或未登录），不让按钮点了才发现失败。
+const cloudRunnerReady = ref<boolean | null>(null)
+const cloudProbeError = ref('')
+
+const cloudGate = computed(() =>
+  checkRunTarget('cloud', {
+    isOnline: userStore.isOnline,
+    storageState: (selectedStrategy.value?.storage_state as 'local_only' | 'cloud_linked') || 'local_only'
+  })
+)
+
+/** 云端运行不可用的完整原因（准入 → 通道探测），空字符串表示可选 */
+const cloudBlockedReason = computed(() => {
+  if (!cloudGate.value.ok) return cloudGate.value.reason || '云端运行暂不可用'
+  if (cloudRunnerReady.value === null) return '正在检测云端执行通道…'
+  if (cloudRunnerReady.value === false) {
+    return `云端执行通道不可达：${cloudProbeError.value || '云端实例接口无响应'}（可先在本机运行）`
+  }
+  return ''
+})
+
+/** 云端实例 id（转存时记下的云端策略 id；非数字就不能拿去启动） */
+const cloudStrategyId = computed<number | null>(() => {
+  const raw = selectedStrategy.value?.cloud_id
+  const n = Number(raw)
+  return raw && Number.isFinite(n) && n > 0 ? n : null
+})
+
+async function probeCloudRunner() {
+  if (cloudRunnerReady.value !== null) return
+  if (!userStore.isOnline) {
+    cloudRunnerReady.value = false
+    cloudProbeError.value = '单机模式不连云端'
+    return
+  }
+  try {
+    await getInstanceList({ pageNum: 1, pageSize: 1 })
+    cloudRunnerReady.value = true
+  } catch (e) {
+    cloudRunnerReady.value = false
+    cloudProbeError.value = (e as Error)?.message || '云端实例接口无响应'
+  }
+}
+
+/** 云端只能跑模拟：实盘的券商绑定、资金与风控都在本机通道，不在云端 */
+watch(
+  () => form.value.target,
+  (t) => {
+    if (t === 'cloud' && form.value.mode === 'live') form.value.mode = 'sim'
+  }
+)
+
+/** 本次会话提交的云端实例（本页列表读的是本机引擎，看不到云端，这里单独列出来可停） */
+const cloudInstances = ref<Array<{ instanceId: string; strategyName: string; at: string }>>([])
+const cloudStopping = ref('')
+
+async function stopCloudInstance(instanceId: string) {
+  cloudStopping.value = instanceId
+  try {
+    await cloudStopInstance(instanceId)
+    ElMessage.success('已请求停止云端实例')
+    cloudInstances.value = cloudInstances.value.filter((c) => c.instanceId !== instanceId)
+  } catch (e) {
+    ElMessage.error(`停止云端实例失败：${(e as Error)?.message || '接口异常'}`)
+  } finally {
+    cloudStopping.value = ''
+  }
+}
+
 const canSubmit = computed(() => {
   if (!form.value.strategyId) return false
   if (!selectedPublished.value) return false
+  if (form.value.target === 'cloud') {
+    if (cloudBlockedReason.value) return false
+    if (cloudStrategyId.value === null) return false
+    if (!Number.isFinite(form.value.capital) || form.value.capital <= 0) return false
+    return form.value.mode === 'sim'
+  }
   if (form.value.mode === 'live') {
     if (!form.value.channel) return false
     // 两个实盘通道都必须读到真实可用资金：读不到就不让点（引擎侧同样 fail-closed）
@@ -198,6 +284,12 @@ const submitDisabledReason = computed(() => {
       : '本机还没有策略：先到「策略开发」保存一份并完成发布，再回来启动运行。'
   }
   if (!selectedPublished.value) return '该策略还没发布：到「策略开发」发布后才能启动。'
+  if (form.value.target === 'cloud') {
+    if (cloudBlockedReason.value) return cloudBlockedReason.value
+    if (cloudStrategyId.value === null) return '云端没有这条策略的副本 id：回「策略开发」重新转存一次。'
+    if (!Number.isFinite(form.value.capital) || form.value.capital <= 0) return '云端模拟资金要大于 0。'
+    return ''
+  }
   if (form.value.mode === 'live') {
     if (!form.value.channel) return '选择实盘交易通道。'
     const chName = channelLabelText(form.value.channel)
@@ -401,6 +493,7 @@ function openStart() {
   }
   form.value = {
     strategyId: preOk ? pre : '',
+    target: 'local',
     // 运行模式跟随顶部视图：模拟盘视图下默认模拟，实盘视图下默认实盘
     mode: tradingMode.isLive ? 'live' : 'sim',
     channel: '',
@@ -410,6 +503,10 @@ function openStart() {
     accountSlot: 0,
   }
   liveConfirmed.value = false
+  // 每次打开弹窗探一次云端通道（登录态/部署可能刚变），别让上次的结论一直留着
+  cloudRunnerReady.value = null
+  cloudProbeError.value = ''
+  void probeCloudRunner()
   if (!channels.value.length) void loadChannels()
   void loadAccounts().then(() => {
     // 默认用"当前账户"；模拟盘带出该账户分配资金，实盘则等 FQGate 资金回读后覆盖
@@ -428,6 +525,27 @@ async function submitStart() {
   if (!canSubmit.value) return
   starting.value = true
   try {
+    if (form.value.target === 'cloud') {
+      // 云端 = 云端托管实例：只提交策略 id + 初始资金，行情/撮合/账本都在云端；
+      // 本机不参与下单，所以这里不给 broker 绑定（云端实盘另行接通）。
+      const sid = cloudStrategyId.value
+      if (sid === null) throw new Error('云端策略 id 缺失：回「策略开发」重新转存一次')
+      const res = (await cloudStartInstance({
+        strategyId: sid,
+        initialCapital: roundMoney(form.value.capital),
+        remark: `KK 客户端云端运行 · ${selectedStrategy.value?.name || ''}`.trim()
+      })) as unknown
+      const body = ((res as { data?: unknown })?.data ?? res) as Record<string, unknown>
+      const instanceId = String(body?.instanceId ?? body?.id ?? '')
+      if (!instanceId) {
+        throw new Error('云端没有返回 instanceId：实例可能未真正启动，请到网页端核对')
+      }
+      const name = selectedStrategy.value?.name || '策略'
+      cloudInstances.value.unshift({ instanceId, strategyName: name, at: new Date().toISOString() })
+      dialogVisible.value = false
+      ElMessage.success(`云端实例已提交（${instanceId}）：关机也会继续跑，停止在下方「云端实例」里操作`)
+      return
+    }
     const run = await startLocalRun({
       strategyId: form.value.strategyId,
       mode: form.value.mode,
@@ -952,12 +1070,42 @@ onUnmounted(() => {
       不会伪装成交。模拟运行的成交与持仓在「模拟盘」页可见。
     </p>
 
+    <!-- 本页列表读的是本机引擎，看不到云端实例；本次从客户端提交的云端实例单独列一块，能停 -->
+    <section v-if="cloudInstances.length" class="cloud-runs">
+      <header class="cr-head">
+        <b>云端实例（{{ cloudInstances.length }}）</b>
+        <span class="muted">本页列表只列本机实例；这里只含本次会话从客户端提交的云端实例，历史实例到网页端看。</span>
+      </header>
+      <ul class="cr-list">
+        <li v-for="c in cloudInstances" :key="c.instanceId" class="cr-item">
+          <div class="cr-main">
+            <b>{{ c.strategyName }}</b>
+            <span class="cr-id">实例 {{ c.instanceId }}</span>
+            <span class="cr-time">提交于 {{ c.at.slice(11, 16) }}</span>
+          </div>
+          <el-button
+            size="small"
+            :loading="cloudStopping === c.instanceId"
+            @click="stopCloudInstance(c.instanceId)"
+          >
+            停止
+          </el-button>
+        </li>
+      </ul>
+    </section>
+
     <!-- 启动弹窗：模式决定后续表单项；实盘必须解锁并勾选确认 -->
     <el-dialog
       v-model="dialogVisible"
-      :title="form.mode === 'live' ? '启动实盘运行（真实资金）' : '启动模拟运行'"
+      :title="
+        form.target === 'cloud'
+          ? '启动云端模拟运行'
+          : form.mode === 'live'
+            ? '启动实盘运行（真实资金）'
+            : '启动模拟运行'
+      "
       width="520px"
-      :class="['start-dialog', { 'is-live': form.mode === 'live' }]"
+      :class="['start-dialog', { 'is-live': form.mode === 'live' && form.target === 'local' }]"
     >
       <el-form label-width="90px" label-position="left">
         <el-form-item label="策略" required>
@@ -1014,17 +1162,35 @@ onUnmounted(() => {
             <div v-if="sharedError" class="field-note block is-warn">{{ sharedError }}</div>
           </div>
         </el-form-item>
+        <el-form-item label="运行位置" required>
+          <el-radio-group v-model="form.target" class="mode-radio">
+            <el-radio-button value="local">本机</el-radio-button>
+            <el-radio-button value="cloud" :disabled="!!cloudBlockedReason">云端</el-radio-button>
+          </el-radio-group>
+          <div v-if="cloudBlockedReason" class="field-note block is-warn">
+            {{ cloudBlockedReason }}
+            <template v-if="!cloudGate.ok && cloudGate.action === 'transfer'">
+              先在本页「策略开发」的「··· → 转存到云端」上传一份，再回来选云端。
+            </template>
+          </div>
+          <div v-else class="field-note block">
+            云端 = 云端托管实例：关机也会继续跑，本页列表只列本机实例，云端实例在下方单独列出。
+          </div>
+        </el-form-item>
         <el-form-item label="运行模式" required>
           <el-radio-group v-model="form.mode" class="mode-radio">
             <el-radio-button value="sim">模拟盘</el-radio-button>
-            <el-radio-button value="live">实盘 · 真实资金</el-radio-button>
+            <el-radio-button value="live" :disabled="form.target === 'cloud'">实盘 · 真实资金</el-radio-button>
           </el-radio-group>
-          <div class="field-note block">
+          <div v-if="form.target === 'cloud'" class="field-note block">
+            云端只跑模拟（虚拟资金）：实盘的券商绑定、资金与风控都在本机通道，云端实盘托管尚未接通。
+          </div>
+          <div v-else class="field-note block">
             默认跟随顶部视图；这里改选另一种也可以启动，实盘仍需勾选下方风险确认，启动成功后顶部视图会自动同步过去。
           </div>
         </el-form-item>
 
-        <el-form-item label="执行账户" required>
+        <el-form-item v-if="form.target === 'local'" label="执行账户" required>
           <div class="account-field">
             <el-select
               v-model="form.accountSlot"
@@ -1063,12 +1229,19 @@ onUnmounted(() => {
         </el-form-item>
         <!-- 实盘不再单列「运行额度」：额度就是通道可用资金，同一数字不该出现两处。
              模拟模式仍需手填额度，这里只保留模拟分支。 -->
-        <el-form-item v-if="form.mode !== 'live'" label="账户额度">
+        <el-form-item v-if="form.mode !== 'live' && form.target === 'local'" label="账户额度">
           <el-input-number v-model="form.capital" :min="0" :step="1000" controls-position="right" />
           <span class="field-note">选账户时自动带出该账户的分配额度，可按本次运行调整（模拟本金按你填的算，不再自动抬到 1 万）</span>
           <div v-if="selectedAccount && form.capital > Number(selectedAccount.capital ?? 0) && Number(selectedAccount.capital ?? 0) > 0" class="field-warn">
             本次运行额度 {{ form.capital.toLocaleString('zh-CN') }} 超过该账户分配额度
             {{ Number(selectedAccount.capital).toLocaleString('zh-CN') }}，请确认是否要手动放宽
+          </div>
+        </el-form-item>
+
+        <el-form-item v-if="form.target === 'cloud'" label="云端模拟资金" required>
+          <el-input-number v-model="form.capital" :min="1000" :step="1000" controls-position="right" />
+          <div class="field-note block">
+            云端实例自己的初始模拟资金，独立于本机账户额度；实盘资金不在这里动。
           </div>
         </el-form-item>
 
@@ -1189,12 +1362,18 @@ onUnmounted(() => {
           <span v-if="submitDisabledReason" class="submit-reason">{{ submitDisabledReason }}</span>
           <el-button @click="dialogVisible = false">取消</el-button>
           <el-button
-            :type="form.mode === 'live' ? 'danger' : 'primary'"
+            :type="form.mode === 'live' && form.target === 'local' ? 'danger' : 'primary'"
             :loading="starting"
             :disabled="!canSubmit"
             @click="submitStart"
           >
-            {{ form.mode === 'live' ? '确认启动实盘' : '启动模拟' }}
+            {{
+              form.target === 'cloud'
+                ? '确认启动云端实例'
+                : form.mode === 'live'
+                  ? '确认启动实盘'
+                  : '启动模拟'
+            }}
           </el-button>
         </div>
       </template>
@@ -1336,6 +1515,72 @@ onUnmounted(() => {
 .err {
   color: var(--el-color-danger);
 }
+
+/* 云端实例块：轻卡片，与主表区分但不抢视线 */
+.cloud-runs {
+  margin-top: 14px;
+  padding: 12px 14px;
+  border: 1px solid var(--kk-border-card);
+  border-radius: 8px;
+  background: var(--kk-bg-card);
+}
+
+.cr-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: baseline;
+  margin-bottom: 8px;
+
+  b {
+    font-size: 13px;
+    color: var(--kk-text-primary);
+  }
+
+  .muted {
+    margin-top: 0;
+    flex: 1 1 220px;
+  }
+}
+
+.cr-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cr-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 10px;
+  border-radius: 6px;
+  background: var(--kk-bg-card-hover);
+}
+
+.cr-main {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  align-items: baseline;
+  font-size: 12px;
+  color: var(--kk-text-secondary);
+
+  b {
+    font-size: 13px;
+    color: var(--kk-text-primary);
+  }
+}
+
+.cr-id,
+.cr-time {
+  font-variant-numeric: tabular-nums;
+}
+
 
 .opt-side {
   float: right;
