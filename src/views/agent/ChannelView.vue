@@ -544,6 +544,18 @@ onUnmounted(() => {
             />
           </div>
 
+          <!-- guling 的实盘不由本页开关控制：受控端本身就是真实通道，dry_run 在受控端侧配置。
+               这里显式说明，避免"没有开关=不支持实盘"的误读 -->
+          <div v-else-if="c.code === 'guling'" class="allow-live-row" :class="{ on: c.liveAllowed }">
+            <div class="al-text">
+              <b>实盘发包</b>
+              <span>
+                guling 是受控端真实通道，不由本页开关控制（dry_run 在受控端配置）；
+                只要 PreGate 就绪即可作为实盘通道，与 FQGate 二选一使用。
+              </span>
+            </div>
+          </div>
+
           <div class="channel-summary" :class="channelConclusion(c).tone">
             <div class="cs-title">{{ channelConclusion(c).title }}</div>
             <div class="cs-action">下一步：{{ channelConclusion(c).action }}</div>

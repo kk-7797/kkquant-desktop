@@ -16,12 +16,14 @@ import {
   getLocalAccounts,
   getLocalChannelAccount,
   getLocalRunDetail,
+  generateLocalStrategy,
   listLocalRunChannels,
   listLocalRuns,
   listLocalStrategies,
   startLocalRun,
   stopLocalRun,
   tickLocalRun,
+  transitionLocalStrategy,
   type LocalAccount,
   type LocalChannelAccount,
   type LocalEmergencyAuditEntry,
@@ -30,6 +32,12 @@ import {
   type LocalRunEvent,
   type LocalStrategy,
 } from '@/api/modules/local'
+import {
+  listLibraryStrategies,
+  mapSharedToLocalTemplate,
+  templateLabel,
+  type LibraryStrategy,
+} from '@/api/modules/strategy-library'
 import StateBlock from '@/components/common/StateBlock.vue'
 import { channelLabelText } from '@/utils/channel-label'
 import { useTradingModeStore } from '@/stores/trading-mode'
@@ -41,6 +49,10 @@ const userStore = useUserStore()
 
 const runs = ref<LocalRun[]>([])
 const strategies = ref<LocalStrategy[]>([])
+/** 共享策略库（只读元数据）：选它要先「复制到本机」才有可执行代码 */
+const sharedStrategies = ref<LibraryStrategy[]>([])
+const sharedError = ref('')
+const copyingKey = ref('')
 const channels = ref<LocalRunChannel[]>([])
 const loading = ref(false)
 const lastError = ref('')
@@ -239,12 +251,25 @@ async function load() {
   loading.value = true
   lastError.value = ''
   try {
-    const [r, s] = await Promise.all([
+    const [r, lib] = await Promise.all([
       listLocalRuns(),
-      listLocalStrategies().catch(() => ({ count: 0, items: [] as LocalStrategy[] })),
+      // 共享库只读：在线模式才取；单机/云端不可达时不影响本机列表
+      listLibraryStrategies().catch(() => null),
     ])
     runs.value = r.items
-    strategies.value = s.items
+    if (lib) {
+      strategies.value = lib.items.filter((i) => i.origin === 'local' && i.local).map((i) => i.local as LocalStrategy)
+      sharedStrategies.value = lib.items.filter((i) => i.origin === 'shared')
+      sharedError.value = lib.sharedLocked
+        ? '单机模式不连共享库：复制共享策略需要切到在线模式。'
+        : (lib.errors.find((e) => e.startsWith('共享库')) || '')
+    } else {
+      // 共享库整体不可用（未登录/离线）仍保证本机策略可选
+      const s = await listLocalStrategies().catch(() => ({ count: 0, items: [] as LocalStrategy[] }))
+      strategies.value = s.items
+      sharedStrategies.value = []
+      sharedError.value = '共享策略库读取失败：在线模式下再试'
+    }
   } catch (e) {
     lastError.value = (e as Error)?.message || '读取运行实例失败'
   } finally {
@@ -259,6 +284,79 @@ async function loadChannels() {
   } catch {
     // 引擎未连接时启动弹窗会再报错，这里静默（下拉为空即不可实盘）
     channels.value = []
+  }
+}
+
+/**
+ * 共享策略 → 本机策略：共享库只有元数据、没有可执行代码，所以只能按同族模板复现。
+ * 复制出来的是本机草稿（自动回测一次），要等发布（verified）后才能出现在启动下拉里，
+ * 实盘同样受这条发布闸门约束——这一步不跳过。
+ */
+const sharedPick = ref('')
+
+async function onSharedPick(key: string) {
+  sharedPick.value = ''
+  const row = sharedStrategies.value.find((s) => s.key === key)
+  if (row) await copyShared(row)
+}
+
+async function copyShared(row: LibraryStrategy) {
+  const mapping = mapSharedToLocalTemplate(row)
+  if (!mapping) {
+    ElMessage.warning('这个策略族本机没有同族模板，复制不了（不会拿别的策略冒充）')
+    return
+  }
+  try {
+    await ElMessageBox.confirm(
+      `${mapping.note}\n\n将用本机「${templateLabel(mapping.template)}」模板 + 共享库参数生成「共享复现 · ${row.name}」，并立刻回测 600519 / 500 根日线。生成后仍是草稿，发布后才能启动运行。`,
+      '从共享策略库复制到本机',
+      { type: 'warning', confirmButtonText: '复制到本机', cancelButtonText: '取消' }
+    )
+  } catch {
+    return
+  }
+  copyingKey.value = row.key
+  try {
+    const resp = await generateLocalStrategy({
+      name: `共享复现 · ${row.name}`,
+      template: mapping.template,
+      description: mapping.note,
+      params: mapping.params,
+      auto_backtest: true,
+      backtest_market: 'USHA',
+      backtest_code: '600519',
+      backtest_count: 500,
+    })
+    if (!resp.ok) throw new Error(resp.error || '本机生成失败')
+    const newId = resp.strategy?.id || ''
+    if (!newId) throw new Error('策略已生成，但没有返回 id：请到「策略开发」手动发布')
+    const ret = resp.backtest?.return_pct
+    const retText = typeof ret === 'number' && Number.isFinite(ret) ? `${ret.toFixed(2)}%` : '未产出'
+
+    let publishNow = false
+    try {
+      await ElMessageBox.confirm(
+        `已生成本机草稿「共享复现 · ${row.name}」，这次回测收益 ${retText}。\n\n发布后才能启动运行（模拟 / 实盘同一道闸门）。要现在发布并选中它吗？`,
+        '发布这份复现策略？',
+        { type: 'warning', confirmButtonText: '发布并选中', cancelButtonText: '先留草稿' }
+      )
+      publishNow = true
+    } catch {
+      publishNow = false
+    }
+
+    if (publishNow) {
+      await transitionLocalStrategy(newId, 'verified')
+      ElMessage.success('已发布：现在可以直接启动运行')
+    } else {
+      ElMessage.info('已存为草稿：到「策略开发」点发布后就能启动')
+    }
+    await load()
+    if (publishNow) form.value.strategyId = newId
+  } catch (e) {
+    ElMessage.error(`复制失败：${(e as Error)?.message || '接口异常'}`)
+  } finally {
+    copyingKey.value = ''
   }
 }
 
@@ -886,6 +984,35 @@ onUnmounted(() => {
           <div v-if="selectedStrategy && !selectedPublished" class="field-warn">
             该策略当前是{{ selectedStrategy.status === 'draft' ? '草稿' : '未发布/已停用' }}状态，不能启动
           </div>
+          <!-- 共享策略库：只读元数据，需先复制到本机（同族模板复现）才能进入上面的下拉 -->
+          <div class="shared-pick">
+            <div class="shared-pick-head">
+              <span>共享策略库（{{ sharedStrategies.length }}）</span>
+              <em>只读，复制到本机后才能启动</em>
+            </div>
+            <el-select
+              v-model="sharedPick"
+              placeholder="从共享策略库复制到本机"
+              style="width: 100%"
+              :loading="copyingKey !== ''"
+              clearable
+              :no-data-text="sharedError || '共享库没有可复制策略（单机模式不连共享库）'"
+              @change="(v: string | number | boolean | undefined) => onSharedPick(String(v ?? ''))"
+            >
+              <el-option
+                v-for="row in sharedStrategies"
+                :key="row.key"
+                :value="row.key"
+                :label="`${row.name}（共享 · 需复制）`"
+                :disabled="!mapSharedToLocalTemplate(row)"
+              />
+            </el-select>
+            <div class="field-note block">
+              共享库只存元数据没有可执行代码：复制时用本机同族模板+共享参数生成一份草稿并回测，
+              是本机复现、不等于原实现；发布后才能启动。
+            </div>
+            <div v-if="sharedError" class="field-note block is-warn">{{ sharedError }}</div>
+          </div>
         </el-form-item>
         <el-form-item label="运行模式" required>
           <el-radio-group v-model="form.mode" class="mode-radio">
@@ -1260,6 +1387,32 @@ onUnmounted(() => {
     width: 100%;
     margin: 4px 0 0;
     line-height: 1.5;
+  }
+
+  &.is-warn {
+    color: var(--el-color-warning);
+  }
+}
+
+/* 共享策略库入口：放在策略下拉下面，说明"只读/需复制" */
+.shared-pick {
+  width: 100%;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--kk-border);
+
+  .shared-pick-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    margin-bottom: 6px;
+    font-size: 12px;
+    color: var(--el-text-color-regular);
+
+    em {
+      font-style: normal;
+      color: var(--el-text-color-secondary);
+    }
   }
 }
 

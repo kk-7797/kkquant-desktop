@@ -2,14 +2,16 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import { ElMessage } from 'element-plus'
-import { getLocalChannelAccount, type LocalChannelAccount } from '@/api/modules/local'
+import { getLocalChannelAccount, listLocalRuns, type LocalChannelAccount } from '@/api/modules/local'
 import { useTradingModeStore } from '@/stores/trading-mode'
+import { resolveLiveChannel, DEFAULT_LIVE_CHANNEL } from '@/utils/live-channel'
+import { channelLabelText } from '@/utils/channel-label'
 
 /**
  * 实盘视图（2026-11-22）。
  *
  * 用户反馈：切到实盘后，交易里的「模拟盘」页签应该换成「实盘」，而不是把整个界面刷成红色。
- * 本页只展示**只读**的券商资金账户快照（/api/channel/account，channel=fqgate）：
+ * 本页只展示**只读**的券商资金账户快照（/api/channel/account，channel 跟随正在跑的实盘 run）：
  * 总资产、可用资金、持仓市值、当日/累计盈亏与持仓明细。
  *
  * 明确不做的事：本页没有任何下单/撤单/改单按钮。实盘的委托仍由「策略运行」按风控闸门发出，
@@ -21,6 +23,9 @@ const snapshot = ref<LocalChannelAccount | null>(null)
 const loading = ref(false)
 const error = ref('')
 const loadedAt = ref('')
+/** 当前实盘口径通道（fqgate / guling），跟着实盘 run 走 */
+const liveChannel = ref(DEFAULT_LIVE_CHANNEL)
+const channelLabel = computed(() => channelLabelText(liveChannel.value))
 
 const account = computed(() => snapshot.value?.account ?? null)
 const ok = computed(() => Boolean(snapshot.value?.ok))
@@ -78,18 +83,25 @@ async function load() {
   loading.value = true
   error.value = ''
   try {
-    snapshot.value = await getLocalChannelAccount('fqgate')
+    // 通道跟随实盘 run（FQGate / guling-trader 都支持），取不到就回落 fqgate
+    try {
+      const runs = await listLocalRuns()
+      liveChannel.value = resolveLiveChannel(runs.items ?? [])
+    } catch {
+      liveChannel.value = DEFAULT_LIVE_CHANNEL
+    }
+    snapshot.value = await getLocalChannelAccount(liveChannel.value)
     loadedAt.value = snapshot.value?.account?.observedAtUtc || new Date().toISOString()
   } catch (e) {
     snapshot.value = null
-    error.value = (e as Error)?.message || '读取实盘资金失败（本机引擎未启动或通道插件不可用）'
+    error.value = (e as Error)?.message || `读取${channelLabel.value}实盘资金失败（本机引擎未启动或通道不可用）`
   } finally {
     loading.value = false
   }
 }
 
 function goChannels() {
-  ElMessage.info('先到「账户 → 渠道管理」确认 FQGate 已登录并处于可查状态')
+  ElMessage.info(`先到「账户 → 渠道管理」确认${channelLabel.value}已登录并处于可查状态`)
 }
 
 // 切到实盘补拉券商快照；切回模拟清空，避免深链页残留券商数字
@@ -109,11 +121,11 @@ onMounted(() => {
       <div>
         <div class="lv-kicker">
           <span class="lv-badge">实盘</span>
-          <span class="lv-kicker-text">券商资金账户 · 只读快照</span>
+          <span class="lv-kicker-text">{{ channelLabel }} · 只读快照</span>
         </div>
         <h2>这里看到的是真账户</h2>
         <p class="lv-sub">
-          数据由本机引擎向 FQGate 只读回查，字段缺失时显示「券商未提供」，不会用 0 冒充；
+          数据由本机引擎向 {{ channelLabel }} 只读回查，字段缺失时显示「券商未提供」，不会用 0 冒充；
           本页没有下单按钮，实盘委托仍由「策略运行」按风控闸门发出。
         </p>
       </div>
@@ -140,7 +152,7 @@ onMounted(() => {
     <template v-else-if="snapshot">
       <section v-if="!ok" class="lv-panel">
         <div class="lv-panel-head"><span class="lv-panel-title">通道不可用</span></div>
-        <p class="lv-err">{{ snapshot.message || '通道未就绪，先确认 FQGate 已启动并登录' }}</p>
+        <p class="lv-err">{{ snapshot.message || `通道未就绪，先确认 ${channelLabel} 已启动并登录` }}</p>
         <div class="lv-actions-row">
           <el-button size="small" @click="load">重试</el-button>
           <el-button size="small" @click="goChannels">去渠道管理</el-button>

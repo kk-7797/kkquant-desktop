@@ -408,6 +408,45 @@ def _enqueue_sync_order(
         logger.warning("成交回执入 outbox 失败（%s）：%s", client_order_id, exc)
 
 
+def _rows_of(data: Any) -> list[dict[str, Any]]:
+    """把受控端/插件返回的持仓明细归一成「行列表」。
+
+    各端字段层级不统一（``positions`` / ``rows`` / ``list`` / ``items`` / 直接数组），
+    只挑第一个数组型字段，挑不到就当没数据——不猜、不拼。
+    """
+    if isinstance(data, list):
+        return [r for r in data if isinstance(r, dict)]
+    if not isinstance(data, dict):
+        return []
+    for key in ("positions", "rows", "list", "items", "records", "data"):
+        rows = data.get(key)
+        if isinstance(rows, list):
+            return [r for r in rows if isinstance(r, dict)]
+    return []
+
+
+def _norm_guling_position(row: dict[str, Any]) -> dict[str, Any]:
+    """受控端持仓 → 与 FQGate 快照同名的只读行（前端两种通道共用一套展示）。
+
+    字段全部「有则取、无则 None」：宁可显示"—（券商未提供）"，也不补 0。
+    """
+    def pick(*names: str) -> Any:
+        for n in names:
+            if row.get(n) is not None:
+                return row.get(n)
+        return None
+
+    return {
+        "symbol": pick("symbol", "stock_no", "stockNo", "code", "sec_code"),
+        "name": pick("name", "stock_name", "stockName"),
+        "qty": pick("quantity", "qty", "volume", "hold_qty", "holdQty"),
+        "available": pick("available", "available_qty", "availableQty", "can_use_qty"),
+        "avgCost": pick("avg_cost", "avgCost", "cost_price", "costPrice"),
+        "marketValue": pick("market_value", "marketValue"),
+        "pnl": pick("pnl", "profit", "unrealized_pnl", "unrealizedPnl"),
+    }
+
+
 def _read_client(app: FastAPI, channel: str | None) -> Any:
     """按通道解析**只读**客户端（资金 / 持仓 / 委托查询 / 回执对账）。
 
@@ -1044,6 +1083,21 @@ def create_app() -> FastAPI:
                 "marketValue": _pick("marketValue", "market_value"),
                 "source": "guling.balance",
             }
+
+            # 持仓：受控端 position 查询与 balance 分两个方法，持仓读不到就留空数组，
+            # 前端会显示"持仓 0 只"来自 positionRowCount，而不是编造行。
+            position = getattr(client, "position", None)
+            if position is not None and result.ok:
+                try:
+                    pos_res = await position()
+                    rows = _rows_of(pos_res.data)
+                    account["positions"] = [_norm_guling_position(r) for r in rows]
+                    account["positionRowCount"] = len(account["positions"])
+                except Exception as exc:  # 查询失败不影响资金快照
+                    logger.warning("[CHANNEL] %s 持仓查询失败：%s", code_channel, exc)
+                    account["positions"] = []
+                    account["positionRowCount"] = 0
+
             return {
                 "ok": bool(result.ok) and account["availableAmount"] is not None,
                 "channel": code_channel,

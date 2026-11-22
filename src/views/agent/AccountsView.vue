@@ -15,6 +15,7 @@ import {
   getLocalOutboxPending,
   getLocalOutboxStats,
   getLocalPaperSummaryTyped,
+  listLocalRuns,
   markLocalOutboxSkipped,
   switchLocalAccount,
   syncLocalOrderReceiptsToCloud,
@@ -30,11 +31,13 @@ import {
 import { quantAccountApi, type ServerQuantAccount } from '@/api/modules/quantAccount'
 import { useUserStore } from '@/stores/user'
 import { useTradingModeStore } from '@/stores/trading-mode'
+import { resolveLiveChannel, DEFAULT_LIVE_CHANNEL } from '@/utils/live-channel'
+import { channelLabelText } from '@/utils/channel-label'
 
 const userStore = useUserStore()
 const tradingMode = useTradingModeStore()
 
-// 资金快照按交易模式互斥：模拟态只读本机纸面账本，实盘态只读券商 FQGate。
+// 资金快照按交易模式互斥：模拟态只读本机纸面账本，实盘态只读当前实盘通道的券商快照。
 // 账户台账本身（slot/账户列表/新增账户）是配置，不属于资金口径，两种模式都要能管理。
 
 /** 数据源：server=服务端（与网页端同一套）；local=本机引擎；fallback=在线但服务端不可达，临时看本机 */
@@ -208,17 +211,34 @@ function fmtSyncTime(): string {
   return Number.isNaN(d.getTime()) ? liveAccountAt.value : d.toLocaleString('zh-CN', { hour12: false })
 }
 
+/** 实盘口径当前通道码：先看实盘 run，读不到就回落 fqgate（不让页面因取 run 失败而空白） */
+const liveChannelCode = ref(DEFAULT_LIVE_CHANNEL)
+
+async function resolveChannelCode(): Promise<string> {
+  try {
+    const res = await listLocalRuns()
+    liveChannelCode.value = resolveLiveChannel(res.items ?? [])
+  } catch {
+    liveChannelCode.value = DEFAULT_LIVE_CHANNEL
+  }
+  return liveChannelCode.value
+}
+
 async function loadLiveAccount() {
   // 模拟态按钮不显示；这里再守一道，避免旧定时任务/残留调用拉回券商数据
   if (!tradingMode.isLive) return
   liveAccountLoading.value = true
   liveAccountError.value = ''
   try {
-    liveAccount.value = await getLocalChannelAccount('fqgate')
+    // 通道跟着正在跑的实盘 run 走（FQGate / guling 都支持），不再写死 fqgate
+    const channel = await resolveChannelCode()
+    liveAccount.value = await getLocalChannelAccount(channel)
     liveAccountAt.value = liveAccount.value?.account?.observedAtUtc || new Date().toISOString()
   } catch (e) {
     liveAccount.value = null
-    liveAccountError.value = (e as Error)?.message || '读取实盘资金失败（本机引擎未启动或通道插件不可用）'
+    liveAccountError.value =
+      (e as Error)?.message ||
+      `读取实盘资金失败（本机引擎未启动或${channelLabelText(liveChannelCode.value)}不可用）`
   } finally {
     liveAccountLoading.value = false
   }
@@ -595,7 +615,7 @@ onMounted(() => {
 
     <section v-if="source !== 'server' && tradingMode.isLive" class="panel live-panel">
       <div class="panel-head">
-        <span class="panel-title">实盘资金同步（FQGate）</span>
+        <span class="panel-title">实盘资金同步（{{ channelLabelText(liveChannelCode) }}）</span>
         <span class="panel-note">
           {{ liveAccount?.account?.loggedIn === true ? '已登录，只读回查' : '未登录：在同花顺交易端登录真实账户后点刷新' }}
         </span>
@@ -625,7 +645,7 @@ onMounted(() => {
         </div>
       </template>
       <div v-else-if="liveAccount && !liveAccount.ok" class="empty">
-        {{ liveAccount.message || 'FQGate 插件不可用，无法回查资金' }}
+        {{ liveAccount.message || `${channelLabelText(liveChannelCode)}不可用，无法回查资金` }}
       </div>
       <div v-else class="empty" v-loading="liveAccountLoading">正在读取券商资金快照…</div>
     </section>

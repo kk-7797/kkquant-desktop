@@ -11,7 +11,18 @@ import { mount, flushPromises } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const pushMock = vi.fn()
-const { liveMode } = vi.hoisted(() => ({ liveMode: { value: false } }))
+// 会话模式：用带订阅的 setter 对象，赋值时同步到 Vue ref，让 watch(isLive) 能真实触发
+const { liveMode } = vi.hoisted(() => {
+  let current = false
+  const listeners: Array<(v: boolean) => void> = []
+  return {
+    liveMode: {
+      get value() { return current },
+      set value(v: boolean) { current = v; listeners.forEach((l) => l(v)) },
+      subscribe(fn: (v: boolean) => void) { listeners.push(fn) },
+    },
+  }
+})
 vi.mock('vue-router', () => ({ useRouter: () => ({ push: pushMock }) }))
 
 vi.mock('element-plus', () => ({ ElMessage: { success: vi.fn(), error: vi.fn() } }))
@@ -22,13 +33,18 @@ vi.mock('@/stores/user', () => ({
 vi.mock('@/stores/chat', () => ({
   useChatStore: () => ({ setDocked: vi.fn(), injectPrompt: vi.fn() }),
 }))
-vi.mock('@/stores/trading-mode', () => ({
-  useTradingModeStore: () => ({
-    get isLive() { return liveMode.value },
-    isSim: true,
-    mode: liveMode.value ? 'LIVE' : 'SIM',
-  }),
-}))
+vi.mock('@/stores/trading-mode', async () => {
+  const { ref } = await import('vue')
+  const live = ref(liveMode.value)
+  liveMode.subscribe((v: boolean) => { live.value = v })
+  return {
+    useTradingModeStore: () => ({
+      get isLive() { return live.value },
+      get isSim() { return !live.value },
+      get mode() { return live.value ? 'LIVE' : 'SIM' },
+    }),
+  }
+})
 
 const listLocalAdvice = vi.fn()
 const listLocalStrategies = vi.fn()
@@ -218,6 +234,32 @@ describe('Workbench 持仓风险', () => {
     expect(text).toContain('600519')
     // 实盘下不再出现「模拟盘当前空仓」这种明显错口径的文案
     expect(text).not.toContain('模拟盘当前空仓')
+    wrapper.unmount()
+  })
+
+  it('实盘跑在 guling 通道时，账户快照读的是 guling 而不是写死 fqgate', async () => {
+    liveMode.value = true
+    listLocalRuns.mockResolvedValue({
+      count: 1,
+      items: [{ id: 'run-guling', mode: 'live', status: 'running', channel: 'guling' }],
+    })
+    getLocalChannelAccount.mockResolvedValue({
+      ok: true,
+      channel: 'guling',
+      account: {
+        loggedIn: true,
+        availableAmount: 1_000_000,
+        positions: [{ symbol: '600519', quantity: 100, avg_cost: 1_700 }],
+      },
+    })
+
+    const wrapper = mount(Workbench, { global: { stubs } })
+    await flushPromises()
+    const text = wrapper.text()
+
+    expect(getLocalChannelAccount).toHaveBeenCalledWith('guling')
+    expect(text).toContain('guling-trader')
+    expect(text).toContain('600519')
     wrapper.unmount()
   })
 
@@ -547,6 +589,36 @@ describe('Workbench 模拟/实盘互斥视图', () => {
     expect(text).not.toContain('最近复盘')
     expect(text).not.toContain('信任 L2')
     expect(wrapper.findAll('button').some((b) => b.text().trim() === '确认')).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('切模式后旧模拟请求才返回，慢响应不把模拟建议串进实盘视图', async () => {
+    // 模拟态首个 listLocalAdvice 挂起，模拟"慢响应"
+    let resolveAdvice!: (v: unknown) => void
+    const slowAdvice = new Promise((res) => { resolveAdvice = res })
+    listLocalAdvice.mockImplementation(() => slowAdvice as never)
+
+    getLocalChannelAccount.mockResolvedValue({
+      ok: true,
+      channel: 'fqgate',
+      account: { loggedIn: true, totalAsset: 100, availableAmount: 100, marketValue: 0, positions: [] },
+    })
+
+    const wrapper = mount(Workbench, { global: { stubs } })
+    await flushPromises() // 首轮 loadSimData 卡在 slowAdvice
+
+    // 尚未 resolve 就切到实盘：watch 触发新一轮 load（generation 自增）
+    liveMode.value = true
+    await flushPromises()
+
+    // 旧请求此时才返回一条模拟建议，过期代次必须丢弃
+    resolveAdvice({ count: 1, items: [fullAdvice()] })
+    await flushPromises()
+
+    const text = wrapper.text()
+    expect(text).toContain('实盘视图')
+    expect(text).not.toContain('待你处理')
+    expect(text).not.toContain('全平') // 模拟建议卡没有串进来
     wrapper.unmount()
   })
 })

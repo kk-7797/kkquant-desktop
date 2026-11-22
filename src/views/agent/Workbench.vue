@@ -6,7 +6,7 @@
         <div class="wb-hero-kicker">
           {{ dateLine }} ·
           <b class="wb-scope-tag" :class="isLive ? 'is-live' : 'is-sim'">
-            {{ isLive ? '实盘 · 券商快照' : '模拟盘 · 纸面账本' }}
+            {{ isLive ? `实盘 · ${liveChannelLabel} 快照` : '模拟盘 · 纸面账本' }}
           </b>
         </div>
         <div class="wb-hero-kpi font-numeric">
@@ -804,6 +804,8 @@ import {
   type PositionRisk,
   type RiskOverviewView,
 } from '@/utils/personal-workbench'
+import { resolveLiveChannel } from '@/utils/live-channel'
+import { channelLabelText } from '@/utils/channel-label'
 import {
   confirmCardView,
   type ConfirmCardAccount,
@@ -1086,8 +1088,11 @@ function runPhaseText(r: LocalRun): string {
   return '已停止'
 }
 
-/** 实盘账户（只读快照）：切到实盘才请求，模拟下不发这次调用 */
-async function loadLiveAccount() {
+/** 实盘账户（只读快照）：通道跟着正在跑的实盘 run 走，不再写死 FQGate；模拟下不发这次调用 */
+const liveChannel = computed(() => resolveLiveChannel(runs.value))
+const liveChannelLabel = computed(() => channelLabelText(liveChannel.value))
+
+async function loadLiveAccount(generation = loadGeneration) {
   if (!isLive.value) {
     liveAccount.value = null
     liveError.value = ''
@@ -1096,20 +1101,24 @@ async function loadLiveAccount() {
   liveLoading.value = true
   liveError.value = ''
   try {
-    const res = await getLocalChannelAccount('fqgate')
-    if (!res.ok) throw new Error(res.message || '券商账户不可用')
+    const res = await getLocalChannelAccount(liveChannel.value)
+    if (generation !== loadGeneration) return
+    if (!res.ok) throw new Error(res.message || `${liveChannelLabel.value}账户不可用`)
     liveAccount.value = res
   } catch (e) {
+    if (generation !== loadGeneration) return
     liveAccount.value = null
-    liveError.value = `实盘账户读取失败：${errorText(e)}`
+    liveError.value = `实盘账户读取失败（${liveChannelLabel.value}）：${errorText(e)}`
   } finally {
-    liveLoading.value = false
+    // 过期请求不得清掉新请求的 loading 态
+    if (generation === loadGeneration) liveLoading.value = false
   }
 }
 
 /** 运行记录两种模式共用，展示时按 mode 过滤（实盘只看 live，模拟只看 sim） */
-async function loadRuns() {
+async function loadRuns(generation = loadGeneration) {
   const [runsRes] = await Promise.allSettled([listLocalRuns()])
+  if (generation !== loadGeneration) return
   if (runsRes.status === 'fulfilled') {
     runs.value = runsRes.value.items ?? []
     runsError.value = ''
@@ -1120,12 +1129,13 @@ async function loadRuns() {
 }
 
 /** 历史回测只属于模拟视图：实盘态不请求、不展示，避免被读成实盘收益 */
-async function loadBacktests() {
+async function loadBacktests(generation = loadGeneration) {
   const locals = strategies.value.filter((s) => s.origin === 'local' && s.local?.id).slice(0, 8)
   backtests.value = []
   backtestError.value = ''
   if (!locals.length) return
   const settled = await Promise.allSettled(locals.map((s) => listLocalStrategyBacktests(s.local!.id)))
+  if (generation !== loadGeneration) return
   const rows: Array<{ strategyName: string; record: LocalBacktestRecord; result: LocalBacktestResult }> = []
   settled.forEach((res, i) => {
     if (res.status !== 'fulfilled') return
@@ -1211,11 +1221,12 @@ function confirmDisabledTip(advice: LocalAdvice): string {
 }
 
 /** 确认卡需要的账户与风控口径：读不到就当缺，不用 0 或默认值补 */
-async function loadConfirmContext() {
+async function loadConfirmContext(generation = loadGeneration) {
   const [healthRes, paperRes] = await Promise.allSettled([
     getLocalHealth(),
     getLocalPaperSummaryTyped(),
   ])
+  if (generation !== loadGeneration) return
 
   if (healthRes.status === 'fulfilled') {
     const risk = (healthRes.value.risk ?? {}) as Record<string, unknown>
@@ -1284,13 +1295,14 @@ function errorText(reason: unknown): string {
  * 后端在交易端离线时会回退到 paper；实盘视图下这种回退只能算「不可用」，
  * 不能拿模拟数字冒充券商快照。接口整体挂掉时退回前端估算，同样只读当前模式。
  */
-async function loadRisk() {
+async function loadRisk(generation = loadGeneration) {
   riskView.value = null
   liveRiskReady.value = false
   riskFallbackReason.value = ''
 
   try {
     const raw = await getLocalRiskOverview()
+    if (generation !== loadGeneration) return
     const source = String(raw?.source ?? 'none')
     const expected = isLive.value ? 'live' : 'paper'
     if (source !== expected) {
@@ -1303,6 +1315,7 @@ async function loadRisk() {
     liveRiskReady.value = isLive.value
     return
   } catch (e) {
+    if (generation !== loadGeneration) return
     riskFallbackReason.value = `指标接口不可用（${errorText(e)}），以下为前端估算`
   }
 
@@ -1314,6 +1327,7 @@ async function loadRisk() {
     } catch (e) {
       liveErrorText = errorText(e)
     }
+    if (generation !== loadGeneration) return
     risk.value = positionRisk(liveRaw, null, liveErrorText)
     if (risk.value.source !== 'live') {
       risk.value = { source: 'none', count: 0, maxWeightPct: null, note: liveErrorText || '券商未返回实盘持仓' }
@@ -1325,6 +1339,7 @@ async function loadRisk() {
     } catch {
       // 模拟盘读不到就明确显示不可用，不去读券商持仓补位
     }
+    if (generation !== loadGeneration) return
     risk.value = positionRisk(null, paper)
   }
   risk.value.note = `${riskFallbackReason.value}；${risk.value.note}`
@@ -1348,15 +1363,17 @@ function shortTime(iso?: string | null): string {
   return m ? m[1] : iso
 }
 
-async function loadRejected() {
+async function loadRejected(generation = loadGeneration) {
   rejectError.value = ''
   try {
     const res = await listLocalAdvice({
       status: 'rejected',
       ...(rejectFilter.value ? { reject_reason: rejectFilter.value } : {}),
     })
+    if (generation !== loadGeneration) return
     rejected.value = res.items.slice(0, 8)
   } catch (e) {
+    if (generation !== loadGeneration) return
     rejected.value = []
     rejectError.value = `拒绝记录读取失败：${errorText(e)}`
   }
@@ -1389,15 +1406,16 @@ function clearSimData() {
 }
 
 /** 模拟态数据：只有 !isLive 时才调用，实盘态一条都不请求 */
-async function loadSimData() {
+async function loadSimData(generation = loadGeneration) {
   const [todo, strat, stat, trustRes] = await Promise.allSettled([
     listLocalAdvice({ status: 'proposed' }),
     listLibraryStrategies(),
     getLocalAdviceStats('week'),
     getLocalTrust(),
-    loadConfirmContext(),
-    loadRejected(),
+    loadConfirmContext(generation),
+    loadRejected(generation),
   ])
+  if (generation !== loadGeneration) return
 
   if (todo.status === 'fulfilled') {
     advices.value = todo.value.items
@@ -1433,10 +1451,18 @@ async function loadSimData() {
   }
 
   trust.value = trustRes.status === 'fulfilled' ? trustRes.value : null
-  void loadBacktests()
+  void loadBacktests(generation)
 }
 
+/**
+ * 加载代次：每次 load() 自增。切模式会重新 load，旧代次的异步结果必须丢弃，
+ * 否则慢响应会在切换后写回另一边的 ref（例如模拟建议串进实盘视图）。
+ */
+let loadGeneration = 0
+
 async function load() {
+  const generation = ++loadGeneration
+  const fresh = () => generation === loadGeneration
   loading.value = true
   engineError.value = ''
   todoError.value = ''
@@ -1447,9 +1473,10 @@ async function load() {
   // 引擎状态 / 风险口径 / 运行记录是两种模式共用的基础设施，按当前模式取各自口径
   const [healthRes] = await Promise.allSettled([
     getLocalHealth(),
-    loadRisk(),
-    loadRuns(),
+    loadRisk(generation),
+    loadRuns(generation),
   ])
+  if (!fresh()) return
   if (healthRes.status === 'fulfilled') {
     const h = healthRes.value
     // 引擎活着才谈得上"行情/执行通道"；引擎没起来时上游 FQGate/guling 启动了也读不到，
@@ -1468,14 +1495,14 @@ async function load() {
 
   if (isLive.value) {
     clearSimData()
-    await loadLiveAccount()
+    await loadLiveAccount(generation)
   } else {
     liveAccount.value = null
     liveError.value = ''
     liveLoading.value = false
-    await loadSimData()
+    await loadSimData(generation)
   }
-  loading.value = false
+  if (fresh()) loading.value = false
 }
 
 async function decide(
@@ -1638,6 +1665,11 @@ watch(isLive, (live) => {
     liveRiskReady.value = false
   }
   void load()
+})
+
+// 实盘通道变化（比如换了一条通道在跑）就重新取快照，避免继续显示上一条通道的余额
+watch(liveChannel, () => {
+  if (isLive.value) void loadLiveAccount()
 })
 
 onUnmounted(() => {
