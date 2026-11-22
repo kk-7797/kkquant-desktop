@@ -1056,6 +1056,15 @@ onUnmounted(() => {
   align-items: flex-end;
   justify-content: space-between;
   gap: 16px;
+  // 首屏头部做成一整块 hero：demo 里日期/问候/状态 chips 都落在一张带暖金氛围的卡上，
+  // 不再是散在页面背景里的裸文本
+  padding: 16px 20px;
+  border: 1px solid var(--kk-border);
+  border-radius: var(--kk-radius-md);
+  background:
+    radial-gradient(560px 220px at 98% 0%, var(--kk-bg-badge), transparent 68%),
+    var(--kk-bg-card);
+  box-shadow: var(--kk-shadow-card);
   // 窄窗口下允许换行：否则右侧按钮组把标题按到几十像素宽，
   // 问候语会竖排成一列单字（浏览器实测 967×891 就是这样）
   flex-wrap: wrap;
@@ -1161,7 +1170,8 @@ onUnmounted(() => {
   padding: 14px 16px 16px;
   background: var(--kk-bg-card);
   border: 1px solid var(--kk-border-card);
-  border-radius: var(--kk-radius-card);
+  border-radius: var(--kk-radius-md);
+  box-shadow: var(--kk-shadow-sm);
 }
 
 .wb-card-head {

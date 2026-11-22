@@ -8,17 +8,9 @@
         class="app-logo"
         data-tauri-drag-region
       >
-        <svg
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="2"
-        >
-          <path d="M3 17l6-6 4 4 8-8" />
-          <path d="M21 7v6h-6" />
-        </svg>
+        KK
       </div>
-      <span class="app-title">KK量化</span>
+      <span class="app-title">量化</span>
       <ModeBadge />
       <span
         v-if="updateAvailable"
@@ -138,10 +130,10 @@ async function onClose() {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 12px;
+  padding: 0 14px;
   // 大面板不用毛玻璃（同 Sidebar.vue 说明）
-  background: var(--kk-bg-card);
-  border-bottom: 1px solid var(--kk-border-highlight);
+  background: var(--kk-bg-titlebar);
+  border-bottom: 1px solid var(--kk-border);
   transition: background-color var(--kk-transition-base), border-color var(--kk-transition-base);
   user-select: none;
   flex-shrink: 0;
@@ -149,27 +141,29 @@ async function onClose() {
 
 .titlebar-left {
   display: flex;
-  align-items: center;
-  gap: 10px;
+  align-items: baseline;
+  gap: 6px;
 }
 
+// demo 的 logo 是纯字标：金色 KK + 灰字「量化」，不加渐变色块
 .app-logo {
-  width: 24px;
-  height: 24px;
-  border-radius: var(--kk-radius-sm);
-  background: linear-gradient(135deg, var(--kk-brand), var(--kk-brand-2));
-  display: flex;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
-  color: #fff;
+  height: 24px;
+  padding: 0 1px;
+  color: var(--kk-brand);
+  font-family: var(--kk-font-family-numeric);
+  font-size: 15px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
   flex-shrink: 0;
-  svg { width: 14px; height: 14px; }
 }
 
 .app-title {
   font-size: 13px;
-  font-weight: 600;
-  color: var(--kk-text-primary);
+  font-weight: 500;
+  color: var(--kk-text-secondary);
 }
 
 .update-badge {

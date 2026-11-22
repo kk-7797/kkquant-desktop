@@ -404,10 +404,10 @@ onUnmounted(() => {
   flex: 1;
   overflow-y: auto;
   overflow-x: auto;
-  padding: 20px 24px;
+  padding: 16px 18px;
   // 大面板不用毛玻璃（同 Sidebar.vue 说明）：无 GPU 合成的环境里 backdrop-filter
   // 会让整块子树一条都不绘制，表现为「进主页后一片空白」
-  background: var(--kk-bg-card);
+  background: var(--kk-bg-content);
 }
 
 // 路由切换入场动画：用 CSS animation（不依赖 transitionend 回调），

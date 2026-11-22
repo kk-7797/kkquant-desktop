@@ -339,9 +339,9 @@ onUnmounted(() => {
       content: '';
       position: absolute;
       left: 0;
-      top: 9px;
-      bottom: 9px;
-      width: 2px;
+      top: 6px;
+      bottom: 6px;
+      width: 3px;
       border-radius: 0 2px 2px 0;
       background: var(--kk-brand);
     }

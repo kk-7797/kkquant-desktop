@@ -94,7 +94,7 @@ function select(key: string) {
   gap: 4px;
   padding: 8px 14px 0;
   flex: 0 0 auto;
-  background: var(--kk-bg-app);
+  background: var(--kk-bg-content);
 }
 
 .hub-tab {
@@ -115,7 +115,7 @@ function select(key: string) {
   &.active {
     /* 选中态要一眼能看出来：金色左标 + 淡金底 + 加粗，别只靠一点底色差 */
     background: var(--kk-bg-nav-active);
-    border-color: rgba(216, 162, 74, 0.55);
+    border-color: var(--kk-brand);
     color: var(--kk-text-primary);
     font-weight: 600;
     box-shadow: inset 3px 0 0 var(--kk-brand);

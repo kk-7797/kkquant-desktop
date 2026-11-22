@@ -15,12 +15,12 @@
   --kk-transition-spring: 420ms cubic-bezier(0.34, 1.56, 0.64, 1);
 
   // ---------- 尺寸 ----------
-  --kk-titlebar-h: 40px;
+  --kk-titlebar-h: 46px;
   --kk-activity-w: 56px;
   --kk-sidebar-w: 240px;
   --kk-sidebar-w-collapsed: 64px;
   --kk-tabs-h: 42px;
-  --kk-statusbar-h: 28px;
+  --kk-statusbar-h: 32px;
 
   // ---------- 圆角 ----------
   --kk-radius-sm: 6px;
@@ -174,56 +174,56 @@ html.dark {
 
 // ============================================================
 // 个人端「黑金」主题（ink）—— 与 docs/demo/quant-client-mvp 原型同源
-// 口径：底色 #0E1116、面板 #141821/#1A1F29、强调色 #D8A24A、涨红跌绿
+// 口径：底色 #0E0E0E、面板 #171717/#1E1E1E、强调色 #D8A24A、涨红跌绿
 // 为什么单独一套：个人端是自用的行情终端，demo 原型就是这套配色；
 // 企业端沿用蓝灰主题，两套并行互不覆盖。
 // Element Plus 的暗色 css 认 html.dark，所以 ink 会同时挂 dark 与 ink 两个 class。
 // ============================================================
 [data-theme='ink'],
 html.ink {
-  // ---------- 背景 ----------
-  --kk-bg-window: #0E1116;
-  --kk-bg-titlebar: #0E1116;
-  --kk-bg-activity: #11151D;
-  --kk-bg-sidebar: #0F131A;
-  --kk-bg-content: #0E1116;
-  --kk-bg-card: #141821;
-  --kk-bg-card-hover: #1A1F29;
-  --kk-bg-nav-active: rgba(216, 162, 74, 0.12);
-  --kk-bg-statusbar: #0F131A;
+  // ---------- 背景（对齐 demo：近中性黑 + 实色面板，不做蓝灰）----------
+  --kk-bg-window: #0E0E0E;
+  --kk-bg-titlebar: #141414;
+  --kk-bg-activity: #121212;
+  --kk-bg-sidebar: #141414;
+  --kk-bg-content: #0E0E0E;
+  --kk-bg-card: #171717;
+  --kk-bg-card-hover: #1E1E1E;
+  --kk-bg-nav-active: rgba(216, 162, 74, 0.13);
+  --kk-bg-statusbar: #171717;
   --kk-bg-button-primary: #D8A24A;
   --kk-bg-button-primary-hover: #E3B063;
   --kk-bg-badge: rgba(216, 162, 74, 0.14);
   --kk-bg-overlay: rgba(0, 0, 0, 0.72);
-  --kk-bg-hover: rgba(255, 255, 255, 0.05);
-  --kk-bg-tab: #141821;
-  --kk-bg-tab-active: #0E1116;
+  --kk-bg-hover: #1E1E1E;
+  --kk-bg-tab: #171717;
+  --kk-bg-tab-active: #0E0E0E;
 
   // ---------- 半透明 / 玻璃 ----------
-  --kk-bg-window-translucent: rgba(14, 17, 22, 0.85);
-  --kk-bg-card-translucent: rgba(20, 24, 33, 0.8);
-  --kk-bg-glass: rgba(20, 24, 33, 0.72);
-  --kk-bg-glass-strong: rgba(20, 24, 33, 0.88);
-  --kk-bg-overlay-solid: #141821;
+  --kk-bg-window-translucent: rgba(14, 14, 14, 0.85);
+  --kk-bg-card-translucent: rgba(23, 23, 23, 0.82);
+  --kk-bg-glass: rgba(23, 23, 23, 0.74);
+  --kk-bg-glass-strong: rgba(23, 23, 23, 0.9);
+  --kk-bg-overlay-solid: #171717;
   --kk-border-highlight: rgba(255, 255, 255, 0.08);
   // 控件描边：0.08 的白线在深底上几乎看不见，按钮会退化成纯文字
   --kk-border-control: rgba(255, 255, 255, 0.18);
   --kk-shadow-glass: 0 8px 32px rgba(0, 0, 0, 0.45);
 
   // ---------- 文字 ----------
-  --kk-text-primary: #E7E9EC;
-  --kk-text-secondary: #C3C9D2;
-  --kk-text-tertiary: #98A0AC;
-  // 提示性小字：原 #6C7480 在 #141821 面板上对比度约 3.7:1，暗色下看不太清；提到 ~5:1
-  --kk-text-muted: #808A99;
+  --kk-text-primary: #EAE8E3;
+  --kk-text-secondary: #C4C1B9;
+  --kk-text-tertiary: #9A9C9F;
+  // 提示性小字：demo 用 #7D8188，在 #171717 面板上对比度约 5:1
+  --kk-text-muted: #7D8188;
   --kk-text-on-primary: #1B1405;
   --kk-text-accent: #D8A24A;
 
-  // ---------- 边框 ----------
-  --kk-border: rgba(255, 255, 255, 0.075);
-  --kk-border-divider: rgba(255, 255, 255, 0.075);
-  --kk-border-card: rgba(255, 255, 255, 0.075);
-  --kk-border-hover: rgba(255, 255, 255, 0.16);
+  // ---------- 边框（demo 用实色描边，比半透明白线更"硬"）----------
+  --kk-border: #272727;
+  --kk-border-divider: #272727;
+  --kk-border-card: #272727;
+  --kk-border-hover: #3A3A3A;
 
   // ---------- 品牌 / 强调 ----------
   --kk-brand: #D8A24A;
@@ -255,26 +255,26 @@ html.ink {
   --kk-aurora-1: rgba(216, 162, 74, 0.06);
   --kk-aurora-2: rgba(216, 162, 74, 0.03);
   --kk-aurora-3: rgba(255, 255, 255, 0.02);
-  --kk-sphere-from: #1A1F29;
+  --kk-sphere-from: #1E1E1E;
   --kk-sphere-to: #D8A24A;
   --kk-sphere-glow: rgba(216, 162, 74, 0.35);
   --kk-sphere-ring: rgba(216, 162, 74, 0.2);
 
   // ---------- 阴影 / 滚动条 ----------
   --kk-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35);
-  --kk-shadow-card: 0 1px 3px rgba(0, 0, 0, 0.45);
-  --kk-shadow-md: 0 4px 12px rgba(0, 0, 0, 0.4);
-  --kk-shadow-lg: 0 16px 48px rgba(0, 0, 0, 0.55);
+  --kk-shadow-card: 0 10px 28px rgba(0, 0, 0, 0.32);
+  --kk-shadow-md: 0 12px 32px rgba(0, 0, 0, 0.38);
+  --kk-shadow-lg: 0 20px 50px rgba(0, 0, 0, 0.55);
   --kk-shadow-button: 0 2px 6px rgba(0, 0, 0, 0.45);
   --kk-shadow-window: 0 24px 60px rgba(0, 0, 0, 0.7), 0 0 0 1px rgba(255, 255, 255, 0.04);
-  --kk-scroll-thumb: #2A303C;
+  --kk-scroll-thumb: #333333;
   --kk-scroll-track: transparent;
 
-  // ---------- 圆角：demo 更紧（panel 8px、chip 999、按钮 6px）----------
-  --kk-radius-sm: 5px;
-  --kk-radius-md: 8px;
-  --kk-radius-lg: 10px;
-  --kk-radius-xl: 14px;
+  // ---------- 圆角：对齐 demo（卡片 12、控件 8、chip 999）----------
+  --kk-radius-sm: 8px;
+  --kk-radius-md: 12px;
+  --kk-radius-lg: 16px;
+  --kk-radius-xl: 20px;
   --kk-sidebar-w: 206px;
 }
 
@@ -283,81 +283,81 @@ html.ink {
 // ============================================================
 [data-theme='light'],
 html.light {
-  // ---------- 背景色（对齐 demo.html 浅色：纯白卡片 + 浅灰背景）----------
-  --kk-bg-window: #F4F5F7;
+  // ---------- 背景色（对齐 demo 浅色：留白 + 实色描边）----------
+  --kk-bg-window: #F4F6F8;
   --kk-bg-titlebar: #FFFFFF;
   --kk-bg-activity: #FFFFFF;
-  --kk-bg-sidebar: #F7F8FA;
-  --kk-bg-content: #F0F2F5;
+  --kk-bg-sidebar: #FFFFFF;
+  --kk-bg-content: #F4F6F8;
   --kk-bg-card: #FFFFFF;
-  --kk-bg-card-hover: #EDEFF2;
-  --kk-bg-nav-active: #EDEFF2;
+  --kk-bg-card-hover: #F7F8FA;
+  --kk-bg-nav-active: rgba(176, 125, 34, 0.10);
   --kk-bg-statusbar: #FFFFFF;
-  --kk-bg-button-primary: #2563EB;
-  --kk-bg-button-primary-hover: #1d4ed8;
-  --kk-bg-badge: rgba(37, 99, 235, 0.1);
+  --kk-bg-button-primary: #B07D22;
+  --kk-bg-button-primary-hover: #96691B;
+  --kk-bg-badge: rgba(176, 125, 34, 0.10);
   --kk-bg-overlay: rgba(0, 0, 0, 0.45);
-  --kk-bg-hover: #EDEFF2;
-  --kk-bg-tab: #EDEFF2;
+  --kk-bg-hover: #F2F4F7;
+  --kk-bg-tab: #F7F8FA;
   --kk-bg-tab-active: #FFFFFF;
 
   // ---------- 毛玻璃半透明背景 ----------
-  --kk-bg-window-translucent: rgba(244, 245, 247, 0.85);
-  --kk-bg-card-translucent: rgba(255, 255, 255, 0.8);
-  --kk-bg-glass: rgba(255, 255, 255, 0.72);
-  --kk-bg-glass-strong: rgba(255, 255, 255, 0.88);
+  --kk-bg-window-translucent: rgba(244, 246, 248, 0.85);
+  --kk-bg-card-translucent: rgba(255, 255, 255, 0.82);
+  --kk-bg-glass: rgba(255, 255, 255, 0.74);
+  --kk-bg-glass-strong: rgba(255, 255, 255, 0.9);
   --kk-bg-overlay-solid: #ffffff;
   --kk-border-highlight: rgba(0, 0, 0, 0.05);
   --kk-border-control: #CBD2DB;
   --kk-shadow-glass: 0 8px 32px rgba(0, 0, 0, 0.08);
 
-  // ---------- 文字色（冷深蓝黑）----------
-  --kk-text-primary: #1F2329;
-  --kk-text-secondary: #3D434D;
-  --kk-text-tertiary: #7A828E;
-  --kk-text-muted: #A5ACB8;
+  // ---------- 文字色 ----------
+  --kk-text-primary: #1D2129;
+  --kk-text-secondary: #4E5969;
+  --kk-text-tertiary: #6B7280;
+  --kk-text-muted: #86909C;
   --kk-text-on-primary: #ffffff;
-  --kk-text-accent: #2563EB;
+  --kk-text-accent: #B07D22;
 
   // ---------- 边框 ----------
-  --kk-border: #E3E6EB;
-  --kk-border-divider: #E3E6EB;
-  --kk-border-card: #E3E6EB;
+  --kk-border: #E6E8EC;
+  --kk-border-divider: #E6E8EC;
+  --kk-border-card: #E6E8EC;
 
-  // ---------- 品牌色（亮色覆盖）----------
-  --kk-brand: #2563EB;
-  --kk-brand-2: #7C3AED;
+  // ---------- 品牌色（亮色覆盖：沿用 demo 的暖金，避免深色金在浅底发灰）----------
+  --kk-brand: #B07D22;
+  --kk-brand-2: #C8922F;
 
   // ---------- 极光氛围层（浅色下更克制，避免抢内容）----------
-  --kk-aurora-1: rgba(37, 99, 235, 0.10);
-  --kk-aurora-2: rgba(124, 58, 237, 0.08);
-  --kk-aurora-3: rgba(14, 165, 233, 0.06);
+  --kk-aurora-1: rgba(176, 125, 34, 0.10);
+  --kk-aurora-2: rgba(176, 125, 34, 0.06);
+  --kk-aurora-3: rgba(255, 255, 255, 0.02);
 
   // ---------- 功能色（亮色下加深保证对比度）----------
   --kk-icon-blue: #2563EB;
   --kk-icon-green: #16A34A;
-  --kk-icon-orange: #D97706;
+  --kk-icon-orange: #B07D22;
   --kk-icon-purple: #7C3AED;
   --kk-color-success: #16A34A;
-  --kk-color-warning: #D97706;
-  --kk-color-danger: #DC2626;
-  --kk-color-primary: #2563EB;
-  --kk-color-primary-50: rgba(37, 99, 235, 0.10);
+  --kk-color-warning: #B07D22;
+  --kk-color-danger: #D4380D;
+  --kk-color-primary: #B07D22;
+  --kk-color-primary-50: rgba(176, 125, 34, 0.10);
 
   // ---------- 金融语义色 ----------
-  --kk-finance-up: #DC2626;
-  --kk-finance-down: #16A34A;
-  --kk-finance-danger: #DC2626;
-  --kk-finance-warn: #D97706;
+  --kk-finance-up: #D4380D;
+  --kk-finance-down: #227D47;
+  --kk-finance-danger: #D4380D;
+  --kk-finance-warn: #B07D22;
 
   // ---------- 通用语义色 ----------
   --kk-up: #16A34A;
   --kk-up-bg: rgba(22, 163, 74, 0.10);
-  --kk-down: #DC2626;
-  --kk-down-bg: rgba(220, 38, 38, 0.10);
-  --kk-warning: #D97706;
-  --kk-warning-bg: rgba(217, 119, 6, 0.12);
-  --kk-accent: #2563EB;
+  --kk-down: #D4380D;
+  --kk-down-bg: rgba(212, 56, 13, 0.10);
+  --kk-warning: #B07D22;
+  --kk-warning-bg: rgba(176, 125, 34, 0.12);
+  --kk-accent: #B07D22;
 
   // ---------- 球体渐变 ----------
   --kk-sphere-from: #c8d8f0;
@@ -366,19 +366,25 @@ html.light {
   --kk-sphere-ring: rgba(37, 99, 235, 0.15);
 
   // ---------- 阴影 ----------
-  --kk-shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.04);
-  --kk-shadow-card: 0 1px 3px rgba(0, 0, 0, 0.06);
-  --kk-shadow-md: 0 2px 8px rgba(0, 0, 0, 0.06);
-  --kk-shadow-lg: 0 8px 24px rgba(0, 0, 0, 0.08);
-  --kk-shadow-button: 0 2px 6px rgba(0, 0, 0, 0.15);
-  --kk-shadow-window: 0 20px 40px rgba(0, 0, 0, 0.12), 0 0 0 1px rgba(0,0,0,0.04);
+  --kk-shadow-sm: 0 1px 3px rgba(20, 30, 50, 0.05);
+  --kk-shadow-card: 0 6px 20px rgba(20, 30, 50, 0.06);
+  --kk-shadow-md: 0 8px 24px rgba(20, 30, 50, 0.07);
+  --kk-shadow-lg: 0 16px 40px rgba(20, 30, 50, 0.10);
+  --kk-shadow-button: 0 2px 6px rgba(20, 30, 50, 0.15);
+  --kk-shadow-window: 0 20px 40px rgba(20, 30, 50, 0.12), 0 0 0 1px rgba(0,0,0,0.04);
 
   // ---------- 边框 hover ----------
-  --kk-border-hover: #c8ccd4;
+  --kk-border-hover: #D3D8E0;
 
   // ---------- 滚动条 ----------
   --kk-scroll-thumb: #C9CED6;
   --kk-scroll-track: transparent;
+
+  // ---------- 圆角（与深色同口径）----------
+  --kk-radius-sm: 8px;
+  --kk-radius-md: 12px;
+  --kk-radius-lg: 16px;
+  --kk-radius-xl: 20px;
 }
 
 // ============================================================

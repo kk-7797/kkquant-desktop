@@ -93,13 +93,13 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  height: 28px;
+  height: var(--kk-statusbar-h);
   flex: 0 0 auto;
   padding: 0 14px;
   font-size: 11px;
   color: var(--kk-text-muted);
-  background: var(--kk-bg-card);
-  border-top: 1px solid var(--kk-border-highlight);
+  background: var(--kk-bg-statusbar);
+  border-top: 1px solid var(--kk-border);
   transition: background-color var(--kk-transition-base), border-color var(--kk-transition-base);
 
   /* 实盘：只加一条红线与极淡红底，不把整条状态栏染红（整站换色反馈不好看） */
