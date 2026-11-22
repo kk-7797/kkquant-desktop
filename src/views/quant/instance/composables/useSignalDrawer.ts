@@ -61,8 +61,14 @@ export function useSignalDrawer(stream: ReturnType<typeof useQuantStream>) {
   /** 抽屉内信号追踪数据 */
   const drawerTraces = shallowReactive<SignalTrace[]>([])
   const traceActiveTab = ref<'signals' | 'trace'>('signals')
+  /**
+   * 打开代次：每次 open / close 都自增。历史 trace 是异步的，返回时抽屉可能已经切换实例或关闭；
+   * 用代次校验丢弃过期结果，避免 A 的 trace 写进 B 的抽屉，也避免关闭后仍注册订阅造成泄漏。
+   */
+  let openSeq = 0
 
   async function openSignalDrawer(inst: InstanceItemLike) {
+    const seq = ++openSeq
     drawerInstance.value = inst
     drawerSignals.splice(0, drawerSignals.length)
     drawerSignalIndex.clear()
@@ -75,11 +81,16 @@ export function useSignalDrawer(stream: ReturnType<typeof useQuantStream>) {
     drawerTraces.splice(0, drawerTraces.length)
     try {
       const res = await getInstanceTrace(inst.instanceId, 100)
+      // 过期：await 期间用户切换了实例或关闭了抽屉，丢弃这份结果
+      if (seq !== openSeq) return
       const traces = (res as any)?.data?.data || (res as any)?.data || []
       if (Array.isArray(traces)) {
         drawerTraces.push(...traces)
       }
     } catch { /* 忽略 */ }
+    // await 期间可能已 close（close 会自增 openSeq 并清空 drawerCleanups），此时不能再注册订阅，
+    // 否则订阅句柄无人注销、事件仍写入已关闭的抽屉 —— 内存泄漏 + 幽灵数据
+    if (seq !== openSeq) return
     // 订阅实时追踪事件
     const unsubTrace = stream.subscribeRealtimeTrace?.(inst.instanceId, (trace: SignalTrace) => {
       drawerTraces.unshift(trace)
@@ -129,9 +140,12 @@ export function useSignalDrawer(stream: ReturnType<typeof useQuantStream>) {
   }
 
   function closeSignalDrawer() {
+    // 自增代次，令正在 await 的 openSignalDrawer 失效（它返回后会自行放弃写入与订阅）
+    openSeq++
     drawerCleanups.forEach(fn => fn())
     drawerCleanups.length = 0
     drawerSignalIndex.clear()
+    drawerSignals.splice(0, drawerSignals.length)
     drawerTraces.splice(0, drawerTraces.length)
     drawerInstance.value = null
   }

@@ -262,6 +262,7 @@ const routes: RouteRecordRaw[] = [
           hubTabs: [
             { key: 'paper', label: '模拟盘', liveLabel: '实盘', load: () => import('@/views/agent/TradingLedgerTab.vue') },
             { key: 'runs', label: '策略运行', load: () => import('@/views/agent/RunsView.vue') },
+            { key: 'signals', label: '信号台账', load: () => import('@/views/agent/SignalLedgerView.vue') },
             { key: 'risk', label: '风控强平', load: () => import('@/views/agent/RiskControlView.vue') }
           ]
         }

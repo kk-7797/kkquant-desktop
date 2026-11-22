@@ -101,7 +101,7 @@
       <!-- 最新信号 -->
       <div class="dashboard-card">
         <div class="card-header">
-          <h3><el-icon><TrendCharts /></el-icon> 最新信号</h3>
+          <h3><el-icon><TrendCharts /></el-icon> 最新信号 <span class="card-scope">实盘</span></h3>
           <el-icon class="card-arrow"><ArrowRight /></el-icon>
         </div>
         <div
@@ -133,12 +133,13 @@ import { useUserStore } from '@/stores/user'
 import { usePolling } from '@/composables/core/usePolling'
 import {
   getInstanceList,
+  getInstanceTrace,
   getMonitorPortfolio,
   getMonitorRiskEvents,
   pauseInstance,
   type QuantInstance,
+  type SignalTrace,
 } from '@/api/modules/quant'
-import { querySignalLogs } from '@/api/modules/quant-sim-trading'
 import {
   Wallet, DataAnalysis, Warning, TrendCharts,
   VideoPause, SwitchButton, ArrowRight,
@@ -212,10 +213,20 @@ const warningCount = ref(0)
 const maxDrawdown = ref<number | null>(null)
 const sharpe = ref<number | null>(null)
 
-// === 最新信号（querySignalLogs）===
+// === 最新信号（实盘实例 trace，口径与首页其余实盘数据一致）===
 interface SignalRow { symbol: string; action: 'buy' | 'sell'; price: string; ts: number }
 const signals = ref<SignalRow[]>([])
 const signalsUpdatedAt = ref('—')
+
+/** 宽松解析 trace.detailJson（历史脏数据可能是对象或 JSON 字符串） */
+function parseDetail(raw: unknown): Record<string, unknown> {
+  if (!raw) return {}
+  if (typeof raw === 'object') return raw as Record<string, unknown>
+  if (typeof raw === 'string') {
+    try { return JSON.parse(raw) as Record<string, unknown> } catch { return {} }
+  }
+  return {}
+}
 
 // === 快捷操作状态 ===
 const pausingAll = ref(false)
@@ -280,22 +291,38 @@ async function loadRiskEvents() {
 
 async function loadSignals() {
   try {
-    // 复用 loadInstances 已加载的实例列表，避免重复请求
+    // 复用 loadInstances 已加载的实盘实例列表，避免重复请求。
+    // 用实盘实例的信号追踪（/quant/instance/{id}/trace），与首页其余实盘口径一致；
+    // 之前用实盘 instanceId 去查模拟盘 signal-log，两个 ID 体系不同，取不到正确数据。
     const arr = instances.value
     if (!arr.length) return
     const inst = arr.find((x) => x.instanceId) || arr[0]
     if (!inst.instanceId) return
-    const sigResp = await querySignalLogs(inst.instanceId, { pageNum: 1, pageSize: 3 })
-    const rows: any[] = (sigResp as any)?.data?.records ?? (sigResp as any)?.data ?? []
-    signals.value = rows.slice(0, 3).map((r) => ({
-      symbol: r.symbol || '—',
-      action: (r.direction === 'BUY' || r.direction === 'buy') ? 'buy' : 'sell',
-      price: r.price != null ? String(r.price) : '—',
-      ts: r.ts ?? 0,
-    }))
-    signalsUpdatedAt.value = signals.value.length ? '刚刚更新' : '—'
+    const resp = await getInstanceTrace(inst.instanceId, 100)
+    const traces: SignalTrace[] = (resp as any)?.data?.records
+      ?? (resp as any)?.data
+      ?? (Array.isArray(resp) ? (resp as unknown as SignalTrace[]) : [])
+    if (!Array.isArray(traces)) return
+    const rows: SignalRow[] = traces
+      .filter((t) => t?.stage === 'SIGNAL_GENERATED')
+      .map((t) => {
+        const d = parseDetail(t.detailJson)
+        const actionRaw = String(d.action ?? d.direction ?? d.side ?? '').toLowerCase()
+        return {
+          symbol: String(d.symbol ?? '—'),
+          action: (actionRaw === 'buy' || actionRaw === 'bid') ? 'buy' as const : 'sell' as const,
+          price: d.price != null ? String(d.price) : '—',
+          ts: t.createTime ? new Date(t.createTime).getTime() : 0,
+        }
+      })
+      .filter((r) => r.symbol !== '—')
+      .slice(0, 3)
+    signals.value = rows
+    signalsUpdatedAt.value = rows.length ? '实盘信号 · 刚刚更新' : '暂无实盘信号'
   } catch {
-    // 忽略
+    // 接口不可用时保留空态
+    signals.value = []
+    signalsUpdatedAt.value = '实盘信号不可用'
   }
 }
 
@@ -436,6 +463,16 @@ usePolling(refreshAll, { intervalMs: 5_000 })
     text-transform: uppercase;
     letter-spacing: 0.3px;
     .el-icon { font-size: 14px; color: var(--kk-brand); }
+    .card-scope {
+      font-size: 10px;
+      font-weight: 500;
+      letter-spacing: 0;
+      text-transform: none;
+      color: var(--kk-text-faint);
+      padding: 1px 6px;
+      border: 1px solid var(--kk-border);
+      border-radius: 10px;
+    }
   }
 }
 .card-arrow {

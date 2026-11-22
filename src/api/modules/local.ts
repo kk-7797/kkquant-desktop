@@ -2468,3 +2468,70 @@ export interface LocalChannelAccount {
 export function getLocalChannelAccount(channel = 'fqgate') {
   return localJson<LocalChannelAccount>(`/api/channel/account?channel=${encodeURIComponent(channel)}`)
 }
+
+// ── 策略信号台账（strategy_signal → advice 闭环）─────────────────────────────
+// 后端：POST /api/signals（策略产信号，自动冲突检测）、GET /api/signals（台账）、
+//       POST /api/signals/{id}/resolve（用户裁决冲突）。
+// 与「待确认建议」是上下游：无冲突的信号自动转成 advice（同一张 advice 表），
+// 所以工作台的「待你处理」能看到策略产生的建议；冲突信号留在这里等人裁决。
+// 实盘实例自动成交的信号以 auto_executed 直接落 executed（只审计、不转建议，防重复下单）。
+
+/** 信号冲突状态：pending 待处理 / converted 已转建议 / conflict 冲突待裁决 /
+ *  merged 同向合并 / rejected 已拒绝 / executed 已成交（auto_executed 审计记录） */
+export type LocalSignalStatus =
+  | 'pending' | 'converted' | 'conflict' | 'merged' | 'rejected' | 'executed'
+  | string
+
+export interface LocalSignal {
+  id: string
+  strategy_id: string
+  /** 转成建议后的 advice id；executed / 冲突信号为 null */
+  advice_id: string | null
+  symbol: string
+  market: string
+  side: 'buy' | 'sell' | string
+  qty: number
+  price_ref: number | null
+  stop_loss: number | null
+  reason: string
+  conflict_status: LocalSignalStatus
+  /** conflict 状态下指向对方信号 id */
+  conflict_with: string | null
+  /** true = 模拟盘信号，false = 实盘信号（来自 auto_executed 成交审计） */
+  is_paper: boolean
+  created_at: string
+}
+
+export interface LocalSignalList {
+  count: number
+  items: LocalSignal[]
+}
+
+/**
+ * 策略信号台账。
+ * `is_paper` 是模拟/实盘互斥的关键过滤：模拟视图传 true、实盘视图传 false，
+ * 绝不在同一张表里并列两种口径。
+ */
+export function listLocalSignals(
+  params: { strategy_id?: string; symbol?: string; conflict_status?: string; is_paper?: boolean } = {}
+) {
+  const qs = new URLSearchParams()
+  if (params.strategy_id) qs.set('strategy_id', params.strategy_id)
+  if (params.symbol) qs.set('symbol', params.symbol)
+  if (params.conflict_status) qs.set('conflict_status', params.conflict_status)
+  if (params.is_paper !== undefined) qs.set('is_paper', params.is_paper ? 'true' : 'false')
+  const suffix = qs.toString()
+  return localJson<LocalSignalList>(`/api/signals${suffix ? `?${suffix}` : ''}`)
+}
+
+/**
+ * 裁决冲突信号：accept=true 本信号转建议、对方拒绝；false 反之。
+ * 后端只收 { accept }、无 nonce/PIN，所以前端必须自行做二次确认；
+ * 本接口不直接下单，转出的建议仍要走 decideLocalAdvice 的 PIN 闸门。
+ */
+export function resolveLocalSignal(signalId: string, accept: boolean) {
+  return localJson<LocalSignal>(`/api/signals/${encodeURIComponent(signalId)}/resolve`, {
+    method: 'POST',
+    body: JSON.stringify({ accept }),
+  })
+}
