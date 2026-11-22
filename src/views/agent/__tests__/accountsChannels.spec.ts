@@ -24,6 +24,16 @@ vi.mock('@/router', () => ({
 
 // 会话模式用可变对象控制：视图每次读 userStore.isStandalone，切一下就是另一个模式
 const mode = vi.hoisted(() => ({ standalone: true }))
+// 交易模式同样用可变对象：AccountsView 的资金快照按 isLive 二选一
+const { liveMode } = vi.hoisted(() => ({ liveMode: { value: false } }))
+
+vi.mock('@/stores/trading-mode', () => ({
+  useTradingModeStore: () => ({
+    get isLive() { return liveMode.value },
+    isSim: !liveMode.value,
+    mode: liveMode.value ? 'LIVE' : 'SIM',
+  })
+}))
 
 vi.mock('@/stores/user', () => ({
   useUserStore: () => ({
@@ -48,6 +58,7 @@ const serverUpdate = vi.fn()
 const serverClose = vi.fn()
 const getServerTradeChannels = vi.fn()
 const getServerBrokerChannels = vi.fn()
+const getLocalChannelAccount = vi.fn()
 
 vi.mock('@/api/modules/local', () => ({
   getLocalAccounts: (...a: unknown[]) => getLocalAccounts(...a),
@@ -64,12 +75,8 @@ vi.mock('@/api/modules/local', () => ({
   getLocalTradeChannels: (...a: unknown[]) => getLocalTradeChannels(...a),
   getLocalTradeConfig: (...a: unknown[]) => getLocalTradeConfig(...a),
   setLocalTradeConfig: (...a: unknown[]) => setLocalTradeConfig(...a),
-  // AccountsView 挂载时会同步实盘资金快照（/api/channel/account）
-  getLocalChannelAccount: vi.fn().mockResolvedValue({
-    ok: true,
-    channel: 'fqgate',
-    account: { loggedIn: true, totalAsset: 0.01, availableAmount: 0.01, marketValue: 0, positionRowCount: 0, partial: false }
-  })
+  // AccountsView 实盘态会同步券商资金快照（/api/channel/account）
+  getLocalChannelAccount: (...a: unknown[]) => getLocalChannelAccount(...a)
 }))
 
 vi.mock('@/api/modules/quantAccount', () => ({
@@ -147,8 +154,15 @@ const localChannelsPayload = {
 
 beforeEach(() => {
   mode.standalone = true
+  liveMode.value = false
   getLocalAccounts.mockReset()
   getLocalPaperSummaryTyped.mockReset()
+  getLocalChannelAccount.mockReset()
+  getLocalChannelAccount.mockResolvedValue({
+    ok: true,
+    channel: 'fqgate',
+    account: { loggedIn: true, totalAsset: 12345.67, availableAmount: 12345.67, marketValue: 0, positionRowCount: 0, partial: false }
+  })
   getLocalHealth.mockReset()
   getLocalTradeChannels.mockReset()
   getLocalTradeConfig.mockReset()
@@ -195,6 +209,32 @@ describe('账户管理页 · 单机模式', () => {
     await flushPromises()
 
     expect(wrapper.text()).toContain('本机引擎不可用')
+    wrapper.unmount()
+  })
+
+  it('模拟态只读模拟账本，不碰券商接口、不显示券商资金区块', async () => {
+    const wrapper = mount(AccountsView, { global: { stubs } })
+    await flushPromises()
+
+    expect(getLocalPaperSummaryTyped).toHaveBeenCalled()
+    expect(getLocalChannelAccount).not.toHaveBeenCalled()
+    const text = wrapper.text()
+    expect(text).toContain('本机资金（模拟盘账本）')
+    expect(text).not.toContain('实盘资金同步')
+    wrapper.unmount()
+  })
+
+  it('实盘态只读券商快照，不读模拟账本、不显示模拟资金区块', async () => {
+    liveMode.value = true
+    const wrapper = mount(AccountsView, { global: { stubs } })
+    await flushPromises()
+
+    expect(getLocalChannelAccount).toHaveBeenCalledWith('fqgate')
+    expect(getLocalPaperSummaryTyped).not.toHaveBeenCalled()
+    const text = wrapper.text()
+    expect(text).toContain('实盘资金同步')
+    expect(text).toContain('12,345.67')
+    expect(text).not.toContain('本机资金（模拟盘账本）')
     wrapper.unmount()
   })
 })

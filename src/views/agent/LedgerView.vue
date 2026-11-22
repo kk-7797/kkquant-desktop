@@ -8,6 +8,25 @@
 -->
 <template>
   <div class="ld-page">
+    <!-- 复盘台账是模拟建议的结算链，实盘态不展示，避免被误读成真实资金复盘 -->
+    <template v-if="tradingMode.isLive">
+      <header class="ld-head">
+        <div>
+          <h1>复盘台账</h1>
+          <p class="ld-sub">本机模拟建议复盘</p>
+        </div>
+      </header>
+      <div class="ld-live-notice">
+        <StateBlock
+          type="info"
+          size="large"
+          title="实盘暂无本机复盘台账"
+          description="这里的台账记录模拟建议从提出到结算的证据链，不对应真实成交。实盘交易记录请在券商端查询；切回模拟盘后可继续查看本机复盘。"
+        />
+      </div>
+    </template>
+
+    <template v-else>
     <header class="ld-head">
       <div>
         <h1>
@@ -227,11 +246,12 @@
         </section>
       </div>
     </aside>
+    </template>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import {
   getLocalAdviceDetail,
   getLocalDailyReview,
@@ -246,8 +266,12 @@ import EvidenceList from '@/views/agent/components/EvidenceList.vue'
 import ReviewCard from '@/views/agent/components/ReviewCard.vue'
 import { rejectReasonLabel } from '@/utils/personal-workbench'
 import { useUserStore } from '@/stores/user'
+import { useTradingModeStore } from '@/stores/trading-mode'
+import StateBlock from '@/components/common/StateBlock.vue'
 
 const userStore = useUserStore()
+// 复盘台账记录的都是模拟建议的提出→结算链，实盘态不展示、不拉取，避免被读成实盘收益复盘
+const tradingMode = useTradingModeStore()
 
 const STATUS_LABELS: Record<string, string> = {
   proposed: '待处理',
@@ -308,6 +332,7 @@ function pnlTone(pct: number): string {
 }
 
 async function reload() {
+  if (tradingMode.isLive) return
   loading.value = true
   error.value = ''
   try {
@@ -333,6 +358,11 @@ const dailyReviewError = ref('')
 const weeklyReviewError = ref('')
 
 async function loadReviews() {
+  if (tradingMode.isLive) {
+    dailyReview.value = null
+    weeklyReview.value = null
+    return
+  }
   dailyReviewError.value = ''
   weeklyReviewError.value = ''
   try {
@@ -377,6 +407,17 @@ async function open(id: string) {
     detailError.value = exc instanceof Error ? exc.message : String(exc)
   }
 }
+
+// 模式切换：回模拟盘重新拉台账；切实盘立即清掉模拟数据
+watch(() => tradingMode.isLive, () => {
+  rows.value = []
+  dailyReview.value = null
+  weeklyReview.value = null
+  if (!tradingMode.isLive) {
+    void reload()
+    void loadReviews()
+  }
+})
 
 onMounted(() => {
   void reload()
@@ -700,6 +741,16 @@ section {
 
 .ld-error-inline {
   color: var(--kk-color-danger);
+}
+
+.ld-live-notice {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 320px;
+  border: 1px dashed var(--kk-border, var(--el-border-color));
+  border-radius: 10px;
+  margin-top: 16px;
 }
 
 @media (max-width: 720px) {

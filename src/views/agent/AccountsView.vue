@@ -5,7 +5,7 @@
 //     桌面端改完网页端立刻看到，反过来也一样；
 //   · 在线但服务端不可达：回退本机数据，并在页头显著标注"未与服务端同步"及原因，绝不假装已同步。
 // 写操作同理分模式：在线走服务端接口，单机走本机引擎，不做"两边各写一份"。
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus'
 import {
   createLocalAccount,
@@ -29,8 +29,13 @@ import {
 } from '@/api/modules/local'
 import { quantAccountApi, type ServerQuantAccount } from '@/api/modules/quantAccount'
 import { useUserStore } from '@/stores/user'
+import { useTradingModeStore } from '@/stores/trading-mode'
 
 const userStore = useUserStore()
+const tradingMode = useTradingModeStore()
+
+// 资金快照按交易模式互斥：模拟态只读本机纸面账本，实盘态只读券商 FQGate。
+// 账户台账本身（slot/账户列表/新增账户）是配置，不属于资金口径，两种模式都要能管理。
 
 /** 数据源：server=服务端（与网页端同一套）；local=本机引擎；fallback=在线但服务端不可达，临时看本机 */
 const source = ref<'local' | 'server' | 'fallback'>('local')
@@ -160,13 +165,21 @@ async function load() {
     lastError.value = (e as Error)?.message || '读取账户失败，先确认本机引擎已启动'
     state.value = null
   }
-  try {
-    paper.value = await getLocalPaperSummaryTyped()
-  } catch {
-    paper.value = null
+
+  // 资金快照按模式二选一：模拟态不碰券商接口，实盘态不读模拟账本。
+  // 之前两边无条件双读再并列展示，正是"切了实盘还看见模拟数字"的来源。
+  paper.value = null
+  liveAccount.value = null
+  liveAccountError.value = ''
+  if (tradingMode.isLive) {
+    await loadLiveAccount()
+  } else {
+    try {
+      paper.value = await getLocalPaperSummaryTyped()
+    } catch {
+      paper.value = null
+    }
   }
-  // 本机模式下顺带同步实盘资金快照（只读）；失败不挡账户页其它内容
-  await loadLiveAccount()
   loading.value = false
 }
 
@@ -196,6 +209,8 @@ function fmtSyncTime(): string {
 }
 
 async function loadLiveAccount() {
+  // 模拟态按钮不显示；这里再守一道，避免旧定时任务/残留调用拉回券商数据
+  if (!tradingMode.isLive) return
   liveAccountLoading.value = true
   liveAccountError.value = ''
   try {
@@ -495,6 +510,14 @@ function failedRowClass({ row }: { row: LocalOutboxPendingItem }): string {
   return row.attempts > 0 ? 'outbox-row-failed' : ''
 }
 
+// 顶部模式开关切换时重新取资金快照；先清掉另一边的状态，避免瞬间串数据
+watch(() => tradingMode.isLive, () => {
+  paper.value = null
+  liveAccount.value = null
+  liveAccountError.value = ''
+  void load()
+})
+
 onMounted(() => {
   void load()
   void refreshOutbox()
@@ -570,7 +593,7 @@ onMounted(() => {
       <div v-else class="empty">还没有账户，点右上角「新增账户」添加第一个</div>
     </section>
 
-    <section v-if="source !== 'server'" class="panel live-panel">
+    <section v-if="source !== 'server' && tradingMode.isLive" class="panel live-panel">
       <div class="panel-head">
         <span class="panel-title">实盘资金同步（FQGate）</span>
         <span class="panel-note">
@@ -713,7 +736,7 @@ onMounted(() => {
       </div>
     </section>
 
-    <section v-else class="panel">
+    <section v-else-if="!tradingMode.isLive" class="panel">
       <div class="panel-head">
         <span class="panel-title">本机资金（模拟盘账本）</span>
         <span class="panel-note">按成本价，不含实时市值；实盘资金以交易通道返回为准</span>

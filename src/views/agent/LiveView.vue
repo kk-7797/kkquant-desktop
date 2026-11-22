@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import { ElMessage } from 'element-plus'
 import { getLocalChannelAccount, type LocalChannelAccount } from '@/api/modules/local'
@@ -68,6 +68,13 @@ function fmtTime(t: string): string {
 }
 
 async function load() {
+  // 本页固定是券商实盘快照：模拟态（深链进来）不读券商接口
+  if (!isLive.value) {
+    snapshot.value = null
+    error.value = ''
+    loadedAt.value = ''
+    return
+  }
   loading.value = true
   error.value = ''
   try {
@@ -84,6 +91,11 @@ async function load() {
 function goChannels() {
   ElMessage.info('先到「账户 → 渠道管理」确认 FQGate 已登录并处于可查状态')
 }
+
+// 切到实盘补拉券商快照；切回模拟清空，避免深链页残留券商数字
+watch(isLive, () => {
+  void load()
+})
 
 onMounted(() => {
   void load()
@@ -105,7 +117,7 @@ onMounted(() => {
           本页没有下单按钮，实盘委托仍由「策略运行」按风控闸门发出。
         </p>
       </div>
-      <div class="lv-actions">
+      <div v-if="isLive" class="lv-actions">
         <span v-if="loadedAt" class="lv-time">快照 {{ fmtTime(loadedAt) }}</span>
         <el-button size="small" :loading="loading" @click="load">刷新</el-button>
       </div>

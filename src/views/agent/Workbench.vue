@@ -4,7 +4,10 @@
     <section class="wb-hero">
       <div class="wb-hero-main">
         <div class="wb-hero-kicker">
-          {{ dateLine }} · {{ isLive ? '实盘' : '模拟盘' }}
+          {{ dateLine }} ·
+          <b class="wb-scope-tag" :class="isLive ? 'is-live' : 'is-sim'">
+            {{ isLive ? '实盘 · 券商快照' : '模拟盘 · 纸面账本' }}
+          </b>
         </div>
         <div class="wb-hero-kpi font-numeric">
           {{ heroEquityText }}
@@ -89,6 +92,135 @@
       有 {{ p0Alerts.length }} 条行情告警已恢复（行情现在可用），已从首屏收起；记录保留在告警中心。
     </p>
 
+    <!-- 实盘视图：只展示券商只读快照与 mode=live 的运行，不加载模拟账本/建议/回测 -->
+    <template v-if="isLive">
+      <div class="wb-live-scope">
+        <span class="wb-live-scope-tag">实盘视图</span>
+        <span>只展示券商只读快照与实盘运行；本页不下单，所有委托由策略运行经风控闸门发出。</span>
+      </div>
+
+      <div class="wb-demo-grid">
+        <section class="wb-card">
+          <header class="wb-card-head">
+            <span class="wb-card-title">实盘策略运行</span>
+            <span class="wb-card-hint">{{ runningRuns.length ? `${runningRuns.length} 个在跑` : '本机引擎' }}</span>
+          </header>
+          <div v-if="runsError" class="wb-empty error">{{ runsError }}</div>
+          <ul v-else-if="runningRuns.length" class="wb-list wb-list--compact">
+            <li v-for="r in runningRuns.slice(0, 4)" :key="r.id" class="wb-strategy">
+              <span class="wb-strategy-name">{{ r.strategyName }}</span>
+              <span class="wb-strategy-origin">实盘 · {{ r.channel }}</span>
+              <span class="wb-strategy-tag ok">{{ runPhaseText(r) }}</span>
+            </li>
+          </ul>
+          <div v-else class="wb-empty">
+            当前没有运行中的实盘策略
+            <el-button link type="primary" @click="go('/agent/runs')">去策略运行</el-button>
+          </div>
+        </section>
+
+        <section class="wb-card">
+          <header class="wb-card-head">
+            <span class="wb-card-title">券商持仓</span>
+            <span class="wb-card-hint">只读快照 · {{ displayPositionCount }} 只</span>
+          </header>
+          <ul v-if="displayPositions.length" class="wb-list wb-list--compact">
+            <li v-for="p in displayPositions.slice(0, 4)" :key="p.symbol" class="wb-strategy">
+              <span class="wb-strategy-name font-numeric">{{ p.symbol }}</span>
+              <span class="wb-strategy-origin font-numeric">{{ p.qty }} 股</span>
+              <span class="wb-strategy-version font-numeric">{{ p.avgCost === null ? '成本 —' : p.avgCost.toFixed(2) }}</span>
+            </li>
+          </ul>
+          <div v-else class="wb-empty">
+            {{ liveLoading ? '券商账户读取中…' : (liveError || '券商未返回持仓') }}
+          </div>
+        </section>
+
+        <section class="wb-card">
+          <header class="wb-card-head">
+            <span class="wb-card-title">实盘通道</span>
+            <span class="wb-strategy-tag" :class="liveChannelReady ? 'ok' : 'warn'">{{ liveChannelText }}</span>
+          </header>
+          <div class="wb-health"><span>本机引擎</span><b :class="engineOnline ? 'ok' : 'muted'">{{ engineOnline ? '已连接' : engineWarming ? '启动中' : '未连接' }}</b></div>
+          <div class="wb-health"><span>行情源</span><b class="font-numeric" :class="marketOnline ? 'ok' : 'muted'">{{ marketOnline ? 'FQGate 在线' : '不可用' }}</b></div>
+          <div class="wb-health"><span>执行会话</span><b class="font-numeric">{{ traderSessions ? traderSessions + ' 会话' : '未连接' }}</b></div>
+          <div class="wb-health"><span>快照时间</span><b class="font-numeric">{{ liveSnapshotTime }}</b></div>
+        </section>
+      </div>
+
+      <section class="wb-card">
+        <header class="wb-card-head">
+          <span class="wb-card-title">实盘账户明细</span>
+          <span class="wb-card-hint">券商只读快照 · 无下单入口</span>
+        </header>
+        <div class="wb-metrics">
+          <div class="wb-metric">
+            <span class="wb-metric-value font-numeric">{{ fmtMoney(liveField('totalAsset')) }}</span>
+            <span class="wb-metric-label">总资产</span>
+          </div>
+          <div class="wb-metric">
+            <span class="wb-metric-value font-numeric">{{ fmtMoney(liveField('availableAmount')) }}</span>
+            <span class="wb-metric-label">可用资金</span>
+          </div>
+          <div class="wb-metric">
+            <span class="wb-metric-value font-numeric">{{ fmtMoney(liveField('marketValue')) }}</span>
+            <span class="wb-metric-label">持仓市值</span>
+          </div>
+          <div class="wb-metric">
+            <span class="wb-metric-value font-numeric">{{ fmtMoney(liveField('dayProfit')) }}</span>
+            <span class="wb-metric-label">当日盈亏</span>
+          </div>
+          <div class="wb-metric">
+            <span class="wb-metric-value font-numeric">{{ fmtMoney(liveField('totalProfit')) }}</span>
+            <span class="wb-metric-label">累计盈亏</span>
+          </div>
+        </div>
+        <p v-if="liveAccount?.account.partial" class="wb-note">
+          券商快照字段不完整：{{ (liveAccount.account.missingFields || []).join('、') || '部分指标不可用' }}
+        </p>
+      </section>
+
+      <section class="wb-card">
+        <header class="wb-card-head">
+          <span class="wb-card-title">实盘持仓风险</span>
+          <span class="wb-card-hint">仅券商快照口径</span>
+        </header>
+        <div v-if="liveRiskView" class="wb-metrics">
+          <div v-for="m in liveRiskView.metrics" :key="m.label" class="wb-metric">
+            <span class="wb-metric-value" :class="'tone-' + m.tone">{{ m.value }}</span>
+            <span class="wb-metric-label">{{ m.label }}</span>
+          </div>
+        </div>
+        <div v-else class="wb-empty">{{ liveRiskEmpty }}</div>
+        <p v-if="liveRiskView" class="wb-note">{{ liveRiskView.note }}</p>
+      </section>
+
+      <section class="wb-card wb-live-actions">
+        <header class="wb-card-head">
+          <span class="wb-card-title">实盘操作入口</span>
+          <span class="wb-card-hint">工作台只读</span>
+        </header>
+        <p class="wb-note">这里不提供买入、卖出、改量按钮。要启动或停止实盘策略，去策略运行；要看资金账户全量快照，去交易账本。</p>
+        <div class="wb-live-buttons">
+          <el-button size="small" type="primary" @click="go('/agent/runs')">去策略运行</el-button>
+          <el-button size="small" @click="go('/agent/trading-hub')">查看券商账本</el-button>
+          <el-button size="small" @click="go('/agent/alerts')">告警中心</el-button>
+          <el-button size="small" @click="go('/agent/channels')">检查交易通道</el-button>
+        </div>
+      </section>
+
+      <el-alert
+        class="wb-tip"
+        type="warning"
+        :closable="false"
+        show-icon
+        title="当前只展示实盘数据"
+        description="模拟账本、模拟建议、策略信任与历史回测收益在实盘视图下不加载、不显示；读不到券商数据时显示「不可用」，不用其他账户的数字补位。"
+      />
+    </template>
+
+    <!-- 模拟视图：纸面账本 / 模拟运行 / 本机回测 / 模拟建议 -->
+    <template v-else>
     <!-- demo 三卡：策略运行 / 持仓 / 引擎健康 -->
     <div class="wb-demo-grid">
       <section class="wb-card">
@@ -100,7 +232,7 @@
         <ul v-else-if="runningRuns.length" class="wb-list wb-list--compact">
           <li v-for="r in runningRuns.slice(0, 4)" :key="r.id" class="wb-strategy">
             <span class="wb-strategy-name">{{ r.strategyName }}</span>
-            <span class="wb-strategy-origin">{{ r.mode === 'live' ? '实盘' : '模拟' }}</span>
+            <span class="wb-strategy-origin">模拟</span>
             <span class="wb-strategy-tag ok">{{ runPhaseText(r) }}</span>
           </li>
         </ul>
@@ -115,7 +247,7 @@
       <section class="wb-card">
         <header class="wb-card-head">
           <span class="wb-card-title">持仓</span>
-          <span class="wb-card-hint">{{ isLive ? '券商快照' : '按成本价' }} · {{ displayPositionCount }} 只</span>
+          <span class="wb-card-hint">按成本价 · {{ displayPositionCount }} 只</span>
         </header>
         <ul v-if="displayPositions.length" class="wb-list wb-list--compact">
           <li v-for="p in displayPositions.slice(0, 4)" :key="p.symbol" class="wb-strategy">
@@ -125,7 +257,7 @@
           </li>
         </ul>
         <div v-else class="wb-empty">
-          {{ isLive ? (liveError || '券商未返回持仓') : '模拟盘当前空仓' }}
+          模拟盘当前空仓
         </div>
       </section>
 
@@ -441,7 +573,7 @@
           </div>
           <div class="wb-metric">
             <!-- none 是「读不到」，不是「没有」：写成「无」等于告诉用户持仓被清零了 -->
-            <span class="wb-metric-value">{{ risk.source === 'live' ? '实盘' : risk.source === 'paper' ? '模拟' : '不可用' }}</span>
+            <span class="wb-metric-value">{{ risk.source === 'paper' ? '模拟盘' : '不可用' }}</span>
             <span class="wb-metric-label">数据来源</span>
           </div>
         </div>
@@ -607,10 +739,11 @@
       type="info"
       :closable="false"
       show-icon
-      title="工作台数据全部来自本机"
-      description="建议、策略、持仓与复盘读的是本机 quant-desk 的本地库；行情不可用时只显示「不可用」，不显示任何价格。实盘下单仍需通过风控闸门与二次确认。"
+      title="当前只展示模拟盘数据"
+      description="建议、策略、持仓与复盘读的是本机 quant-desk 的纸面账本与本机回测；券商账户、实盘委托与实盘持仓在模拟视图下不加载、不显示。行情不可用时只显示「不可用」。"
     />
     </details>
+    </template>
 
     <ConfirmPinDialog
       v-model="pinDialog.visible"
@@ -653,6 +786,7 @@ import {
   type LocalBacktestResult,
   type LocalChannelAccount,
   type LocalPaperSummary,
+  type LocalTradeChannel,
   type LocalReceipt,
   type LocalRun,
   type LocalTrust,
@@ -762,6 +896,33 @@ const isLive = computed(() => tradingMode.isLive)
 const liveAccount = ref<LocalChannelAccount | null>(null)
 const liveError = ref('')
 const liveLoading = ref(false)
+/** 风险概览的 source 必须与当前模式一致；不一致就当不可用，不拿另一边的数字补位 */
+const liveRiskReady = ref(false)
+
+/** 实盘通道摘要：只从全局引擎单例读，不在工作台另起轮询 */
+const liveChannelSummary = computed(() => {
+  const rows = (engine.channels.value as LocalTradeChannel[] | null) ?? []
+  const supported = rows.filter((c) => c.spec?.desktop_supported !== false)
+  if (!supported.length) return { ready: false, text: '未探测到通道' }
+  const ready = supported.filter((c) => c.pregate?.live_allowed || c.pregate?.status === 'ready')
+  return ready.length
+    ? { ready: true, text: `就绪 ${ready.length}/${supported.length}` }
+    : { ready: false, text: '暂无就绪通道' }
+})
+const liveChannelReady = computed(() => liveChannelSummary.value.ready)
+const liveChannelText = computed(() => liveChannelSummary.value.text)
+const liveSnapshotTime = computed(() => {
+  const raw = liveAccount.value?.account.observedAtUtc
+  if (!raw) return '—'
+  const d = new Date(raw)
+  return Number.isNaN(d.getTime())
+    ? String(raw)
+    : d.toLocaleTimeString('zh-CN', { hour12: false, hour: '2-digit', minute: '2-digit' })
+})
+function liveField(key: 'totalAsset' | 'availableAmount' | 'marketValue' | 'dayProfit' | 'totalProfit'): number | null {
+  const v = liveAccount.value?.account[key]
+  return typeof v === 'number' && Number.isFinite(v) ? v : null
+}
 
 /** 模拟盘账户摘要：hero 权益、持仓卡共用同一份，不重复请求 */
 const paperSummary = ref<LocalPaperSummary | null>(null)
@@ -946,8 +1107,8 @@ async function loadLiveAccount() {
   }
 }
 
-/** 运行中策略 + 各本机策略的最近成功回测；两者互不拖累，失败只标在自己的卡片上 */
-async function loadRunsAndBacktests() {
+/** 运行记录两种模式共用，展示时按 mode 过滤（实盘只看 live，模拟只看 sim） */
+async function loadRuns() {
   const [runsRes] = await Promise.allSettled([listLocalRuns()])
   if (runsRes.status === 'fulfilled') {
     runs.value = runsRes.value.items ?? []
@@ -956,7 +1117,10 @@ async function loadRunsAndBacktests() {
     runs.value = []
     runsError.value = errorText(runsRes.reason)
   }
+}
 
+/** 历史回测只属于模拟视图：实盘态不请求、不展示，避免被读成实盘收益 */
+async function loadBacktests() {
   const locals = strategies.value.filter((s) => s.origin === 'local' && s.local?.id).slice(0, 8)
   backtests.value = []
   backtestError.value = ''
@@ -994,6 +1158,11 @@ const engineHelp = computed(
 const risk = ref<PositionRisk>({ source: 'none', count: 0, maxWeightPct: null, note: '尚未读取持仓' })
 const riskView = ref<RiskOverviewView | null>(null)
 const riskFallbackReason = ref('')
+/** 实盘风险只在服务端明确返回 live 快照时才出数；否则显示原因，不退回模拟口径 */
+const liveRiskView = computed(() => (liveRiskReady.value ? riskView.value : null))
+const liveRiskEmpty = computed(
+  () => riskFallbackReason.value || '券商未返回实盘持仓，风险指标不可用（不显示模拟盘数据）'
+)
 /** 确认卡上下文：账户（模拟盘台账）+ 风控闸门配置 */
 const confirmAccount = ref<ConfirmCardAccount | null>(null)
 const confirmLimits = ref<ConfirmCardLimits | null>(null)
@@ -1111,32 +1280,53 @@ function errorText(reason: unknown): string {
 }
 
 /**
- * 持仓风险：优先用服务端 `/api/risk/overview`（三项出自同一份持仓快照）。
- * 该接口不可用时退回前端估算，并在 note 里写明"退回报废"——不假装服务端口径。
+ * 持仓风险：三项出自服务端同一份持仓快照，但 source 必须与当前模式一致。
+ * 后端在交易端离线时会回退到 paper；实盘视图下这种回退只能算「不可用」，
+ * 不能拿模拟数字冒充券商快照。接口整体挂掉时退回前端估算，同样只读当前模式。
  */
 async function loadRisk() {
+  riskView.value = null
+  liveRiskReady.value = false
+  riskFallbackReason.value = ''
+
   try {
-    riskView.value = riskOverviewView(await getLocalRiskOverview())
+    const raw = await getLocalRiskOverview()
+    const source = String(raw?.source ?? 'none')
+    const expected = isLive.value ? 'live' : 'paper'
+    if (source !== expected) {
+      riskFallbackReason.value = isLive.value
+        ? `券商快照不可用（${source === 'none' ? raw?.live_error || '券商未返回持仓' : '服务端返回模拟盘口径'}），实盘风险指标不可用`
+        : `当前只展示模拟盘，但服务端返回 ${source} 口径，模拟风险指标不可用`
+      return
+    }
+    riskView.value = riskOverviewView(raw)
+    liveRiskReady.value = isLive.value
     return
   } catch (e) {
-    riskView.value = null
     riskFallbackReason.value = `指标接口不可用（${errorText(e)}），以下为前端估算`
   }
 
-  let liveRaw: { ok?: boolean; data?: unknown } | null = null
-  let liveError = ''
-  try {
-    liveRaw = await getLocalTraderPosition()
-  } catch (e) {
-    liveError = errorText(e)
+  if (isLive.value) {
+    let liveRaw: { ok?: boolean; data?: unknown } | null = null
+    let liveErrorText = ''
+    try {
+      liveRaw = await getLocalTraderPosition()
+    } catch (e) {
+      liveErrorText = errorText(e)
+    }
+    risk.value = positionRisk(liveRaw, null, liveErrorText)
+    if (risk.value.source !== 'live') {
+      risk.value = { source: 'none', count: 0, maxWeightPct: null, note: liveErrorText || '券商未返回实盘持仓' }
+    }
+  } else {
+    let paper = null
+    try {
+      paper = await getLocalPaperSummaryTyped()
+    } catch {
+      // 模拟盘读不到就明确显示不可用，不去读券商持仓补位
+    }
+    risk.value = positionRisk(null, paper)
   }
-  let paper = null
-  try {
-    paper = await getLocalPaperSummaryTyped()
-  } catch {
-    // 模拟盘读不到不影响实盘结论：note 里已经有 liveError/默认原因
-  }
-  risk.value = positionRisk(liveRaw, paper, liveError)
   risk.value.note = `${riskFallbackReason.value}；${risk.value.note}`
 }
 
@@ -1177,20 +1367,34 @@ function setRejectFilter(value: string) {
   void loadRejected()
 }
 
-async function load() {
-  loading.value = true
-  engineError.value = ''
-  todoError.value = ''
-  strategyError.value = ''
-  statsError.value = ''
-  confirmCache.clear()
+/** 切到实盘时清掉模拟态残留，避免切换瞬间闪出另一边的数字或按钮 */
+function clearSimData() {
+  advices.value = []
+  strategies.value = []
+  localStrategyCount.value = 0
+  sharedStrategyCount.value = 0
+  stats.value = null
+  trust.value = null
+  backtests.value = []
+  backtestError.value = ''
+  rejected.value = []
+  rejectError.value = ''
+  receipt.value = null
+  rejectingId.value = null
+  revisingId.value = null
+  paperSummary.value = null
+  paperSymbols.value = {}
+  confirmAccount.value = null
+  confirmLimits.value = null
+}
 
-  const [todo, strat, stat, trustRes, healthRes] = await Promise.allSettled([    listLocalAdvice({ status: 'proposed' }),
+/** 模拟态数据：只有 !isLive 时才调用，实盘态一条都不请求 */
+async function loadSimData() {
+  const [todo, strat, stat, trustRes] = await Promise.allSettled([
+    listLocalAdvice({ status: 'proposed' }),
     listLibraryStrategies(),
     getLocalAdviceStats('week'),
     getLocalTrust(),
-    getLocalHealth(),
-    loadRisk(),
     loadConfirmContext(),
     loadRejected(),
   ])
@@ -1229,7 +1433,23 @@ async function load() {
   }
 
   trust.value = trustRes.status === 'fulfilled' ? trustRes.value : null
+  void loadBacktests()
+}
 
+async function load() {
+  loading.value = true
+  engineError.value = ''
+  todoError.value = ''
+  strategyError.value = ''
+  statsError.value = ''
+  confirmCache.clear()
+
+  // 引擎状态 / 风险口径 / 运行记录是两种模式共用的基础设施，按当前模式取各自口径
+  const [healthRes] = await Promise.allSettled([
+    getLocalHealth(),
+    loadRisk(),
+    loadRuns(),
+  ])
   if (healthRes.status === 'fulfilled') {
     const h = healthRes.value
     // 引擎活着才谈得上"行情/执行通道"；引擎没起来时上游 FQGate/guling 启动了也读不到，
@@ -1245,9 +1465,17 @@ async function load() {
     marketBase.value = ''
     traderSessions.value = 0
   }
+
+  if (isLive.value) {
+    clearSimData()
+    await loadLiveAccount()
+  } else {
+    liveAccount.value = null
+    liveError.value = ''
+    liveLoading.value = false
+    await loadSimData()
+  }
   loading.value = false
-  // demo 首屏：运行中策略 + 最近回测依赖上面的策略列表，放在 load 之后异步补，不阻塞首屏
-  void loadRunsAndBacktests()
 }
 
 async function decide(
@@ -1398,14 +1626,18 @@ function focusAgent(prompt: string) {
 }
 
 onMounted(() => {
+  // load() 内部按当前模式决定拉券商还是纸面账本，不再两样都拉
   void load()
-  // 首次进入就是实盘时，补拉券商快照；之后由 watch 跟随开关切换
-  void loadLiveAccount()
 })
 
-watch(isLive, () => {
-  void loadLiveAccount()
-  void loadRunsAndBacktests()
+watch(isLive, (live) => {
+  // 先同步清掉另一边的状态，切换瞬间不闪出别的账户数字
+  if (live) clearSimData()
+  else {
+    liveAccount.value = null
+    liveRiskReady.value = false
+  }
+  void load()
 })
 
 onUnmounted(() => {
@@ -1444,6 +1676,49 @@ onUnmounted(() => {
   font-size: 11px;
   letter-spacing: 0.4px;
   color: var(--kk-text-muted);
+}
+
+/* 首屏身份标签：模式只在这里用色，涨跌仍走 finance 语义色 */
+.wb-scope-tag {
+  display: inline-block;
+  padding: 1px 7px;
+  border: 1px solid var(--kk-mode-accent-line);
+  border-radius: var(--kk-radius-pill);
+  background: var(--kk-mode-accent-soft);
+  color: var(--kk-mode-accent);
+  font-size: 11px;
+  font-weight: 600;
+  vertical-align: 1px;
+}
+
+.wb-live-scope {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 9px 14px;
+  border: 1px solid var(--kk-mode-accent-line);
+  border-left-width: 3px;
+  border-radius: var(--kk-radius-md);
+  background: var(--kk-mode-accent-soft);
+  color: var(--kk-text-secondary);
+  font-size: 11.5px;
+}
+
+.wb-live-scope-tag {
+  flex: 0 0 auto;
+  padding: 1px 8px;
+  border-radius: var(--kk-radius-pill);
+  background: var(--kk-mode-accent);
+  color: var(--kk-text-invert);
+  font-weight: 600;
+}
+
+.wb-live-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
 }
 
 .wb-hero-kpi {

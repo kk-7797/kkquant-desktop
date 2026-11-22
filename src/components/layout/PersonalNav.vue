@@ -78,7 +78,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import type { ActivityItem } from '@/config/activities'
 import { navLockedActivities } from '@/config/capabilities'
@@ -86,6 +86,7 @@ import { getLocalTrust, listLocalAdvice, listLocalAlerts, type LocalTrust } from
 import { getUnreadCount } from '@/api/modules/notice'
 import { useUserStore } from '@/stores/user'
 import { useAppStore } from '@/stores/app'
+import { useTradingModeStore } from '@/stores/trading-mode'
 import { ElMessage } from 'element-plus'
 import NavGlyph from './NavGlyph.vue'
 
@@ -100,6 +101,8 @@ const emit = defineEmits<{
 const router = useRouter()
 const userStore = useUserStore()
 const app = useAppStore()
+// 待办建议/信任等级都是模拟盘账本的概念，实盘态不拉、不展示
+const tradingMode = useTradingModeStore()
 
 /**
  * 单机模式下需要账号/云端的入口：菜单结构保持与在线一致，但这两项灰显 + 「需在线」角标，
@@ -158,6 +161,11 @@ function trustLabel(level: string): string {
 }
 
 async function refreshTrust() {
+  if (tradingMode.isLive) {
+    // 信任等级是"模拟盘能否转实盘"的进度，实盘态已越过这一步，不展示
+    trust.value = null
+    return
+  }
   try {
     trust.value = await getLocalTrust()
   } catch {
@@ -177,11 +185,17 @@ const alertBadge = computed(() =>
 )
 
 async function refreshBadges() {
+  // 待确认建议是模拟盘概念：实盘态清 0，不拉 listLocalAdvice（告警/通知徽标与模式无关，照常）
+  // 统一成 listLocalAdvice 的返回形状，避免 Promise.allSettled 推断出联合类型
+  const simAdviceP: Promise<{ count: number }> = tradingMode.isLive
+    ? Promise.resolve({ count: 0 })
+    : listLocalAdvice({ status: 'proposed' })
+
   // 单机模式零出网：企业通知未读数来自云端，单机下不去拉（拉了必 401，还会在每次轮询
   // 触发"登录态已失效"的提示）。徽标只统计本机建议与本机告警。
   if (userStore.isStandalone) {
     const [advices, alerts] = await Promise.allSettled([
-      listLocalAdvice({ status: 'proposed' }),
+      simAdviceP,
       listLocalAlerts({ acked: false, dedup: true }),
     ])
     pendingAdvice.value = advices.status === 'fulfilled' ? advices.value.count : 0
@@ -191,7 +205,7 @@ async function refreshBadges() {
   }
   // 三个源互相独立：任一失败不影响另外两个的计数
   const [advices, alerts, notices] = await Promise.allSettled([
-    listLocalAdvice({ status: 'proposed' }),
+    simAdviceP,
     // 告警按规则去重：badge 数的是「几个事件在响」，不是「写了几条重复记录」
     listLocalAlerts({ acked: false, dedup: true }),
     getUnreadCount(),
@@ -218,6 +232,12 @@ function onAlertsChanged() {
 }
 
 let timer: number | null = null
+
+// 模式切换即时重算徽标/信任卡，不等下一轮 60s 轮询
+watch(() => tradingMode.isLive, () => {
+  void refreshBadges()
+  void refreshTrust()
+})
 
 onMounted(() => {
   void refreshBadges()

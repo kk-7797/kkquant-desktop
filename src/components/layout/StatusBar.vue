@@ -23,7 +23,8 @@
       <span class="status-item mode-switch">
         <TradingModeSwitch />
       </span>
-      <span class="status-item">
+      <!-- 模拟余额只在模拟盘显示：实盘态不该在状态栏看到任何模拟账本数字 -->
+      <span v-if="!isLive" class="status-item">
         <el-icon><Coin /></el-icon>
         模拟余额: <span class="font-numeric">¥ {{ simBalance }}</span>
       </span>
@@ -37,7 +38,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted } from 'vue'
+import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import { Connection, Cloudy, Coin, Clock } from '@element-plus/icons-vue'
 import { storeToRefs } from 'pinia'
 import { useDesktopStore } from '@/stores/desktop'
@@ -98,6 +99,11 @@ async function loadRelayStatus() {
 }
 
 async function loadSimBalance() {
+  // 实盘态不读模拟余额：清掉残留，避免切回模拟前闪出上一次的模拟数字
+  if (isLive.value) {
+    simBalance.value = '0.00'
+    return
+  }
   if (userStore.isStandalone) {
     // 单机模式的模拟盘账本在本机引擎里（云端余额接口在单机模式必然被拦），
     // 不接这段的话状态栏会恒显 ¥0.00，看上去像"模拟资金丢了"
@@ -120,11 +126,18 @@ async function loadSimBalance() {
 }
 
 async function refresh() {
-  // 单机模式零出网：这两个都是云端网关接口，打出去只会被请求拦截器拒掉
-  // （每 10s 一条 STANDALONE_BLOCK_MESSAGE 噪声），本机模式也没有云端行情/余额可读
-  if (userStore.isStandalone) return
-  await Promise.allSettled([loadRelayStatus(), loadSimBalance()])
+  // 单机模式零出网：relay 延时是云端网关接口，打出去只会被拦（每 10s 一条噪声）；
+  // 但模拟余额在本机引擎里（loadSimBalance 内部分支），必须照常刷，否则恒显 0.00
+  await Promise.allSettled([
+    userStore.isStandalone ? Promise.resolve() : loadRelayStatus(),
+    loadSimBalance(),
+  ])
 }
+
+// 切回模拟盘立即补一次余额；切到实盘清空显示（loadSimBalance 内已按 isLive 拦截）
+watch(isLive, () => {
+  if (!isLive.value) void loadSimBalance()
+})
 
 onMounted(() => {
   loadVersion()

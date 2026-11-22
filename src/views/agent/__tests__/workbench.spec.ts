@@ -460,3 +460,93 @@ describe('Workbench 持仓风险', () => {
     wrapper.unmount()
   })
 })
+
+describe('Workbench 模拟/实盘互斥视图', () => {
+  it('实盘视图不请求模拟数据，也不显示模拟建议和回测收益', async () => {
+    liveMode.value = true
+    getLocalChannelAccount.mockResolvedValue({
+      ok: true,
+      channel: 'fqgate',
+      account: {
+        loggedIn: true,
+        totalAsset: 268_410,
+        availableAmount: 96_820,
+        marketValue: 171_590,
+        dayProfit: -1_024,
+        positions: [{ symbol: '600519', qty: 20, avgCost: 1_700 }],
+      },
+    })
+
+    const wrapper = mount(Workbench, { global: { stubs } })
+    await flushPromises()
+    const text = wrapper.text()
+
+    expect(text).toContain('实盘视图')
+    expect(text).toContain('¥ 268,410.00')
+    expect(text).toContain('600519')
+    expect(text).not.toContain('模拟盘当前空仓')
+    expect(text).not.toContain('待你处理')
+    expect(text).not.toContain('净值曲线')
+    expect(text).not.toContain('最近回测')
+    expect(text).not.toContain('信任 L2')
+    expect(wrapper.findAll('button').some((b) => b.text().trim() === '确认')).toBe(false)
+
+    expect(getLocalChannelAccount).toHaveBeenCalledWith('fqgate')
+    expect(text).not.toContain('策略库')
+    expect(listLocalAdvice).not.toHaveBeenCalled()
+    expect(getLocalAdviceStats).not.toHaveBeenCalled()
+    // getLocalTrust 由全局引擎单例自行刷新，这里只断言工作台自己的模拟数据入口没被调
+    expect(getLocalPaperSummaryTyped).not.toHaveBeenCalled()
+    expect(listLocalStrategyBacktests).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('模拟视图不读取券商账户，也不渲染实盘操作入口', async () => {
+    const wrapper = mount(Workbench, { global: { stubs } })
+    await flushPromises()
+    const text = wrapper.text()
+
+    expect(text).toContain('当前只展示模拟盘数据')
+    expect(text).toContain('模拟盘当前空仓')
+    expect(text).not.toContain('实盘视图')
+    expect(text).not.toContain('券商持仓')
+    expect(text).not.toContain('实盘操作入口')
+    expect(getLocalChannelAccount).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('实盘风险遇到服务端回退到模拟口径时显示不可用，不显示模拟数字', async () => {
+    liveMode.value = true
+    getLocalRiskOverview.mockResolvedValue(overview())
+
+    const wrapper = mount(Workbench, { global: { stubs } })
+    await flushPromises()
+    const text = wrapper.text()
+
+    expect(text).toContain('券商快照不可用')
+    expect(text).not.toContain('93.2%')
+    expect(text).not.toContain('模拟盘持仓')
+    wrapper.unmount()
+  })
+
+  it('实盘视图即使模拟建议读到了也不渲染', async () => {
+    liveMode.value = true
+    listLocalAdvice.mockResolvedValue({ count: 1, items: [fullAdvice()] })
+    getLocalTrust.mockResolvedValue({
+      current_level: 'L2', target_level: 'L3', dry_run: true, days_elapsed: 0,
+      days_needed: 14, win_rate: 0, win_rate_needed: 55, samples: 0,
+      samples_needed: 20, incidents: 0, can_upgrade: false, blockers: [],
+    })
+
+    const wrapper = mount(Workbench, { global: { stubs } })
+    await flushPromises()
+    const text = wrapper.text()
+
+    expect(text).toContain('实盘视图')
+    expect(text).not.toContain('待你处理')
+    expect(text).not.toContain('最近复盘')
+    expect(text).not.toContain('信任 L2')
+    expect(wrapper.findAll('button').some((b) => b.text().trim() === '确认')).toBe(false)
+    wrapper.unmount()
+  })
+})

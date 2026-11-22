@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // 个人端「模拟盘」：demo 导航第四项，此前只有工作台卡片，没有独立账本页。
 // 只动本地纸面账本（quant-desk 的 paper_account），不碰券商通道；不出现任何"能直接下单"的按钮。
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import {
   getLocalPaperCanGoLive,
@@ -66,6 +66,13 @@ function money(v: number | null | undefined): string {
 }
 
 async function load() {
+  // 本页固定是模拟账本：实盘态（常见于是从 /agent/paper 深链进来）不拉模拟数据
+  if (tradingMode.isLive) {
+    summary.value = null
+    gate.value = null
+    error.value = ''
+    return
+  }
   loading.value = true
   error.value = ''
   try {
@@ -144,6 +151,11 @@ async function settle() {
   }
 }
 
+// 切回模拟盘时补拉模拟账本；切实盘时清空，避免深链页残留模拟数字
+watch(() => tradingMode.isLive, () => {
+  void load()
+})
+
 onMounted(load)
 </script>
 
@@ -154,7 +166,7 @@ onMounted(load)
         <div class="pp-date">模拟盘 · 本地纸面账本</div>
         <h2>先在这里亏，别在真账户里亏</h2>
       </div>
-      <div class="pp-chips">
+      <div v-if="!tradingMode.isLive" class="pp-chips">
         <!-- 在线模式下只有「账户管理」走服务端，模拟盘账本始终在本机：不标注会让人以为网页端也能看到 -->
         <span
           v-if="!userStore.isStandalone"
@@ -167,10 +179,13 @@ onMounted(load)
       </div>
     </header>
 
+    <!-- 实盘态：本页是模拟账本专用入口，整页收起，只留说明，杜绝模拟数字出现在实盘视图 -->
     <section v-if="tradingMode.isLive" class="panel panel-note">
-      <div class="panel-head"><span class="panel-title">当前顶部为实盘视图</span></div>
-      <div class="err-tip">本页固定展示模拟盘账本，与实盘账户的资金、持仓互相独立；实盘请在「账户管理」查看。</div>
+      <div class="panel-head"><span class="panel-title">当前为实盘视图</span></div>
+      <div class="err-tip">本页是模拟盘账本专用入口，与实盘账户的资金、持仓互相独立，实盘态下不展示模拟数据。实盘资金请到「账户管理」或交易页的「实盘」页签查看；切回模拟盘后本页恢复。</div>
     </section>
+
+    <template v-else>
 
     <section v-if="error" class="panel panel-error">
       <div class="panel-head"><span class="panel-title">模拟盘读不到</span></div>
@@ -245,6 +260,8 @@ onMounted(load)
         结算只推进模拟交易日与 T+5 记账，不下任何真实委托；实盘交易由策略信号按风控闸门自动触发。
       </div>
     </section>
+
+    </template>
   </div>
 </template>
 

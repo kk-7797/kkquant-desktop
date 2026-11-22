@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // 本机风控 + 强制平仓：规则口径对齐 Vue 端系统级兜底平仓。
 // 兑换门槛已于 2026-11-20 取消：引擎每 30 秒扫描模拟盘持仓，也可手动全部强平。
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   forceCloseLocalRisk,
@@ -11,7 +11,12 @@ import {
   type LocalRiskRule,
   type LocalRiskStatus
 } from '@/api/modules/local'
+import { useTradingModeStore } from '@/stores/trading-mode'
 import StateBlock from '@/components/common/StateBlock.vue'
+
+// 本机风控引擎/强平只作用于模拟盘账本。实盘态下本页整体让位给说明态，
+// 并在 load/confirmForceClose 里再做一道守卫，杜绝"实盘页面平模拟仓"的口径错位。
+const tradingMode = useTradingModeStore()
 
 const status = ref<LocalRiskStatus | null>(null)
 const loading = ref(false)
@@ -30,6 +35,12 @@ const enabled = computed({
 })
 
 async function load() {
+  // 实盘态不读模拟盘持仓/规则：本页数据源就是本机模拟引擎，切到实盘后不该继续拉它
+  if (tradingMode.isLive) {
+    status.value = null
+    lastError.value = ''
+    return
+  }
   loading.value = true
   lastError.value = ''
   try {
@@ -109,6 +120,12 @@ async function toggleEnabled(value: boolean) {
 }
 
 async function confirmForceClose() {
+  // 安全闸：强平走的是本机模拟引擎（forceCloseLocalRisk），实盘态下即使按钮被
+  // 误触/旧定时器调用也不能执行，否则顶部"真实资金"警示与实际动作自相矛盾。
+  if (tradingMode.isLive) {
+    ElMessage.warning('实盘持仓请到券商端强平；本机风控只作用于模拟盘')
+    return
+  }
   // B15：实盘全平要求输入式确认，并展示将影响的标的与金额（口径按成本价估算）
   const affected = status.value?.positions.length ?? 0
   const amount = (status.value?.positions ?? []).reduce(
@@ -133,6 +150,12 @@ async function confirmForceClose() {
     return
   }
   if (input?.trim() !== '全平') return
+  // 二次检查：确认弹窗是异步的，用户可能在弹窗期间切到实盘。此刻再放行就等于
+  // 在实盘视图里平了模拟仓——必须与入口那道闸同样严格。
+  if (tradingMode.isLive) {
+    ElMessage.warning('已切到实盘，本机强平已取消；实盘持仓请到券商端操作')
+    return
+  }
   closing.value = true
   try {
     const r = await forceCloseLocalRisk()
@@ -170,8 +193,13 @@ let timer: number | undefined
 onMounted(() => {
   void load()
   timer = window.setInterval(() => {
-    if (enabled.value) void load()
+    if (!tradingMode.isLive && enabled.value) void load()
   }, 15_000)
+})
+
+// 模式切换：切回模拟盘要重新读本机风控状态；切到实盘立即清掉模拟持仓表。
+watch(() => tradingMode.isLive, () => {
+  void load()
 })
 
 onUnmounted(() => {
@@ -181,6 +209,25 @@ onUnmounted(() => {
 
 <template>
   <div class="risk-page">
+    <!-- 实盘态：本机风控引擎只扫描模拟盘持仓，整页让位给说明，不给"实盘强平"的错觉 -->
+    <template v-if="tradingMode.isLive">
+      <div class="head">
+        <div>
+          <h2>风控强平</h2>
+          <p class="sub">本机风控仅作用于模拟盘账本</p>
+        </div>
+      </div>
+      <div class="panel">
+        <StateBlock
+          type="info"
+          size="large"
+          title="实盘持仓请到券商端强平"
+          description="本机风控引擎与强平只扫描模拟盘成交持仓，不会触及真实资金。切换回模拟盘后，这里会恢复自动风控规则与手动强平。"
+        />
+      </div>
+    </template>
+
+    <template v-else>
     <div class="head">
       <div>
         <h2>风控强平</h2>
@@ -327,6 +374,7 @@ onUnmounted(() => {
           <el-table-column prop="reason" label="原因" min-width="240" show-overflow-tooltip />
         </el-table>
       </section>
+    </template>
   </div>
 </template>
 
