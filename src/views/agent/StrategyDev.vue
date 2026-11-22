@@ -11,10 +11,12 @@ import {
   LocalDraftClarifyError,
   deleteLocalStrategy,
   draftLocalStrategy,
+  generateLocalStrategy,
   getLocalStrategyDetail,
   rollbackLocalStrategy,
   saveLocalStrategyDraft,
   transitionLocalStrategy,
+  type LocalBacktestResult,
   type LocalDraft,
   type LocalStrategy,
   type LocalStrategyBacktestRow,
@@ -23,6 +25,8 @@ import {
 } from '@/api/modules/local'
 import {
   listLibraryStrategies,
+  mapSharedToLocalTemplate,
+  templateLabel,
   type LibraryStrategy
 } from '@/api/modules/strategy-library'
 
@@ -204,6 +208,81 @@ const sharedRawText = computed(() => {
   const raw = sharedDetail.value?.raw
   return raw ? JSON.stringify(raw, null, 2) : ''
 })
+
+// --- 共享策略「本机复现回测」--------------------------------------------------
+// 共享库只有元数据、没有可执行代码：用同族模板 + 共享库参数生成一份本机策略再回测，
+// 结果不等于原实现，这一点必须在确认框和结果里都写明。
+const reproducingKey = ref('')
+const reproVisible = ref(false)
+const reproName = ref('')
+const reproNote = ref('')
+const reproResult = ref<LocalBacktestResult | null>(null)
+const reproError = ref('')
+
+function canReproduce(row: LibraryStrategy): boolean {
+  return mapSharedToLocalTemplate(row) !== null
+}
+
+function reproHint(row: LibraryStrategy): string {
+  const mapping = mapSharedToLocalTemplate(row)
+  if (!mapping) return '这个策略族本机没有同族模板，无法复现（不会拿别的策略冒充）'
+  return `按本机「${templateLabel(mapping.template)}」模板生成一份可回测策略。${mapping.note}`
+}
+
+async function reproduce(row: LibraryStrategy) {
+  const mapping = mapSharedToLocalTemplate(row)
+  if (!mapping) {
+    ElMessage.warning('这个策略族本机没有同族模板，无法复现（不会拿别的策略冒充）')
+    return
+  }
+  try {
+    await ElMessageBox.confirm(
+      `${mapping.note} 用本机「${templateLabel(mapping.template)}」模板生成「共享复现 · ${row.name}」，并立刻回测 600519 / 500 根日线。`,
+      '共享策略复现回测',
+      { type: 'warning', confirmButtonText: '复现并回测', cancelButtonText: '取消' }
+    )
+  } catch {
+    return
+  }
+  reproducingKey.value = row.key
+  reproError.value = ''
+  reproResult.value = null
+  try {
+    const resp = await generateLocalStrategy({
+      name: `共享复现 · ${row.name}`,
+      template: mapping.template,
+      description: mapping.note,
+      params: mapping.params,
+      auto_backtest: true,
+      backtest_market: 'USHA',
+      backtest_code: '600519',
+      backtest_count: 500
+    })
+    if (!resp.ok) throw new Error(resp.error || '本机生成失败')
+    reproName.value = `共享复现 · ${row.name}`
+    reproNote.value = mapping.note
+    reproResult.value = resp.backtest ?? null
+    if (!resp.backtest) {
+      reproError.value = '策略已生成，但这次没有回测结果（行情或 K 线不可用）'
+    } else if (resp.backtest.error || resp.backtest.status === 'failed') {
+      reproError.value = resp.backtest.error || '回测失败（行情或 K 线不可用）'
+    }
+    reproVisible.value = true
+    await load()
+  } catch (e) {
+    reproError.value = (e as Error)?.message || '复现失败'
+    reproVisible.value = true
+  } finally {
+    reproducingKey.value = ''
+  }
+}
+
+function winRateText(v: unknown): string {
+  const n = typeof v === 'number' && Number.isFinite(v) ? v : null
+  if (n === null) return '—'
+  const pct = n > 0 && n <= 1 ? n * 100 : n
+  return `${pct.toFixed(1)}%`
+}
 
 async function load() {
   loading.value = true
@@ -713,15 +792,26 @@ onMounted(load)
         <el-table-column label="创建时间" width="170" show-overflow-tooltip>
           <template #default="{ row }">{{ fmtTime(row.createdAt) }}</template>
         </el-table-column>
-        <el-table-column label="操作" width="90" fixed="right">
+        <el-table-column label="操作" width="168" fixed="right">
           <template #default="{ row }">
+            <el-tooltip :content="reproHint(asShared(row))" placement="top">
+              <el-button
+                link
+                type="primary"
+                size="small"
+                :loading="reproducingKey === asShared(row).key"
+                @click="reproduce(asShared(row))"
+              >
+                复现回测
+              </el-button>
+            </el-tooltip>
             <el-button link type="primary" size="small" @click="openSharedDetail(asShared(row))">详情</el-button>
           </template>
         </el-table-column>
       </el-table>
 
       <p class="sd-hint">
-        共享库只存策略元数据、没有可执行代码：本机不能直接发布或运行；要回测请用同族模板复现，结果不等于原实现。
+        共享库只存策略元数据、没有可执行代码：本机不能直接发布或运行。点「复现回测」会用同族本机模板生成一份「共享复现」策略再回测，结果不等于原实现。
       </p>
     </section>
 
@@ -904,6 +994,27 @@ onMounted(load)
       </div>
       <template #footer>
         <el-button @click="sharedDetailVisible = false">关闭</el-button>
+      </template>
+    </el-dialog>
+
+    <!-- 复现回测结果：指标来自本机回测，口径必须带「不等于原实现」 -->
+    <el-dialog v-model="reproVisible" title="共享策略复现回测" width="640px" class="sd-detail">
+      <div v-if="reproError">
+        <el-alert type="warning" :closable="false" show-icon :title="reproError" />
+      </div>
+      <template v-else-if="reproResult">
+        <div class="sd-meta">
+          <div><span>策略</span><b>{{ reproName }}</b></div>
+          <div><span>K 线</span><b class="font-numeric">{{ reproResult.bars }}</b></div>
+          <div><span>总收益</span><b class="font-numeric">{{ pctText(reproResult.return_pct) }}</b></div>
+          <div><span>最大回撤</span><b class="font-numeric">{{ drawdownText(reproResult.max_drawdown_pct) }}</b></div>
+          <div><span>胜率</span><b class="font-numeric">{{ winRateText(reproResult.trades?.win_rate) }}</b></div>
+          <div><span>交易笔数</span><b class="font-numeric">{{ reproResult.trades?.total ?? '—' }}</b></div>
+        </div>
+        <el-alert type="info" :closable="false" show-icon :title="reproNote" />
+      </template>
+      <template #footer>
+        <el-button @click="reproVisible = false">关闭</el-button>
       </template>
     </el-dialog>
   </div>
