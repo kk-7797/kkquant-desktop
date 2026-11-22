@@ -10,6 +10,7 @@
  */
 import {
   fetchLocalStrategySnapshotItems,
+  reportDevicePresence,
   reportHeartbeat,
   reportStrategySnapshot,
 } from '@/api/modules/mobile-control'
@@ -48,11 +49,12 @@ export function stopMobileControlAgent(): void {
 
 async function beat(): Promise<void> {
   if (!running) return
-  try {
-    await reportHeartbeat()
-  } catch {
-    /* 心跳失败不打断上报循环，下一周期重试 */
-  }
+  // 两条上报互相独立：任何一条失败都不影响另一条，下一周期各自重试
+  await Promise.allSettled([
+    reportHeartbeat().catch(() => undefined),
+    // 在场心跳：让管理端「在线客户端」与实盘启动的客户端下拉看得到这台机器
+    reportDevicePresence().catch(() => undefined),
+  ])
 }
 
 /** 上报本机策略清单（App 端 runtime=LOCAL 条目来源）。失败不影响心跳。 */

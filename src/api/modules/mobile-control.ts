@@ -88,6 +88,40 @@ export async function reportHeartbeat(appVersion?: string): Promise<AgentStatus>
   return unwrap<AgentStatus>(resp)
 }
 
+/** 展示名：平台 + 安装 ID 前 8 位，多台桌面在「在线客户端」页可以区分 */
+function desktopLabel(): string {
+  const ua = typeof navigator !== 'undefined' ? navigator.userAgent : ''
+  const os = /Windows/i.test(ua)
+    ? 'Windows'
+    : /Macintosh|Mac OS/i.test(ua)
+      ? 'macOS'
+      : /Linux/i.test(ua)
+        ? 'Linux'
+        : '桌面'
+  return `KK量化 · ${os} · ${getDesktopId().slice(0, 8)}`
+}
+
+/**
+ * 桌面在场心跳（「在线客户端」页的数据源）。
+ *
+ * 去中继后 `quant_trader_device` 没人写了，管理端「在线客户端」与实盘启动的
+ * 客户端下拉都会是空的。这里用同一个安装 ID 每 30 秒向 Java 侧报一次：
+ * 首见建行、再见只刷新 lastSeenTs，云端按 120 秒新鲜度判在线。
+ */
+export async function reportDevicePresence(): Promise<unknown> {
+  const resp = await platformFetch(`${getApiBaseUrl()}/quant/relay/user/devices/presence`, {
+    method: 'POST',
+    headers: authHeaders(),
+    body: JSON.stringify({
+      deviceId: getDesktopId(),
+      deviceName: desktopLabel(),
+      // 测试/非构建环境没有注入 __APP_VERSION__，typeof 兜底避免 ReferenceError
+      version: typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : ''
+    })
+  })
+  return unwrap<unknown>(resp)
+}
+
 /** 桌面上报本机策略快照（整体替换；只上报展示字段，不上报源码/参数） */
 export async function reportStrategySnapshot(items: LocalStrategySnapshotItem[]): Promise<number> {
   const resp = await platformFetch(`${getApiBaseUrl()}${BASE}/agent/strategy-snapshot`, {
