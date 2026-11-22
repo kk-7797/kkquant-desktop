@@ -278,32 +278,113 @@
     <div class="wb-demo-grid2">
       <section class="wb-card wb-chart-card">
         <header class="wb-card-head">
-          <span class="wb-card-title">净值曲线 · 最近回测</span>
-          <span class="wb-card-hint font-numeric">{{ latestBacktest ? latestBacktest.strategyName : '还没有回测' }}</span>
+          <div class="wb-chart-title">
+            <span class="wb-card-title">净值曲线</span>
+            <span v-if="latestBacktest" class="wb-chart-sub">
+              {{ latestBacktest.strategyName }} · {{ shortDate(latestBacktest.record.created_at) }}
+              <template v-if="latestBacktest.record.market_source"> · {{ latestBacktest.record.market_source }}</template>
+            </span>
+          </div>
+          <span v-if="latestResult" class="wb-chart-badge" :class="signClass(curveChangePct)">
+            {{ fmtPct(curveChangePct) }}
+          </span>
         </header>
-        <div v-if="curvePoints.length >= 2" class="wb-chart-meta">
-          <span>起始 <b class="font-numeric">{{ fmtMoney(curveFirstValue) }}</b></span>
-          <span>最新 <b class="font-numeric">{{ fmtMoney(curveLastValue) }}</b></span>
-          <span>区间 <b class="font-numeric">{{ curveRangeLabel }}</b></span>
+
+        <div v-if="latestResult" class="wb-chart-kpis">
+          <div class="wb-chart-kpi">
+            <em>回测收益</em>
+            <b class="font-numeric" :class="signClass(latestResult.return_pct)">{{ fmtPct(latestResult.return_pct) }}</b>
+          </div>
+          <div class="wb-chart-kpi">
+            <em>最大回撤</em>
+            <b class="font-numeric down">{{ curveDrawdownPct === null ? '—' : `-${curveDrawdownPct.toFixed(2)}%` }}</b>
+          </div>
+          <div class="wb-chart-kpi">
+            <em>年化</em>
+            <b class="font-numeric" :class="signClass(latestResult.annualized_return)">{{ fmtPct(latestResult.annualized_return) }}</b>
+          </div>
+          <div class="wb-chart-kpi">
+            <em>夏普</em>
+            <b class="font-numeric">{{ fmtRatio(latestResult.sharpe_ratio) }}</b>
+          </div>
+          <div class="wb-chart-kpi">
+            <em>胜率</em>
+            <b class="font-numeric">{{ winRatePct(latestResult.trades?.win_rate) === null ? '—' : `${winRatePct(latestResult.trades?.win_rate)!.toFixed(1)}%` }}</b>
+          </div>
         </div>
-        <svg v-if="curvePoints.length >= 2" class="wb-curve" viewBox="0 0 620 104" preserveAspectRatio="none">
-          <polyline :points="curvePolyline" class="wb-curve-line" />
-        </svg>
+
+        <div v-if="curvePoints.length >= 2" class="wb-chart">
+          <div class="wb-chart-axis-y font-numeric">
+            <span v-for="g in [...curveGrid].reverse()" :key="`y-${g.y}`">{{ fmtCompact(g.value) }}</span>
+          </div>
+          <div class="wb-chart-plot" @mousemove="onCurveMove" @mouseleave="curveHover = null">
+            <svg class="wb-curve" viewBox="0 0 620 132" preserveAspectRatio="none">
+              <defs>
+                <linearGradient id="wbCurveFill" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stop-color="var(--kk-brand)" stop-opacity="0.30" />
+                  <stop offset="100%" stop-color="var(--kk-brand)" stop-opacity="0.02" />
+                </linearGradient>
+              </defs>
+              <line
+                v-for="g in curveGrid"
+                :key="`g-${g.y}`"
+                x1="0"
+                :y1="g.y"
+                x2="620"
+                :y2="g.y"
+                class="wb-curve-grid"
+              />
+              <polygon :points="curveAreaPoints" fill="url(#wbCurveFill)" />
+              <polyline :points="curvePolyline" class="wb-curve-line" />
+              <line v-if="curveHover" :x1="curveHover.x" y1="0" :x2="curveHover.x" :y2="132" class="wb-curve-hline" />
+              <circle v-if="curveHover" :cx="curveHover.x" :cy="curveHover.y" r="3.4" class="wb-curve-dot" />
+            </svg>
+            <div v-if="curveHover" class="wb-curve-tip" :style="{ left: `${curveHover.left}%` }">
+              <b class="font-numeric">{{ fmtMoney(curveHover.value) }}</b>
+              <span class="font-numeric">{{ curveHover.date }}</span>
+            </div>
+          </div>
+        </div>
         <div v-else class="wb-empty">
           还没有成功的回测记录，去策略页跑一次再回来
+        </div>
+
+        <div v-if="curvePoints.length >= 2" class="wb-chart-axis-x font-numeric">
+          <span>{{ curveSeries[0]?.date }}</span>
+          <span>{{ curveSeries[curveSeries.length - 1]?.date }}</span>
+        </div>
+        <div v-if="latestBacktest" class="wb-chart-foot">
+          <span class="font-numeric">{{ curveRangeLabel }}</span>
+          <button class="wb-link" type="button" @click="goBacktest(latestBacktest.record.strategy_id)">到回测页看明细 →</button>
         </div>
       </section>
 
       <section class="wb-card">
         <header class="wb-card-head">
           <span class="wb-card-title">回测概览</span>
-          <span class="wb-card-hint">{{ latestBacktest ? '最近一次' : '—' }}</span>
+          <span class="wb-card-hint">{{ latestBacktest ? relTime(latestBacktest.record.created_at) : '—' }}</span>
         </header>
-        <div v-if="latestBacktest" class="wb-health"><span>年化收益</span><b class="font-numeric">{{ fmtPct(latestResult?.annualized_return) }}</b></div>
-        <div v-if="latestBacktest" class="wb-health"><span>最大回撤</span><b class="font-numeric">{{ fmtPct(latestResult?.max_drawdown_pct) }}</b></div>
-        <div v-if="latestBacktest" class="wb-health"><span>夏普</span><b class="font-numeric">{{ fmtRatio(latestResult?.sharpe_ratio) }}</b></div>
-        <div v-if="latestBacktest" class="wb-health"><span>卡玛</span><b class="font-numeric">{{ fmtRatio(latestResult?.calmar_ratio) }}</b></div>
-        <div v-if="latestBacktest" class="wb-health"><span>胜率</span><b class="font-numeric">{{ fmtPct(latestResult?.trades?.win_rate) }}</b></div>
+        <div v-if="latestBacktest" class="wb-metric-grid">
+          <div class="wb-metric">
+            <em>年化收益</em>
+            <b class="font-numeric" :class="signClass(latestResult?.annualized_return)">{{ fmtPct(latestResult?.annualized_return) }}</b>
+          </div>
+          <div class="wb-metric">
+            <em>最大回撤</em>
+            <b class="font-numeric down">{{ latestResult?.max_drawdown_pct === undefined || latestResult?.max_drawdown_pct === null ? '—' : `-${Math.abs(Number(latestResult.max_drawdown_pct)).toFixed(2)}%` }}</b>
+          </div>
+          <div class="wb-metric">
+            <em>夏普 / 卡玛</em>
+            <b class="font-numeric">{{ fmtRatio(latestResult?.sharpe_ratio) }} / {{ fmtRatio(latestResult?.calmar_ratio) }}</b>
+          </div>
+          <div class="wb-metric">
+            <em>胜率</em>
+            <b class="font-numeric">{{ winRatePct(latestResult?.trades?.win_rate) === null ? '—' : `${winRatePct(latestResult?.trades?.win_rate)!.toFixed(1)}%` }}</b>
+          </div>
+        </div>
+        <div v-if="latestBacktest" class="wb-health"><span>策略</span><b>{{ latestBacktest.strategyName }}</b></div>
+        <div v-if="latestBacktest" class="wb-health"><span>回测区间</span><b class="font-numeric">{{ curveRangeLabel }}</b></div>
+        <div v-if="latestBacktest" class="wb-health"><span>成交笔数</span><b class="font-numeric">{{ latestResult?.trades?.total ?? '—' }}</b></div>
         <div v-if="!latestBacktest" class="wb-empty">暂无数据</div>
       </section>
     </div>
@@ -313,17 +394,32 @@
         <span class="wb-card-title">最近回测</span>
         <span class="wb-card-hint">本机运行 · {{ recentBacktests.length }} 条</span>
       </header>
-      <table v-if="recentBacktests.length" class="wb-table">
+      <table v-if="recentBacktests.length" class="wb-table wb-table-bt">
         <thead>
-          <tr><th>策略</th><th>时间</th><th class="r">收益</th><th class="r">最大回撤</th><th class="r">夏普</th></tr>
+          <tr>
+            <th>策略</th>
+            <th>回测时间</th>
+            <th class="r">收益</th>
+            <th class="r">最大回撤</th>
+            <th class="r">夏普</th>
+            <th class="r">胜率</th>
+            <th class="r"></th>
+          </tr>
         </thead>
         <tbody>
-          <tr v-for="b in recentBacktests" :key="b.record.id">
-            <td>{{ b.strategyName }}</td>
-            <td class="font-numeric muted">{{ shortDate(b.record.created_at) }}</td>
-            <td class="r font-numeric">{{ fmtPct(b.result.return_pct) }}</td>
-            <td class="r font-numeric">{{ fmtPct(b.result.max_drawdown_pct) }}</td>
+          <tr
+            v-for="b in recentBacktests"
+            :key="b.record.id"
+            class="wb-row-clickable"
+            @click="goBacktest(b.record.strategy_id)"
+          >
+            <td class="wb-cell-name">{{ b.strategyName }}</td>
+            <td class="font-numeric muted">{{ relTime(b.record.created_at) }}</td>
+            <td class="r font-numeric" :class="signClass(b.result.return_pct)">{{ fmtPct(b.result.return_pct) }}</td>
+            <td class="r font-numeric down">{{ b.result.max_drawdown_pct === undefined || b.result.max_drawdown_pct === null ? '—' : `-${Math.abs(Number(b.result.max_drawdown_pct)).toFixed(2)}%` }}</td>
             <td class="r font-numeric">{{ fmtRatio(b.result.sharpe_ratio) }}</td>
+            <td class="r font-numeric">{{ winRatePct(b.result.trades?.win_rate) === null ? '—' : `${winRatePct(b.result.trades?.win_rate)!.toFixed(1)}%` }}</td>
+            <td class="r wb-cell-go">明细 →</td>
           </tr>
         </tbody>
       </table>
@@ -1028,9 +1124,15 @@ const maxWeightText = computed(() => {
 
 const recentBacktests = computed(() => backtests.value.slice(0, 5))
 const latestBacktest = computed(() => backtests.value[0] ?? null)
+
+/** 从工作台点回测行进「回测」页，带着策略 id 预选 */
+function goBacktest(strategyId?: string) {
+  if (!strategyId) return
+  void router.push({ path: '/agent/backtest', query: { strategyId } })
+}
 const latestResult = computed(() => latestBacktest.value?.result ?? null)
 
-/** 净值曲线：取最近一次成功回测的 equity_curve，抽稀到 60 点后压进 620×104 视图 */
+/** 净值曲线：取最近一次成功回测的 equity_curve，抽稀到 60 点后压进 620×132 视图 */
 const curveSeries = computed(() => {
   const raw = (latestResult.value as Record<string, unknown> | null)?.['equity_curve']
   if (!Array.isArray(raw)) return [] as Array<{ date: string; value: number }>
@@ -1041,18 +1143,45 @@ const curveSeries = computed(() => {
   const step = Math.max(1, Math.ceil(rows.length / 60))
   return rows.filter((_, i) => i % step === 0 || i === rows.length - 1)
 })
-const curvePoints = computed(() => {
+
+/** 绘图区：顶部留 8、底部留 10，给网格线和端点留出余量 */
+const CURVE_TOP = 8
+const CURVE_BOTTOM = 122
+const CURVE_MAX_Y = 132
+const curveBounds = computed<{ min: number; max: number; span: number }>(() => {
   const rows = curveSeries.value
-  if (rows.length < 2) return []
+  if (rows.length < 2) return { min: 0, max: 0, span: 1 }
   const min = Math.min(...rows.map((r) => r.value))
   const max = Math.max(...rows.map((r) => r.value))
-  const span = max - min || 1
+  return { min, max, span: max - min || Math.abs(max) * 0.01 || 1 }
+})
+const curvePoints = computed(() => {
+  const rows = curveSeries.value
+  if (rows.length < 2) return [] as Array<{ x: number; y: number; date: string; value: number }>
+  const { min, span } = curveBounds.value
   return rows.map((r, i) => ({
-    x: 10 + (i / (rows.length - 1)) * 600,
-    y: 94 - ((r.value - min) / span) * 82,
+    x: 1 + (i / (rows.length - 1)) * 618,
+    y: CURVE_BOTTOM - ((r.value - min) / span) * (CURVE_BOTTOM - CURVE_TOP),
+    date: r.date,
+    value: r.value,
   }))
 })
 const curvePolyline = computed(() => curvePoints.value.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' '))
+/** 面积填充：沿曲线走一遍，再贴底折回起点，给曲线一点体积感 */
+const curveAreaPoints = computed(() => {
+  const pts = curvePoints.value
+  if (!pts.length) return ''
+  const line = pts.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ')
+  return `${line} ${pts[pts.length - 1].x.toFixed(1)},${CURVE_MAX_Y} ${pts[0].x.toFixed(1)},${CURVE_MAX_Y}`
+})
+/** 四条水平网格线：min / 1/3 / 2/3 / max */
+const curveGrid = computed(() => {
+  const { min, span } = curveBounds.value
+  return [0, 0.33, 0.66, 1].map((t) => {
+    const value = min + span * t
+    return { y: CURVE_BOTTOM - t * (CURVE_BOTTOM - CURVE_TOP), value }
+  })
+})
 const curveFirstValue = computed(() => curveSeries.value[0]?.value ?? null)
 const curveLastValue = computed(() => curveSeries.value[curveSeries.value.length - 1]?.value ?? null)
 const curveRangeLabel = computed(() => {
@@ -1060,6 +1189,40 @@ const curveRangeLabel = computed(() => {
   if (!rows.length) return '—'
   return `${rows[0].date} → ${rows[rows.length - 1].date}`
 })
+/** 区间收益：优先用回测给的 return_pct（全量曲线口径），没有才用抽稀后的首末值现算 */
+const curveChangePct = computed<number | null>(() => {
+  const pct = latestResult.value?.return_pct
+  if (typeof pct === 'number' && Number.isFinite(pct)) return pct
+  const first = curveFirstValue.value
+  const last = curveLastValue.value
+  if (first === null || last === null || first === 0) return null
+  return (last / first - 1) * 100
+})
+/** 曲线内最大回撤（只看抽稀后的点，用作图上辅助值；正式数字仍用回测给的 max_drawdown_pct） */
+const curveDrawdownPct = computed<number | null>(() => {
+  const dd = latestResult.value?.max_drawdown_pct
+  if (typeof dd === 'number' && Number.isFinite(dd)) return Math.abs(dd)
+  const rows = curveSeries.value
+  if (rows.length < 2) return null
+  let peak = rows[0].value
+  let worst = 0
+  for (const r of rows) {
+    peak = Math.max(peak, r.value)
+    if (peak > 0) worst = Math.min(worst, (r.value / peak - 1) * 100)
+  }
+  return Math.abs(worst)
+})
+/** 悬停：鼠标位置换算成最近的点，图上画十字线 + 浮层显示该点日期与权益 */
+const curveHover = ref<{ x: number; y: number; left: number; date: string; value: number } | null>(null)
+function onCurveMove(e: MouseEvent) {
+  const pts = curvePoints.value
+  if (pts.length < 2) return
+  const rect = (e.currentTarget as HTMLElement).getBoundingClientRect()
+  const ratio = Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width))
+  const idx = Math.round(ratio * (pts.length - 1))
+  const p = pts[idx]
+  curveHover.value = { x: p.x, y: p.y, left: ratio * 100, date: p.date, value: p.value }
+}
 
 function fmtMoney(v: number | null | undefined): string {
   if (v === null || v === undefined || !Number.isFinite(Number(v))) return '—'
@@ -1073,6 +1236,39 @@ function fmtPct(v: number | null | undefined): string {
 function fmtRatio(v: number | null | undefined): string {
   if (v === null || v === undefined || !Number.isFinite(Number(v))) return '—'
   return Number(v).toFixed(2)
+}
+/** 纵轴刻度用紧凑写法：几十万写成「12.5万」，避免坐标轴被一长串数字撑爆 */
+function fmtCompact(v: number | null | undefined): string {
+  if (v === null || v === undefined || !Number.isFinite(Number(v))) return '—'
+  const n = Number(v)
+  const abs = Math.abs(n)
+  if (abs >= 1e8) return `${(n / 1e8).toFixed(2)}亿`
+  if (abs >= 1e4) return `${(n / 1e4).toFixed(1)}万`
+  return n.toFixed(0)
+}
+/** 回测/运行的相对时间：今天/昨天说人话，更早给日期 */
+function relTime(iso: string): string {
+  if (!iso) return '—'
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return iso.slice(0, 10)
+  const now = new Date()
+  const startOfDay = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime()
+  const days = Math.round((startOfDay(now) - startOfDay(d)) / 86_400_000)
+  if (days <= 0) return `今天 ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+  if (days === 1) return '昨天'
+  if (days < 7) return `${days} 天前`
+  return shortDate(iso)
+}
+/** 涨跌语义色：正数走 finance-up，负数走 finance-down（跟表格与曲线同一套口径） */
+function signClass(v: number | null | undefined): string {
+  if (v === null || v === undefined || !Number.isFinite(Number(v))) return 'muted'
+  return Number(v) > 0 ? 'up' : Number(v) < 0 ? 'down' : 'muted'
+}
+/** 单条回测的胜率：trades.win_rate 可能是 0~1 也可能是百分比，统一成 0~100 */
+function winRatePct(v: number | null | undefined): number | null {
+  if (v === null || v === undefined || !Number.isFinite(Number(v))) return null
+  const n = Number(v)
+  return n > 0 && n <= 1 ? n * 100 : n
 }
 function shortDate(iso: string): string {
   if (!iso) return '—'
@@ -1817,24 +2013,103 @@ onUnmounted(() => {
 }
 
 .wb-chart-card {
-  min-height: 200px;
+  min-height: 220px;
+  display: flex;
+  flex-direction: column;
 }
 
-.wb-chart-meta {
+.wb-chart-title {
   display: flex;
-  flex-wrap: wrap;
-  gap: 14px;
-  margin-bottom: 4px;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
 
-  span {
-    font-size: 11px;
+.wb-chart-sub {
+  font-size: 11px;
+  color: var(--kk-text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 头部右侧的区间收益徽标：跟表格同一套涨跌语义色 */
+.wb-chart-badge {
+  flex: 0 0 auto;
+  padding: 2px 9px;
+  border: 1px solid var(--kk-border);
+  border-radius: var(--kk-radius-pill);
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+
+  &.up { color: var(--kk-finance-up); border-color: color-mix(in srgb, var(--kk-finance-up) 35%, transparent); }
+  &.down { color: var(--kk-finance-down); border-color: color-mix(in srgb, var(--kk-finance-down) 35%, transparent); }
+  &.muted { color: var(--kk-text-muted); }
+}
+
+/* 五格指标条：图上的数字先给结论，再看曲线 */
+.wb-chart-kpis {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+  margin: 10px 0 2px;
+}
+
+.wb-chart-kpi {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 8px;
+  border: 1px solid var(--kk-border);
+  border-radius: var(--kk-radius-sm);
+  background: var(--kk-bg-card-hover);
+
+  em {
+    font-style: normal;
+    font-size: 10.5px;
     color: var(--kk-text-muted);
   }
 
   b {
-    color: var(--kk-text-secondary);
-    font-weight: 500;
+    font-size: 13.5px;
+    font-weight: 600;
+    color: var(--kk-text-primary);
   }
+
+  b.up { color: var(--kk-finance-up); }
+  b.down { color: var(--kk-finance-down); }
+  b.muted { color: var(--kk-text-muted); }
+}
+
+@media (max-width: 1180px) {
+  .wb-chart-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+/* 图区：左侧纵轴刻度 + 绘图区 + 纵轴刻度线，鼠标悬停给十字线与浮层 */
+.wb-chart {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+  min-height: 140px;
+}
+
+.wb-chart-axis-y {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 2px 0;
+  font-size: 10.5px;
+  color: var(--kk-text-muted);
+  text-align: right;
+  min-width: 42px;
+}
+
+.wb-chart-plot {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
 }
 
 .wb-curve {
@@ -1843,12 +2118,117 @@ onUnmounted(() => {
   height: 132px;
 }
 
+.wb-curve-grid {
+  stroke: var(--kk-border);
+  stroke-width: 1;
+  stroke-dasharray: 3 6;
+  vector-effect: non-scaling-stroke;
+}
+
 .wb-curve-line {
   fill: none;
   stroke: var(--kk-brand);
-  stroke-width: 2;
+  stroke-width: 1.9;
   stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
   filter: drop-shadow(0 6px 10px rgba(216, 162, 74, 0.12));
+}
+
+.wb-curve-hline {
+  stroke: var(--kk-text-muted);
+  stroke-width: 1;
+  stroke-dasharray: 4 4;
+  opacity: 0.55;
+  vector-effect: non-scaling-stroke;
+}
+
+.wb-curve-dot {
+  fill: var(--kk-brand);
+  stroke: var(--kk-bg-card);
+  stroke-width: 1.6;
+  vector-effect: non-scaling-stroke;
+}
+
+.wb-curve-tip {
+  position: absolute;
+  top: 2px;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 4px 8px;
+  border: 1px solid var(--kk-border);
+  border-radius: var(--kk-radius-sm);
+  background: var(--kk-bg-card);
+  box-shadow: var(--kk-shadow-card);
+  pointer-events: none;
+  white-space: nowrap;
+
+  b { font-size: 12px; color: var(--kk-text-primary); }
+  span { font-size: 10.5px; color: var(--kk-text-muted); }
+}
+
+.wb-chart-axis-x {
+  display: flex;
+  justify-content: space-between;
+  margin: 2px 0 0 50px;
+  font-size: 10.5px;
+  color: var(--kk-text-muted);
+}
+
+.wb-chart-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: auto;
+  padding-top: 8px;
+  font-size: 11px;
+  color: var(--kk-text-muted);
+}
+
+.wb-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--kk-mode-accent);
+  font-size: 11px;
+  cursor: pointer;
+
+  &:hover { text-decoration: underline; }
+}
+
+/* 回测概览：2×2 指标砖，数字优先，明细行在下面 */
+.wb-metric-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin: 8px 0 10px;
+}
+
+.wb-metric {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 8px 10px;
+  border: 1px solid var(--kk-border);
+  border-radius: var(--kk-radius-sm);
+  background: var(--kk-bg-card-hover);
+
+  em {
+    font-style: normal;
+    font-size: 10.5px;
+    color: var(--kk-text-muted);
+  }
+
+  b {
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--kk-text-primary);
+  }
+
+  b.up { color: var(--kk-finance-up); }
+  b.down { color: var(--kk-finance-down); }
 }
 
 .wb-health {
@@ -1893,6 +2273,35 @@ onUnmounted(() => {
 
   tr:last-child td { border-bottom: 0; }
   .r { text-align: right; }
+}
+
+/* 最近回测表：整行可点，收益/回撤/胜率都带涨跌色 */
+.wb-row-clickable {
+  cursor: pointer;
+  transition: background 0.14s ease;
+
+  &:hover { background: var(--kk-bg-hover); }
+  &:hover .wb-cell-go { color: var(--kk-mode-accent); }
+}
+
+.wb-cell-name {
+  font-weight: 500;
+  color: var(--kk-text-primary);
+  max-width: 200px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wb-cell-go {
+  color: var(--kk-text-muted);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.wb-table-bt {
+  td.up { color: var(--kk-finance-up); }
+  td.down { color: var(--kk-finance-down); }
 }
 
 .wb-decision-fold {
