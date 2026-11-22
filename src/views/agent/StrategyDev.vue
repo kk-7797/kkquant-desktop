@@ -585,7 +585,7 @@ onMounted(load)
       <div>
         <h2>策略开发</h2>
         <p class="sd-sub">
-          共 {{ strategies.length }} 份 · 已发布 {{ publishedCount }} 份（含运行中） · 运行中
+          本机 {{ strategies.length }} 份 · 已发布 {{ publishedCount }} 份（含运行中） · 运行中
           {{ runningCount }} 份 · 已停用
           {{ stoppedCount }} 份。启动运行时要求策略处于「已发布」状态，启动它的状态会转为运行中。
           <template v-if="!sharedLocked">
@@ -792,7 +792,7 @@ onMounted(load)
         <el-table-column label="创建时间" width="170" show-overflow-tooltip>
           <template #default="{ row }">{{ fmtTime(row.createdAt) }}</template>
         </el-table-column>
-        <el-table-column label="操作" width="168">
+        <el-table-column label="操作" width="168" fixed="right">
           <template #default="{ row }">
             <el-tooltip :content="reproHint(asShared(row))" placement="top">
               <el-button
