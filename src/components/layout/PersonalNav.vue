@@ -1,8 +1,18 @@
 <template>
-  <nav class="personal-nav">
+  <nav class="personal-nav" :class="{ collapsed: app.sidebarCollapsed }">
     <div class="pn-brand">
       <span class="pn-brand-mark">KK</span>
       <span class="pn-brand-text">量化终端</span>
+      <button
+        class="pn-collapse"
+        :title="app.sidebarCollapsed ? '展开侧边栏' : '折叠侧边栏'"
+        :aria-label="app.sidebarCollapsed ? '展开侧边栏' : '折叠侧边栏'"
+        @click="app.toggleSidebar()"
+      >
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M15 6l-6 6 6 6" />
+        </svg>
+      </button>
     </div>
 
     <!-- 可滚动的菜单区：窗口变矮（如 720 高）时这里自己滚，「通知」固定在侧栏底部不参与滚动，
@@ -78,6 +88,7 @@ import { navLockedActivities } from '@/config/capabilities'
 import { getLocalTrust, listLocalAdvice, listLocalAlerts, type LocalTrust } from '@/api/modules/local'
 import { getUnreadCount } from '@/api/modules/notice'
 import { useUserStore } from '@/stores/user'
+import { useAppStore } from '@/stores/app'
 import { ElMessage } from 'element-plus'
 
 defineProps<{
@@ -90,6 +101,7 @@ const emit = defineEmits<{
 }>()
 const router = useRouter()
 const userStore = useUserStore()
+const app = useAppStore()
 
 /**
  * 单机模式下需要账号/云端的入口：菜单结构保持与在线一致，但这两项灰显 + 「需在线」角标，
@@ -243,8 +255,30 @@ onUnmounted(() => {
   padding: 12px 10px 8px;
   gap: 6px;
   background: var(--kk-bg-sidebar);
-  border-right: 1px solid var(--kk-border-highlight);
+  border-right: 1px solid var(--kk-border);
   overflow: hidden;
+  transition: width var(--kk-transition-base), padding var(--kk-transition-base);
+
+  /* 折叠态：只留图标，宽度对齐 Sidebar 的 64px；label/信任卡/角标全部收起 */
+  &.collapsed {
+    width: var(--kk-sidebar-w-collapsed);
+    padding: 12px 8px 8px;
+
+    .pn-brand { justify-content: center; padding: 4px 0 10px; }
+    .pn-brand-text { display: none; }
+    .pn-label,
+    .pn-locked,
+    .pn-badge,
+    .pn-trust,
+    .pn-fold-hint { display: none; }
+
+    .pn-item {
+      justify-content: center;
+      padding: 9px 0;
+    }
+
+    .pn-collapse svg { transform: rotate(180deg); }
+  }
 }
 
 .pn-brand {
@@ -277,6 +311,34 @@ onUnmounted(() => {
     font-weight: 600;
     color: var(--kk-text-primary);
     white-space: nowrap;
+  }
+}
+
+/* 侧栏折叠开关：偏好设置里的开关写的是 app.sidebarCollapsed，
+   个人导航必须跟着变，否则搬了开关却没有效果 */
+.pn-collapse {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid var(--kk-border);
+  border-radius: var(--kk-radius-sm);
+  background: transparent;
+  color: var(--kk-text-muted);
+  cursor: pointer;
+
+  &:hover {
+    color: var(--kk-brand);
+    border-color: var(--kk-brand);
+  }
+
+  svg {
+    width: 14px;
+    height: 14px;
+    transition: transform var(--kk-transition-base);
   }
 }
 

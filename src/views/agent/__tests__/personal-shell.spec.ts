@@ -52,6 +52,7 @@ vi.mock('@/api/modules/local', () => ({
 
 import PersonalStatusBar from '@/views/agent/components/PersonalStatusBar.vue'
 import PersonalNav from '@/components/layout/PersonalNav.vue'
+import { useAppStore } from '@/stores/app'
 import { PERSONAL_ACTIVITY_CONFIGS } from '@/config/activities'
 
 const stubs = {
@@ -160,6 +161,30 @@ describe('PersonalNav', () => {
     await flushPromises()
 
     expect(wrapper.findAll('.pn-badge')).toHaveLength(0)
+    wrapper.unmount()
+  })
+
+  it('偏好设置里的折叠开关会真正折叠左导航', async () => {
+    listLocalAdvice.mockResolvedValue({ count: 0, items: [] })
+    listLocalAlerts.mockResolvedValue({ count: 0, items: [] })
+    const app = useAppStore()
+
+    const wrapper = mount(PersonalNav, {
+      props: { activities: PERSONAL_ACTIVITY_CONFIGS, activeId: 'workbench' },
+      global: { stubs },
+    })
+    await flushPromises()
+    expect(wrapper.classes()).not.toContain('collapsed')
+
+    app.toggleSidebar()
+    await flushPromises()
+    expect(app.sidebarCollapsed).toBe(true)
+    expect(wrapper.classes()).toContain('collapsed')
+
+    // 侧栏自身也给了一个展开按钮，避免折叠后只能回设置页
+    await wrapper.find('.pn-collapse').trigger('click')
+    await flushPromises()
+    expect(app.sidebarCollapsed).toBe(false)
     wrapper.unmount()
   })
 })

@@ -1,25 +1,33 @@
 <template>
   <div class="workbench">
-    <div class="wb-head">
-      <div class="wb-head-text">
-        <span class="wb-date">{{ dateLine }}</span>
-        <h2>{{ greeting }}，{{ displayName }}</h2>
-        <p class="sub">
-          首屏只放今天要决定的事：待处理建议、持仓风险、策略库、最近复盘。右侧策略智能体负责分析与执行。
-        </p>
+    <!-- 首屏 hero：对齐 demo，一句日期 + 一枚大额权益 + 三项迷你指标 -->
+    <section class="wb-hero">
+      <div class="wb-hero-main">
+        <div class="wb-hero-kicker">
+          {{ dateLine }} · 模拟盘
+        </div>
+        <div class="wb-hero-kpi font-numeric">
+          {{ heroEquityText }}
+        </div>
+        <div class="wb-hero-sub">
+          {{ heroSub }}
+        </div>
       </div>
-      <div class="wb-chips">
-        <span class="wb-chip" :class="engineOnline ? (marketOnline ? 'ok' : 'warn') : (engineIdle ? 'muted' : 'warn')">
-          <i />{{ !engineOnline ? (engineIdle ? '引擎待启动（按需）' : engineWarming ? '引擎启动中…' : '引擎未连接') : marketOnline ? `行情正常 ${marketBase}` : '行情不可用' }}
-        </span>
-        <span class="wb-chip" :class="traderSessions ? 'ok' : (engineIdle ? 'muted' : 'warn')">
-          <i />{{ !engineOnline ? (engineIdle ? '本机执行通道待启动' : engineWarming ? '引擎启动中…' : '引擎未连接') : traderSessions ? `执行通道 ${traderSessions} 会话` : '执行通道未连接' }}
-        </span>
-        <span class="wb-chip amber">
-          <i />{{ trust ? `${trust.current_level} · ${trust.current_level === 'L2' ? '不下真钱' : '限额执行'}` : '信任等级读取中' }}
-        </span>
+      <div class="wb-hero-side">
+        <div class="wb-mini">
+          <span>持仓</span>
+          <b class="font-numeric">{{ paperPositionCount }}</b>
+        </div>
+        <div class="wb-mini">
+          <span>最大单只</span>
+          <b class="font-numeric">{{ maxWeightText }}</b>
+        </div>
+        <div class="wb-mini">
+          <span>信任</span>
+          <b class="font-numeric">{{ trust ? trust.current_level : '—' }}</b>
+        </div>
       </div>
-      <div class="wb-head-actions">
+      <div class="wb-hero-actions">
         <el-button
           size="small"
           :icon="Refresh"
@@ -40,7 +48,7 @@
           和策略智能体对话
         </el-button>
       </div>
-    </div>
+    </section>
 
     <el-alert
       v-if="engineWarming"
@@ -80,6 +88,122 @@
     <p v-else-if="hidingRecoveredAlert" class="wb-note">
       有 {{ p0Alerts.length }} 条行情告警已恢复（行情现在可用），已从首屏收起；记录保留在告警中心。
     </p>
+
+    <!-- demo 三卡：策略运行 / 持仓 / 引擎健康 -->
+    <div class="wb-demo-grid">
+      <section class="wb-card">
+        <header class="wb-card-head">
+          <span class="wb-card-title">策略运行</span>
+          <span class="wb-card-hint">{{ runningRuns.length ? `${runningRuns.length} 个在跑` : '本机引擎' }}</span>
+        </header>
+        <div v-if="runsError" class="wb-empty error">{{ runsError }}</div>
+        <ul v-else-if="runningRuns.length" class="wb-list wb-list--compact">
+          <li v-for="r in runningRuns.slice(0, 4)" :key="r.id" class="wb-strategy">
+            <span class="wb-strategy-name">{{ r.strategyName }}</span>
+            <span class="wb-strategy-origin">{{ r.mode === 'live' ? '实盘' : '模拟' }}</span>
+            <span class="wb-strategy-tag ok">{{ runPhaseText(r) }}</span>
+          </li>
+        </ul>
+        <div v-else class="wb-empty">
+          没有运行中的策略
+          <el-button link type="primary" @click="router.push('/agent/runs').catch(() => {})">
+            去策略运行
+          </el-button>
+        </div>
+      </section>
+
+      <section class="wb-card">
+        <header class="wb-card-head">
+          <span class="wb-card-title">持仓</span>
+          <span class="wb-card-hint">按成本价 · {{ paperPositionCount }} 只</span>
+        </header>
+        <ul v-if="paperPositions.length" class="wb-list wb-list--compact">
+          <li v-for="p in paperPositions.slice(0, 4)" :key="p.symbol" class="wb-strategy">
+            <span class="wb-strategy-name font-numeric">{{ p.symbol }}</span>
+            <span class="wb-strategy-origin font-numeric">{{ p.qty }} 股</span>
+            <span class="wb-strategy-version font-numeric">{{ p.avgCost === null ? '成本 —' : p.avgCost.toFixed(2) }}</span>
+          </li>
+        </ul>
+        <div v-else class="wb-empty">
+          模拟盘当前空仓
+        </div>
+      </section>
+
+      <section class="wb-card">
+        <header class="wb-card-head">
+          <span class="wb-card-title">引擎健康</span>
+          <span class="wb-strategy-tag" :class="engineOnline ? 'ok' : 'warn'">
+            {{ engineOnline ? '运行中' : engineIdle ? '待启动' : engineWarming ? '启动中' : '未连接' }}
+          </span>
+        </header>
+        <div class="wb-health"><span>行情源</span><b class="font-numeric" :class="marketOnline ? 'ok' : 'muted'">{{ marketOnline ? 'FQGate 在线' : '不可用' }}</b></div>
+        <div class="wb-health"><span>执行通道</span><b class="font-numeric">{{ traderSessions ? traderSessions + ' 会话' : '未连接' }}</b></div>
+        <div class="wb-health"><span>信任等级</span><b class="font-numeric">{{ trust ? trust.current_level : '—' }}</b></div>
+      </section>
+    </div>
+
+    <!-- demo 净值曲线 + 回测概览（真实数据：本机策略最近一次成功回测） -->
+    <div class="wb-demo-grid2">
+      <section class="wb-card wb-chart-card">
+        <header class="wb-card-head">
+          <span class="wb-card-title">净值曲线 · 最近回测</span>
+          <span class="wb-card-hint font-numeric">{{ latestBacktest ? latestBacktest.strategyName : '还没有回测' }}</span>
+        </header>
+        <div v-if="curvePoints.length >= 2" class="wb-chart-meta">
+          <span>起始 <b class="font-numeric">{{ fmtMoney(curveFirstValue) }}</b></span>
+          <span>最新 <b class="font-numeric">{{ fmtMoney(curveLastValue) }}</b></span>
+          <span>区间 <b class="font-numeric">{{ curveRangeLabel }}</b></span>
+        </div>
+        <svg v-if="curvePoints.length >= 2" class="wb-curve" viewBox="0 0 620 104" preserveAspectRatio="none">
+          <polyline :points="curvePolyline" class="wb-curve-line" />
+        </svg>
+        <div v-else class="wb-empty">
+          还没有成功的回测记录，去策略页跑一次再回来
+        </div>
+      </section>
+
+      <section class="wb-card">
+        <header class="wb-card-head">
+          <span class="wb-card-title">回测概览</span>
+          <span class="wb-card-hint">{{ latestBacktest ? '最近一次' : '—' }}</span>
+        </header>
+        <div v-if="latestBacktest" class="wb-health"><span>年化收益</span><b class="font-numeric">{{ fmtPct(latestResult?.annualized_return) }}</b></div>
+        <div v-if="latestBacktest" class="wb-health"><span>最大回撤</span><b class="font-numeric">{{ fmtPct(latestResult?.max_drawdown_pct) }}</b></div>
+        <div v-if="latestBacktest" class="wb-health"><span>夏普</span><b class="font-numeric">{{ fmtRatio(latestResult?.sharpe_ratio) }}</b></div>
+        <div v-if="latestBacktest" class="wb-health"><span>卡玛</span><b class="font-numeric">{{ fmtRatio(latestResult?.calmar_ratio) }}</b></div>
+        <div v-if="latestBacktest" class="wb-health"><span>胜率</span><b class="font-numeric">{{ fmtPct(latestResult?.trades?.win_rate) }}</b></div>
+        <div v-if="!latestBacktest" class="wb-empty">暂无数据</div>
+      </section>
+    </div>
+
+    <section class="wb-card">
+      <header class="wb-card-head">
+        <span class="wb-card-title">最近回测</span>
+        <span class="wb-card-hint">本机运行 · {{ recentBacktests.length }} 条</span>
+      </header>
+      <table v-if="recentBacktests.length" class="wb-table">
+        <thead>
+          <tr><th>策略</th><th>时间</th><th class="r">收益</th><th class="r">最大回撤</th><th class="r">夏普</th></tr>
+        </thead>
+        <tbody>
+          <tr v-for="b in recentBacktests" :key="b.record.id">
+            <td>{{ b.strategyName }}</td>
+            <td class="font-numeric muted">{{ shortDate(b.record.created_at) }}</td>
+            <td class="r font-numeric">{{ fmtPct(b.result.return_pct) }}</td>
+            <td class="r font-numeric">{{ fmtPct(b.result.max_drawdown_pct) }}</td>
+            <td class="r font-numeric">{{ fmtRatio(b.result.sharpe_ratio) }}</td>
+          </tr>
+        </tbody>
+      </table>
+      <div v-else class="wb-empty">还没有回测记录</div>
+    </section>
+
+    <!-- demo 之外的决策区折叠在底部：待你处理/持仓风险/策略库/复盘仍在，不丢功能 -->
+    <details class="wb-decision-fold">
+      <summary>
+        <span>决策与风控 · {{ advices.length }} 条待你处理</span>
+        <span class="wb-fold-hint">展开</span>
+      </summary>
 
     <div class="wb-grid">
       <!-- 1. 待你处理 -->
@@ -484,6 +608,7 @@
       title="工作台数据全部来自本机"
       description="建议、策略、持仓与复盘读的是本机 quant-desk 的本地库；行情不可用时只显示「不可用」，不显示任何价格。实盘下单仍需通过风控闸门与二次确认。"
     />
+    </details>
 
     <ConfirmPinDialog
       v-model="pinDialog.visible"
@@ -516,10 +641,16 @@ import {
   getLocalTraderPosition,
   getLocalTrust,
   listLocalAdvice,
+  listLocalRuns,
+  listLocalStrategyBacktests,
   reviseLocalAdvice,
   type LocalAdvice,
   type LocalAdviceStats,
+  type LocalBacktestRecord,
+  type LocalBacktestResult,
+  type LocalPaperSummary,
   type LocalReceipt,
+  type LocalRun,
   type LocalTrust,
 } from '@/api/modules/local'
 import {
@@ -619,6 +750,142 @@ const engineOnline = ref(false)
 const marketOnline = ref(false)
 const marketBase = ref('')
 const traderSessions = ref(0)
+
+/** 模拟盘账户摘要：hero 权益、持仓卡共用同一份，不重复请求 */
+const paperSummary = ref<LocalPaperSummary | null>(null)
+/** 运行中的策略（/api/runs） */
+const runs = ref<LocalRun[]>([])
+const runsError = ref('')
+/** 最近回测：每个本机策略取最近一条成功记录，跨策略按时间倒序 */
+const backtests = ref<Array<{ strategyName: string; record: LocalBacktestRecord; result: LocalBacktestResult }>>([])
+const backtestError = ref('')
+
+const runningRuns = computed(() => runs.value.filter((r) => r.status === 'running' || r.phase === 'waiting_open'))
+
+const paperPositions = computed(() =>
+  Object.entries(paperSummary.value?.positions ?? {}).map(([symbol, p]) => ({
+    symbol,
+    qty: Number(p.qty ?? 0),
+    avgCost: Number.isFinite(Number(p.avg_cost)) ? Number(p.avg_cost) : null,
+  }))
+)
+const paperPositionCount = computed(() => paperPositions.value.length)
+
+/** 权益按成本价口径：现金 + Σ(持仓数量×成本价)，和模拟盘页保持一致，不用市价冒充 */
+const heroEquity = computed<number | null>(() => {
+  const s = paperSummary.value
+  if (!s) return null
+  const cash = Number(s.cash)
+  if (!Number.isFinite(cash)) return null
+  const holdingCost = paperPositions.value.reduce((sum, p) => sum + p.qty * (p.avgCost ?? 0), 0)
+  return cash + holdingCost
+})
+const heroEquityText = computed(() => (heroEquity.value === null ? '—' : fmtMoney(heroEquity.value)))
+const heroSub = computed(() => {
+  const s = paperSummary.value
+  if (!s) return '模拟账户读取中…'
+  return `初始资金 ${fmtMoney(Number(s.initial_cash))} · 持仓 ${paperPositionCount.value} 只 · 交易日 ${s.trading_days ?? 0}`
+})
+const maxWeightText = computed(() => {
+  const fromView = riskView.value?.metrics?.find((m) => m.label.includes('集中度'))
+  if (fromView) return fromView.value
+  return risk.value.maxWeightPct === null ? '—' : `${risk.value.maxWeightPct.toFixed(1)}%`
+})
+
+const recentBacktests = computed(() => backtests.value.slice(0, 5))
+const latestBacktest = computed(() => backtests.value[0] ?? null)
+const latestResult = computed(() => latestBacktest.value?.result ?? null)
+
+/** 净值曲线：取最近一次成功回测的 equity_curve，抽稀到 60 点后压进 620×104 视图 */
+const curveSeries = computed(() => {
+  const raw = (latestResult.value as Record<string, unknown> | null)?.['equity_curve']
+  if (!Array.isArray(raw)) return [] as Array<{ date: string; value: number }>
+  const rows = raw
+    .map((r) => ({ date: String((r as { date?: unknown }).date ?? ''), value: Number((r as { value?: unknown }).value) }))
+    .filter((r) => Number.isFinite(r.value))
+  if (rows.length < 2) return []
+  const step = Math.max(1, Math.ceil(rows.length / 60))
+  return rows.filter((_, i) => i % step === 0 || i === rows.length - 1)
+})
+const curvePoints = computed(() => {
+  const rows = curveSeries.value
+  if (rows.length < 2) return []
+  const min = Math.min(...rows.map((r) => r.value))
+  const max = Math.max(...rows.map((r) => r.value))
+  const span = max - min || 1
+  return rows.map((r, i) => ({
+    x: 10 + (i / (rows.length - 1)) * 600,
+    y: 94 - ((r.value - min) / span) * 82,
+  }))
+})
+const curvePolyline = computed(() => curvePoints.value.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' '))
+const curveFirstValue = computed(() => curveSeries.value[0]?.value ?? null)
+const curveLastValue = computed(() => curveSeries.value[curveSeries.value.length - 1]?.value ?? null)
+const curveRangeLabel = computed(() => {
+  const rows = curveSeries.value
+  if (!rows.length) return '—'
+  return `${rows[0].date} → ${rows[rows.length - 1].date}`
+})
+
+function fmtMoney(v: number | null | undefined): string {
+  if (v === null || v === undefined || !Number.isFinite(Number(v))) return '—'
+  return `¥ ${Number(v).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+}
+function fmtPct(v: number | null | undefined): string {
+  if (v === null || v === undefined || !Number.isFinite(Number(v))) return '—'
+  const n = Number(v)
+  return `${n > 0 ? '+' : ''}${n.toFixed(2)}%`
+}
+function fmtRatio(v: number | null | undefined): string {
+  if (v === null || v === undefined || !Number.isFinite(Number(v))) return '—'
+  return Number(v).toFixed(2)
+}
+function shortDate(iso: string): string {
+  if (!iso) return '—'
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return iso.slice(0, 10)
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+}
+function runPhaseText(r: LocalRun): string {
+  if (r.phase === 'waiting_open') return '等开盘'
+  if (r.status === 'running') return '运行中'
+  if (r.status === 'error') return '异常'
+  return '已停止'
+}
+
+/** 运行中策略 + 各本机策略的最近成功回测；两者互不拖累，失败只标在自己的卡片上 */
+async function loadRunsAndBacktests() {
+  const [runsRes] = await Promise.allSettled([listLocalRuns()])
+  if (runsRes.status === 'fulfilled') {
+    runs.value = runsRes.value.items ?? []
+    runsError.value = ''
+  } else {
+    runs.value = []
+    runsError.value = errorText(runsRes.reason)
+  }
+
+  const locals = strategies.value.filter((s) => s.origin === 'local' && s.local?.id).slice(0, 8)
+  backtests.value = []
+  backtestError.value = ''
+  if (!locals.length) return
+  const settled = await Promise.allSettled(locals.map((s) => listLocalStrategyBacktests(s.local!.id)))
+  const rows: Array<{ strategyName: string; record: LocalBacktestRecord; result: LocalBacktestResult }> = []
+  settled.forEach((res, i) => {
+    if (res.status !== 'fulfilled') return
+    const hit = (res.value.items ?? []).find((it) => {
+      const r = it.result as LocalBacktestResult | undefined
+      return r && !r.error && (r.status ?? 'ok') === 'ok'
+    })
+    if (hit) rows.push({ strategyName: locals[i].name, record: hit, result: hit.result })
+  })
+  rows.sort((a, b) => (b.record.created_at || '').localeCompare(a.record.created_at || ''))
+  backtests.value = rows
+  if (!rows.length && settled.some((s) => s.status === 'rejected')) {
+    backtestError.value = '回测历史读取失败（引擎可能未启动）'
+  }
+}
+
 const dateLine = computed(() => {
   const now = new Date()
   const week = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'][now.getDay()]
@@ -707,6 +974,7 @@ async function loadConfirmContext() {
 
   if (paperRes.status === 'fulfilled') {
     const paper = paperRes.value
+    paperSummary.value = paper
     const cash = numOrNull(paper.cash)
     const holdings = Object.entries(paper.positions ?? {})
     const holdingValue = holdings.reduce((sum, [, p]) => {
@@ -886,6 +1154,8 @@ async function load() {
     traderSessions.value = 0
   }
   loading.value = false
+  // demo 首屏：运行中策略 + 最近回测依赖上面的策略列表，放在 load 之后异步补，不阻塞首屏
+  void loadRunsAndBacktests()
 }
 
 async function decide(
@@ -1049,6 +1319,205 @@ onUnmounted(() => {
   display: flex;
   flex-direction: column;
   gap: 16px;
+}
+
+/* ===== demo 首屏：hero / 三卡 / 净值曲线 / 回测 ===== */
+.wb-hero {
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 16px 24px;
+  padding: 18px 20px 14px;
+  border: 1px solid var(--kk-border);
+  border-radius: var(--kk-radius-md);
+  background:
+    radial-gradient(560px 230px at 98% 0%, var(--kk-bg-badge), transparent 68%),
+    var(--kk-bg-card);
+  box-shadow: var(--kk-shadow-card);
+}
+
+.wb-hero-main {
+  flex: 1 1 260px;
+  min-width: 240px;
+}
+
+.wb-hero-kicker {
+  font-size: 11px;
+  letter-spacing: 0.4px;
+  color: var(--kk-text-muted);
+}
+
+.wb-hero-kpi {
+  margin: 6px 0 4px;
+  font-size: 36px;
+  font-weight: 700;
+  letter-spacing: -0.5px;
+  line-height: 1.05;
+  color: var(--kk-text-primary);
+}
+
+.wb-hero-sub {
+  font-size: 11.5px;
+  color: var(--kk-text-muted);
+}
+
+.wb-hero-side {
+  display: flex;
+  gap: 26px;
+  align-items: flex-end;
+}
+
+.wb-mini {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+
+  span {
+    font-size: 10.5px;
+    color: var(--kk-text-muted);
+  }
+
+  b {
+    font-size: 17px;
+    font-weight: 600;
+    color: var(--kk-text-primary);
+  }
+}
+
+.wb-hero-actions {
+  display: flex;
+  gap: 6px;
+  justify-content: flex-end;
+  width: 100%;
+  margin-top: 2px;
+}
+
+.wb-demo-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 12px;
+  align-items: stretch;
+}
+
+.wb-demo-grid2 {
+  display: grid;
+  grid-template-columns: minmax(320px, 1.8fr) minmax(220px, 1fr);
+  gap: 12px;
+  align-items: stretch;
+}
+
+@media (max-width: 980px) {
+  .wb-demo-grid2 { grid-template-columns: 1fr; }
+}
+
+.wb-chart-card {
+  min-height: 200px;
+}
+
+.wb-chart-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  margin-bottom: 4px;
+
+  span {
+    font-size: 11px;
+    color: var(--kk-text-muted);
+  }
+
+  b {
+    color: var(--kk-text-secondary);
+    font-weight: 500;
+  }
+}
+
+.wb-curve {
+  display: block;
+  width: 100%;
+  height: 132px;
+}
+
+.wb-curve-line {
+  fill: none;
+  stroke: var(--kk-brand);
+  stroke-width: 2;
+  stroke-linejoin: round;
+  filter: drop-shadow(0 6px 10px rgba(216, 162, 74, 0.12));
+}
+
+.wb-health {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 0;
+  border-bottom: 1px dashed var(--kk-border);
+  font-size: 12px;
+  color: var(--kk-text-tertiary);
+
+  &:last-child { border-bottom: 0; }
+
+  b {
+    font-weight: 500;
+    color: var(--kk-text-primary);
+  }
+
+  b.ok { color: var(--kk-finance-down); }
+  b.muted { color: var(--kk-text-muted); }
+}
+
+.wb-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+
+  th {
+    padding: 6px 8px;
+    text-align: left;
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--kk-text-muted);
+    border-bottom: 1px solid var(--kk-border);
+  }
+
+  td {
+    padding: 7px 8px;
+    color: var(--kk-text-secondary);
+    border-bottom: 1px dashed var(--kk-border);
+  }
+
+  tr:last-child td { border-bottom: 0; }
+  .r { text-align: right; }
+}
+
+.wb-decision-fold {
+  border: 1px solid var(--kk-border);
+  border-radius: var(--kk-radius-md);
+  background: var(--kk-bg-card);
+  padding: 0 14px;
+
+  > summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 12px 0;
+    cursor: pointer;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--kk-text-primary);
+    list-style: none;
+
+    &::-webkit-details-marker { display: none; }
+  }
+
+  &[open] > summary { border-bottom: 1px solid var(--kk-border); margin-bottom: 12px; }
+  &[open] .wb-fold-hint { color: var(--kk-text-muted); }
+}
+
+.wb-fold-hint {
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--kk-brand);
 }
 
 .wb-head {

@@ -36,6 +36,8 @@ const getLocalConfirmState = vi.fn()
 const getLocalAdviceReceipt = vi.fn()
 const listLocalAlerts = vi.fn()
 const ackLocalAlert = vi.fn()
+const listLocalRuns = vi.fn()
+const listLocalStrategyBacktests = vi.fn()
 
 vi.mock('@/api/modules/local', () => ({
   LocalApiError: class LocalApiError extends Error {},
@@ -53,6 +55,8 @@ vi.mock('@/api/modules/local', () => ({
   getLocalAdviceReceipt: (...a: unknown[]) => getLocalAdviceReceipt(...a),
   listLocalAlerts: (...a: unknown[]) => listLocalAlerts(...a),
   ackLocalAlert: (...a: unknown[]) => ackLocalAlert(...a),
+  listLocalRuns: (...a: unknown[]) => listLocalRuns(...a),
+  listLocalStrategyBacktests: (...a: unknown[]) => listLocalStrategyBacktests(...a),
 }))
 
 import Workbench from '@/views/agent/Workbench.vue'
@@ -158,6 +162,8 @@ beforeEach(() => {
   listLocalStrategies.mockResolvedValue({ count: 0, items: [] })
   listLocalAlerts.mockResolvedValue({ count: 0, items: [] })
   ackLocalAlert.mockResolvedValue({ acked: true })
+  listLocalRuns.mockResolvedValue({ count: 0, items: [] })
+  listLocalStrategyBacktests.mockResolvedValue({ count: 0, items: [] })
   getLocalAdviceStats.mockResolvedValue({
     period: 'week', total: 0, accepted: 0, rejected: 0, executed: 0,
     expired: 0, settled: 0, win_rate: 0, avg_pnl_pct: 0, accept_rate: 0,
