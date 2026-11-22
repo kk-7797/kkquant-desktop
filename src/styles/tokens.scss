@@ -563,20 +563,11 @@ html[data-trading-mode='SIM'] {
 }
 
 html[data-trading-mode='LIVE'] {
-  // 品牌强调色转警示红：按钮、链接、选中态一起变，切到实盘不可能看不出来
-  --kk-brand: #e5484d;
-  --kk-brand-2: #ff7a45;
-
+  // 只给"实盘专属部件"（状态栏/开关/顶部条/实盘页签）用的警示红，
+  // 不再覆盖 --kk-brand / 极光层 / 描边：2026-11-22 用户反馈整站转红不好看，
+  // 实盘区分改由「交易页签换成实盘 + 顶部警示条」承担。
   --kk-mode-accent: #e5484d;
   --kk-mode-accent-2: #ff7a45;
   --kk-mode-accent-soft: rgba(229, 72, 77, 0.15);
   --kk-mode-accent-line: rgba(229, 72, 77, 0.5);
-
-  // 极光氛围层也转红，避免"红按钮 + 蓝背景"打架
-  --kk-aurora-1: rgba(229, 72, 77, 0.2);
-  --kk-aurora-2: rgba(255, 122, 69, 0.14);
-  --kk-aurora-3: rgba(229, 72, 77, 0.07);
-
-  // 分隔线/描边带一点红，整站有"红灯区"的观感
-  --kk-border-highlight: rgba(229, 72, 77, 0.3);
 }

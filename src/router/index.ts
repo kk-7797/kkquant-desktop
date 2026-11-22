@@ -260,7 +260,7 @@ const routes: RouteRecordRaw[] = [
           title: '交易',
           personalOnly: true,
           hubTabs: [
-            { key: 'paper', label: '模拟盘', load: () => import('@/views/agent/PaperView.vue') },
+            { key: 'paper', label: '模拟盘', liveLabel: '实盘', load: () => import('@/views/agent/TradingLedgerTab.vue') },
             { key: 'runs', label: '策略运行', load: () => import('@/views/agent/RunsView.vue') },
             { key: 'risk', label: '风控强平', load: () => import('@/views/agent/RiskControlView.vue') }
           ]

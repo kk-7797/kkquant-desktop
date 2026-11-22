@@ -11,12 +11,26 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, type Component } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { storeToRefs } from 'pinia'
 import type { HubTab } from '@/types/hub'
+import { useTradingModeStore } from '@/stores/trading-mode'
 
 const route = useRoute()
 const router = useRouter()
+const { isLive } = storeToRefs(useTradingModeStore())
 
-const tabs = computed<HubTab[]>(() => (route.meta.hubTabs as HubTab[] | undefined) ?? [])
+const baseTabs = computed<HubTab[]>(() => (route.meta.hubTabs as HubTab[] | undefined) ?? [])
+
+/**
+ * 实盘模式下只换页签名称（如交易里的「模拟盘」→「实盘」）：
+ * 组件本身不换，页签内容由组件按模式自己切（见 TradingLedgerTab），
+ * KeepAlive 不会因为换 async 组件而重建。
+ */
+const tabs = computed<HubTab[]>(() =>
+  baseTabs.value.map((t) =>
+    isLive.value && t.liveLabel ? { ...t, label: t.liveLabel } : t
+  )
+)
 
 const currentKey = computed(() => {
   const q = typeof route.query.tab === 'string' ? route.query.tab : ''
@@ -29,6 +43,8 @@ const cache = new Map<string, Component>()
 const currentComp = computed<Component | null>(() => {
   const tab = tabs.value.find((t) => t.key === currentKey.value)
   if (!tab) return null
+  // 缓存键不带模式：实盘只换页签名称，组件本身固定；带模式会在切换时新建 async 组件，
+  // KeepAlive 遇到"组件换人"要做 deactivate/activate，反而可能白屏。
   const cacheKey = `${route.path}|${tab.key}`
   if (!cache.has(cacheKey)) {
     cache.set(cacheKey, defineAsyncComponent(tab.load as () => Promise<Component>))

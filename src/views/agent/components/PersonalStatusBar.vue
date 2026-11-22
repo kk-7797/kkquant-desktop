@@ -102,11 +102,10 @@ onUnmounted(() => {
   border-top: 1px solid var(--kk-border-highlight);
   transition: background-color var(--kk-transition-base), border-color var(--kk-transition-base);
 
-  /* 实盘：整条状态栏转红底，与顶部警示条、全局红色主题同步 */
+  /* 实盘：只加一条红线与极淡红底，不把整条状态栏染红（整站换色反馈不好看） */
   &.is-live {
     border-top: 2px solid var(--kk-mode-accent, #e5484d);
-    background: linear-gradient(0deg, var(--kk-mode-accent-soft, rgba(229, 72, 77, 0.12)), var(--kk-bg-card));
-    color: #f3b6b4;
+    background: linear-gradient(0deg, var(--kk-mode-accent-soft, rgba(229, 72, 77, 0.08)), var(--kk-bg-card));
   }
 }
 
