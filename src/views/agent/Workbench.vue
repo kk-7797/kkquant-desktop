@@ -212,7 +212,7 @@
           <span class="wb-card-title">
             待你处理 <em v-if="advices.length">({{ advices.length }})</em>
           </span>
-          <span class="wb-card-hint">五要素齐备才可确认</span>
+          <span class="wb-card-hint">本机建议 · 五要素齐备才可确认</span>
         </header>
 
         <div
@@ -406,6 +406,7 @@
       <section class="wb-card">
         <header class="wb-card-head">
           <span class="wb-card-title">持仓风险</span>
+          <span class="wb-card-hint">本机持仓</span>
         </header>
 
         <!-- W1-4：三项指标由 quant-desk `/api/risk/overview` 用同一份持仓快照算，
@@ -529,6 +530,7 @@
       <section class="wb-card">
         <header class="wb-card-head">
           <span class="wb-card-title">最近复盘</span>
+          <span class="wb-card-hint">本机台账</span>
           <button
             class="wb-link"
             @click="router.push('/agent/ledger').catch(() => {})"

@@ -12,7 +12,6 @@ import {
   deleteLocalStrategy,
   draftLocalStrategy,
   getLocalStrategyDetail,
-  listLocalStrategies,
   rollbackLocalStrategy,
   saveLocalStrategyDraft,
   transitionLocalStrategy,
@@ -22,6 +21,10 @@ import {
   type LocalStrategyDetail,
   type LocalStrategyVersion
 } from '@/api/modules/local'
+import {
+  listLibraryStrategies,
+  type LibraryStrategy
+} from '@/api/modules/strategy-library'
 
 // --- 状态口径 ----------------------------------------------------------------
 // 引擎侧状态机：draft → verified → simulating → live；stopped 只能回 draft。
@@ -150,14 +153,77 @@ function originOf(row: LocalStrategy): string {
   return typeof tpl === 'string' && tpl ? `模板 · ${tpl}` : '—'
 }
 
+/**
+ * 共享策略库（团队/云端沉淀）：在线模式下与网页端「策略管理」同源（/quant/strategy/list）。
+ * 共享库只存元数据、没有可执行代码，因此这里只读展示；本机可跑的是本机库那一份。
+ */
+const sharedStrategies = ref<LibraryStrategy[]>([])
+const sharedError = ref('')
+const sharedLocked = ref(false)
+const sharedDetailVisible = ref(false)
+const sharedDetail = ref<LibraryStrategy | null>(null)
+
+const SHARED_STATUS_META: Record<string, { text: string; tag: TagType }> = {
+  PUBLISHED: { text: '已发布', tag: 'success' },
+  DRAFT: { text: '草稿', tag: 'info' },
+  ARCHIVED: { text: '已归档', tag: 'info' }
+}
+
+function sharedStatusMeta(status?: string): { text: string; tag: TagType } {
+  return SHARED_STATUS_META[(status || '').toUpperCase()] || { text: status || '未知', tag: 'info' }
+}
+
+function openSharedDetail(row: LibraryStrategy) {
+  sharedDetail.value = row
+  sharedDetailVisible.value = true
+}
+
+/** el-table 插槽 row 收敛回共享库行类型 */
+function asShared(row: unknown): LibraryStrategy {
+  return row as LibraryStrategy
+}
+
+/** 共享库里真正能核对的原字段（不同后端字段名有出入，按存在与否展示） */
+const sharedDetailFields = computed<{ key: string; value: string }[]>(() => {
+  const raw = (sharedDetail.value?.raw ?? {}) as Record<string, unknown>
+  const keys = ['strategyCode', 'strategy_code', 'pythonClass', 'python_class', 'strategyType', 'market', 'frequency', 'riskLevel', 'status', 'currentVersion', 'createTime', 'remark']
+  const rows: { key: string; value: string }[] = []
+  for (const k of keys) {
+    const v = raw[k]
+    if (v === undefined || v === null || v === '') continue
+    rows.push({ key: k, value: typeof v === 'object' ? JSON.stringify(v) : String(v) })
+  }
+  const schema = raw.paramsSchema ?? raw.params_schema
+  if (schema !== undefined && schema !== null && schema !== '') {
+    rows.push({ key: 'paramsSchema', value: typeof schema === 'object' ? JSON.stringify(schema, null, 2) : String(schema) })
+  }
+  return rows
+})
+
+const sharedRawText = computed(() => {
+  const raw = sharedDetail.value?.raw
+  return raw ? JSON.stringify(raw, null, 2) : ''
+})
+
 async function load() {
   loading.value = true
   lastError.value = ''
+  sharedError.value = ''
   try {
-    const res = await listLocalStrategies()
-    strategies.value = res.items || []
+    // 一次取两库：本机库给可操作的列表，共享库只读展示（与网页端策略管理同源）
+    const res = await listLibraryStrategies()
+    strategies.value = res.items
+      .filter((i) => i.origin === 'local' && i.local)
+      .map((i) => i.local as LocalStrategy)
+    sharedStrategies.value = res.items.filter((i) => i.origin === 'shared')
+    sharedLocked.value = res.sharedLocked === true
+    for (const msg of res.errors) {
+      if (msg.startsWith('共享库读取失败')) sharedError.value = msg
+      else lastError.value = msg
+    }
   } catch (e) {
     strategies.value = []
+    sharedStrategies.value = []
     lastError.value = `读取策略列表失败：${(e as Error)?.message || '接口异常'}`
   } finally {
     loading.value = false
@@ -443,6 +509,9 @@ onMounted(load)
           共 {{ strategies.length }} 份 · 已发布 {{ publishedCount }} 份（含运行中） · 运行中
           {{ runningCount }} 份 · 已停用
           {{ stoppedCount }} 份。启动运行时要求策略处于「已发布」状态，启动它的状态会转为运行中。
+          <template v-if="!sharedLocked">
+            · 共享库 {{ sharedStrategies.length }} 份（只读，与网页端策略管理同源）
+          </template>
         </p>
       </div>
       <div class="sd-head-actions">
@@ -591,6 +660,71 @@ onMounted(load)
       草稿 → 发布 → 已发布（可启动运行）；撤回发布回到草稿。回测在「回测」页跑，启停与持仓在「策略运行」页。
     </p>
 
+    <!-- 共享策略库：在线模式下与网页端「策略管理」同一份数据（/quant/strategy/list），只读 -->
+    <section v-if="!sharedLocked" class="sd-shared">
+      <div class="sd-shared-head">
+        <h3>共享策略库 <em>({{ sharedStrategies.length }})</em></h3>
+        <span class="sd-shared-hint">团队 / 云端沉淀 · 只读 · 与网页端同源</span>
+      </div>
+
+      <el-alert
+        v-if="sharedError"
+        type="warning"
+        :closable="false"
+        show-icon
+        :title="sharedError"
+      />
+      <el-table
+        v-else
+        v-loading="loading"
+        :data="sharedStrategies"
+        size="small"
+        row-key="key"
+      >
+        <template #empty>
+          <StateBlock
+            type="empty"
+            size="small"
+            title="共享库还没有策略"
+            description="团队/云端发布策略后会出现在这里；本机库的策略仍在上面那张表"
+          />
+        </template>
+        <el-table-column label="策略名称" min-width="180" show-overflow-tooltip>
+          <template #default="{ row }">
+            <span>{{ row.name }}</span>
+            <el-tag size="small" type="info" effect="plain" class="sd-demo-tag">共享</el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column label="状态" width="110">
+          <template #default="{ row }">
+            <el-tag size="small" :type="sharedStatusMeta(row.status).tag" effect="plain">
+              {{ sharedStatusMeta(row.status).text }}
+            </el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column label="版本" width="80">
+          <template #default="{ row }">
+            <span class="sd-version">{{ row.version ? `v${row.version}` : '—' }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="说明" min-width="220" show-overflow-tooltip>
+          <template #default="{ row }">{{ row.description || '—' }}</template>
+        </el-table-column>
+        <el-table-column label="创建时间" width="170" show-overflow-tooltip>
+          <template #default="{ row }">{{ fmtTime(row.createdAt) }}</template>
+        </el-table-column>
+        <el-table-column label="操作" width="90" fixed="right">
+          <template #default="{ row }">
+            <el-button link type="primary" size="small" @click="openSharedDetail(asShared(row))">详情</el-button>
+          </template>
+        </el-table-column>
+      </el-table>
+
+      <p class="sd-hint">
+        共享库只存策略元数据、没有可执行代码：本机不能直接发布或运行；要回测请用同族模板复现，结果不等于原实现。
+      </p>
+    </section>
+
     <!-- 新增策略：一句话 → 草稿卡（假设必填 + 沙箱通过才可保存） -->
     <el-dialog v-model="createVisible" title="新增策略 · 一句话生成" width="720px" class="sd-create">
       <p class="sd-note">本机生成，不联网。写法要能认出信号类型与标的；认不出只会反问，不会编一个策略塞给你。</p>
@@ -737,6 +871,41 @@ onMounted(load)
         </el-button>
       </template>
     </el-dialog>
+
+    <!-- 共享策略详情：只读；共享库没有可执行代码，所以不提供发布/运行 -->
+    <el-dialog v-model="sharedDetailVisible" title="共享策略详情（只读）" width="760px" class="sd-detail">
+      <div v-if="sharedDetail">
+        <div class="sd-detail-head">
+          <span class="sd-detail-name">{{ sharedDetail.name }}</span>
+          <el-tag size="small" :type="sharedStatusMeta(sharedDetail.status).tag" effect="plain">
+            {{ sharedStatusMeta(sharedDetail.status).text }}
+          </el-tag>
+          <span class="sd-version">{{ sharedDetail.version ? `v${sharedDetail.version}` : '—' }}</span>
+        </div>
+
+        <div class="sd-meta">
+          <div><span>来源</span><b>共享库 · 只读</b></div>
+          <div><span>创建时间</span><b>{{ fmtTime(sharedDetail.createdAt) }}</b></div>
+          <div v-for="f in sharedDetailFields" :key="f.key">
+            <span>{{ f.key }}</span><b class="mono">{{ f.value }}</b>
+          </div>
+        </div>
+
+        <div class="sd-sec">
+          <h4>说明</h4>
+          <div class="sd-text">{{ sharedDetail.description || '—' }}</div>
+        </div>
+
+        <div class="sd-sec">
+          <h4>原始记录</h4>
+          <pre v-if="sharedRawText" class="sd-code">{{ sharedRawText }}</pre>
+          <StateBlock v-else type="empty" size="small" title="没有返回原始记录" />
+        </div>
+      </div>
+      <template #footer>
+        <el-button @click="sharedDetailVisible = false">关闭</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -817,6 +986,41 @@ onMounted(load)
   background: var(--kk-bg-card);
   border: 1px solid var(--kk-border-card);
   border-radius: var(--kk-radius-md);
+}
+
+.sd-shared {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  background: var(--kk-bg-card);
+  border: 1px solid var(--kk-border-card);
+  border-radius: var(--kk-radius-md);
+}
+
+.sd-shared-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.sd-shared-head h3 {
+  margin: 0;
+  font-size: 15px;
+  color: var(--kk-text-primary);
+}
+
+.sd-shared-head em {
+  font-style: normal;
+  font-size: 12px;
+  color: var(--kk-text-muted);
+}
+
+.sd-shared-hint {
+  font-size: 12px;
+  color: var(--kk-text-muted);
 }
 
 .sd-hint {
