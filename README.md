@@ -3,7 +3,7 @@
 ![KK 量化](docs/brand/repo-cover.png)
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
-[![Version](https://img.shields.io/badge/version-1.0.5-blue.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-1.0.6-blue.svg)](CHANGELOG.md)
 [![Tauri](https://img.shields.io/badge/Tauri-2.x-24C8DB.svg)](https://v2.tauri.app/)
 [![Vue](https://img.shields.io/badge/Vue-3-42B883.svg)](https://vuejs.org/)
 [![Platform](https://img.shields.io/badge/platform-Windows%20x64-lightgrey.svg)](#下载与安装)
@@ -67,12 +67,12 @@ Tauri 2 + Vue 3 + TypeScript，安装包随带 Python 运行时，双击即用�
 
 ## 下载与安装
 
-当前最新版 **v1.0.5**，安装包在本仓库 [Releases](https://gitee.com/qink3636/kkquant-desktop/releases/tag/v1.0.5) 直接下载：
+当前最新版 **v1.0.6**，安装包在本仓库 [Releases](https://gitee.com/qink3636/kkquant-desktop/releases/tag/v1.0.6) 直接下载：
 
 | 平台 | 文件 | 大小 | 说明 |
 | --- | --- | --- | --- |
-| Windows x64 | [`KK量化_1.0.5_x64-setup.exe`](https://gitee.com/qink3636/kkquant-desktop/releases/download/v1.0.5/KK%E9%87%8F%E5%8C%96_1.0.5_x64-setup.exe) | 75 MB | 推荐，双击安装，装到当前用户目录，无需管理员权限 |
-| Windows x64 | [`KK量化_1.0.5_x64_zh-CN.msi`](https://gitee.com/qink3636/kkquant-desktop/releases/download/v1.0.5/KK%E9%87%8F%E5%8C%96_1.0.5_x64_zh-CN.msi) | 83 MB | 批量分发 / 静默安装（`msiexec /i ... /qn`） |
+| Windows x64 | [`KK量化_1.0.6_x64-setup.exe`](https://gitee.com/qink3636/kkquant-desktop/releases/download/v1.0.6/KK%E9%87%8F%E5%8C%96_1.0.6_x64-setup.exe) | 75 MB | 推荐，双击安装，装到当前用户目录，无需管理员权限 |
+| Windows x64 | [`KK量化_1.0.6_x64_zh-CN.msi`](https://gitee.com/qink3636/kkquant-desktop/releases/download/v1.0.6/KK%E9%87%8F%E5%8C%96_1.0.6_x64_zh-CN.msi) | 83 MB | 批量分发 / 静默安装（`msiexec /i ... /qn`） |
 
 **系统要求**：Windows 10 1809 及以上（x64），WebView2 运行时（Win10/11 一般已自带）。首次启动会初始化本地量化引擎运行时，需要网络可用。
 
