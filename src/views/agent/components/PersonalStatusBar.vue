@@ -1,5 +1,5 @@
 <template>
-  <div class="personal-status-bar">
+  <div class="personal-status-bar" :class="{ 'is-live': isLive }">
     <div class="psb-left">
       <span
         class="psb-item"
@@ -45,6 +45,8 @@ import { Connection, Link, Lock } from '@element-plus/icons-vue'
 import TradingModeSwitch from '@/components/layout/TradingModeSwitch.vue'
 import { useEngineStatus } from '@/composables/useEngineStatus'
 import { useUserStore } from '@/stores/user'
+import { useTradingModeStore } from '@/stores/trading-mode'
+import { storeToRefs } from 'pinia'
 import {
   channelStatusText,
   clockText,
@@ -55,6 +57,7 @@ import {
 // B5：不再自己轮询 /api/health + /api/trust，订阅全局单例
 const engine = useEngineStatus()
 const userStore = useUserStore()
+const { isLive } = storeToRefs(useTradingModeStore())
 const clock = ref(clockText(new Date()))
 
 /** 在线模式下本机引擎按需启动：没响应是「还没被叫起来」，不是故障 */
@@ -97,6 +100,14 @@ onUnmounted(() => {
   color: var(--kk-text-muted);
   background: var(--kk-bg-card);
   border-top: 1px solid var(--kk-border-highlight);
+  transition: background-color var(--kk-transition-base), border-color var(--kk-transition-base);
+
+  /* 实盘：整条状态栏转红底，与顶部警示条、全局红色主题同步 */
+  &.is-live {
+    border-top: 2px solid var(--kk-mode-accent, #e5484d);
+    background: linear-gradient(0deg, var(--kk-mode-accent-soft, rgba(229, 72, 77, 0.12)), var(--kk-bg-card));
+    color: #f3b6b4;
+  }
 }
 
 .psb-left,

@@ -256,11 +256,14 @@ onUnmounted(() => {
   border-radius: 999px;
   background: var(--kk-bg-elevated, rgba(148, 163, 184, 0.12));
   border: 1px solid transparent;
-  transition: border-color 0.15s ease, background 0.15s ease;
+  transition: border-color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
 
+  /* 实盘：整枚开关带红光，与全局警示红主题一致 */
   &.is-live {
-    border-color: rgba(224, 101, 63, 0.45);
-    background: rgba(224, 101, 63, 0.12);
+    border-color: var(--kk-mode-accent-line, rgba(224, 101, 63, 0.45));
+    background: var(--kk-mode-accent-soft, rgba(224, 101, 63, 0.12));
+    box-shadow: 0 0 0 1px var(--kk-mode-accent-soft, rgba(224, 101, 63, 0.2)),
+      0 0 10px var(--kk-mode-accent-soft, rgba(224, 101, 63, 0.25));
   }
 }
 

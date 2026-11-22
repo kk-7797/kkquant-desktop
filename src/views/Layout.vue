@@ -4,6 +4,9 @@
     :class="uiModeClass"
   >
     <TitleBar />
+    <!-- 实盘常驻警示条：切到实盘整站转红（tokens.scss 的 data-trading-mode），
+         这条横条保证任何页面顶部都能看到"现在动的是真钱" -->
+    <LiveTradingBanner />
 
     <div class="main-body">
       <!-- 个人端：带标签的六区左导航（工作台/策略/交易/分析/设置 + 通知中心）；企业端沿用图标活动栏 -->
@@ -82,6 +85,7 @@ import { onMounted, watch, onUnmounted, computed, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useRoute, useRouter } from 'vue-router'
 import TitleBar from '@/components/layout/TitleBar.vue'
+import LiveTradingBanner from '@/components/layout/LiveTradingBanner.vue'
 import Sidebar from '@/components/layout/Sidebar.vue'
 import StatusBar from '@/components/layout/StatusBar.vue'
 import ActivityBar from '@/components/layout/ActivityBar.vue'

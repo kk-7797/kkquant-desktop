@@ -9,6 +9,7 @@ import {
   isTradingMode
 } from '@/types/trading-mode'
 import type { TradingMode } from '@/types/trading-mode'
+import { applyTradingModeTheme } from '@/utils/tradingTheme'
 
 /**
  * 交易运行模式偏好 Store（实盘 / 模拟，quant_menu_merge）
@@ -35,6 +36,8 @@ export const useTradingModeStore = defineStore('trading-mode', () => {
   const apply = (value: TradingMode) => {
     mode.value = value
     persist(value)
+    // 主题色跟随模式：实盘整站转红，切回模拟立刻恢复（见 utils/tradingTheme.ts）
+    applyTradingModeTheme(value)
   }
 
   /**
@@ -104,6 +107,7 @@ export const useTradingModeStore = defineStore('trading-mode', () => {
     mode.value = DEFAULT_TRADING_MODE
     synced.value = false
     secureStorage.remove(TRADING_MODE_STORAGE_KEY)
+    applyTradingModeTheme(DEFAULT_TRADING_MODE)
   }
 
   return {
