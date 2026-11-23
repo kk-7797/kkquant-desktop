@@ -78,12 +78,21 @@ async function unwrap<T>(resp: Response): Promise<T> {
   return (wrapper && 'data' in wrapper ? wrapper.data : body) as T
 }
 
+/** 当前客户端版本号；测试/非构建环境没有注入 __APP_VERSION__，typeof 兜底避免 ReferenceError */
+function currentAppVersion(): string {
+  try {
+    return typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : ''
+  } catch {
+    return ''
+  }
+}
+
 /** 桌面上报心跳（建议 30 秒一次；90 秒无心跳云端判离线） */
 export async function reportHeartbeat(appVersion?: string): Promise<AgentStatus> {
   const resp = await platformFetch(`${getApiBaseUrl()}${BASE}/agent/heartbeat`, {
     method: 'POST',
     headers: authHeaders(),
-    body: JSON.stringify({ deviceId: getDesktopId(), appVersion: appVersion ?? null })
+    body: JSON.stringify({ deviceId: getDesktopId(), appVersion: appVersion ?? currentAppVersion() })
   })
   return unwrap<AgentStatus>(resp)
 }
@@ -115,8 +124,7 @@ export async function reportDevicePresence(): Promise<unknown> {
     body: JSON.stringify({
       deviceId: getDesktopId(),
       deviceName: desktopLabel(),
-      // 测试/非构建环境没有注入 __APP_VERSION__，typeof 兜底避免 ReferenceError
-      version: typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : ''
+      version: currentAppVersion()
     })
   })
   return unwrap<unknown>(resp)

@@ -17,7 +17,7 @@ vi.mock('@/stores/user', () => ({
   useUserStore: () => ({ token: 'jwt-abc', tenantId: 'default' })
 }))
 
-import { getDesktopId, reportDevicePresence } from '@/api/modules/mobile-control'
+import { getDesktopId, reportDevicePresence, reportHeartbeat } from '@/api/modules/mobile-control'
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -61,5 +61,17 @@ describe('桌面在场心跳', () => {
       return (JSON.parse(String(init.body)) as Record<string, string>).deviceId
     })
     expect(ids[0]).toBe(ids[1])
+  })
+
+  it('心跳上报带客户端版本号（在线客户端页「版本」列的数据源）', async () => {
+    fetchMock.mockResolvedValue(jsonResponse({ code: 0, data: { status: 'ONLINE' } }))
+
+    await reportHeartbeat('1.0.9')
+
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit]
+    expect(url).toBe('https://cloud.example.com/quant/mobile/agent/heartbeat')
+    const body = JSON.parse(String(init.body)) as Record<string, unknown>
+    expect(body.appVersion).toBe('1.0.9')
+    expect(body.deviceId).toBe(getDesktopId())
   })
 })
