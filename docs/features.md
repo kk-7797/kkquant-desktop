@@ -44,7 +44,7 @@
 - 数据全部来自本机 `quant-desk` 数据库；行情不可用时显示「不可用」而不显示任何价格
 - 底部明示：建议、持仓、回测都是本机数据，实盘下单仍需通过风控闸门与二次确认
 
-![工作台](screenshots/04-workbench.png)
+![工作台](screenshots/04-workbench.webp)
 
 ### 2. 策略开发
 
@@ -55,7 +55,7 @@
 - **版本**：每次发布生成版本号，可回滚到历史版本；列表直接显示来源（一句话 / 模板）与标的
 - 未发布策略会明确标注「草稿（未发布）」，运行按钮不可用
 
-![策略开发](screenshots/05-strategy-dev.png)
+![策略开发](screenshots/05-strategy-dev.webp)
 
 ### 3. 回测
 
@@ -66,7 +66,7 @@
 - **历史记录**：同一策略的每次回测都留档，方便对比参数改动前后的差异
 - **运行位置**：单机模式锁定「本机」；在线模式可选云端，但需先转存策略并订阅云端算力
 
-![回测](screenshots/06-backtest.png)
+![回测](screenshots/06-backtest.webp)
 
 ### 4. 策略运行
 
@@ -77,7 +77,7 @@
 - **紧急处置**：一键全停、一键全平、全部撤单、收紧风控，操作留审计记录
 - **实例操作**：详情、手动执行一个交易周期、停止、删除；可按模拟 / 实盘 / 全部筛选
 
-![策略运行](screenshots/07-runs.png)
+![策略运行](screenshots/07-runs.webp)
 
 ### 5. 策略监控
 
@@ -95,7 +95,7 @@
 - **可转实盘门槛**：模拟满 20 个交易日 **且** 回测胜率达标才放行，两个条件都写在页面上，不达标显示「还不行」及原因
 - 收益结算每次推进一个交易日，只结算到交易日 T+1，不下任何真实委托
 
-![模拟盘](screenshots/08-paper.png)
+![模拟盘](screenshots/08-paper.webp)
 
 ### 7. 风控强平
 
@@ -106,7 +106,7 @@
 - 所有处置都在本机完成，不依赖云端是否可达
 - 属于最高风险能力，操作需二次确认，并留审计记录
 
-![风控强平](screenshots/11-risk.png)
+![风控强平](screenshots/11-risk.webp)
 
 ### 8. 复盘 · 台账
 
@@ -116,7 +116,7 @@
 - 列表可按日期、状态、标的筛选，行内可下钻详情，查看证据链与后续走势
 - **没有结算结果就显示「待结算」**，绝不显示 0 或空白；每个数字都标注来源与时间
 
-![复盘台账](screenshots/09-ledger.png)
+![复盘台账](screenshots/09-ledger.webp)
 
 ### 9. 告警中心
 
@@ -128,7 +128,7 @@
 - 巡检引擎每 30 秒评估一次规则；同一规则（规则 + 标的 + 级别）的重复触发会折叠成一个事件并显示折叠前条数
 - 「空」与「读不到」严格区分：读取失败就报错，不显示「暂无告警」
 
-![告警中心](screenshots/10-alerts.png)
+![告警中心](screenshots/10-alerts.webp)
 
 ### 10. 账户管理
 
@@ -139,7 +139,7 @@
 - **在线但服务端不可达**：回退本机数据，并在页头显著标注「未与服务端同步」及原因，不假装已同步
 - 支持多账户新增 / 编辑 / 删除 / 切换，以及离线补单队列（待补单、跳过、同步回执）
 
-![账户管理](screenshots/12-accounts.png)
+![账户管理](screenshots/12-accounts.webp)
 
 ### 11. 渠道管理
 
@@ -149,7 +149,7 @@
 - 每条阻断原因都配可执行的修法，例如「交易端未登录」「PreGate 未启用」
 - 在线模式下优先展示服务端探测结果（与网页端同一套），服务端不可达时回退本机探测并标注
 
-![渠道管理](screenshots/13-channels.png)
+![渠道管理](screenshots/13-channels.webp)
 
 ### 12. 设置
 
@@ -161,7 +161,7 @@
 - **外观**：亮 / 暗 / 跟随系统
 - **高级设置**：服务端渠道、接入令牌、工具执行模式
 
-![设置](screenshots/14-settings.png)
+![设置](screenshots/14-settings.webp)
 
 ### 13. 深度分析（在线模式）
 
@@ -188,11 +188,11 @@
 - 灰显入口（点了会说明原因，不会消失）：社区、策略市场、支付 / 提现、云端运行、云端回测、深度分析
 - 实盘与风控强平在本机通道执行；通道未就绪时引擎 fail-closed 拒绝
 
-![单机模式首页](screenshots/02-standalone-home.png)
+![单机模式首页](screenshots/02-standalone-home.webp)
 
 经典单机首页把「诊断 → 建策略 → 回测 → 模拟盘 → 导出 HTML 报告」做成一条可点击的三步闭环，引擎未连接时会给出环境自检与一键修复入口。
 
-![单机模式经典首页](screenshots/03-standalone-classic.png)
+![单机模式经典首页](screenshots/03-standalone-classic.webp)
 
 ## 网页控制台（kk-vue）
 
@@ -202,29 +202,29 @@ Vue 3 + Element Plus 的后台控制台，侧重「一个人管很多策略与�
 - **实盘运营**：监控看板（盈亏归因与下一步建议）、实盘监控驾驶舱（总资产 / 今日盈亏 / 告警流）、交易通道（FQGate / guling-trader 就绪状态与阻断原因）
 - **研究与风控**：投研工作台（行情中心 / 基本面 / AI 助手）、智能创作（AI 生成策略、投研分析、代码修复三个入口）、风控规则（预置规则、优先级与启停状态）、引擎监控（RSS 重连、gRPC 流、信号分布）
 
-![网页控制台 - 登录](screenshots/vue-01-login.png)
+![网页控制台 - 登录](screenshots/vue-01-login.webp)
 
-![网页控制台 - 首页量化驾驶舱](screenshots/vue-02-home.png)
+![网页控制台 - 首页量化驾驶舱](screenshots/vue-02-home.webp)
 
-![网页控制台 - 量化开发工作台](screenshots/vue-03-dev-studio.png)
+![网页控制台 - 量化开发工作台](screenshots/vue-03-dev-studio.webp)
 
-![网页控制台 - 策略管理](screenshots/vue-04-strategy.png)
+![网页控制台 - 策略管理](screenshots/vue-04-strategy.webp)
 
-![网页控制台 - 回测任务](screenshots/vue-05-backtest.png)
+![网页控制台 - 回测任务](screenshots/vue-05-backtest.webp)
 
-![网页控制台 - 交易流水](screenshots/vue-06-trade-flow.png)
+![网页控制台 - 交易流水](screenshots/vue-06-trade-flow.webp)
 
-![网页控制台 - 监控看板](screenshots/vue-12-dashboard.png)
+![网页控制台 - 监控看板](screenshots/vue-12-dashboard.webp)
 
-![网页控制台 - 实盘监控驾驶舱](screenshots/vue-07-cockpit.png)
+![网页控制台 - 实盘监控驾驶舱](screenshots/vue-07-cockpit.webp)
 
-![网页控制台 - 风控规则](screenshots/vue-08-risk-rule.png)
+![网页控制台 - 风控规则](screenshots/vue-08-risk-rule.webp)
 
-![网页控制台 - 投研工作台](screenshots/vue-09-research.png)
+![网页控制台 - 投研工作台](screenshots/vue-09-research.webp)
 
-![网页控制台 - 智能创作](screenshots/vue-10-ai-studio.png)
+![网页控制台 - 智能创作](screenshots/vue-10-ai-studio.webp)
 
-![网页控制台 - 引擎监控](screenshots/vue-11-engine-monitor.png)
+![网页控制台 - 引擎监控](screenshots/vue-11-engine-monitor.webp)
 
 ## 移动端（kk-app）
 
@@ -236,10 +236,10 @@ uni-app（Vue 3）一套代码覆盖 H5 / 微信小程序 / App，黑金量化�
 - **运行状态**：引擎 CPU / 内存 / 运行时长、运行 / 异常 / 总实例数、净值曲线（回测基准对照）
 - **边界写死在页面上**：不新建策略、不改参数、不下单；紧急平仓需二次确认且不可逆，真正执行仍由桌面端通道与风控完成
 
-![移动端 - 登录](screenshots/app-01-login.png)
+![移动端 - 登录](screenshots/app-01-login.webp)
 
-![移动端 - 监控工作台](screenshots/app-02-home.png)
+![移动端 - 监控工作台](screenshots/app-02-home.webp)
 
-![移动端 - 策略中心](screenshots/app-03-strategy.png)
+![移动端 - 策略中心](screenshots/app-03-strategy.webp)
 
-![移动端 - 运行状态](screenshots/app-04-monitor.png)
+![移动端 - 运行状态](screenshots/app-04-monitor.webp)

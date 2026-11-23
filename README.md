@@ -18,7 +18,7 @@ Tauri 2 + Vue 3 + TypeScript，安装包随带 Python 运行时，双击即用�
 
 [下载安装](#下载与安装) · [功能详解](docs/features.md) · [安装包 Release](https://gitee.com/qink3636/kkquant-desktop/releases) · [问题反馈](https://gitee.com/qink3636/kkquant-desktop/issues)
 
-![回测](docs/screenshots/06-backtest.png)
+![回测](docs/screenshots/06-backtest.webp)
 
 ## 为什么还要再做一个量化终端
 
@@ -85,7 +85,7 @@ macOS / Linux 目前没有官方签名包，可按 [构建安装包](#构建安�
 
 首次启动会停在模式选择页，两张卡把差异写清楚：
 
-![模式选择](docs/screenshots/01-entry.png)
+![模式选择](docs/screenshots/01-entry.webp)
 
 ## 单机模式与在线模式
 

@@ -28,7 +28,7 @@
 
 **背景**：README 写「完整的 14 个模块逐页说明」，`docs/features.md` 也补了 7 项导航与页签聚合的映射表。文档随代码迭代很容易对不上：模块数变了、标题改了导致锚点失效、截图引用了不存在的文件。
 
-**要做**：校对并直接修掉不一致，至少覆盖——README 声称的模块数 vs `docs/features.md` 里 `### 1.`～`### 14.` 的实际编号；所有 `docs/screenshots/*.png` 引用逐条确认文件存在；所有相对链接与锚点可点开；README「它接什么」表格与 `docs/channels.md`、`quant-desk/src/quant_desk/trading/specs.py` 的通道一致（桌面端 `fqgate` / `guling`，`qmt` / `paper` 为规划中）。
+**要做**：校对并直接修掉不一致，至少覆盖——README 声称的模块数 vs `docs/features.md` 里 `### 1.`～`### 14.` 的实际编号；所有 `docs/screenshots/*.webp` 引用逐条确认文件存在；所有相对链接与锚点可点开；README「它接什么」表格与 `docs/channels.md`、`quant-desk/src/quant_desk/trading/specs.py` 的通道一致（桌面端 `fqgate` / `guling`，`qmt` / `paper` 为规划中）。
 
 **验收**：PR 里用「原文 / 实际 / 改后」三列对照列出改动。
 
