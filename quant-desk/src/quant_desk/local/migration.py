@@ -23,6 +23,8 @@
   last_error`` 列 + ``idx_outbox_pending`` 索引（v1 建表语句同步带列，老库走 ALTER）
 - v9：``sync_outbox`` 加 ``next_retry_at``（补传失败指数退避，窗口内的条目不再每轮重试）
 - v10：``sync_outbox`` 加 ``skip_reason``（单条跳过：脏回执不再重试，可恢复）
+- v11（数据域隔离）：``sync_outbox`` 加 ``strategy_id``——补传门控按"策略是否
+  已转存"裁决，没有策略归属的历史行一律视为仅本机、不上传
 
 注意：新建库的建表语句（``store._SCHEMA``）已自带这些列，迁移对新建库全部跳过；
 改列定义时两侧都要改，否则新库与迁移后老库 schema 漂移。
@@ -177,10 +179,19 @@ _MIGRATION_V10 = [
     "ALTER TABLE sync_outbox ADD COLUMN skip_reason TEXT",
 ]
 
+_MIGRATION_V11 = [
+    # 数据域隔离（2026-11-24）：补传不再"有单就传"，而是按策略的 storage_state 裁决。
+    # 交易回执入队时带上产生它的本机策略 id，前端补传前据此过滤：
+    # local_only 的策略、以及拿不到策略归属的历史行，一律只留本机、不上传。
+    # 默认空串 = 无策略归属，按最保守的"仅本机"处理，不让历史行意外出境。
+    "ALTER TABLE sync_outbox ADD COLUMN strategy_id TEXT NOT NULL DEFAULT ''",
+    "CREATE INDEX IF NOT EXISTS idx_outbox_strategy ON sync_outbox(strategy_id, synced_at)",
+]
+
 _MIGRATIONS: dict[int, list[str]] = {
     1: _MIGRATION_V1, 2: _MIGRATION_V2, 3: _MIGRATION_V3, 4: _MIGRATION_V4,
     5: _MIGRATION_V5, 6: _MIGRATION_V6, 7: _MIGRATION_V7, 8: _MIGRATION_V8,
-    9: _MIGRATION_V9, 10: _MIGRATION_V10,
+    9: _MIGRATION_V9, 10: _MIGRATION_V10, 11: _MIGRATION_V11,
 }
 _LATEST_VERSION = max(_MIGRATIONS)
 

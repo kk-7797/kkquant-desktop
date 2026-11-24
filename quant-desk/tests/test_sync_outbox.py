@@ -45,7 +45,49 @@ def test_columns_present_after_migration(tmp_path: Path):
         conn.close()
     assert {"event_type", "client_order_id", "channel", "payload_json",
             "owner_scope", "owner_id", "attempts", "last_error",
-            "created_at", "synced_at"} <= cols
+            "strategy_id", "created_at", "synced_at"} <= cols
+
+
+def test_strategy_id_is_stored_on_row(tmp_path: Path):
+    """v11：策略归属写进独立列，补传门控才能按策略查询。"""
+    store = _store(tmp_path)
+    _enqueue(store, "gl-strat", strategy_id="s-1")
+    row = store.pending()[0]
+    assert row["strategy_id"] == "s-1"
+    # 归属键只落在独立列：payload 保持券商回执原样，不改写对账口径
+    assert '"strategy_id"' not in row["payload_json"]
+
+
+def test_pending_gate_by_strategy_ids(tmp_path: Path):
+    """补传白名单：只交出已转存策略的回执；空列表 = 一条都不交。"""
+    store = _store(tmp_path)
+    _enqueue(store, "gl-linked", strategy_id="s-linked")
+    _enqueue(store, "gl-local", strategy_id="s-local")
+    _enqueue(store, "gl-null")  # 历史行 / 查不到归属
+    rows = store.pending(strategy_ids=["s-linked"])
+    assert [r["client_order_id"] for r in rows] == ["gl-linked"]
+    # 空列表是硬边界：宁可什么都不传，也不能把未转存策略的成交写进云端
+    assert store.pending(strategy_ids=[]) == []
+    # 不传参数保持原语义（明细展示/对账仍可看全量）
+    assert len(store.pending()) == 3
+
+
+def test_stats_local_only_count(tmp_path: Path):
+    store = _store(tmp_path)
+    _enqueue(store, "gl-linked", strategy_id="s-linked")
+    _enqueue(store, "gl-local", strategy_id="s-local")
+    _enqueue(store, "gl-null")
+    stats = store.stats(linked_strategy_ids=["s-linked"])
+    assert stats["pending"] == 3
+    assert stats["local_only"] == 2
+    # 一条策略都没转存：全部待补传都只留本机
+    assert store.stats(linked_strategy_ids=[])["local_only"] == 3
+    # 不关心数据域的调用方：local_only 恒为 0，既有语义不变
+    assert store.stats()["local_only"] == 0
+    # 已同步的条目不计入 local_only
+    linked_row = store.pending(strategy_ids=["s-linked"])[0]
+    store.mark_synced(linked_row["id"])
+    assert store.stats(linked_strategy_ids=["s-linked"])["local_only"] == 2
 
 
 def test_enqueue_twice_is_idempotent(tmp_path: Path):

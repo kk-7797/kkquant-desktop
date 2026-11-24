@@ -255,6 +255,8 @@ class ChannelOrderRequest(BaseModel):
     client_order_id: str | None = None
     device_id: str | None = None
     channel: str = Field("fqgate", description="目标通道协议；Phase D 仅支持 fqgate")
+    strategy_id: str | None = Field(
+        None, description="产生该信号的本机策略 id（补传门控用；不传则回执按仅本机处理）")
 
 
 class CancelRequest(BaseModel):
@@ -370,11 +372,16 @@ def _enqueue_sync_order(
     symbol: str, side: str, qty: int, price: Any, channel: str,
     advice_id: str = "", state: str = "submitted_unconfirmed",
     source: str = "web", event_type: str = EVENT_ORDER_PLACED,
+    strategy_id: str = "",
 ) -> None:
     """把已发出的单写入本地 outbox，联网后补传 Java 账本。
 
     fail-safe：入队失败只记 warning，绝不影响已成功的下单结果。归属值在此
     统一从对外 scope 转成存储值（GUEST/PERSON），与 advice 台账口径一致。
+
+    ``strategy_id`` 是数据域归属键（v11）：补传前按策略的 storage_state 裁决
+    能否上传。拿不到策略（程序化单没带、历史数据没有对应信号）就留空，
+    这类回执只会留在本机，不会因为"不知道归属"而被上传。
     """
     try:
         # 账户归因：补传回执必须能回答"这笔属于哪个资金账户、模拟还是实盘"。
@@ -398,14 +405,44 @@ def _enqueue_sync_order(
                 "account_name": getattr(acct, "name", "") or "",
                 "account_type": "LIVE",
                 "exec_mode": "BROKER",
+                "strategy_id": strategy_id or "",
             },
             event_type=event_type,
             channel=channel,
             owner_scope=storage_scope(getattr(owner, "owner_scope", None)),
             owner_id=sanitize_owner_id(getattr(owner, "owner_id", None)),
+            strategy_id=strategy_id,
         )
     except Exception as exc:  # noqa: BLE001 - 账本同步不能影响下单主链路
         logger.warning("成交回执入 outbox 失败（%s）：%s", client_order_id, exc)
+
+
+def _strategy_id_of_advice(app: FastAPI, advice_id: str) -> str:
+    """按建议记录反查产生它的本机策略（strategy_signal.advice_id）。
+
+    查不到就返回空串——补传门控会把空归属当成"仅本机"，宁可不上传，
+    也不能因为归属不清把别的策略的成交写进云端账本。
+    """
+    aid = (advice_id or "").strip()
+    if not aid:
+        return ""
+    try:
+        import sqlite3  # noqa: PLC0415
+
+        settings = _state(app, "settings")
+        db = Path(getattr(settings, "data_dir", "")) / "quant_desk.sqlite3"
+        conn = sqlite3.connect(str(db), timeout=5.0)
+        try:
+            row = conn.execute(
+                "SELECT strategy_id FROM strategy_signal WHERE advice_id = ?"
+                " ORDER BY created_at DESC LIMIT 1", (aid,)
+            ).fetchone()
+            return str(row[0] or "") if row else ""
+        finally:
+            conn.close()
+    except Exception:  # noqa: BLE001 - 归属查询失败不能阻断下单/入队
+        logger.debug("按 advice 反查策略失败（%s）", advice_id, exc_info=True)
+        return ""
 
 
 def _rows_of(data: Any) -> list[dict[str, Any]]:
@@ -1330,26 +1367,43 @@ def create_app() -> FastAPI:
     # 真正的补传由在线模式的独立组件消费 /api/local/sync-outbox/pending。
 
     @app.get("/api/local/sync-outbox/stats")
-    async def sync_outbox_stats(request: Request) -> dict[str, Any]:
+    async def sync_outbox_stats(request: Request,
+                                linked_strategy_ids: str | None = None) -> dict[str, Any]:
+        """待补传计数。``linked_strategy_ids``（逗号分隔）用于拆出"仅本机"。
+
+        不传该参数时 ``local_only`` 恒为 0：调用方不关心数据域时语义不变。
+        传空串表示"一条策略都没转存"，此时全部 pending 都是仅本机。
+        """
         owner = get_owner_context(request)
         store: SyncOutboxStore = _state(app, "sync_outbox")
+        linked = None if linked_strategy_ids is None else [
+            s for s in linked_strategy_ids.split(",") if s.strip()
+        ]
         return store.stats(owner_scope=storage_scope(owner.owner_scope),
-                           owner_id=sanitize_owner_id(owner.owner_id))
+                           owner_id=sanitize_owner_id(owner.owner_id),
+                           linked_strategy_ids=linked)
 
     @app.get("/api/local/sync-outbox/pending")
     async def sync_outbox_pending(request: Request, limit: int = 100,
-                                  ready: int = 0, include_skipped: int = 0) -> dict[str, Any]:
+                                  ready: int = 0, include_skipped: int = 0,
+                                  strategy_ids: str | None = None) -> dict[str, Any]:
         """待补传明细。``ready=1`` 只给退避窗口已到期的（补传通路用）。
 
         明细展示走默认全量：否则"失败 3 笔"的计数会因为窗口内不可见而对不上列表。
         ``include_skipped=1`` 额外带出已跳过的行（补传通路永远不带）。
+        ``strategy_ids``（逗号分隔）是补传白名单：只返回这些策略的回执；
+        传空串 = 没有策略可上传，直接返回空（数据域隔离的硬边界）。
         """
         owner = get_owner_context(request)
         store: SyncOutboxStore = _state(app, "sync_outbox")
+        only = None if strategy_ids is None else [
+            s for s in strategy_ids.split(",") if s.strip()
+        ]
         rows = store.pending(owner_scope=storage_scope(owner.owner_scope),
                              owner_id=sanitize_owner_id(owner.owner_id),
                              limit=limit, ready_only=bool(ready),
-                             include_skipped=bool(include_skipped))
+                             include_skipped=bool(include_skipped),
+                             strategy_ids=only)
         return {"items": rows, "count": len(rows)}
 
     @app.post("/api/local/sync-outbox/refresh")
@@ -1984,11 +2038,12 @@ def create_app() -> FastAPI:
                    f"client_order_id={placed_coid or '-'} "
                    f"{req.side} {req.stock_no} x{req.amount}")
             # 双模式账本同步：入本地 outbox（未确认单也入队，补传时按查询真值处理）
+            # strategy_id 决定这笔能不能上云：反查不到就留空，按仅本机处理。
             _enqueue_sync_order(
                 app, owner=owner, client_order_id=placed_coid or coid,
                 symbol=req.stock_no, side=req.side, qty=int(req.amount),
                 price=req.price, channel=code_channel, advice_id=req.advice_id,
-                source="web")
+                source="web", strategy_id=_strategy_id_of_advice(app, req.advice_id))
         return data
 
     @app.post("/api/order/channel")
@@ -2070,7 +2125,7 @@ def create_app() -> FastAPI:
                 app, owner=owner, client_order_id=placed_coid,
                 symbol=req.stock_no, side=req.side, qty=int(req.amount),
                 price=req.price, channel=req.channel,
-                source="channel")
+                source="channel", strategy_id=(req.strategy_id or ""))
         return data
 
     @app.post("/api/order/cancel")
@@ -3064,6 +3119,30 @@ def create_app() -> FastAPI:
         except (TypeError, ValueError):
             raise HTTPException(400, "rev 必须是整数") from None
         s = await _state(app, "strategy").link_to_cloud(sid, cloud_id, rev)
+        if s is None:
+            raise HTTPException(404, f"策略 {sid} 不存在")
+        return s.model_dump()
+
+    @app.post("/api/strategy/{sid}/cloud-unlink")
+    async def strategy_cloud_unlink(
+            sid: str,
+            owner: OwnerContext = Depends(get_owner_context)) -> dict[str, Any]:
+        """取消转存：本机策略退回 local_only，之后产生的成交不再上传云端。
+
+        与 cloud-link 对称的归属校验：不允许任意本机调用方把别人的策略
+        "取消转存"（那会让对方云端副本与本机记录脱钩）。
+
+        **不删云端副本**：云端那份可能被网页端引用或在跑，删不删由用户在网页端定。
+        同时把 ``run_target`` 回落 ``local``——云端副本没了，cloud 运行没有落点。
+        """
+        owner_info = await _state(app, "strategy").get_owner(sid)
+        if owner_info is None:
+            raise HTTPException(404, f"策略 {sid} 不存在")
+        owner_scope, owner_id = owner_info
+        if (owner_scope != owner.owner_scope
+                or (owner_scope == "PERSON" and owner_id != owner.owner_id)):
+            raise HTTPException(403, "无权取消该策略的云端转存状态")
+        s = await _state(app, "strategy").unlink_from_cloud(sid)
         if s is None:
             raise HTTPException(404, f"策略 {sid} 不存在")
         return s.model_dump()

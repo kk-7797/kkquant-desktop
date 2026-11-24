@@ -546,6 +546,10 @@ const outboxTitle = computed(() => {
   if (!outbox.value) return ''
   const parts: string[] = []
   if (outbox.value.pending > 0) parts.push(`${outbox.value.pending} 笔单机成交待补传`)
+  if (outbox.value.localOnly > 0) {
+    // 数据域隔离：策略未转存（或查不到归属）的回执不上传，只在本地保留
+    parts.push(`其中 ${outbox.value.localOnly} 笔因策略未同步到云端仅留本机`)
+  }
   if (outbox.value.retrying > 0) {
     parts.push(`其中 ${outbox.value.retrying} 笔在退避窗口内${retryEtaHint(outbox.value.earliestRetryAt)}自动重试`)
   }
@@ -575,6 +579,10 @@ async function pushNow() {
     const r = await syncLocalOrderReceiptsToCloud(true)
     if (r.ok && r.confirmed > 0) ElMessage.success(`已补传 ${r.confirmed} 笔成交到云端账本`)
     else if (r.ok && r.pendingLeft > 0) ElMessage.info(`还有 ${r.pendingLeft} 笔在退避窗口内等待重试，到点会自动补传`)
+    else if (r.ok && r.localOnly > 0) {
+      // 数据域隔离的可见面：这些单属于未转存策略，按规则就不该上云
+      ElMessage.info(`另有 ${r.localOnly} 笔所属策略未同步到云端，按隔离规则只保留在本机`)
+    }
     else if (r.ok) ElMessage.info('暂无待补传的单机成交')
     else ElMessage.warning(r.error || '补传失败，稍后会自动重试')
   } catch (e) {

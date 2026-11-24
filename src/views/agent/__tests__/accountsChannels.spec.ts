@@ -65,7 +65,7 @@ vi.mock('@/api/modules/local', () => ({
   getLocalPaperSummaryTyped: (...a: unknown[]) => getLocalPaperSummaryTyped(...a),
   // AccountsView 挂载时会读补传队列：不 mock 会产生 unhandled rejection（该套件
   // 曾因此即使断言全过也 exit 1）
-  getLocalOutboxStats: vi.fn().mockResolvedValue({ pending: 0, synced: 0, failed: 0, retrying: 0, skipped: 0 }),
+  getLocalOutboxStats: vi.fn().mockResolvedValue({ pending: 0, synced: 0, failed: 0, retrying: 0, skipped: 0, localOnly: 0 }),
   getLocalOutboxPending: vi.fn().mockResolvedValue([]),
   createLocalAccount: vi.fn(),
   updateLocalAccount: vi.fn(),
@@ -270,8 +270,11 @@ describe('账户管理页 · 在线模式', () => {
     // 汇总按账户累加：初始 150 万、可用 130 万
     expect(text).toContain('1,500,000.00')
     expect(text).toContain('1,300,000.00')
-    // 在线模式不该再读本机账户
-    expect(getLocalAccounts).not.toHaveBeenCalled()
+    // 在线模式仍会读一次本机账户，但只用于"认领到云端台账"（同一券商账号云端只留一行），
+    // 读到的本机账户不得进入展示：页面里的账户名必须全部来自服务端
+    expect(text).not.toContain('测试账户')
+    expect(text).not.toContain('打新账户')
+    expect(getLocalAccounts.mock.calls.length).toBeLessThanOrEqual(1)
     wrapper.unmount()
   })
 

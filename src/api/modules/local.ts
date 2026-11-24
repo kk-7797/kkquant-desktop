@@ -10,6 +10,8 @@ import { invoke } from '@tauri-apps/api/core'
 import { ownerHeaders } from '@/config/ownerContext'
 // 只读本机索引（localStorage），不带任何出网链路：单机模式导入本模块也不会拖进网关 axios
 import { linkOfSlot } from '@/utils/account-claim'
+// 数据域判定（纯函数，无出网依赖）：补传白名单的唯一来源
+import { linkedStrategyIds } from '@/config/dataDomain'
 
 /** 本机 quant-desk 默认端口（F4：仅绑 127.0.0.1）。运行时优先端口被占用时会换随机端口，故实际地址按下方解析 */
 export const LOCAL_AI_PORT = 18788
@@ -1609,6 +1611,18 @@ export function markLocalStrategyCloudLinked(id: string, cloudId: string, rev = 
 }
 
 /**
+ * 取消转存（二期的反向动作）：本机退回 local_only，之后的成交只留本机。
+ *
+ * 明确不删云端副本——云端那份可能被网页端引用或正在运行，删不删由用户在网页端决定；
+ * 引擎侧也会把 run_target 回落 local，避免留下指向不存在副本的云端运行意图。
+ */
+export function unlinkLocalStrategyFromCloud(id: string) {
+  return localJson<LocalStrategy>(`/api/strategy/${encodeURIComponent(id)}/cloud-unlink`, {
+    method: 'POST'
+  })
+}
+
+/**
  * 把一份本机策略**真的上传**到云端策略库，成功后记下 cloud_id（D3 的"先转存"）。
  *
  * 为什么上传发起方是前端而不是本机引擎：Java 侧 `/quant/strategy` 走登录态鉴权，
@@ -1687,15 +1701,47 @@ export interface LocalSyncResult {
   pushed: number
   confirmed: number
   pendingLeft: number
+  /** 本轮被数据域门控拦下的条数：策略未转存，只留本机、不上传 */
+  localOnly: number
   error?: string
 }
 
 /** 正在进行的补传 promise；并发触发共用同一次，避免重复入账。 */
 let localSyncInFlight: Promise<LocalSyncResult> | null = null
 
+/**
+ * 当前可上传的策略白名单：本机策略里 storage_state = cloud_linked 的那些。
+ *
+ * 这是数据域隔离的唯一裁决点——补传不按"有单就传"，而是按策略是否转存。
+ * 引擎不可达 / 读取失败时返回空数组：宁可这一轮什么都不传，也不上传归属不明的成交。
+ */
+async function uploadableStrategyIds(): Promise<string[]> {
+  try {
+    const r = await listLocalStrategies()
+    return linkedStrategyIds(r?.items ?? [])
+  } catch {
+    return []
+  }
+}
+
+/** 统计查询带上白名单：引擎据此把"仅本机"条数单独算出来（空串=一条都没转存） */
+function outboxStatsPath(linkedIds: string[]): string {
+  return `/api/local/sync-outbox/stats?linked_strategy_ids=${encodeURIComponent(linkedIds.join(','))}`
+}
+
 async function syncLocalOrderReceiptsToCloudInner(force: boolean): Promise<LocalSyncResult> {
   try {
-    // 0. 补传前先查本机券商，把"已发出的单"刷新为真实成交状态/价量
+    // 0. 补传前先确定白名单。没有一条已转存策略时，本轮一笔都不传：
+    //    这既是数据域隔离的硬边界，也省掉一次无意义的云端往返。
+    const linkedIds = await uploadableStrategyIds()
+    if (!linkedIds.length) {
+      const stats = await localJson<{ pending: number; local_only?: number }>(
+        outboxStatsPath(linkedIds)
+      ).catch(() => null)
+      return { ok: true, pushed: 0, confirmed: 0, pendingLeft: stats?.pending ?? 0,
+               localOnly: stats?.local_only ?? stats?.pending ?? 0 }
+    }
+    // 1. 补传前先查本机券商，把"已发出的单"刷新为真实成交状态/价量
     //    （只查 FQGate/guling，不访问云端，单机零出网约束不变）。
     try {
       await localJson('/api/local/sync-outbox/refresh?limit=200', { method: 'POST' })
@@ -1704,16 +1750,20 @@ async function syncLocalOrderReceiptsToCloudInner(force: boolean): Promise<Local
     // 换来的是"云端长时间不可达"不再每 3 分钟重打同一批、把 attempts 刷成噪音。
     // force=true（用户手动点「立即补传」）绕过窗口：用户明确知道云端已恢复，
     // 立刻重打一次比等窗口更符合直觉；失败仍会按次数重新排窗口，不重置 attempts。
+    // strategy_ids=白名单：未转存策略的回执根本不出现在这一批里（服务端过滤）。
     const pending = await localJson<{
       items: Array<Record<string, any>>
       count: number
-    }>(`/api/local/sync-outbox/pending?limit=200${force ? '' : '&ready=1'}`)
+    }>(`/api/local/sync-outbox/pending?limit=200${force ? '' : '&ready=1'}` +
+       `&strategy_ids=${encodeURIComponent(linkedIds.join(','))}`)
     if (!pending.count || !pending.items.length) {
       // 队列里可能还有处于退避窗口的：pendingLeft 必须回真实积压数，不能报 0
       // （否则状态条显示"0 笔待补传"，用户会以为账本已经对齐）。
-      const stats = await localJson<{ pending: number }>('/api/local/sync-outbox/stats')
-        .catch(() => null)
-      return { ok: true, pushed: 0, confirmed: 0, pendingLeft: stats?.pending ?? 0 }
+      const stats = await localJson<{ pending: number; local_only?: number }>(
+        outboxStatsPath(linkedIds)
+      ).catch(() => null)
+      return { ok: true, pushed: 0, confirmed: 0, pendingLeft: stats?.pending ?? 0,
+               localOnly: stats?.local_only ?? 0 }
     }
     // 云端请求层按需加载：单机模式不把网关链路拖进导入图。
     const { syncLocalOrderReceipts } = await import('./quant')
@@ -1761,13 +1811,13 @@ async function syncLocalOrderReceiptsToCloudInner(force: boolean): Promise<Local
         await markLocalOutboxFailed(pushedIds, msg)
       }
       return { ok: false, pushed: items.length, confirmed: 0,
-               pendingLeft: pending.count, error: msg }
+               pendingLeft: pending.count, localOnly: 0, error: msg }
     }
     if (body?.code !== 200) {
       const msg = body?.msg || '云端补传失败'
       await markLocalOutboxFailed(pushedIds, msg)
       return { ok: false, pushed: items.length, confirmed: 0,
-               pendingLeft: pending.count, error: msg }
+               pendingLeft: pending.count, localOnly: 0, error: msg }
     }
     const accepted: string[] = (body?.data?.accepted || []) as string[]
     // 服务端没确认的（回执字段不合法 / 被风控拒收等）同样记失败：否则它们会
@@ -1785,11 +1835,14 @@ async function syncLocalOrderReceiptsToCloudInner(force: boolean): Promise<Local
     // 有确认入账就顺带清理已同步历史：桌面端长期在线时 synced 行只增不减，
     // 不清理会让本地 sqlite 与每次补传的扫描成本一起膨胀。清理失败不影响补传结果。
     if (confirmed > 0) void purgeLocalOutboxSynced()
-    const stats = await localJson<{ pending: number }>('/api/local/sync-outbox/stats')
-    return { ok: true, pushed: items.length, confirmed, pendingLeft: stats?.pending ?? 0 }
+    const stats = await localJson<{ pending: number; local_only?: number }>(
+      outboxStatsPath(linkedIds)
+    )
+    return { ok: true, pushed: items.length, confirmed, pendingLeft: stats?.pending ?? 0,
+             localOnly: stats?.local_only ?? 0 }
   } catch (e) {
     // 离线/未登录/云端不可达：静默返回，等下次在线窗口再补
-    return { ok: false, pushed: 0, confirmed: 0, pendingLeft: -1,
+    return { ok: false, pushed: 0, confirmed: 0, pendingLeft: -1, localOnly: 0,
              error: e instanceof Error ? e.message : String(e) }
   }
 }
@@ -1828,6 +1881,8 @@ export interface LocalOutboxStats {
   retrying: number
   /** 已跳过、不再参与补传的条数（不计入 pending） */
   skipped: number
+  /** 策略未转存（或查不到归属）而只留本机、不上传的条数（pending 的子集） */
+  localOnly: number
   /** 窗口内最早的重试时间（ISO 本地时间）；空 = 没有条目在退避 */
   earliestRetryAt?: string | null
 }
@@ -1835,12 +1890,17 @@ export interface LocalOutboxStats {
 /**
  * 读 outbox 计数；引擎没起 / 离线时返回 null，调用方据此隐藏状态条，
  * 绝不显示假 0（0 pending ≠ 引擎不可达）。
+ *
+ * `linkedStrategyIds` 传当前已转存策略的 id，引擎据此拆出 `localOnly`（只留本机的条数）。
+ * 不传时该字段为 0，保持旧调用点的语义不变。
  */
-export async function getLocalOutboxStats(): Promise<LocalOutboxStats | null> {
+export async function getLocalOutboxStats(linkedIds?: string[]): Promise<LocalOutboxStats | null> {
   try {
-    const r = await localJson<Partial<LocalOutboxStats> & { earliest_retry_at?: string | null }>(
-      '/api/local/sync-outbox/stats'
-    )
+    const ids = linkedIds ?? (await uploadableStrategyIds())
+    const r = await localJson<Partial<LocalOutboxStats> & {
+      earliest_retry_at?: string | null
+      local_only?: number
+    }>(outboxStatsPath(ids))
     if (!r || typeof r.pending !== 'number') return null
     return {
       pending: r.pending,
@@ -1848,6 +1908,7 @@ export async function getLocalOutboxStats(): Promise<LocalOutboxStats | null> {
       failed: r.failed ?? 0,
       retrying: r.retrying ?? 0,
       skipped: r.skipped ?? 0,
+      localOnly: r.local_only ?? 0,
       earliestRetryAt: r.earliest_retry_at ?? null
     }
   } catch {
@@ -1888,6 +1949,8 @@ export interface LocalOutboxPendingItem {
   nextRetryAt: string
   /** 非空 = 已被跳过、不再参与补传（明细里灰显，可恢复） */
   skipReason: string
+  /** 产生该回执的本机策略 id；空串 = 查不到归属，按仅本机处理 */
+  strategyId: string
   createdAt: string
   /** 回执 payload：symbol/side/qty/state/fill_price... */
   payload: Record<string, unknown>
@@ -1920,6 +1983,7 @@ export async function getLocalOutboxPending(limit = 200, includeSkipped = false)
         lastError: String(row.last_error || ''),
         nextRetryAt: String(row.next_retry_at || ''),
         skipReason: String(row.skip_reason || ''),
+        strategyId: String(row.strategy_id || ''),
         createdAt: String(row.created_at || ''),
         payload
       }

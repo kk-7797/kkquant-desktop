@@ -1,32 +1,49 @@
 <template>
   <div class="workbench ow-page">
-    <section class="wb-hero">
-      <div class="wb-hero-main">
-        <div class="wb-hero-kicker">
-          {{ dateLine }} ·
-          <b class="wb-scope-tag is-online">网页端账号 · 在线</b>
+    <section class="ow-hero">
+      <div class="ow-hero-top">
+        <div class="ow-kicker">
+          {{ dateLine }}
+          <span class="ow-badge">在线 · 网页端账号</span>
         </div>
-        <div class="wb-hero-kpi font-numeric">{{ money(totalAsset) }}</div>
-        <div class="wb-hero-sub">{{ heroSub }}</div>
-      </div>
-      <div class="wb-hero-side">
-        <div class="wb-mini">
-          <span>运行中</span>
-          <b class="font-numeric">{{ runningCount }}</b>
-        </div>
-        <div class="wb-mini">
-          <span>云端策略</span>
-          <b class="font-numeric">{{ strategies.length }}</b>
-        </div>
-        <div class="wb-mini">
-          <span>今日委托</span>
-          <b class="font-numeric">{{ tape.length }}</b>
+        <div class="ow-hero-actions">
+          <el-button size="small" :icon="Refresh" :loading="loading" @click="load">刷新</el-button>
+          <el-button size="small" @click="go('/agent/accounts')">账户管理</el-button>
+          <el-button size="small" type="primary" @click="go('/quant/instance')">实例总览</el-button>
         </div>
       </div>
-      <div class="wb-hero-actions">
-        <el-button size="small" :icon="Refresh" :loading="loading" @click="load">刷新</el-button>
-        <el-button size="small" @click="go('/agent/accounts')">账户管理</el-button>
-        <el-button size="small" type="primary" @click="go('/quant/instance')">实例总览</el-button>
+
+      <div class="ow-hero-body">
+        <div class="ow-equity">
+          <span class="ow-equity-label">总资产</span>
+          <div class="ow-equity-value font-numeric" :class="{ 'is-empty': !accounts.length }">
+            {{ equityText }}
+          </div>
+          <div class="ow-equity-sub">{{ equitySub }}</div>
+        </div>
+
+        <div class="ow-stats">
+          <div class="ow-stat">
+            <span>运行中实例</span>
+            <b class="font-numeric" :class="{ 'is-zero': runningCount === 0 }">
+              {{ runningCount || '—' }}
+            </b>
+            <em v-if="runningCount">{{ runningBreakdown }}</em>
+            <em v-else>当前没有运行</em>
+          </div>
+          <div class="ow-stat">
+            <span>云端策略</span>
+            <b class="font-numeric" :class="{ 'is-zero': !strategies.length }">
+              {{ strategies.length || '—' }}
+            </b>
+            <em v-if="!strategies.length">还没有策略</em>
+          </div>
+          <div class="ow-stat">
+            <span>今日委托</span>
+            <b class="font-numeric" :class="{ 'is-zero': !tape.length }">{{ tapeCountText }}</b>
+            <em v-if="!tape.length">暂无委托</em>
+          </div>
+        </div>
       </div>
     </section>
 
@@ -260,9 +277,22 @@ const runningCount = computed(() =>
   allInstances.value.filter((r) => normStatus(r.status) === 'RUNNING').length
 )
 
-const heroSub = computed(() =>
-  `${accounts.value.length} 个账户 · ${runningCount.value} 个运行中实例 · ${strategies.value.length} 个策略`
+const runningLiveCount = computed(
+  () => liveInstances.value.filter((r) => normStatus(r.status) === 'RUNNING').length
 )
+const runningSimCount = computed(
+  () => simInstances.value.filter((r) => normStatus(r.status) === 'RUNNING').length
+)
+const runningBreakdown = computed(() => `实盘 ${runningLiveCount.value} · 模拟 ${runningSimCount.value}`)
+
+/** 没有账户时不摆一个 0.00：0 是"没有数据"，不是"资产为零" */
+const equityText = computed(() =>
+  accounts.value.length ? money(totalAsset.value) : '—'
+)
+const equitySub = computed(() =>
+  accounts.value.length ? `${accounts.value.length} 个资金账户` : '还没有资金账户，先去「账户管理」建账'
+)
+const tapeCountText = computed(() => (tape.value.length ? String(tape.value.length) : '—'))
 
 function mapInstances(): void {
   const nameById = new Map<number, string>()
@@ -370,9 +400,129 @@ onMounted(() => { void load() })
 <style scoped>
 .ow-page { padding-bottom: 24px; }
 .ow-error { margin: 12px 0; }
-.wb-scope-tag.is-online {
-  background: rgba(64, 158, 255, 0.12);
-  color: #409eff;
+
+/* 在线首屏：自己一套布局，不复用单机 hero 的 flex-end——那边有三张卡要贴底，
+   这边只有"资产 + 三个统计"，贴着底基线反而显得空、零值数字还特别抢眼 */
+.ow-hero {
+  padding: 16px 20px 14px;
+  border: 1px solid var(--kk-border);
+  border-radius: var(--kk-radius-md);
+  background:
+    radial-gradient(560px 230px at 98% 0%, var(--kk-bg-badge), transparent 68%),
+    var(--kk-bg-card);
+}
+
+.ow-hero-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 16px;
+  flex-wrap: wrap;
+}
+
+.ow-kicker {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  letter-spacing: 0.3px;
+  color: var(--kk-text-muted);
+}
+
+.ow-badge {
+  padding: 2px 8px;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--el-color-primary, #409eff);
+  background: rgba(64, 158, 255, 0.1);
+  border: 1px solid rgba(64, 158, 255, 0.25);
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.ow-hero-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.ow-hero-body {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 20px 28px;
+  margin-top: 12px;
+  flex-wrap: wrap;
+}
+
+.ow-equity { min-width: 200px; }
+
+.ow-equity-label {
+  font-size: 11px;
+  color: var(--kk-text-muted);
+}
+
+.ow-equity-value {
+  margin: 2px 0 4px;
+  font-size: 34px;
+  font-weight: 700;
+  letter-spacing: -0.5px;
+  line-height: 1.1;
+  color: var(--kk-text-primary);
+}
+
+/* 无账户：不拿 0.00 当资产，缩成弱化占位，视觉上不跟真实金额抢位置 */
+.ow-equity-value.is-empty {
+  font-size: 22px;
+  font-weight: 500;
+  letter-spacing: 0;
+  color: var(--kk-text-muted);
+}
+
+.ow-equity-sub {
+  font-size: 11.5px;
+  color: var(--kk-text-muted);
+}
+
+.ow-stats {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ow-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 100px;
+  padding: 9px 14px;
+  border: 1px solid var(--kk-border);
+  border-radius: 10px;
+  /* 用中性抬升面，不用 --kk-bg-badge：那是蓝色徽章底，三张卡一起会发蓝 */
+  background: var(--kk-bg-hover, rgba(127, 127, 127, 0.08));
+}
+
+.ow-stat span {
+  font-size: 10.5px;
+  color: var(--kk-text-muted);
+}
+
+.ow-stat b {
+  font-size: 19px;
+  font-weight: 650;
+  line-height: 1.15;
+  color: var(--kk-text-primary);
+}
+
+.ow-stat b.is-zero {
+  font-weight: 500;
+  color: var(--kk-text-muted);
+}
+
+.ow-stat em {
+  font-style: normal;
+  font-size: 10.5px;
+  color: var(--kk-text-muted);
 }
 .ow-pulse { margin: 12px 0 16px; }
 .ow-pulse-head {
@@ -395,5 +545,6 @@ onMounted(() => { void load() })
 .ow-foot { margin-top: 16px; font-size: 12px; color: var(--el-text-color-secondary, #909399); }
 @media (max-width: 1100px) {
   .ow-grid { grid-template-columns: 1fr; }
+  .ow-hero-body { align-items: flex-start; }
 }
 </style>

@@ -13,9 +13,11 @@ import {
   draftLocalStrategy,
   generateLocalStrategy,
   getLocalStrategyDetail,
+  listLocalStrategies,
   rollbackLocalStrategy,
   saveLocalStrategyDraft,
   transitionLocalStrategy,
+  unlinkLocalStrategyFromCloud,
   uploadLocalStrategyToCloud,
   type LocalBacktestResult,
   type LocalDraft,
@@ -31,6 +33,9 @@ import {
   type LibraryStrategy
 } from '@/api/modules/strategy-library'
 import { getStrategyList, type QuantStrategy } from '@/api/modules/quant'
+import { cloudSyncState } from '@/config/dataDomain'
+import { cloudLeaseBlockReason } from '@/config/cloudRunGate'
+import { getRunLeaseStatus } from '@/api/modules/run-lease'
 import { useUserStore } from '@/stores/user'
 
 // --- 状态口径 ----------------------------------------------------------------
@@ -87,7 +92,7 @@ const busyId = ref('')
  * 它会 teleport 到 body 并做边界翻转，避免被表格单元格的 overflow:hidden 裁掉，
  * 同时自带方向键导航、Escape 关闭与 menu/menuitem 语义。
  */
-type MoreCommand = 'detail' | 'unpublish' | 'delete' | 'transfer'
+type MoreCommand = 'detail' | 'unpublish' | 'delete' | 'transfer' | 'unlink'
 interface MorePayload {
   action: MoreCommand
   row: LocalStrategy
@@ -106,6 +111,9 @@ function onMoreCommand(payload: MorePayload) {
       break
     case 'transfer':
       void transferToCloud(row)
+      break
+    case 'unlink':
+      void unlinkFromCloud(row)
       break
   }
 }
@@ -126,6 +134,8 @@ const publishedCount = computed(() =>
   strategies.value.filter((s) => PUBLISHED_STATUS.has(s.status || '')).length
 )
 const stoppedCount = computed(() => strategies.value.filter((s) => s.status === 'stopped').length)
+/** 已转存云端（含"待更新"）的份数：本机表头上的数据域摘要 */
+const linkedCount = computed(() => strategies.value.filter((s) => cloudSyncState(s) !== 'local_only').length)
 const runningCount = computed(() => strategies.value.filter((s) => RUNNING_STATUS.has(s.status || '')).length)
 
 /** B7：演示/内置策略打「示例」角标，重名策略提示，避免用户分不清哪份是自己的 */
@@ -198,8 +208,25 @@ function cloudRows(res: unknown): QuantStrategy[] {
   return rows as QuantStrategy[]
 }
 
-function sharedVersion(row: LibraryStrategy): string {
-  const cur = String((row.raw as Record<string, unknown> | undefined)?.currentVersion ?? '').trim()
+/** 本机已转存策略的云端 id 集合：用来在云端只读表里认出"这条就是从本机传上去的" */
+const localMirrorIds = computed(() => {
+  const ids = new Set<string>()
+  for (const s of strategies.value) {
+    if (s.cloud_id) ids.add(String(s.cloud_id))
+  }
+  return ids
+})
+
+/** 云端行是否就是本机某条策略的副本（同一条策略会同时出现在两张表里，必须标出来） */
+function isLocalMirror(row: LibraryStrategy): boolean {
+  // 只在在线模式生效：单机模式的第二张表是"共享库"，不是云端副本，id 空间不同
+  if (!userStore.isOnline) return false
+  const raw = row.raw as Record<string, unknown> | undefined
+  const sid = String(raw?.strategyId ?? row.key.replace(/^cloud:/, ''))
+  return Boolean(sid) && localMirrorIds.value.has(sid)
+}
+
+function sharedVersion(row: LibraryStrategy): string {  const cur = String((row.raw as Record<string, unknown> | undefined)?.currentVersion ?? '').trim()
   if (cur) return cur.startsWith('v') ? cur : `v${cur}`
   return row.version ? `v${row.version}` : '—'
 }
@@ -326,13 +353,26 @@ async function load() {
   lastError.value = ''
   sharedError.value = ''
   try {
-    // 在线模式只读云端策略：不再请求本机库，也不再走 MCP 共享库，
-    // 避免"云端页签里混进本机/另一套数据源"。
     if (userStore.isOnline) {
-      const rows = cloudRows(await getStrategyList({ pageNum: 1, pageSize: 100 }, 45_000))
-      strategies.value = []
-      sharedStrategies.value = rows.map(cloudStrategyToRow)
-      sharedLocked.value = false
+      // 在线模式：本机库 + 云端镜像都要读。
+      // 本机是唯一写入源（新增/编辑/发布都落本机），也是"转存 / 取消转存"的入口；
+      // 只读云端会让这些动作在在线模式下彻底消失（曾发生过：整张本机表被条件隐藏）。
+      // 两个数据源各自独立失败：本机引擎挂了不该把云端列表也清空。
+      try {
+        const localRes = await listLocalStrategies()
+        strategies.value = localRes.items ?? []
+      } catch (e) {
+        strategies.value = []
+        lastError.value = `读取本机策略失败：${(e as Error)?.message || '本机引擎不可用'}`
+      }
+      try {
+        const rows = cloudRows(await getStrategyList({ pageNum: 1, pageSize: 100 }, 45_000))
+        sharedStrategies.value = rows.map(cloudStrategyToRow)
+        sharedLocked.value = false
+      } catch (e) {
+        sharedStrategies.value = []
+        sharedError.value = `读取云端策略失败：${(e as Error)?.message || '接口异常'}`
+      }
       return
     }
     // 单机模式：一次取两库，本机库给可操作的列表，共享库只读展示
@@ -350,7 +390,7 @@ async function load() {
     strategies.value = []
     sharedStrategies.value = []
     if (userStore.isOnline) {
-      sharedError.value = `读取云端策略失败：${(e as Error)?.message || '接口异常'}`
+      sharedError.value = `读取策略列表失败：${(e as Error)?.message || '接口异常'}`
     } else {
       lastError.value = `读取策略列表失败：${(e as Error)?.message || '接口异常'}`
     }
@@ -464,22 +504,72 @@ function isCloudLinked(row: LocalStrategy): boolean {
   return row.storage_state === 'cloud_linked' || Boolean(row.cloud_id)
 }
 
+/** 转存按钮的三态：未转存 / 已转存且已同步 / 已转存但本机有新版本 */
+function syncStateOf(row: LocalStrategy) {
+  return cloudSyncState(row)
+}
+
+/**
+ * 转存/取消转存的前置：该策略不能正在云端运行（方案 §4 第 4 条）。
+ *
+ * 判断依据是服务端租约而不是本地标记——本地缓存说"没在跑"可能只是这台机器不知道。
+ * 单机模式零出网，直接跳过（此时也根本不可能有云端运行）；查不到租约就拦住动作，
+ * 宁可让用户重试一次，也不能在云端跑着的时候把代码覆盖掉或把副本摘掉。
+ */
+async function cloudRunBlockReason(row: LocalStrategy, actionLabel: string): Promise<string> {
+  if (!userStore.isOnline || !row.cloud_id) return ''
+  const cloudId = Number(row.cloud_id)
+  if (!Number.isFinite(cloudId) || cloudId <= 0) return ''
+  try {
+    const lease = await getRunLeaseStatus(cloudId)
+    const reason = cloudLeaseBlockReason(lease, actionLabel)
+    return reason
+  } catch (e) {
+    return `查不到云端运行状态（${(e as Error)?.message || '租约接口不可达'}），为安全起见先不${actionLabel}，请检查网络后重试`
+  }
+}
+
+/** 下拉菜单文案跟着同步态走：已同步就明确说"不用再传"，有改动就说"更新" */
+function transferLabel(row: LocalStrategy): string {
+  const state = syncStateOf(row)
+  if (state === 'linked_synced') return '云端已是最新'
+  if (state === 'linked_dirty') return `更新云端副本（本机 v${row.version}）`
+  return '转存到云端'
+}
+
 async function transferToCloud(row: LocalStrategy) {
   if (!userStore.isOnline) {
     ElMessage.warning('转存到云端需要在线模式：先到「模式选择」切到在线并登录，再回来转存')
     return
   }
-  if (isCloudLinked(row)) {
-    ElMessage.info(`「${row.name}」已在云端有副本（id ${row.cloud_id || '已记录'}）`)
+  const state = syncStateOf(row)
+  if (state === 'linked_synced') {
+    ElMessage.info(
+      `「${row.name}」的云端副本已是最新（本机 v${row.version} / 云端 v${row.rev || row.version}），没有新版本要上传`
+    )
+    return
+  }
+  const isUpdate = state === 'linked_dirty'
+  const blockReason = await cloudRunBlockReason(row, isUpdate ? '覆盖云端副本' : '转存到云端')
+  if (blockReason) {
+    ElMessage.warning(blockReason)
     return
   }
   try {
     await ElMessageBox.confirm(
-      `把「${row.name}」的最新版本代码上传到云端策略库？\n\n` +
-        '上传后云端会保存一份可运行的副本（同一份策略重复转存只更新、不会堆重复记录），' +
-        '本机仍保留原件；之后在在线模式下即可选择「云端运行」。',
-      '转存到云端',
-      { type: 'warning', confirmButtonText: '上传并转存', cancelButtonText: '取消' }
+      isUpdate
+        ? `本机已更新到 v${row.version}，云端副本还停在 v${row.rev || 0}。\n\n` +
+            '继续会把本机最新代码覆盖到云端同一份记录（不会新建重复策略）；' +
+            '如果云端那份在网页端被改过，这次覆盖会以本机为准。'
+        : `把「${row.name}」的最新版本代码上传到云端策略库？\n\n` +
+            '上传后云端会保存一份可运行的副本（同一份策略重复转存只更新、不会堆重复记录），' +
+            '本机仍保留原件；之后在在线模式下即可选择「云端运行」。',
+      isUpdate ? '更新云端副本' : '转存到云端',
+      {
+        type: isUpdate ? 'warning' : 'warning',
+        confirmButtonText: isUpdate ? '覆盖云端副本' : '上传并转存',
+        cancelButtonText: '取消'
+      }
     )
   } catch {
     return
@@ -487,7 +577,11 @@ async function transferToCloud(row: LocalStrategy) {
   busyId.value = row.id
   try {
     const r = await uploadLocalStrategyToCloud(row.id, row.name)
-    ElMessage.success(`已转存到云端（云端 id ${r.cloudId}）：在线模式下启动弹窗可选「云端」`)
+    ElMessage.success(
+      isUpdate
+        ? `云端副本已更新到 v${r.strategy.version}（云端 id ${r.cloudId}）`
+        : `已转存到云端（云端 id ${r.cloudId}）：在线模式下启动弹窗可选「云端」`
+    )
     await load()
   } catch (e) {
     const err = e as Error & { cloudId?: string }
@@ -498,6 +592,44 @@ async function transferToCloud(row: LocalStrategy) {
     } else {
       ElMessage.error(`转存失败：${err.message || '云端接口异常'}`)
     }
+  } finally {
+    busyId.value = ''
+  }
+}
+
+/**
+ * 取消转存（二期）：本机退回 local_only，之后成交只留本机。
+ * 允许在单机模式执行——这本来就是"把数据收回本地"的动作，不需要出网。
+ */
+async function unlinkFromCloud(row: LocalStrategy) {
+  if (!isCloudLinked(row)) {
+    ElMessage.info(`「${row.name}」本来就没有云端副本`)
+    return
+  }
+  const blockReason = await cloudRunBlockReason(row, '取消转存')
+  if (blockReason) {
+    ElMessage.warning(blockReason)
+    return
+  }
+  try {
+    await ElMessageBox.confirm(
+      `取消「${row.name}」的云端转存？\n\n` +
+        '取消后：本机策略照常运行与记录，但新成交、持仓变化只留本机，不再上传云端；' +
+        '云端已有那份副本不会自动删除（需要的话到网页端「策略管理」删除）。' +
+        '\n\n已经上传过的历史成交仍留在云端账本，不会回撤。',
+      '取消云端转存',
+      { type: 'warning', confirmButtonText: '取消转存，只留本机', cancelButtonText: '再想想' }
+    )
+  } catch {
+    return
+  }
+  busyId.value = row.id
+  try {
+    await unlinkLocalStrategyFromCloud(row.id)
+    ElMessage.success(`「${row.name}」已取消转存：后续成交只保留在本机`)
+    await load()
+  } catch (e) {
+    ElMessage.error(`取消转存失败：${(e as Error)?.message || '本机引擎不可用'}`)
   } finally {
     busyId.value = ''
   }
@@ -753,7 +885,15 @@ onMounted(load)
       </template>
     </el-alert>
 
-    <div v-if="!userStore.isOnline" class="sd-toolbar">
+    <!-- 本机策略表：两种模式都显示。本机是唯一写入源，在线模式也要能看到"哪些还没转存"，
+         否则转存/取消转存这些动作在在线模式下反而找不到入口。 -->
+    <div class="sd-shared-head sd-local-head">
+      <h3>本机策略 <em>({{ strategies.length }})</em></h3>
+      <span class="sd-shared-hint">
+        {{ linkedCount }} 份已转存云端 · 其余只在本机（成交不上云）
+      </span>
+    </div>
+    <div class="sd-toolbar">
       <el-input
         v-model="keyword"
         size="small"
@@ -768,7 +908,7 @@ onMounted(load)
       <span class="sd-count">显示 {{ filtered.length }} / {{ strategies.length }}</span>
     </div>
 
-    <div v-if="!userStore.isOnline" class="sd-table">
+    <div class="sd-table">
       <el-table :data="filtered" v-loading="loading" size="small" row-key="id">
         <template #empty>
           <StateBlock
@@ -788,14 +928,34 @@ onMounted(load)
               示例
             </el-tag>
             <el-tag
-              v-if="isCloudLinked(asStrategy(row))"
+              v-if="syncStateOf(asStrategy(row)) === 'linked_synced'"
               size="small"
               type="success"
               effect="plain"
               class="sd-demo-tag"
-              :title="`云端副本 id：${asStrategy(row).cloud_id || '已记录'}`"
+              :title="`云端副本 id：${asStrategy(row).cloud_id || '已记录'}（已与本机 v${asStrategy(row).version} 同步）`"
             >
               云端
+            </el-tag>
+            <el-tag
+              v-else-if="syncStateOf(asStrategy(row)) === 'linked_dirty'"
+              size="small"
+              type="warning"
+              effect="plain"
+              class="sd-demo-tag"
+              :title="`本机已更新到 v${asStrategy(row).version}，云端仍是 v${asStrategy(row).rev || 0}：转存一次才会同步`"
+            >
+              云端 · 待更新
+            </el-tag>
+            <el-tag
+              v-else
+              size="small"
+              type="info"
+              effect="plain"
+              class="sd-demo-tag"
+              title="数据只在本机：该策略的成交、持仓与运行记录不上传云端"
+            >
+              仅本机
             </el-tag>
           </template>
         </el-table-column>
@@ -869,9 +1029,16 @@ onMounted(load)
                   </el-dropdown-item>
                   <el-dropdown-item
                     :command="{ action: 'transfer', row: asStrategy(row) }"
-                    :disabled="isCloudLinked(asStrategy(row)) || busyId === asStrategy(row).id"
+                    :disabled="busyId === asStrategy(row).id || syncStateOf(asStrategy(row)) === 'linked_synced'"
                   >
-                    {{ isCloudLinked(asStrategy(row)) ? '已转存云端' : '转存到云端' }}
+                    {{ transferLabel(asStrategy(row)) }}
+                  </el-dropdown-item>
+                  <el-dropdown-item
+                    v-if="isCloudLinked(asStrategy(row))"
+                    :command="{ action: 'unlink', row: asStrategy(row) }"
+                    :disabled="busyId === asStrategy(row).id"
+                  >
+                    取消转存（只留本机）
                   </el-dropdown-item>
                   <el-dropdown-item
                     :command="{ action: 'delete', row: asStrategy(row) }"
@@ -888,7 +1055,7 @@ onMounted(load)
       </el-table>
     </div>
 
-    <p v-if="!userStore.isOnline" class="sd-hint">
+    <p class="sd-hint">
       草稿 → 发布 → 已发布（可启动运行）；撤回发布回到草稿。回测在「回测」页跑，启停与持仓在「策略运行」页。
     </p>
 
@@ -926,6 +1093,16 @@ onMounted(load)
           <template #default="{ row }">
             <span>{{ row.name }}</span>
             <el-tag size="small" type="info" effect="plain" class="sd-demo-tag">{{ userStore.isOnline ? '云端' : '共享' }}</el-tag>
+            <el-tag
+              v-if="isLocalMirror(asShared(row))"
+              size="small"
+              type="success"
+              effect="plain"
+              class="sd-demo-tag"
+              title="这条云端副本由本机策略转存而来；改代码请在本机改完再更新云端副本"
+            >
+              本机转存
+            </el-tag>
           </template>
         </el-table-column>
         <el-table-column label="状态" width="110">
@@ -1253,6 +1430,11 @@ onMounted(load)
   background: var(--kk-bg-card);
   border: 1px solid var(--kk-border-card);
   border-radius: var(--kk-radius-md);
+}
+
+/* 本机策略表头：与下方表格贴住，云端的 .sd-shared 再隔开一段 */
+.sd-local-head {
+  margin-top: 14px;
 }
 
 .sd-shared {

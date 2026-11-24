@@ -88,11 +88,15 @@ class SyncOutboxStore:
         owner_scope: str = "GUEST",
         owner_id: str = "",
         op: str | None = None,
+        strategy_id: str = "",
     ) -> bool:
         """入队一笔待补传事件；同 `(event_type, client_order_id)` 重复调用只落一行。
 
         返回 ``True`` 表示本次新增，``False`` 表示幂等命中已存在的行。
         `client_order_id` 为空时不入队——没有幂等键的回执补传会造成重复成交。
+
+        ``strategy_id`` 是补传门控的归属键（v11）：由本机策略 id 决定这笔回执
+        能不能上传云端。空串表示"查不到属于哪条策略"，按最保守的仅本机处理。
         """
         coid = (client_order_id or "").strip()
         if not coid:
@@ -114,15 +118,16 @@ class SyncOutboxStore:
                 INSERT INTO sync_outbox
                     (id, table_name, row_id, op, event_type, client_order_id,
                      channel, payload_json, owner_scope, owner_id, attempts,
-                     created_at, synced_at)
-                SELECT ?, 'trade_order', ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, NULL
+                     strategy_id, created_at, synced_at)
+                SELECT ?, 'trade_order', ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, NULL
                 WHERE NOT EXISTS (
                     SELECT 1 FROM sync_outbox
                     WHERE event_type = ? AND client_order_id = ?
                 )
                 """,
                 (entry_id, coid, op_value, event_type, coid, channel, payload_json,
-                 owner_scope, owner_id, now, event_type, coid),
+                 owner_scope, owner_id, (strategy_id or "").strip(), now,
+                 event_type, coid),
             )
             conn.commit()
             inserted = conn.execute(
@@ -134,14 +139,20 @@ class SyncOutboxStore:
 
     def pending(self, *, owner_scope: str | None = None, owner_id: str | None = None,
                 limit: int = 100, ready_only: bool = False,
-                include_skipped: bool = False) -> list[dict[str, Any]]:
+                include_skipped: bool = False,
+                strategy_ids: list[str] | None = None) -> list[dict[str, Any]]:
         """列出未同步事件（oldest first），按归属过滤。
 
         ``ready_only=True`` 只返回退避窗口已到期的（补传通路用）；明细展示/ack
         校验仍走全量，否则"失败 N 笔"的计数会因为窗口内不可见而看起来像丢了。
         跳过的条目默认排除（既不补传也不进 pending 计数），明细展示用
         ``include_skipped=True`` 显式带出来——用户要能看到"哪些被跳过、为什么"。
+
+        ``strategy_ids`` 是补传门控白名单（v11）：传了就只返回这些策略的回执，
+        空列表等价于"没有任何策略可上传"，直接返回空——调用方不必再判空。
         """
+        if strategy_ids is not None and not strategy_ids:
+            return []
         sql = "SELECT * FROM sync_outbox WHERE synced_at IS NULL"
         params: list[Any] = []
         if ready_only:
@@ -149,6 +160,10 @@ class SyncOutboxStore:
             params.append(_now())
         if not include_skipped:
             sql += " AND skip_reason IS NULL"
+        if strategy_ids is not None:
+            placeholders = ",".join("?" for _ in strategy_ids)
+            sql += f" AND strategy_id IN ({placeholders})"
+            params.extend([str(x) for x in strategy_ids])
         clause, clause_params = _owner_clause(owner_scope, owner_id)
         sql += clause
         params.extend(clause_params)
@@ -328,16 +343,36 @@ class SyncOutboxStore:
             conn.close()
 
     def stats(self, *, owner_scope: str | None = None,
-              owner_id: str | None = None) -> dict[str, int]:
-        """给前端状态卡用：pending / synced / failed / retrying / skipped 计数（按归属过滤）。
+              owner_id: str | None = None,
+              linked_strategy_ids: list[str] | None = None) -> dict[str, int]:
+        """给前端状态卡用：pending / synced / failed / retrying / skipped / local_only。
 
         ``failed`` 是"此前失败过"、``retrying`` 是"此刻在退避窗口里", 两者都是 pending
         的子集——前者回答"有没有出过问题", 后者回答"还要等多久才会再试"；
         ``earliest_retry_at`` 是窗口内最早的重试时间，给前端渲染"约 N 分钟后重试"。
         ``skipped`` 已跳过不参与补传，不计入 pending（口径：pending = 还在等补传的）。
+
+        ``local_only`` 是"策略未转存、按数据域规则不上传"的条数（pending 的子集）。
+        口径：策略 id 为空（历史行 / 查不到归属）或不在 ``linked_strategy_ids`` 里。
+        不传该参数时返回 0——调用方不关心数据域时的默认行为，不改变既有语义。
         """
         clause, params = _owner_clause(owner_scope, owner_id)
         now = _now()
+        if linked_strategy_ids is None:
+            local_only_expr = "0"
+        elif linked_strategy_ids:
+            placeholders = ",".join("?" for _ in linked_strategy_ids)
+            local_only_expr = (
+                "SUM(CASE WHEN synced_at IS NULL AND skip_reason IS NULL"
+                f" AND (strategy_id = '' OR strategy_id NOT IN ({placeholders}))"
+                " THEN 1 ELSE 0 END)"
+            )
+        else:
+            # 一条策略都没转存：所有待补传都是仅本机
+            local_only_expr = (
+                "SUM(CASE WHEN synced_at IS NULL AND skip_reason IS NULL"
+                " THEN 1 ELSE 0 END)"
+            )
         conn = self._connect()
         try:
             row = conn.execute(
@@ -351,12 +386,14 @@ class SyncOutboxStore:
                               AND next_retry_at IS NOT NULL
                               AND next_retry_at > ? THEN 1 ELSE 0 END) AS retrying,
                     SUM(CASE WHEN synced_at IS NULL AND skip_reason IS NOT NULL THEN 1 ELSE 0 END) AS skipped,
+                """ + local_only_expr + """ AS local_only,
                     MIN(CASE WHEN synced_at IS NULL AND skip_reason IS NULL
                               AND next_retry_at IS NOT NULL
                               AND next_retry_at > ? THEN next_retry_at END) AS earliest_retry_at
                 FROM sync_outbox WHERE 1=1
                 """ + clause,
-                [now, now, *params],
+                # 占位符顺序与 SELECT 一致：retrying 的 now → local_only 的白名单 → earliest 的 now
+                [now, *([str(x) for x in (linked_strategy_ids or [])] if linked_strategy_ids else []), now, *params],
             ).fetchone()
             return {
                 "pending": int(row["pending"] or 0),
@@ -364,6 +401,7 @@ class SyncOutboxStore:
                 "failed": int(row["failed"] or 0),
                 "retrying": int(row["retrying"] or 0),
                 "skipped": int(row["skipped"] or 0),
+                "local_only": int(row["local_only"] or 0),
                 "earliest_retry_at": row["earliest_retry_at"] or None,
             }
         finally:

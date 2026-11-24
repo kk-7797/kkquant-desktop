@@ -268,6 +268,28 @@ class StrategyStore:
         self._conn.commit()
         return self.get(strategy_id)
 
+    def unlink_from_cloud(self, strategy_id: str) -> Strategy | None:
+        """取消转存：把策略退回"只在本机"（D3 的反向动作）。
+
+        只改本机状态，**不删云端副本**：云端那份可能已被网页端引用或正在跑，
+        删不删应由用户在网页端显式决定；这里只保证"本机不再把它当云端副本"。
+
+        连带处理 ``run_target``：云端副本没了，``cloud`` 运行位置就没有落点，
+        必须回落到 ``local``，否则会留下一条指向不存在副本的运行意图。
+        """
+        existing = self.get(strategy_id)
+        if existing is None:
+            return None
+        if existing.storage_state != "cloud_linked" and not existing.cloud_id:
+            # 已经是 local_only：保持幂等，不要无谓更新 updated_at
+            return existing
+        self._conn.execute(
+            "UPDATE strategy SET storage_state='local_only', cloud_id=NULL, rev=0, "
+            "run_target='local', updated_at=? WHERE id=?",
+            (_now(), strategy_id))
+        self._conn.commit()
+        return self.get(strategy_id)
+
     def _save_version(self, strategy_id: str, version: int,
                       code: str, params: dict) -> None:
         self._conn.execute(

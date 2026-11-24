@@ -23,7 +23,20 @@ const { liveMode } = vi.hoisted(() => {
     },
   }
 })
-vi.mock('vue-router', () => ({ useRouter: () => ({ push: pushMock }) }))
+// 该套件会经 @/api/base 间接触达 @/router（createRouter 建实例），
+// 只 mock useRouter 会让整个文件在收集阶段就报 "No createRouter export"
+vi.mock('vue-router', () => ({
+  useRouter: () => ({ push: pushMock }),
+  useRoute: () => ({ path: '/workbench', query: {} }),
+  createRouter: () => ({
+    push: vi.fn(),
+    beforeEach: vi.fn(),
+    afterEach: vi.fn(),
+    currentRoute: { value: { path: '/' } },
+  }),
+  createWebHistory: () => ({}),
+  createWebHashHistory: () => ({}),
+}))
 
 vi.mock('element-plus', () => ({ ElMessage: { success: vi.fn(), error: vi.fn() } }))
 
@@ -528,7 +541,10 @@ describe('Workbench 模拟/实盘互斥视图', () => {
     expect(text).toContain('600519')
     expect(text).not.toContain('模拟盘当前空仓')
     expect(text).not.toContain('待你处理')
-    expect(text).not.toContain('净值曲线')
+    // 实盘有"实时净值曲线"（按成交聚合的真实口径），要挡的是 demo 的「回测净值曲线 + 回测收益」
+    expect(text).toContain('实时净值曲线')
+    expect(text).not.toContain('回测概览')
+    expect(text).not.toContain('去回测页看明细')
     expect(text).not.toContain('最近回测')
     expect(text).not.toContain('信任 L2')
     expect(wrapper.findAll('button').some((b) => b.text().trim() === '确认')).toBe(false)

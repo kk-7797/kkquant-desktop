@@ -278,8 +278,9 @@
       </section>
     </div>
 
-    <!-- demo 净值曲线 + 回测概览（真实数据：本机策略最近一次成功回测） -->
-    <div class="wb-demo-grid2">
+    <!-- demo 净值曲线 + 回测概览（真实数据：本机策略最近一次成功回测）
+         回测收益属于模拟口径，实盘视图不展示，避免与实盘快照混看 -->
+    <div v-if="!isLive" class="wb-demo-grid2">
       <section class="wb-card wb-chart-card">
         <header class="wb-card-head">
           <div class="wb-chart-title">
