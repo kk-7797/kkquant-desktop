@@ -1,0 +1,399 @@
+<template>
+  <div class="workbench ow-page">
+    <section class="wb-hero">
+      <div class="wb-hero-main">
+        <div class="wb-hero-kicker">
+          {{ dateLine }} ·
+          <b class="wb-scope-tag is-online">网页端账号 · 在线</b>
+        </div>
+        <div class="wb-hero-kpi font-numeric">{{ money(totalAsset) }}</div>
+        <div class="wb-hero-sub">{{ heroSub }}</div>
+      </div>
+      <div class="wb-hero-side">
+        <div class="wb-mini">
+          <span>运行中</span>
+          <b class="font-numeric">{{ runningCount }}</b>
+        </div>
+        <div class="wb-mini">
+          <span>云端策略</span>
+          <b class="font-numeric">{{ strategies.length }}</b>
+        </div>
+        <div class="wb-mini">
+          <span>今日委托</span>
+          <b class="font-numeric">{{ tape.length }}</b>
+        </div>
+      </div>
+      <div class="wb-hero-actions">
+        <el-button size="small" :icon="Refresh" :loading="loading" @click="load">刷新</el-button>
+        <el-button size="small" @click="go('/agent/accounts')">账户管理</el-button>
+        <el-button size="small" type="primary" @click="go('/quant/instance')">实例总览</el-button>
+      </div>
+    </section>
+
+    <el-alert
+      v-if="errors.length"
+      class="ow-error"
+      type="warning"
+      :closable="false"
+      show-icon
+      title="部分服务端数据读取失败"
+      :description="errors.join('；')"
+    />
+
+    <div class="ow-pulse">
+      <div class="ow-pulse-head">
+        <span class="ow-section-title">实时净值与委托</span>
+        <el-radio-group v-model="pulseMode" size="small">
+          <el-radio-button value="LIVE">实盘</el-radio-button>
+          <el-radio-button value="SIM">模拟盘</el-radio-button>
+        </el-radio-group>
+      </div>
+      <LivePulsePanel :mode="pulseMode" />
+    </div>
+
+    <section class="wb-card ow-card">
+      <header class="wb-card-head">
+        <span class="wb-card-title">在线账户</span>
+        <span class="wb-card-hint">{{ accounts.length }} 个 · 与网页端同一套台账</span>
+      </header>
+      <el-table v-if="accounts.length" :data="accounts" size="small" stripe>
+        <el-table-column label="账户" min-width="130" show-overflow-tooltip>
+          <template #default="{ row }">{{ row.accountName || row.accountNo || `账户 ${row.id}` }}</template>
+        </el-table-column>
+        <el-table-column label="类型" width="76">
+          <template #default="{ row }">{{ accountTypeLabel(row.accountType) }}</template>
+        </el-table-column>
+        <el-table-column label="总资产" width="130" align="right">
+          <template #default="{ row }"><span class="font-numeric">{{ money(row.totalAsset) }}</span></template>
+        </el-table-column>
+        <el-table-column label="可用" width="130" align="right">
+          <template #default="{ row }"><span class="font-numeric">{{ money(row.cashAvailable) }}</span></template>
+        </el-table-column>
+        <el-table-column label="持仓市值" width="130" align="right">
+          <template #default="{ row }"><span class="font-numeric">{{ money(row.marketValue) }}</span></template>
+        </el-table-column>
+        <el-table-column label="状态" width="76">
+          <template #default="{ row }">{{ accountStatusLabel(row.status) }}</template>
+        </el-table-column>
+      </el-table>
+      <div v-else class="wb-empty">网页端账号下还没有资金账户</div>
+    </section>
+
+    <div class="ow-grid">
+      <section class="wb-card ow-card">
+        <header class="wb-card-head">
+          <span class="wb-card-title">策略运行</span>
+          <span class="wb-card-hint">实盘 {{ liveInstances.length }} · 模拟 {{ simInstances.length }}</span>
+        </header>
+        <el-table v-if="allInstances.length" :data="allInstances" size="small" stripe>
+          <el-table-column label="策略" min-width="130" show-overflow-tooltip>
+            <template #default="{ row }">{{ row.strategyName }}</template>
+          </el-table-column>
+          <el-table-column label="模式" width="66">
+            <template #default="{ row }">{{ row.mode === 'live' ? '实盘' : '模拟' }}</template>
+          </el-table-column>
+          <el-table-column label="状态" width="76">
+            <template #default="{ row }">
+              <el-tag size="small" effect="plain" :type="instanceTagType(row.status)">
+                {{ instanceStatusLabel(row.status) }}
+              </el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column label="初始资金" width="120" align="right">
+            <template #default="{ row }"><span class="font-numeric">{{ money(row.capital) }}</span></template>
+          </el-table-column>
+          <el-table-column label="实例" min-width="140" show-overflow-tooltip>
+            <template #default="{ row }"><span class="ow-mono">{{ row.instanceId || '—' }}</span></template>
+          </el-table-column>
+        </el-table>
+        <div v-else class="wb-empty">网页端账号下还没有策略实例</div>
+      </section>
+
+      <section class="wb-card ow-card">
+        <header class="wb-card-head">
+          <span class="wb-card-title">最近委托</span>
+          <span class="wb-card-hint">实盘 + 模拟 · {{ tape.length }} 笔</span>
+        </header>
+        <el-table v-if="tape.length" :data="tape" size="small" stripe>
+          <el-table-column label="时间" width="90">
+            <template #default="{ row }">{{ shortTime(row.time || row.date) }}</template>
+          </el-table-column>
+          <el-table-column label="标的" width="86" prop="symbol" />
+          <el-table-column label="方向" width="62">
+            <template #default="{ row }">{{ actionLabel(row.action) }}</template>
+          </el-table-column>
+          <el-table-column label="数量" width="82" align="right" prop="quantity" />
+          <el-table-column label="价格" width="86" align="right">
+            <template #default="{ row }"><span class="font-numeric">{{ money(row.price) }}</span></template>
+          </el-table-column>
+          <el-table-column label="状态" min-width="70" prop="status" />
+        </el-table>
+        <div v-else class="wb-empty">网页端账号下还没有委托记录</div>
+      </section>
+    </div>
+
+    <p class="ow-foot">页面数据来自服务端 `/quant` 接口，与网页端同一账号、同一套台账；单机模式的数据不在这里混入。</p>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { computed, onMounted, ref } from 'vue'
+import { useRouter } from 'vue-router'
+import { Refresh } from '@element-plus/icons-vue'
+import { quantAccountApi, type ServerQuantAccount } from '@/api/modules/quantAccount'
+import {
+  getInstanceList,
+  getStrategyList,
+  type QuantInstance,
+  type QuantStrategy,
+} from '@/api/modules/quant'
+import {
+  listInstances,
+  type SimInstanceVO,
+} from '@/api/modules/quant-sim-trading'
+import { getTape, type TapeItem } from '@/api/modules/workbench'
+import LivePulsePanel from './LivePulsePanel.vue'
+
+const router = useRouter()
+
+interface UnifiedInstance {
+  key: string
+  instanceId: string
+  strategyId: number | null
+  strategyName: string
+  mode: 'live' | 'sim'
+  status: string
+  capital: number | null
+  startedAt: string
+  message: string
+}
+
+const loading = ref(false)
+const errors = ref<string[]>([])
+const accounts = ref<ServerQuantAccount[]>([])
+const liveInstances = ref<UnifiedInstance[]>([])
+const simInstances = ref<UnifiedInstance[]>([])
+const strategies = ref<QuantStrategy[]>([])
+const tape = ref<TapeItem[]>([])
+const pulseMode = ref<'LIVE' | 'SIM'>('SIM')
+
+function bodyOf(res: unknown): unknown {
+  const r = res as { data?: { data?: unknown } } | undefined
+  return r?.data?.data ?? r?.data ?? res
+}
+
+function listOf(res: unknown): unknown[] {
+  const raw = bodyOf(res) as { records?: unknown[]; list?: unknown[] } | unknown[] | undefined
+  if (Array.isArray(raw)) return raw
+  return raw?.records ?? raw?.list ?? []
+}
+
+function num(v: unknown): number | null {
+  const n = Number(v)
+  return Number.isFinite(n) ? n : null
+}
+
+function money(v: unknown): string {
+  const n = num(v)
+  return n === null ? '—' : n.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+}
+
+function normStatus(v: unknown): string {
+  return String(v ?? '').toUpperCase()
+}
+
+function accountTypeLabel(v?: string): string {
+  return v === 'LIVE' ? '实盘' : v === 'SIM' ? '模拟' : (v || '—')
+}
+
+function accountStatusLabel(v?: string): string {
+  const map: Record<string, string> = { ACTIVE: '正常', FROZEN: '冻结', CLOSED: '已销户' }
+  return map[v || ''] || v || '—'
+}
+
+function instanceStatusLabel(v?: string): string {
+  const map: Record<string, string> = {
+    RUNNING: '运行中', PAUSED: '已暂停', STOPPED: '已停止', ERROR: '异常', INIT: '启动中',
+  }
+  return map[normStatus(v)] || v || '—'
+}
+
+function instanceTagType(v?: string): 'success' | 'warning' | 'info' | 'danger' | 'primary' {
+  const s = normStatus(v)
+  if (s === 'RUNNING') return 'success'
+  if (s === 'PAUSED') return 'warning'
+  if (s === 'ERROR') return 'danger'
+  if (s === 'INIT') return 'primary'
+  return 'info'
+}
+
+function actionLabel(v?: string): string {
+  const s = String(v ?? '').toUpperCase()
+  if (s.includes('BUY') || s === 'B') return '买入'
+  if (s.includes('SELL') || s === 'S') return '卖出'
+  return v || '—'
+}
+
+function shortTime(v?: string): string {
+  if (!v) return '—'
+  const m = v.match(/T?(\d{2}:\d{2})/)
+  return m ? m[1] : v
+}
+
+const dateLine = computed(() =>
+  new Date().toLocaleDateString('zh-CN', { month: 'long', day: 'numeric', weekday: 'long' })
+)
+
+const totalAsset = computed<number | null>(() => {
+  if (!accounts.value.length) return null
+  const vals = accounts.value.map((a) => {
+    const total = num(a.totalAsset)
+    if (total !== null) return total
+    return (num(a.cashAvailable) ?? 0) + (num(a.marketValue) ?? 0)
+  })
+  return vals.reduce((a, b) => a + b, 0)
+})
+
+const allInstances = computed(() => [...liveInstances.value, ...simInstances.value])
+
+const runningCount = computed(() =>
+  allInstances.value.filter((r) => normStatus(r.status) === 'RUNNING').length
+)
+
+const heroSub = computed(() =>
+  `${accounts.value.length} 个账户 · ${runningCount.value} 个运行中实例 · ${strategies.value.length} 个策略`
+)
+
+function mapInstances(): void {
+  const nameById = new Map<number, string>()
+  for (const s of strategies.value) {
+    if (s.strategyId != null) nameById.set(Number(s.strategyId), s.strategyName || `策略 ${s.strategyId}`)
+  }
+
+  liveInstances.value = liveInstances.value.map((it) => ({
+    ...it,
+    strategyName: nameById.get(Number(it.strategyId)) || it.strategyName || (it.strategyId ? `策略 ${it.strategyId}` : '—'),
+  }))
+  simInstances.value = simInstances.value.map((it) => ({
+    ...it,
+    strategyName: nameById.get(Number(it.strategyId)) || it.strategyName || (it.strategyId ? `策略 ${it.strategyId}` : '—'),
+  }))
+}
+
+async function loadStrategies(): Promise<void> {
+  try {
+    strategies.value = listOf(await getStrategyList({ pageNum: 1, pageSize: 100 })) as QuantStrategy[]
+    mapInstances()
+  } catch (e) {
+    errors.value.push(`策略读取失败：${String((e as Error)?.message || e)}`)
+  }
+}
+
+async function load(): Promise<void> {
+  loading.value = true
+  errors.value = []
+  // 策略列表可能较慢，单独异步拉，先让账户/实例/委托出来
+  void loadStrategies()
+  const results = await Promise.allSettled([
+    quantAccountApi.list({ pageSize: 50 }),
+    getInstanceList({ pageSize: 100 }),
+    listInstances({ pageNum: 1, pageSize: 100 }),
+    getTape({ limit: 20, mode: 'ALL' }),
+  ])
+
+  const [acctRes, liveRes, simRes, tapeRes] = results
+
+  if (acctRes.status === 'fulfilled') {
+    accounts.value = acctRes.value.records ?? []
+  } else {
+    accounts.value = []
+    errors.value.push(`账户读取失败：${String((acctRes.reason as Error)?.message || acctRes.reason)}`)
+  }
+
+  if (liveRes.status === 'fulfilled') {
+    const raw = listOf(liveRes.value) as QuantInstance[]
+    liveInstances.value = raw.map((it) => ({
+      key: `live:${it.instanceId || it.strategyId}`,
+      instanceId: it.instanceId || '',
+      strategyId: it.strategyId ?? null,
+      strategyName: it.strategyName || '',
+      mode: 'live' as const,
+      status: normStatus(it.status),
+      capital: num(it.initialCapital),
+      startedAt: it.startedAt || it.createTime || '',
+      message: it.message || '',
+    }))
+  } else {
+    liveInstances.value = []
+    errors.value.push(`实盘实例读取失败：${String((liveRes.reason as Error)?.message || liveRes.reason)}`)
+  }
+
+  if (simRes.status === 'fulfilled') {
+    const raw = listOf(simRes.value) as SimInstanceVO[]
+    simInstances.value = raw.map((it) => ({
+      key: `sim:${it.instanceId || it.strategyId}`,
+      instanceId: it.instanceId || '',
+      strategyId: it.strategyId ?? null,
+      strategyName: '',
+      mode: 'sim' as const,
+      status: normStatus(it.status),
+      capital: num(it.initialCapital),
+      startedAt: it.startedAt || it.createTime || '',
+      message: it.lastErrorMessage || '',
+    }))
+  } else {
+    simInstances.value = []
+    errors.value.push(`模拟实例读取失败：${String((simRes.reason as Error)?.message || simRes.reason)}`)
+  }
+
+  if (tapeRes.status === 'fulfilled') {
+    tape.value = tapeRes.value.items ?? []
+  } else {
+    tape.value = []
+    errors.value.push(`委托流水读取失败：${String((tapeRes.reason as Error)?.message || tapeRes.reason)}`)
+  }
+
+  mapInstances()
+  if (runningCount.value > 0) {
+    pulseMode.value = liveInstances.value.some((i) => normStatus(i.status) === 'RUNNING') ? 'LIVE' : 'SIM'
+  }
+  loading.value = false
+}
+
+function go(path: string): void {
+  router.push(path).catch(() => {})
+}
+
+onMounted(() => { void load() })
+</script>
+
+<style scoped>
+.ow-page { padding-bottom: 24px; }
+.ow-error { margin: 12px 0; }
+.wb-scope-tag.is-online {
+  background: rgba(64, 158, 255, 0.12);
+  color: #409eff;
+}
+.ow-pulse { margin: 12px 0 16px; }
+.ow-pulse-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+.ow-section-title { font-size: 15px; font-weight: 600; }
+.ow-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+.ow-card { min-width: 0; }
+.ow-list { max-height: 280px; overflow: auto; }
+.ow-mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; }
+.ow-up { color: #e45656; }
+.ow-down { color: #2f9e44; }
+.ow-foot { margin-top: 16px; font-size: 12px; color: var(--el-text-color-secondary, #909399); }
+@media (max-width: 1100px) {
+  .ow-grid { grid-template-columns: 1fr; }
+}
+</style>

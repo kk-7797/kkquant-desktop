@@ -37,8 +37,11 @@ export interface QuantStrategy {
   originRev?: number
 }
 
-export const getStrategyList = (params: { pageNum?: number; pageSize?: number; name?: string; status?: string }) =>
-  request.get('/quant/strategy/list', { params })
+export const getStrategyList = (
+  params: { pageNum?: number; pageSize?: number; name?: string; status?: string },
+  timeoutMs?: number
+) =>
+  request.get('/quant/strategy/list', { params, ...(timeoutMs ? { timeout: timeoutMs } : {}) })
 
 export const getStrategy = (strategyId: number) =>
   request.get(`/quant/strategy/${strategyId}`)

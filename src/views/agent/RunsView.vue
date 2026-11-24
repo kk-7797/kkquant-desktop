@@ -39,6 +39,7 @@ import {
   type LibraryStrategy,
 } from '@/api/modules/strategy-library'
 import StateBlock from '@/components/common/StateBlock.vue'
+import OnlineRunsPanel from './components/OnlineRunsPanel.vue'
 import { channelLabelText } from '@/utils/channel-label'
 import { checkRunTarget } from '@/config/runTarget'
 import {
@@ -911,15 +912,26 @@ async function onEmergency(kind: keyof typeof EMERGENCY_META) {
 }
 
 onMounted(() => {
-  void load()
-  void loadChannels()
-  void loadAccounts()
-  void loadEmergencyAudit()
+  if (!userStore.isOnline) {
+    void load()
+    void loadChannels()
+    void loadAccounts()
+    void loadEmergencyAudit()
+  }
   refreshTimer = window.setInterval(() => {
+    if (userStore.isOnline) return
     void refreshDetail()
     // 列表轻量轮询：运行中有实例时才刷，避免空转
     if (runs.value.some((r) => r.status === 'running')) void load()
   }, 15_000)
+})
+
+watch(() => userStore.isOnline, (online) => {
+  if (online) return
+  void load()
+  void loadChannels()
+  void loadAccounts()
+  void loadEmergencyAudit()
 })
 
 onUnmounted(() => {
@@ -928,7 +940,8 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="runs-page">
+  <OnlineRunsPanel v-if="userStore.isOnline" />
+  <div v-else class="runs-page">
     <div class="head">
       <div>
         <h2>

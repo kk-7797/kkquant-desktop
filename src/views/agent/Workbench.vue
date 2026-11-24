@@ -1,5 +1,6 @@
 <template>
-  <div class="workbench">
+  <OnlineWorkbench v-if="userStore.isOnline" />
+  <div v-else class="workbench">
     <!-- 首屏 hero：对齐 demo，一句日期 + 一枚大额权益 + 三项迷你指标 -->
     <section class="wb-hero">
       <div class="wb-hero-main">
@@ -914,6 +915,7 @@ import {
 import ConfirmCard from './components/ConfirmCard.vue'
 import ConfirmPinDialog from './components/ConfirmPinDialog.vue'
 import LivePulsePanel from './components/LivePulsePanel.vue'
+import OnlineWorkbench from './components/OnlineWorkbench.vue'
 import ReceiptCard from './components/ReceiptCard.vue'
 import { useP0Alerts } from '@/composables/useP0Alerts'
 import { useTradingModeStore } from '@/stores/trading-mode'
@@ -1853,11 +1855,16 @@ function focusAgent(prompt: string) {
 }
 
 onMounted(() => {
-  // load() 内部按当前模式决定拉券商还是纸面账本，不再两样都拉
-  void load()
+  // 在线模式展示服务端账号数据（OnlineWorkbench），不再拉本机账本
+  if (!userStore.isOnline) void load()
+})
+
+watch(() => userStore.isOnline, (online) => {
+  if (!online) void load()
 })
 
 watch(isLive, (live) => {
+  if (userStore.isOnline) return
   // 先同步清掉另一边的状态，切换瞬间不闪出别的账户数字
   if (live) clearSimData()
   else {

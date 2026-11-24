@@ -6,13 +6,18 @@ import { computed, reactive, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import type { LocalDraft } from '@/api/modules/local'
 
-const props = defineProps<{ draft: LocalDraft }>()
+const props = defineProps<{
+  draft: LocalDraft
+  /** 在线模式才允许保存后同步到云端 */
+  canSyncToCloud?: boolean
+}>()
 const emit = defineEmits<{
-  (e: 'save', payload: { name: string; assumptions: Record<string, string>; code?: string }): void
+  (e: 'save', payload: { name: string; assumptions: Record<string, string>; code?: string; syncToCloud?: boolean }): void
 }>()
 
 const name = ref(props.draft.name)
 const showCode = ref(false)
+const syncToCloud = ref(false)
 const assumptions = reactive<Record<string, string>>({})
 
 function sync(next: LocalDraft) {
@@ -53,7 +58,11 @@ function onSave() {
     ElMessage.warning(sandboxFailed.value ? '沙箱没过，不能保存' : `请先填：${missingLabels.value.join('、')}`)
     return
   }
-  emit('save', { name: name.value.trim() || props.draft.name, assumptions: { ...assumptions } })
+  emit('save', {
+    name: name.value.trim() || props.draft.name,
+    assumptions: { ...assumptions },
+    syncToCloud: props.canSyncToCloud ? syncToCloud.value : false,
+  })
 }
 
 const paramText = computed(() => Object.entries(props.draft.params)
@@ -124,6 +133,11 @@ const paramText = computed(() => Object.entries(props.draft.params)
       {{ showCode ? '收起代码' : '看生成的代码' }}
     </div>
     <pre v-if="showCode" class="code">{{ draft.code }}</pre>
+
+    <div v-if="canSyncToCloud" class="sync-row">
+      <el-checkbox v-model="syncToCloud">保存后同步到云端策略库</el-checkbox>
+      <span class="muted">不勾选只保存在本机；同步后网页端也能看到</span>
+    </div>
 
     <div class="foot">
       <span class="why">
@@ -283,6 +297,16 @@ const paramText = computed(() => Object.entries(props.draft.params)
   background: var(--kk-bg-page);
   border: 1px solid var(--kk-border-card);
   border-radius: var(--kk-radius-sm);
+}
+
+.sync-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--kk-bg-subtle, rgba(64, 158, 255, 0.06));
 }
 
 .foot {
