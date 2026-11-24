@@ -3,7 +3,7 @@
   position: fixed;
   display: flex;
   flex-direction: column;
-  border-radius: 16px;
+  border-radius: 18px;
   background: var(--el-bg-color);
   border: 1px solid var(--el-border-color-light);
   box-shadow:
@@ -101,7 +101,7 @@
 
   &::-webkit-scrollbar-thumb {
     background: var(--el-border-color);
-    border-radius: 3px;
+    border-radius: 5px;
   }
 
   &::-webkit-scrollbar-track {
@@ -124,7 +124,7 @@
     .ai-chat-msg-text {
       background: var(--el-color-primary);
       color: #fff;
-      border-radius: 12px 2px 12px 12px;
+      border-radius: 14px 4px 14px 14px;
     }
   }
 }
@@ -159,7 +159,7 @@
   word-break: break-word;
   background: var(--el-fill-color-light);
   color: var(--el-text-color-primary);
-  border-radius: 2px 12px 12px 12px;
+  border-radius: 4px 14px 14px 14px;
 
   &.is-error {
     background: var(--el-color-danger-light-9);
@@ -173,7 +173,7 @@
       margin: 8px 0;
       padding: 12px;
       background: var(--el-fill-color-darker);
-      border-radius: 8px;
+      border-radius: 10px;
       overflow-x: auto;
       font-size: 13px;
     }
@@ -221,7 +221,7 @@
     :deep(code) {
       background: var(--el-fill-color-darker);
       padding: 2px 5px;
-      border-radius: 4px;
+      border-radius: 6px;
       font-size: 13px;
       font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
     }
@@ -376,7 +376,7 @@
     gap: 6px;
     padding: 6px 10px;
     background: var(--el-fill-color-lighter);
-    border-radius: 6px;
+    border-radius: 8px;
     font-size: 12px;
     line-height: 1.5;
     color: var(--el-text-color-secondary);

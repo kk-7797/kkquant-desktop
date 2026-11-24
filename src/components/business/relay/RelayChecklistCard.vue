@@ -261,7 +261,7 @@ const statusText = (s: ItemStatus) =>
 <style scoped>
 /* ── 卡片外壳 ────────────────────────────────── */
 .relay-checklist-card {
-  border-radius: 12px;
+  border-radius: 14px;
   border: 1px solid var(--border-color, #e5e7eb);
   background: var(--bg-color-secondary, #ffffff);
 }
@@ -302,7 +302,7 @@ const statusText = (s: ItemStatus) =>
 .device-info code {
   background: var(--bg-color-quaternary, #f3f4f6);
   padding: 1px 6px;
-  border-radius: 4px;
+  border-radius: 6px;
   color: var(--text-color-primary, #111827);
   font-size: 12px;
 }
@@ -332,7 +332,7 @@ const statusText = (s: ItemStatus) =>
   align-items: center;
   gap: 8px;
   padding: 8px 10px;
-  border-radius: 8px;
+  border-radius: 10px;
   border: 1px solid var(--border-color-light, #f1f5f9);
   background: var(--bg-color-tertiary, #f8fafc);
   transition: border-color 0.15s, background 0.15s, transform 0.15s;
@@ -454,14 +454,14 @@ const statusText = (s: ItemStatus) =>
   gap: 4px;
   padding: 4px 8px;
   background: var(--bg-color-quaternary, #f3f4f6);
-  border-radius: 6px;
+  border-radius: 8px;
   color: var(--text-color-secondary, #4b5563);
   font-size: 12px;
 }
 .popover-action {
   background: #fffbeb;
   border: 1px dashed #fbbf24;
-  border-radius: 6px;
+  border-radius: 8px;
   padding: 6px 10px;
   color: #92400e;
   font-size: 12px;

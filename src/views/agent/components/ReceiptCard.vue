@@ -117,7 +117,7 @@ const emit = defineEmits<{ (e: 'refresh'): void }>()
 <style scoped lang="scss">
 .rc {
   border: 1px solid var(--kk-border);
-  border-radius: 6px;
+  border-radius: 8px;
   background: var(--kk-bg-raised);
   padding: 12px 14px;
 }
@@ -146,7 +146,7 @@ const emit = defineEmits<{ (e: 'refresh'): void }>()
 .rc-state {
   font-size: 11px;
   padding: 1px 6px;
-  border-radius: 3px;
+  border-radius: 5px;
   border: 1px solid currentColor;
 }
 

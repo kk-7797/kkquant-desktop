@@ -1,4 +1,4 @@
-﻿<template>
+<template>
   <div class="test-report-page">
     <TitleArea title="测试报告" subtitle="自测执行报告与修复记录查阅（SysAutoTestController /report /fix-record）" />
 
@@ -114,5 +114,5 @@ onMounted(load)
 .filters { display: flex; gap: 12px; margin-bottom: 16px; flex-wrap: wrap; align-items: center; }
 .mb { margin-bottom: 16px; }
 .section-title { margin: 12px 0 8px; font-size: 14px; color: var(--el-text-color-primary); }
-.box { background: var(--el-fill-color-light); padding: 12px; border-radius: 4px; font-size: 12px; max-height: 320px; overflow: auto; white-space: pre-wrap; }
+.box { background: var(--el-fill-color-light); padding: 12px; border-radius: 6px; font-size: 12px; max-height: 320px; overflow: auto; white-space: pre-wrap; }
 </style>

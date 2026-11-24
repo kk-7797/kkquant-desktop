@@ -48,7 +48,7 @@ Intent = Literal["sma_cross", "rsi_reversal", "boll_breakout", "macd_cross"]
 ASSUMPTION_SPECS: tuple[dict[str, Any], ...] = (
     {"key": "market", "label": "市场", "default": "A股", "hint": "A股 / 港股 / 美股"},
     {"key": "symbol", "label": "标的代码", "default": "", "required": False,
-     "hint": "6 位代码，如 600000；留空表示由策略自带标的"},
+     "hint": "6 位代码，如 600000；留空 = 开盘自动选股（全A成交额前 50）"},
     {"key": "timeframe", "label": "K线周期", "default": "日线", "hint": "日线 / 60分钟 / 周线"},
     {"key": "sample", "label": "回测样本区间", "default": "最近 250 个交易日", "hint": "决定回测覆盖多长时间"},
     {"key": "capital", "label": "初始资金", "default": "100 万元", "hint": "影响手数与仓位"},

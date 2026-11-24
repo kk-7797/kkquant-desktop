@@ -1,4 +1,4 @@
-﻿<template>
+<template>
   <div class="page-container">
     <TitleArea title="订单流监控" description="委托流水与成交回报审计视图" :loading="loading" show-refresh @refresh="load" />
 
@@ -118,7 +118,7 @@ onMounted(load)
 
 <style scoped lang="scss">
 .section-card {
-  border-radius: 8px;
+  border-radius: 10px;
 }
 .filters {
   display: flex;

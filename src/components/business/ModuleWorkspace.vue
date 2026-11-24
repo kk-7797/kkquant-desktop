@@ -46,13 +46,13 @@ const title = computed(() => props.title || (route.meta?.title as string) || 'åŠ
   margin: 0 auto;
   text-align: center;
   padding: 32px 24px;
-  border-radius: 12px;
+  border-radius: 14px;
 }
 .ws-badge {
   width: 64px;
   height: 64px;
   margin: 0 auto 16px;
-  border-radius: 16px;
+  border-radius: 18px;
   display: flex;
   align-items: center;
   justify-content: center;

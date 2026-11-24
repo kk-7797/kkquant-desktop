@@ -74,6 +74,16 @@ class AccountService:
     def list(self) -> list[Account]:
         return list(self.state.accounts)
 
+    def has_live_account(self) -> bool:
+        """是否存在真正绑定过的实盘账户（启用且填了账号）。
+
+        「配置过实盘账户」不能用 ``list()`` 判空：新建账户默认 enabled、
+        account_no 为空（只是个占位），单机纯模拟的用户也会有一条。拿它当
+        "期望受控端在线"的依据，会让没装 guling-trader 的机器永久命中
+        P0「受控端 离线」——2026-11-13 起那 89 条告警正是这么攒出来的。
+        """
+        return any(a.enabled and a.account_no.strip() for a in self.state.accounts)
+
     def get(self, slot: int) -> Account | None:
         for a in self.state.accounts:
             if a.slot == slot:

@@ -351,7 +351,7 @@ onMounted(() => {
   gap: 4px;
   padding: 8px 14px;
   border: 1px solid var(--el-border-color-lighter);
-  border-radius: 8px;
+  border-radius: 10px;
   background: var(--el-fill-color-blank);
 }
 .channel-head {
@@ -389,7 +389,7 @@ onMounted(() => {
   margin: 0;
   padding: 12px;
   background: var(--el-fill-color-light);
-  border-radius: 8px;
+  border-radius: 10px;
   font-size: 13px;
   line-height: 1.6;
   white-space: pre-wrap;

@@ -34,6 +34,27 @@ export interface ServerQuantAccount {
   syncSource?: string
   lastSyncAt?: string
   remark?: string
+  /** P0-2 券商账号唯一键映射：掩码（****后4位），原文不落库 */
+  brokerAccountMasked?: string
+  brokerSlot?: string
+  /** CLOUD=云端建账；LOCAL=本机建账后被认领 */
+  originKind?: string
+  originClientId?: string
+}
+
+/** ensure 的返回：账户身份 + 是否本次新建 */
+export interface EnsureAccountResult {
+  accountId: number
+  accountNo?: string
+  accountName?: string
+  accountType?: string
+  channel?: string
+  status?: string
+  brokerAccountMasked?: string
+  brokerSlot?: string
+  originKind?: string
+  totalAsset?: number | string
+  created?: boolean
 }
 
 export interface ServerAccountPage {
@@ -80,5 +101,28 @@ export const quantAccountApi = {
   close: (id: number): Promise<ServerQuantAccount> => request.post(`${BASE}/${id}/close`).then(unwrapApi<ServerQuantAccount>),
 
   positions: (id: number): Promise<ServerAccountPosition[]> =>
-    request.get(`${BASE}/${id}/positions`).then(unwrapApi<ServerAccountPosition[]>)
+    request.get(`${BASE}/${id}/positions`).then(unwrapApi<ServerAccountPosition[]>),
+
+  /**
+   * 按券商账号唯一键 ensure 云端台账账户（P0-2）。
+   *
+   * 本机 slot 账户在在线模式下必须走这里"认领"，而不是在云端再建一个户：
+   * 同一 (broker, account_no, slot) 在云端只会有一行，多设备/网页端录入都落到同一账户。
+   * 已有账户只更新名称，金额不动（云端台账才是权威）。
+   */
+  ensure: (data: {
+    broker: string
+    /** 券商资金账号原文：服务端只存掩码与哈希 */
+    accountNo: string
+    /** 券商席位/槽位；本机引擎的 slot 序号也走这里 */
+    slot: string
+    accountName?: string
+    accountType?: 'SIM' | 'LIVE'
+    channel?: string
+    /** 仅首次建账时作为期初资金入账 */
+    initialCapital?: number
+    brokerCredentialId?: number
+    originKind?: 'LOCAL' | 'CLOUD'
+    originClientId?: string
+  }): Promise<EnsureAccountResult> => request.post(`${BASE}/ensure`, data).then(unwrapApi<EnsureAccountResult>)
 }

@@ -22,6 +22,8 @@ class RunInstance:
     mode: str                    # sim | live
     channel: str                 # sim: paper；live: fqgate | guling
     symbols: list[str] = field(default_factory=list)
+    # user=用户手填；strategy=策略自带；auto=留空自动选股（每日开盘扫描）
+    symbols_source: str = "user"
     capital: float = 100_000.0
     tick_interval: int = 60      # 交易时段 tick 间隔（秒）
     status: str = "running"      # running | stopped | error
@@ -51,6 +53,7 @@ class RunInstance:
             "mode": self.mode,
             "channel": self.channel,
             "symbols": self.symbols,
+            "symbolsSource": self.symbols_source,
             "capital": self.capital,
             "tickInterval": self.tick_interval,
             "status": self.status,
@@ -77,6 +80,7 @@ CREATE TABLE IF NOT EXISTS strategy_run (
     mode TEXT NOT NULL,
     channel TEXT NOT NULL DEFAULT '',
     symbols TEXT NOT NULL DEFAULT '[]',
+    symbols_source TEXT NOT NULL DEFAULT 'user',
     capital REAL NOT NULL DEFAULT 100000.0,
     tick_interval INTEGER NOT NULL DEFAULT 60,
     status TEXT NOT NULL DEFAULT 'running',
@@ -174,6 +178,9 @@ class RunStore:
             # 老库没有 account_slot 列：CREATE TABLE IF NOT EXISTS 不会补，得显式迁移，
             # 否则升级后旧实例一读就 "no such column"
             cols = {r["name"] for r in conn.execute("PRAGMA table_info(strategy_run)")}
+            if "symbols_source" not in cols:
+                conn.execute(
+                    "ALTER TABLE strategy_run ADD COLUMN symbols_source TEXT NOT NULL DEFAULT 'user'")
             if "account_slot" not in cols:
                 conn.execute(
                     "ALTER TABLE strategy_run ADD COLUMN account_slot INTEGER NOT NULL DEFAULT 0")
@@ -204,6 +211,8 @@ class RunStore:
             mode=row["mode"],
             channel=row["channel"],
             symbols=json.loads(row["symbols"] or "[]"),
+            symbols_source=(row["symbols_source"]
+                            if "symbols_source" in row.keys() else "user"),
             capital=float(row["capital"]),
             tick_interval=int(row["tick_interval"]),
             status=row["status"],
@@ -229,13 +238,14 @@ class RunStore:
             conn.execute(
                 """INSERT INTO strategy_run
                    (id, strategy_id, strategy_name, mode, channel, symbols,
-                    capital, tick_interval, status, phase, next_open_at,
-                    last_error, tick_count, last_tick_at, created_at,
-                    stopped_at, owner_scope, owner_id, account_slot, positions,
-                    position_meta, risk_state)
-                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                    symbols_source, capital, tick_interval, status, phase,
+                    next_open_at, last_error, tick_count, last_tick_at,
+                    created_at, stopped_at, owner_scope, owner_id, account_slot,
+                    positions, position_meta, risk_state)
+                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                 (run.id, run.strategy_id, run.strategy_name, run.mode,
                  run.channel, json.dumps(run.symbols, ensure_ascii=False),
+                 run.symbols_source or "user",
                  run.capital, run.tick_interval, run.status, run.phase,
                  run.next_open_at, run.last_error, run.tick_count,
                  run.last_tick_at, run.created_at, run.stopped_at,
@@ -285,6 +295,13 @@ class RunStore:
             conn.execute(
                 "UPDATE strategy_run SET phase=?, next_open_at=? WHERE id=?",
                 (phase, next_open_at, run_id))
+
+    def update_symbols(self, run_id: str, symbols: list[str]) -> None:
+        """自动选股每天改写标的列表：只动 symbols，不碰运行阶段/持仓。"""
+        with self._conn() as conn:
+            conn.execute(
+                "UPDATE strategy_run SET symbols=? WHERE id=?",
+                (json.dumps(list(symbols), ensure_ascii=False), run_id))
 
     # --- 实盘委托台账（提交 ≠ 成交，成交确认后才更新持仓/建议） ---------------
 

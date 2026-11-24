@@ -28,7 +28,7 @@ function draft(overrides: Partial<LocalDraft> = {}): LocalDraft {
     sandbox: { passed: true, errors: [], warnings: [] },
     assumptions: [
       { key: 'market', label: '市场', value: 'A股', required: true, source: 'inferred', hint: 'A股 / 港股 / 美股' },
-      { key: 'symbol', label: '标的代码', value: '600000', required: true, source: 'user', hint: '6 位代码' },
+      { key: 'symbol', label: '标的代码', value: '600000', required: false, source: 'user', hint: '6 位代码' },
       { key: 'timeframe', label: 'K线周期', value: '日线', required: true, source: 'inferred', hint: '日线 / 60分钟' },
       { key: 'sample', label: '回测样本区间', value: '最近 250 个交易日', required: true, source: 'inferred', hint: '' },
       { key: 'capital', label: '初始资金', value: '100 万元', required: true, source: 'inferred', hint: '' },
@@ -49,12 +49,12 @@ describe('StrategyDraftCard 草稿卡', () => {
     wrapper.unmount()
   })
 
-  it('缺假设时保存按钮不可点', () => {
+  it('缺必填假设时保存按钮不可点', () => {
     const wrapper = mount(StrategyDraftCard, {
       props: {
         draft: draft({
-          assumptions: draft().assumptions.map((a) => (a.key === 'symbol' ? { ...a, value: '' } : a)),
-          missing: ['symbol'],
+          assumptions: draft().assumptions.map((a) => (a.key === 'market' ? { ...a, value: '' } : a)),
+          missing: ['market'],
         }),
       },
       global: { stubs },
@@ -63,6 +63,27 @@ describe('StrategyDraftCard 草稿卡', () => {
     const save = buttons[buttons.length - 1]
     expect(save.attributes('disabled')).toBeDefined()
     expect(wrapper.text()).toContain('还缺 1 项假设')
+    wrapper.unmount()
+  })
+
+  it('标的留空不算缺：仍可保存，并提示自动选股', async () => {
+    const wrapper = mount(StrategyDraftCard, {
+      props: {
+        draft: draft({
+          assumptions: draft().assumptions.map((a) => (a.key === 'symbol' ? { ...a, value: '' } : a)),
+          missing: [],
+        }),
+      },
+      global: { stubs },
+    })
+    const buttons = wrapper.findAll('button')
+    const save = buttons[buttons.length - 1]
+    expect(save.attributes('disabled')).toBeUndefined()
+    expect(wrapper.text()).toContain('5 项必填')
+    expect(wrapper.text()).toContain('自动')
+    await save.trigger('click')
+    const events = wrapper.emitted('save') as unknown[][]
+    expect((events[0][0] as { assumptions: Record<string, string> }).assumptions.symbol).toBe('')
     wrapper.unmount()
   })
 

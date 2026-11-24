@@ -232,7 +232,7 @@ onMounted(loadAll)
 }
 .sum-card {
   text-align: center;
-  border-radius: 8px;
+  border-radius: 10px;
 }
 .sum-label {
   font-size: 13px;
@@ -244,7 +244,7 @@ onMounted(loadAll)
   margin-top: 6px;
 }
 .list-card {
-  border-radius: 8px;
+  border-radius: 10px;
 }
 .toolbar {
   display: flex;

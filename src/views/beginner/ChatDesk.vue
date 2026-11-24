@@ -316,7 +316,7 @@ function sideOf(a: LocalAdvice) {
   min-height: 0;
   background: var(--bk-ink-1);
   border: 1px solid var(--bk-line);
-  border-radius: 14px;
+  border-radius: 16px;
   overflow: hidden;
 }
 .chat-head {
@@ -382,7 +382,7 @@ function sideOf(a: LocalAdvice) {
 .avatar {
   width: 28px;
   height: 28px;
-  border-radius: 8px;
+  border-radius: 10px;
   display: grid;
   place-items: center;
   font-family: var(--bk-mono);
@@ -399,7 +399,7 @@ function sideOf(a: LocalAdvice) {
 .bubble {
   background: var(--bk-ink-2);
   border: 1px solid var(--bk-line);
-  border-radius: 12px;
+  border-radius: 14px;
   padding: 10px 14px;
   font-size: 13px;
   line-height: 1.7;
@@ -461,7 +461,7 @@ function sideOf(a: LocalAdvice) {
   flex: 1;
   background: var(--bk-ink-3);
   border: 1px solid var(--bk-line-2);
-  border-radius: 10px;
+  border-radius: 12px;
   color: var(--bk-text);
   padding: 11px 14px;
   font-size: 13.5px;
@@ -478,7 +478,7 @@ function sideOf(a: LocalAdvice) {
   font-family: inherit;
   font-size: 13.5px;
   min-width: 96px;
-  border-radius: 10px;
+  border-radius: 12px;
   border: 1px solid var(--bk-accent);
   background: var(--bk-accent);
   color: #1b1405;
@@ -522,7 +522,7 @@ function sideOf(a: LocalAdvice) {
 }
 .queue-item {
   border: 1px solid var(--bk-line);
-  border-radius: 10px;
+  border-radius: 12px;
   padding: 10px 12px;
   margin-bottom: 10px;
   display: flex;
@@ -542,7 +542,7 @@ function sideOf(a: LocalAdvice) {
 }
 .qi-dir {
   font-size: 10.5px;
-  border-radius: 4px;
+  border-radius: 6px;
   padding: 0 5px;
   border: 1px solid var(--bk-line-2);
   color: var(--bk-muted);

@@ -278,7 +278,7 @@ function onAction(card: EnvCard) {
 .pill {
   font-size: 11px;
   padding: 1px 8px;
-  border-radius: 10px;
+  border-radius: 12px;
   border: 1px solid var(--kk-border-card);
 }
 

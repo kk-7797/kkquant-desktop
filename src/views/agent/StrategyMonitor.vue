@@ -16,6 +16,7 @@ import {
 } from '@/api/modules/local'
 import StateBlock from '@/components/common/StateBlock.vue'
 import { channelLabelText } from '@/utils/channel-label'
+import { untrackRunLease } from '@/utils/run-lease-keeper'
 import { useTradingModeStore } from '@/stores/trading-mode'
 
 const REFRESH_MS = 15_000
@@ -109,7 +110,9 @@ function channelText(run: LocalRun): string {
 }
 
 function symbolsText(run: LocalRun): string {
-  return (run.symbols || []).join('、') || '策略自带'
+  const joined = (run.symbols || []).join('、')
+  if (joined) return joined
+  return run.symbolsSource === 'auto' ? '自动选股' : '策略自带'
 }
 
 function positionsText(run: LocalRun): string {
@@ -139,8 +142,15 @@ function asEventText(ev: LocalRunEvent): string {
   if (ev.kind === 'error') return String(detail.reason || detail.error || ev.detail || '未知错误')
   if (detail.event === 'started') {
     const mode = modeMeta(String(detail.mode || 'sim')).label
-    const source = detail.symbolsSource === 'strategy' ? ' · 标的取自策略' : ''
+    const source = detail.symbolsSource === 'strategy'
+      ? ' · 标的取自策略'
+      : detail.symbolsSource === 'auto'
+        ? ' · 自动选股'
+        : ''
     return `运行启动（${mode}${source}）`
+  }
+  if (detail.event === 'auto_universe') {
+    return String(detail.note || '自动选股完成')
   }
   if (detail.event === 'stopped') return '运行停止'
   if (detail.event === 'tick_skipped') {
@@ -210,6 +220,8 @@ async function onStop(run: LocalRun) {
   busyId.value = run.id
   try {
     await stopLocalRun(run.id)
+    // 停成功才还运行权，避免"租约已放手、引擎还在撮合"
+    await untrackRunLease(run.id)
     ElMessage.success('已停止：这条实例记录会保留，方便回看停止原因')
     await load(true)
     await refreshDetail()

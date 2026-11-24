@@ -1,4 +1,4 @@
-﻿<template>
+<template>
   <div class="test-session-page">
     <TitleArea title="测试运行" subtitle="自测执行会话与运行记录（SysAutoTestController /run）" />
 
@@ -86,5 +86,5 @@ onMounted(load)
 <style scoped>
 .test-session-page { padding: 20px; }
 .filters { display: flex; gap: 12px; margin-bottom: 16px; flex-wrap: wrap; align-items: center; }
-.box { background: var(--el-fill-color-light); padding: 12px; border-radius: 4px; font-size: 12px; max-height: 460px; overflow: auto; white-space: pre-wrap; }
+.box { background: var(--el-fill-color-light); padding: 12px; border-radius: 6px; font-size: 12px; max-height: 460px; overflow: auto; white-space: pre-wrap; }
 </style>

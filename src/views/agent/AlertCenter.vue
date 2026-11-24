@@ -86,7 +86,7 @@
             v-if="!row.ack_at"
             class="ac-ack"
             type="button"
-            @click="ack(row.id)"
+            @click="ack(row)"
           >
             确认处理
           </button>
@@ -169,6 +169,7 @@ import { computed, onMounted, ref } from 'vue'
 import {
   ackAllLocalAlerts,
   ackLocalAlert,
+  ackLocalAlertGroup,
   getLocalAlertWhy,
   listAlertRules,
   listLocalAlerts,
@@ -269,11 +270,18 @@ async function load() {
   }
 }
 
-async function ack(id: string) {
+async function ack(row: LocalAlert) {
   try {
-    await ackLocalAlert(id)
-    const row = rows.value.find((r) => r.id === id)
-    if (row) row.ack_at = new Date().toISOString()
+    // 折叠出来的行代表整组事件：只确认最新一条，组里其余历史行仍是未确认，
+    // 60s 轮询会把同一事件重新查回来，用户会以为"确认了还在弹"。
+    if ((row.repeat_count ?? 1) > 1) {
+      await ackLocalAlertGroup({
+        rule_id: row.rule_id, symbol: row.symbol, level: row.level,
+      })
+    } else {
+      await ackLocalAlert(row.id)
+    }
+    row.ack_at = new Date().toISOString()
     // 侧栏徽标按 60s 轮询，确认后立刻通知它重算，别让用户看着红点没消
     window.dispatchEvent(new CustomEvent('kk:alerts-changed'))
   } catch (exc) {
@@ -398,7 +406,7 @@ onMounted(async () => {
   border: 1px solid var(--kk-brand);
   background: color-mix(in srgb, var(--kk-brand) 10%, transparent);
   color: var(--kk-text-primary);
-  border-radius: 6px;
+  border-radius: 8px;
   padding: 4px 12px;
   font-size: 12px;
   cursor: pointer;
@@ -417,7 +425,7 @@ onMounted(async () => {
   border: 1px solid var(--kk-border-control);
   background: transparent;
   color: var(--kk-text-secondary);
-  border-radius: 6px;
+  border-radius: 8px;
   padding: 4px 12px;
   font-size: 12px;
   cursor: pointer;
@@ -427,7 +435,7 @@ onMounted(async () => {
   margin: 0;
   font-size: 12px;
   line-height: 1.6;
-  border-radius: 8px;
+  border-radius: 10px;
   padding: 6px 10px;
 
   &.warn {
@@ -444,7 +452,7 @@ onMounted(async () => {
 .ac-error {
   border: 1px solid var(--kk-color-danger);
   background: color-mix(in srgb, var(--kk-color-danger) 8%, transparent);
-  border-radius: 8px;
+  border-radius: 10px;
   padding: 8px 10px;
   font-size: 12px;
   color: var(--kk-color-danger);
@@ -466,7 +474,7 @@ onMounted(async () => {
   gap: 6px;
   border: 1px solid var(--kk-border-highlight);
   background: transparent;
-  border-radius: 8px;
+  border-radius: 10px;
   padding: 5px 10px;
   font-size: 12px;
   color: var(--kk-text-secondary);
@@ -512,7 +520,7 @@ onMounted(async () => {
   gap: 4px 12px;
   border: 1px solid var(--kk-border-highlight);
   border-left-width: 3px;
-  border-radius: 8px;
+  border-radius: 10px;
   padding: 8px 12px;
 
   &.lv-p0 {
@@ -542,7 +550,7 @@ onMounted(async () => {
 .ac-badge {
   font-size: 11px;
   font-weight: 700;
-  border-radius: 5px;
+  border-radius: 7px;
   padding: 0 6px;
   border: 1px solid currentColor;
 
@@ -581,7 +589,7 @@ onMounted(async () => {
 .ac-repeat {
   color: var(--kk-text-secondary);
   border: 1px dashed var(--kk-border, rgba(0, 0, 0, 0.18));
-  border-radius: 4px;
+  border-radius: 6px;
   padding: 0 4px;
 }
 
@@ -602,7 +610,7 @@ onMounted(async () => {
   border: 1px solid var(--kk-border-control);
   background: transparent;
   color: var(--kk-text-secondary);
-  border-radius: 6px;
+  border-radius: 8px;
   padding: 3px 10px;
   font-size: 12px;
   cursor: pointer;
@@ -669,7 +677,7 @@ onMounted(async () => {
   border: 1px solid var(--kk-border-control);
   background: transparent;
   color: var(--kk-text-primary);
-  border-radius: 6px;
+  border-radius: 8px;
   padding: 3px 10px;
   font-size: 12px;
   cursor: pointer;
@@ -698,7 +706,7 @@ onMounted(async () => {
 .ac-rules-toggle {
   background: none;
   border: 1px solid var(--kk-border-control);
-  border-radius: 6px;
+  border-radius: 8px;
   padding: 4px 12px;
   font-size: 12px;
   color: var(--kk-text-secondary);

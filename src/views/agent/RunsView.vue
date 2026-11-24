@@ -46,6 +46,14 @@ import {
   startInstance as cloudStartInstance,
   stopInstance as cloudStopInstance
 } from '@/api/modules/quant'
+import {
+  acquireRunLease,
+  getRunLeaseStatus,
+  holderLabel,
+  releaseRunLease,
+  type RunLeaseView
+} from '@/api/modules/run-lease'
+import { trackRunLease, untrackRunLease } from '@/utils/run-lease-keeper'
 import { useTradingModeStore } from '@/stores/trading-mode'
 import { useUserStore } from '@/stores/user'
 
@@ -483,6 +491,31 @@ function accountLabel(slot: number | undefined): string {
   return a ? `${a.name || '账户 ' + a.slot}（slot ${slot}）` : `slot ${slot}`
 }
 
+/** 策略自带标的：假设里的 symbol 优先，其次 params.symbol / code；没有就返回空 */
+function strategySymbolOf(row?: LocalStrategy | null): string {
+  const params = (row?.params || {}) as Record<string, unknown>
+  const assumptions = (params.assumptions as Record<string, unknown> | undefined) || {}
+  const raw = assumptions.symbol ?? params.symbol ?? params.code
+  return raw === undefined || raw === null ? '' : String(raw).trim()
+}
+
+/** 留空时的口径：不是"策略自带"，而是引擎开盘自动选股 */
+const symbolWillAuto = computed(() => !form.value.symbols.trim())
+
+function onStrategyChange(id: string) {
+  const row = strategies.value.find((s) => s.id === id)
+  if (!row) return
+  // 换策略就跟着换预填标的：有自带标的就带出，没有就留空走自动选股
+  form.value.symbols = strategySymbolOf(row)
+}
+
+/** 列表/详情里的标的文案：空标的不是"策略自带"，而是"自动选股" */
+function symbolText(row: LocalRun): string {
+  const joined = (row.symbols || []).join('、')
+  if (joined) return joined
+  return row.symbolsSource === 'auto' ? '自动选股' : '策略自带'
+}
+
 function openStart() {
   // 支持「策略监控」页带 strategyId 深链进来，预选策略（未发布的不预选，避免选了也启动不了）
   const pre = String(route.query.strategyId || '')
@@ -497,7 +530,8 @@ function openStart() {
     // 运行模式跟随顶部视图：模拟盘视图下默认模拟，实盘视图下默认实盘
     mode: tradingMode.isLive ? 'live' : 'sim',
     channel: '',
-    symbols: '',
+    // 优先预填策略自带标的；没有就留空 → 引擎开盘自动选股
+    symbols: preOk ? strategySymbolOf(preStrategy) : '',
     capital: 100_000,
     tickInterval: 60,
     accountSlot: 0,
@@ -524,12 +558,24 @@ function openStart() {
 async function submitStart() {
   if (!canSubmit.value) return
   starting.value = true
+  // 本地启动抢到的租约：启动失败要回滚释放，否则会在 TTL 内把策略锁死
+  let pendingLease: RunLeaseView | null = null
   try {
     if (form.value.target === 'cloud') {
       // 云端 = 云端托管实例：只提交策略 id + 初始资金，行情/撮合/账本都在云端；
       // 本机不参与下单，所以这里不给 broker 绑定（云端实盘另行接通）。
       const sid = cloudStrategyId.value
       if (sid === null) throw new Error('云端策略 id 缺失：回「策略开发」重新转存一次')
+      if (userStore.sessionMode === 'ONLINE') {
+        // 云端启动前先看运行权归属：本机正在跑同一策略时，云端再起一个 = 两个撮合源各自记账
+        const held = await getRunLeaseStatus(sid)
+        if (held?.active && String(held.holderKind).toUpperCase() === 'LOCAL') {
+          throw new Error(
+            `该策略正在 ${holderLabel(held)} 运行中（约剩 ${held.remainSeconds} 秒租约）。` +
+              '请先在本机「运行实例」里停止，或等本机退出后再启动云端实例。'
+          )
+        }
+      }
       const res = (await cloudStartInstance({
         strategyId: sid,
         initialCapital: roundMoney(form.value.capital),
@@ -545,6 +591,11 @@ async function submitStart() {
       dialogVisible.value = false
       ElMessage.success(`云端实例已提交（${instanceId}）：关机也会继续跑，停止在下方「云端实例」里操作`)
       return
+    }
+    // 本地运行：策略已转存云端时，先抢本机运行权。抢不到就不启动——
+    // 云端 runner 可能正在跑同一策略，两处同时跑会把账本写成两套。
+    if (userStore.sessionMode === 'ONLINE' && cloudStrategyId.value !== null) {
+      pendingLease = await acquireRunLease(cloudStrategyId.value)
     }
     const run = await startLocalRun({
       strategyId: form.value.strategyId,
@@ -563,6 +614,11 @@ async function submitStart() {
       tickInterval: form.value.tickInterval,
       accountSlot: form.value.accountSlot || undefined,
     })
+    // 本机已真正跑起来，才把租约挂到 runId 上开始 30s 续期
+    if (pendingLease && cloudStrategyId.value !== null) {
+      trackRunLease(run.id, cloudStrategyId.value, pendingLease)
+      pendingLease = null
+    }
     dialogVisible.value = false
     ElMessage.success(
       run.mode === 'live'
@@ -577,6 +633,12 @@ async function submitStart() {
     }
     await load()
   } catch (e) {
+    // 启动失败（含被租约拦截）：刚抢到的运行权必须还回去，否则会白锁策略一个 TTL
+    if (pendingLease) {
+      const leaseId = pendingLease.leaseId
+      pendingLease = null
+      void releaseRunLease(leaseId).catch(() => {})
+    }
     const msg = (e as Error)?.message || '启动失败'
     ElMessage.error(msg)
   } finally {
@@ -592,6 +654,8 @@ async function onStop(run: LocalRun) {
   busyId.value = run.id
   try {
     await stopLocalRun(run.id)
+    // 引擎真停下来之后才还运行权：先还再停会有"租约已放手、引擎还在撮合"的空窗
+    await untrackRunLease(run.id)
     ElMessage.success('已停止')
     await load()
   } catch (e) {
@@ -614,6 +678,7 @@ async function onDelete(run: LocalRun) {
   busyId.value = run.id
   try {
     await deleteLocalRun(run.id)
+    await untrackRunLease(run.id)
     ElMessage.success('已删除')
     await load()
   } catch (e) {
@@ -660,8 +725,15 @@ function eventText(ev: LocalRunEvent): string {
   }
   const d = safeDetail(ev.detail)
   if (d.event === 'started') {
-    const source = d.symbolsSource === 'strategy' ? ' · 标的取自策略' : ''
+    const source = d.symbolsSource === 'strategy'
+      ? ' · 标的取自策略'
+      : d.symbolsSource === 'auto'
+        ? ' · 自动选股'
+        : ''
     return `运行启动（${modeMeta(String(d.mode)).label} · ${channelText(detailRun.value || ({} as LocalRun))}${source}）`
+  }
+  if (d.event === 'auto_universe') {
+    return String(d.note || `自动选股完成：选中 ${(d.selected as unknown[] | undefined)?.length ?? 0} 只`)
   }
   if (d.event === 'stopped') return '运行停止'
   if (d.event === 'tick_skipped') {
@@ -998,7 +1070,7 @@ onUnmounted(() => {
         </template>
       </el-table-column>
       <el-table-column label="标的" min-width="100" show-overflow-tooltip>
-        <template #default="{ row }">{{ (row.symbols || []).join('、') || '策略自带' }}</template>
+        <template #default="{ row }">{{ symbolText(row as LocalRun) }}</template>
       </el-table-column>
       <el-table-column label="执行账户" width="130" show-overflow-tooltip>
         <template #default="{ row }">{{ accountLabel(row.accountSlot) }}</template>
@@ -1114,6 +1186,7 @@ onUnmounted(() => {
             placeholder="选择要运行的策略"
             style="width: 100%"
             no-data-text="还没有策略：先到「策略开发」保存并发布一份"
+            @change="onStrategyChange"
           >
             <el-option
               v-for="s in strategies"
@@ -1313,9 +1386,17 @@ onUnmounted(() => {
         </template>
 
         <el-form-item label="标的">
-          <el-input v-model="form.symbols" placeholder="可留空：策略自带标的；多个用逗号分隔" />
+          <el-input
+            v-model="form.symbols"
+            :placeholder="symbolWillAuto ? '留空 = 自动选股（全A成交额前 50）；也可填 6 位代码' : '多个标的用逗号分隔'"
+          />
           <div class="field-note block">
-            留空时使用策略参数里的 symbol；策略也没有标的时引擎会拒绝启动，不会自动猜一个。
+            <template v-if="symbolWillAuto">
+              留空即自动选股：每日开盘扫描全 A 成交额前 50，用本策略的买入信号筛出标的（最多 50 只，资金等权）；启动后第一轮 tick 就会扫描一次。
+            </template>
+            <template v-else>
+              已带出策略自带标的，可改；运行额度按标的均分后 ×95% 计算股数（整百）。
+            </template>
           </div>
         </el-form-item>
 
@@ -1388,7 +1469,7 @@ onUnmounted(() => {
           <div><span>通道</span><b>{{ channelText(detailRun) }}</b></div>
           <div><span>执行账户</span><b>{{ accountLabel(detailRun.accountSlot) }}</b></div>
           <div><span>运行额度</span><b>{{ moneyText(detailRun.capital) }}</b></div>
-          <div><span>标的</span><b>{{ detailRun.symbols.join('、') }}</b></div>
+          <div><span>标的</span><b>{{ symbolText(detailRun) }}</b></div>
           <div>
             <span>状态</span>
             <b>
@@ -1521,7 +1602,7 @@ onUnmounted(() => {
   margin-top: 14px;
   padding: 12px 14px;
   border: 1px solid var(--kk-border-card);
-  border-radius: 8px;
+  border-radius: 10px;
   background: var(--kk-bg-card);
 }
 
@@ -1558,7 +1639,7 @@ onUnmounted(() => {
   justify-content: space-between;
   gap: 10px;
   padding: 7px 10px;
-  border-radius: 6px;
+  border-radius: 8px;
   background: var(--kk-bg-card-hover);
 }
 
@@ -1592,7 +1673,7 @@ onUnmounted(() => {
 .local-badge {
   flex-shrink: 0;
   padding: 0 6px;
-  border-radius: 4px;
+  border-radius: 6px;
   border: 1px solid rgba(216, 162, 74, 0.4);
   background: rgba(216, 162, 74, 0.1);
   color: var(--kk-brand, #d8a24a);
@@ -1685,7 +1766,7 @@ onUnmounted(() => {
   .lf-tag {
     padding: 0 6px;
     border: 1px solid rgba(216, 162, 74, 0.34);
-    border-radius: 4px;
+    border-radius: 6px;
     color: var(--kk-brand);
     font-size: 11px;
     line-height: 18px;
@@ -1764,7 +1845,7 @@ onUnmounted(() => {
   margin: 0 0 16px;
   padding: 10px 12px;
   border: 1px solid var(--el-color-danger-light-5);
-  border-radius: 6px;
+  border-radius: 8px;
   background: var(--el-color-danger-light-9);
 
   b {
@@ -1861,7 +1942,7 @@ h4 {
   margin: 0 0 12px;
   padding: 10px 12px;
   border: 1px solid var(--el-color-danger-light-5);
-  border-radius: 6px;
+  border-radius: 8px;
   background: var(--el-color-danger-light-9);
 }
 
@@ -1901,7 +1982,7 @@ h4 {
   padding: 8px;
   max-height: 140px;
   overflow: auto;
-  border-radius: 4px;
+  border-radius: 6px;
   background: var(--el-fill-color-blank);
   font-size: 11px;
   color: var(--el-text-color-regular);

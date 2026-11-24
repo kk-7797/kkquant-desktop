@@ -1,4 +1,4 @@
-﻿<template>
+<template>
   <div class="page-container">
     <TitleArea title="异常中心" description="AI 日志诊断与一键修复（依赖 kk-ai 诊断服务）" />
 
@@ -158,7 +158,7 @@ onUnmounted(stopTimer)
 
 <style scoped lang="scss">
 .section-card {
-  border-radius: 8px;
+  border-radius: 10px;
 }
 .fix-card {
   margin-top: 16px;

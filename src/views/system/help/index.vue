@@ -348,7 +348,7 @@ onMounted(async () => {
 :deep(.markdown-body code) {
   background: var(--el-fill-color-light);
   padding: 2px 6px;
-  border-radius: 4px;
+  border-radius: 6px;
   font-family: 'Fira Code', 'Consolas', monospace;
   font-size: 13px;
 }
@@ -357,7 +357,7 @@ onMounted(async () => {
   background: var(--el-fill-color-darker, #1e1e1e);
   color: #d4d4d4;
   padding: 16px;
-  border-radius: 8px;
+  border-radius: 10px;
   overflow-x: auto;
   margin: 16px 0;
 }

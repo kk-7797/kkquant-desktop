@@ -461,7 +461,7 @@ watch(() => props.visible, (val) => {
 .tenant-avatar {
   width: 56px;
   height: 56px;
-  border-radius: 14px;
+  border-radius: 16px;
   background: var(--gradient-primary);
   display: flex;
   align-items: center;
@@ -604,7 +604,7 @@ watch(() => props.visible, (val) => {
 }
 .panel-body::-webkit-scrollbar-thumb {
   background: var(--border-color);
-  border-radius: 3px;
+  border-radius: 5px;
 }
 .panel-body::-webkit-scrollbar-thumb:hover {
   background: var(--color-primary-light);

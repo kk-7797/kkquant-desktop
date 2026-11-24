@@ -148,12 +148,12 @@ function fmtTime(v?: string): string {
   return v.replace('T', ' ').slice(0, 16)
 }
 
-/** 标的：策略假设里的 symbol 优先，其次 params.symbol / code */
+/** 标的：策略假设里的 symbol 优先，其次 params.symbol / code；都没有 = 运行时自动选股 */
 function symbolOf(row: LocalStrategy): string {
   const params = row.params || {}
   const assumptions = (params.assumptions as Record<string, unknown> | undefined) || {}
   const raw = assumptions.symbol ?? params.symbol ?? params.code
-  return raw === undefined || raw === null || raw === '' ? '—' : String(raw)
+  return raw === undefined || raw === null || raw === '' ? '自动选股' : String(raw)
 }
 
 function originOf(row: LocalStrategy): string {
@@ -885,13 +885,13 @@ onMounted(load)
       </p>
     </section>
 
-    <!-- 新增策略：一句话 → 草稿卡（假设必填 + 沙箱通过才可保存） -->
+    <!-- 新增策略：一句话 → 草稿卡（必填假设补齐 + 沙箱通过才可保存；标的可留空） -->
     <el-dialog v-model="createVisible" title="新增策略 · 一句话生成" width="720px" class="sd-create">
-      <p class="sd-note">本机生成，不联网。写法要能认出信号类型与标的；认不出只会反问，不会编一个策略塞给你。</p>
+      <p class="sd-note">本机生成，不联网。写法要能认出信号类型；标的可写可不写，不写就由引擎开盘自动选股。</p>
       <div class="sd-prompt-row">
         <el-input
           v-model="prompt"
-          placeholder="例如：5 日 20 日均线金叉买入 600000"
+          placeholder="例如：5 日 20 日均线金叉买入"
           @keyup.enter="generateDraft"
         />
         <el-button type="primary" :loading="drafting" @click="generateDraft">生成草稿</el-button>
@@ -1130,7 +1130,7 @@ onMounted(load)
   border: 1px solid var(--kk-border-card);
   background: transparent;
   color: var(--kk-text-muted);
-  border-radius: var(--kk-radius-sm, 6px);
+  border-radius: var(--kk-radius-sm, 8px);
   width: 28px;
   height: 24px;
   line-height: 1;
@@ -1250,7 +1250,7 @@ onMounted(load)
   cursor: pointer;
   background: var(--kk-bg-card-hover);
   border: 1px solid var(--kk-border-card);
-  border-radius: 10px;
+  border-radius: 12px;
 }
 
 .sd-create .sd-chip:hover {

@@ -1,4 +1,9 @@
 <template>
+  <!-- 启动层：环境就绪前全屏覆盖业务界面并拦截点击，避免"界面已经出来但点一下就卡死" -->
+  <Transition name="boot-fade">
+    <BootOverlay v-if="bootShow" :status="bootStatus" :failed="bootFailed" />
+  </Transition>
+
   <!-- 首启风险提示与免责声明：没同意之前不渲染任何业务页面，避免"弹窗后面还能点" -->
   <DisclaimerGate v-if="showDisclaimer" @accepted="onDisclaimerAccepted" />
   <template v-else>
@@ -24,7 +29,11 @@ import { useUiModeStore } from '@/stores/ui-mode'
 import { useTradingModeStore } from '@/stores/trading-mode'
 import { startMobileControlAgent, stopMobileControlAgent } from '@/utils/mobile-control-agent'
 import DisclaimerGate from '@/components/legal/DisclaimerGate.vue'
+import BootOverlay from '@/components/common/BootOverlay.vue'
 import { isDisclaimerAccepted } from '@/config/legal'
+import { isTauri } from '@/composables/useTauri'
+import { ElNotification } from 'element-plus'
+import { onRunLeaseLost, releaseAllRunLeases } from '@/utils/run-lease-keeper'
 
 const error = ref<Error | null>(null)
 const retryKey = ref(0)
@@ -39,6 +48,104 @@ function onDisclaimerAccepted() {
   showDisclaimer.value = false
 }
 
+/**
+ * 启动层门控。
+ *
+ * 是否"环境就绪"由 Rust 侧的 BootState 判定（本机引擎 healthy / 在线模式跳过引擎），
+ * 前端只负责：查询首帧快照 + 订阅后续事件 → 就绪后撤掉启动层。
+ * 最短展示 1.2s（避免一闪而过像闪屏），最长 180s（兜底不让用户永远看不到界面）。
+ * 启动层期间全屏覆盖并拦截点击：这正是"客户端刚开、点一下就卡死"的那段时间。
+ */
+const bootShow = ref(true)
+const bootStatus = ref('正在初始化客户端…')
+const bootFailed = ref(false)
+const bootStartedAt = Date.now()
+const BOOT_MIN_MS = 2000
+const BOOT_MAX_MS = 180_000
+
+let bootFinished = false
+/** 运行租约丢失告警的注销函数 */
+let offLeaseLost: (() => void) | null = null
+let bootHideTimer: ReturnType<typeof setTimeout> | null = null
+let bootMaxTimer: ReturnType<typeof setTimeout> | null = null
+const bootUnlisteners: Array<() => void> = []
+
+function finishBoot(failed = false) {
+  if (bootFinished) return
+  bootFinished = true
+  bootFailed.value = failed
+  const remain = Math.max(0, BOOT_MIN_MS - (Date.now() - bootStartedAt))
+  bootHideTimer = setTimeout(() => {
+    // 撤层这一刻才是用户"第一次看到并点界面"的时刻。业务页首帧里要建表格、图表、
+    // 拉接口，主线程会有几秒的重活，所以先等主线程连续几帧顺滑再撤层；
+    // 否则就是用户反馈的那种"启动层一闪就没了，然后点一下卡死"。
+    waitForSmoothFrames().then(() => {
+      bootShow.value = false
+    })
+  }, remain)
+}
+
+/**
+ * 等主线程真正闲下来：连续 4 帧间隔都不超过 24ms（≈40fps 以上）说明首帧重活干完了。
+ * 主线程被占死时 rAF 不会被调度，函数就一直不 resolve —— 而这恰好是"应该继续盖着启动层"的状态；
+ * 主线程恢复后它会自然完成。上限 10s 只作为"页面空闲但没到阈值"的兜底。
+ */
+function waitForSmoothFrames(maxWait = 10_000): Promise<void> {
+  return new Promise((resolve) => {
+    const started = performance.now()
+    let good = 0
+    let last = started
+    const step = (now: number) => {
+      const gap = now - last
+      last = now
+      good = gap <= 24 ? good + 1 : 0
+      if (good >= 4 || now - started > maxWait) {
+        resolve()
+        return
+      }
+      requestAnimationFrame(step)
+    }
+    requestAnimationFrame(step)
+  })
+}
+
+function wireBootEvents() {
+  bootMaxTimer = setTimeout(() => {
+    // 环境迟迟不就绪（首次装依赖/下载慢）：先放界面出来，引擎状态条会继续显示"启动中"
+    if (!bootFinished) finishBoot(false)
+  }, BOOT_MAX_MS)
+
+  if (!isTauri()) {
+    finishBoot(false)
+    return
+  }
+
+  import('@tauri-apps/api/core')
+    .then(({ invoke }) =>
+      invoke<{ runtime_ready: boolean; failed: boolean; status: string }>('boot_state')
+        .then((snapshot) => {
+          if (snapshot.status) bootStatus.value = snapshot.status
+          if (snapshot.runtime_ready) finishBoot(snapshot.failed)
+        })
+        .catch(() => finishBoot(false))
+    )
+    .catch(() => finishBoot(false))
+
+  import('@tauri-apps/api/event')
+    .then(async ({ listen }) => {
+      const offStatus = await listen<string>('boot:status', (event) => {
+        if (typeof event.payload === 'string' && event.payload) bootStatus.value = event.payload
+      })
+      const offReady = await listen<boolean>('boot:runtime-ready', (event) => {
+        finishBoot(event.payload === false)
+      })
+      bootUnlisteners.push(offStatus, offReady)
+    })
+    .catch(() => {
+      /* 浏览器环境没有 Tauri 事件，直接放行 */
+    })
+}
+
 // 本机策略状态上报：登录态下每 30 秒心跳、每 60 秒上报本机策略快照（供 App 展示）；
 // 退出登录立即停止，避免拿失效 token 反复请求。
 function syncMobileControlAgent(login: boolean) {
@@ -48,6 +155,7 @@ function syncMobileControlAgent(login: boolean) {
 
 // 已登录时拉取能力标签与界面模式偏好：后端为唯一真源，本地缓存仅作离线兜底（跨端一致，FR-A2 / FR-A4）
 onMounted(() => {
+  wireBootEvents()
   try {
     if (userStore.isLogin) {
       useUserCapabilityStore().initCapability()
@@ -58,11 +166,36 @@ onMounted(() => {
     /* 初始化失败不影响渲染，store 内部降级为本地值 */
   }
   syncMobileControlAgent(userStore.isLogin)
+  // 运行权被接管/续租失败时必须有感知：用户在"以为还在本机跑"的状态下切走页面，
+  // 是最容易把同一策略跑到两处去的时刻
+  offLeaseLost = onRunLeaseLost(({ reason }) => {
+    ElNotification({
+      title: '策略运行权已失效',
+      message: `${reason}。请在「策略运行」里重新启动，或先停掉占用方。`,
+      type: 'error',
+      duration: 0
+    })
+  })
 })
 
 watch(() => userStore.isLogin, (login) => syncMobileControlAgent(login))
 
-onUnmounted(() => stopMobileControlAgent())
+onUnmounted(() => {
+  stopMobileControlAgent()
+  offLeaseLost?.()
+  // 尽力而为：退出前把运行权还回去，省得用户下次启动还要等一个 TTL；
+  // 请求发不出去也没关系，租约到期自然失效
+  void releaseAllRunLeases()
+  if (bootHideTimer) clearTimeout(bootHideTimer)
+  if (bootMaxTimer) clearTimeout(bootMaxTimer)
+  bootUnlisteners.forEach((off) => {
+    try {
+      off()
+    } catch {
+      /* ignore */
+    }
+  })
+})
 
 
 const errorMessage = computed(() => {
@@ -93,5 +226,14 @@ function handleReload() {
   align-items: center;
   justify-content: center;
   min-height: 60vh;
+}
+
+/* 启动层撤下时淡出，避免"啪一下"跳变 */
+.boot-fade-leave-active {
+  transition: opacity 280ms ease;
+}
+
+.boot-fade-leave-to {
+  opacity: 0;
 }
 </style>

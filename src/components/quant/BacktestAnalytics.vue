@@ -90,7 +90,7 @@ const hasBreakdown = computed(() =>
   gap: 6px;
   padding: 14px 16px;
   border: 1px dashed var(--kk-border-subtle, rgba(255, 255, 255, 0.12));
-  border-radius: 10px;
+  border-radius: 12px;
   align-self: stretch;
 }
 .fb-title {

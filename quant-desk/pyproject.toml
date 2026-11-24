@@ -46,6 +46,9 @@ quant-desk-mcp = "quant_desk.mcp_server:main"
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 asyncio_mode = "auto"
+# src 布局：不设 pythonpath 时 pytest 会 import 到 site-packages 里的旧安装包，
+# 本地源码改动看着“测试挂了”，实际测的是随包旧版本。
+pythonpath = ["src"]
 
 [tool.ruff]
 line-length = 100

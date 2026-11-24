@@ -354,7 +354,7 @@ onMounted(loadStrategies)
   cursor: pointer;
   background: var(--kk-bg-card-hover);
   border: 1px solid var(--kk-border-card);
-  border-radius: 10px;
+  border-radius: 12px;
 
   &:hover {
     border-color: var(--kk-color-primary);

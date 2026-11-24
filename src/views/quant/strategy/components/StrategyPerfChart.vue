@@ -359,7 +359,7 @@ function metricClass(v?: number): string {
 }
 .chart-section {
   background: var(--el-bg-color, #fff);
-  border-radius: 8px;
+  border-radius: 10px;
   padding: 12px;
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.06);
 }
@@ -370,7 +370,7 @@ function metricClass(v?: number): string {
 .chart-card {
   flex: 1;
   background: var(--el-bg-color, #fff);
-  border-radius: 8px;
+  border-radius: 10px;
   padding: 12px;
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.06);
 }
@@ -393,7 +393,7 @@ function metricClass(v?: number): string {
   gap: 4px;
   padding: 10px 12px;
   background: #f8fafc;
-  border-radius: 6px;
+  border-radius: 8px;
   border: 1px solid #f0f0f0;
 }
 .metric-label {

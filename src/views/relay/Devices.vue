@@ -267,7 +267,7 @@ onMounted(loadData)
 
 <style scoped lang="scss">
 .section-card {
-  border-radius: 8px;
+  border-radius: 10px;
 }
 .pager {
   display: flex;

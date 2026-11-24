@@ -196,7 +196,7 @@ onMounted(() => {
   background: #1e1e1e;
   color: #d4d4d4;
   padding: 16px;
-  border-radius: 4px;
+  border-radius: 6px;
   overflow: auto;
   max-height: 60vh;
   font-family: 'Consolas', 'Monaco', monospace;

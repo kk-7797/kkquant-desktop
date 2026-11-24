@@ -165,8 +165,8 @@ class RunCreateRequest(BaseModel):
     strategyId: str = Field(..., min_length=1, max_length=64)
     mode: Literal["sim", "live"]
     channel: str = Field("", max_length=32)
-    # 允许留空：有些策略自带标的（params.assumptions.symbol），引擎启动时解析
-    symbols: list[str] = Field(default_factory=list, max_length=20)
+    # 允许留空：策略自带标的优先；都没有则进入自动选股（开盘扫全A成交额前 50）
+    symbols: list[str] = Field(default_factory=list, max_length=60)
     capital: float = Field(100_000.0, gt=0)
     tickInterval: int = Field(60, ge=15, le=3600)
     # 执行账户（本机 accounts 的 slot）：启动时就记在实例上，后面能回答
@@ -788,10 +788,12 @@ async def lifespan(app: FastAPI):
         snap = MarketSnapshot()
         snap.trader_online = hub.online
         # 单机模式不接实盘执行端：此时受控端离线属常态，不按 P0「通道掉线」告警。
-        # 只有配置过实盘账户 / 有本地交易端 exe / 当前有会话，才期望它在线。
+        # 只有真正绑定过的实盘账户 / 有本地交易端 exe / 当前有会话，才期望它在线。
+        # 注意不能用 account_service.list() 判空：新建账户默认 enabled、account_no
+        # 为空，占位账户会让纯模拟的机器永久被判成"应该有受控端"。
         lt_status = lt.get_status()
         snap.trader_expected = bool(
-            hub.sessions or account_service.list() or lt_status.exe_path)
+            hub.sessions or account_service.has_live_account() or lt_status.exe_path)
         try:
             await fqgate.health()
             snap.market_online = True
@@ -2681,6 +2683,21 @@ def create_app() -> FastAPI:
         """创建告警记录（供告警引擎调用）。"""
         alert = await _state(app, "advice").create_alert(req)
         return alert.model_dump()
+
+    @app.post("/api/alerts/ack-group")
+    async def alerts_ack_group(body: dict[str, Any]) -> dict[str, Any]:
+        """按折叠组确认：同 rule_id + 标的 + 级别的未确认告警一起归档。
+
+        前端确认的是"一个事件"（dedup 折叠行），后端也必须把整组写成已确认；
+        只 ack 最新一条会让组里残留的历史行把同一个事件重新查出来。
+        """
+        rule_id = str(body.get("rule_id") or "")
+        if not rule_id:
+            raise HTTPException(400, "缺少 rule_id")
+        n = await _state(app, "advice").ack_alerts_group(
+            rule_id=rule_id, symbol=body.get("symbol") or None,
+            level=body.get("level") or None)
+        return {"acked": n}
 
     @app.post("/api/alerts/ack-all")
     async def alerts_ack_all(before: str | None = None) -> dict[str, Any]:

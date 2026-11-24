@@ -513,7 +513,7 @@ defineExpose({ load })
   flex: 1;
   background: var(--bk-ink-2);
   border: 1px solid var(--bk-line);
-  border-radius: 12px;
+  border-radius: 14px;
   padding: 12px 14px;
   display: flex;
   flex-direction: column;
@@ -614,7 +614,7 @@ defineExpose({ load })
 .hero-card {
   background: var(--bk-ink-2);
   border: 1px solid var(--bk-accent-line);
-  border-radius: 14px;
+  border-radius: 16px;
   padding: 20px 22px;
   display: flex;
   flex-direction: column;
@@ -624,7 +624,7 @@ defineExpose({ load })
   font-size: 11px;
   color: var(--bk-accent);
   border: 1px solid var(--bk-accent-line);
-  border-radius: 5px;
+  border-radius: 7px;
   padding: 1px 7px;
   align-self: flex-start;
 }
@@ -642,7 +642,7 @@ defineExpose({ load })
 .hc-metric {
   background: var(--bk-ink-3);
   border: 1px solid var(--bk-line);
-  border-radius: 10px;
+  border-radius: 12px;
   padding: 12px 14px;
 }
 .hc-metric .v {
@@ -674,7 +674,7 @@ defineExpose({ load })
 .hc-how {
   background: var(--bk-ink-3);
   border: 1px solid var(--bk-line);
-  border-radius: 10px;
+  border-radius: 12px;
   padding: 12px 14px;
 }
 .how-t {
@@ -823,14 +823,14 @@ defineExpose({ load })
 }
 .tb-track {
   height: 5px;
-  border-radius: 3px;
+  border-radius: 5px;
   background: var(--bk-line);
   overflow: hidden;
 }
 .tb-fill {
   height: 100%;
   background: var(--bk-accent);
-  border-radius: 3px;
+  border-radius: 5px;
   transition: width 0.2s ease;
 }
 @media (prefers-reduced-motion: reduce) {
@@ -849,7 +849,7 @@ defineExpose({ load })
   font-size: 12.5px;
   color: var(--bk-muted);
   border: 1px solid var(--bk-line);
-  border-radius: 10px;
+  border-radius: 12px;
   padding: 9px 14px;
   background: transparent;
   cursor: pointer;

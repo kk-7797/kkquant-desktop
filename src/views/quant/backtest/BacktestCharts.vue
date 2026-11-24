@@ -376,7 +376,7 @@ const scatterOption = computed(() => {
 .chart-section {
   background: #fafbfd;
   border: 1px solid #f0f0f0;
-  border-radius: 8px;
+  border-radius: 10px;
   padding: 16px 12px 8px;
 }
 

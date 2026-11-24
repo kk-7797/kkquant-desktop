@@ -71,8 +71,13 @@ export interface LocalOrderReceipt {
   price?: number
   status?: string
   channel?: string
-  /** 资金账户业务号（quant_account.account_no），云端据此归到具体账户 */
+  /** 资金账户业务号（quant_account.account_no，云端内部编号），云端据此归到具体账户 */
   accountNo?: string
+  /**
+   * 云端账户 id（P0-3）：本机 slot 认领后拿到的 quant_account.id，优先级高于 accountNo。
+   * 本机账户的券商账号原文和云端内部编号本来就对不上，靠 id 才能真正归账。
+   */
+  cloudAccountId?: number
   /** 账户性质 SIM / LIVE（本机桌面端真实券商账户为 LIVE） */
   accountType?: string
   /** 执行模式 PAPER / BROKER（paper 不进补传队列，正常只有 BROKER） */

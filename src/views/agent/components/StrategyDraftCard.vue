@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // 一句话 → 策略草稿卡（W5-2 前端）。
-// 三条规则要看得见：① 沙箱没过不给存；② 六项假设缺一项不给存；③ 草稿不含的能力写在 notes 里，
-// 不让用户以为"AI 生成的策略一定有止损"。
+// 三条规则要看得见：① 沙箱没过不给存；② 必填假设缺一项不给存（标的可留空 = 自动选股）；
+// ③ 草稿不含的能力写在 notes 里，不让用户以为"AI 生成的策略一定有止损"。
 import { computed, reactive, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import type { LocalDraft } from '@/api/modules/local'
@@ -23,7 +23,9 @@ function sync(next: LocalDraft) {
 sync(props.draft)
 watch(() => props.draft, sync)
 
-const missingLabels = computed(() => props.draft.assumptions
+/** 只有标了 required 的假设才算"必须填"；标的留空是允许的（运行时自动选股）。 */
+const requiredItems = computed(() => props.draft.assumptions.filter((a) => a.required))
+const missingLabels = computed(() => requiredItems.value
   .filter((a) => !String(assumptions[a.key] ?? '').trim())
   .map((a) => a.label))
 
@@ -33,7 +35,9 @@ const missingLabels = computed(() => props.draft.assumptions
  */
 function sourceTag(a: LocalDraft['assumptions'][number]): { label: string; cls: string } {
   const val = String(assumptions[a.key] ?? '').trim()
-  if (!val) return { label: '缺', cls: 'missing' }
+  if (!val) return a.required
+    ? { label: '缺', cls: 'missing' }
+    : { label: '自动', cls: 'auto' }
   // 原本就空（缺）或用户改过原值 → 算"你填"；沿用推断值才算"推断"
   if (a.source === 'user' || !String(a.value ?? '').trim() || val !== String(a.value).trim()) {
     return { label: '你填', cls: 'user' }
@@ -73,15 +77,17 @@ const paramText = computed(() => Object.entries(props.draft.params)
       <input v-model="name" class="input" placeholder="给这份草稿起个名字" />
     </div>
 
-    <div class="label">回测假设（六项必填，推断值请确认）</div>
+    <div class="label">
+      回测假设（{{ requiredItems.length }} 项必填；标的留空 = 自动选股，推断值请确认）
+    </div>
     <div class="assumptions">
       <div v-for="a in draft.assumptions" :key="a.key" class="assumption">
         <span class="a-label">{{ a.label }}<i v-if="a.required" class="req">*</i></span>
         <input
           v-model="assumptions[a.key]"
           class="input"
-          :placeholder="a.hint || a.label"
-          :class="{ blank: !String(assumptions[a.key] ?? '').trim() }"
+          :placeholder="a.key === 'symbol' ? '留空 = 自动选股（全A成交额前 50）' : (a.hint || a.label)"
+          :class="{ blank: a.required && !String(assumptions[a.key] ?? '').trim() }"
         />
         <span class="src" :class="sourceTag(a).cls">{{ sourceTag(a).label }}</span>
       </div>
@@ -163,7 +169,7 @@ const paramText = computed(() => Object.entries(props.draft.params)
   flex: none;
   padding: 2px 8px;
   font-size: 12px;
-  border-radius: 10px;
+  border-radius: 12px;
 
   &.ok {
     color: var(--kk-color-success, #12b76a);
@@ -243,6 +249,7 @@ const paramText = computed(() => Object.entries(props.draft.params)
   &.inferred { color: var(--kk-color-warning, #dc6803); }
   &.user { color: var(--kk-color-success, #12b76a); }
   &.missing { color: var(--kk-color-danger, #d92d20); }
+  &.auto { color: var(--kk-color-primary); }
 }
 
 .notes {

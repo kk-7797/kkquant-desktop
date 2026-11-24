@@ -1,4 +1,4 @@
-﻿<template>
+<template>
   <div class="page-container">
     <TitleArea title="Prometheus 监控" description="Spring Boot Actuator 暴露的 Prometheus 指标（原始 exposition 格式）" :loading="loading" show-refresh @refresh="load">
       <template #extra>
@@ -58,7 +58,7 @@ onUnmounted(() => timer && clearInterval(timer))
 
 <style scoped lang="scss">
 .section-card {
-  border-radius: 8px;
+  border-radius: 10px;
 }
 .card-head {
   display: flex;

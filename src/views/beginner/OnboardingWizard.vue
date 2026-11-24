@@ -203,7 +203,7 @@ function skip() {
   margin: 0 auto;
   background: var(--bk-ink-1);
   border: 1px solid var(--bk-line);
-  border-radius: 16px;
+  border-radius: 18px;
   box-shadow: 0 30px 80px rgba(0, 0, 0, 0.45);
   min-height: calc(100vh - 70px);
   display: flex;
@@ -233,7 +233,7 @@ function skip() {
   width: 28px;
   height: 28px;
   border: 1px solid var(--bk-accent-line);
-  border-radius: 7px;
+  border-radius: 9px;
   display: grid;
   place-items: center;
   color: var(--bk-accent);
@@ -336,7 +336,7 @@ function skip() {
 }
 .option {
   border: 1px solid var(--bk-line);
-  border-radius: 14px;
+  border-radius: 16px;
   padding: 20px;
   background: var(--bk-ink-2);
   cursor: pointer;
@@ -363,7 +363,7 @@ function skip() {
 .opt-icon {
   width: 38px;
   height: 38px;
-  border-radius: 10px;
+  border-radius: 12px;
   background: var(--bk-ink-3);
   border: 1px solid var(--bk-line);
   display: grid;
@@ -379,7 +379,7 @@ function skip() {
   font-size: 11px;
   color: var(--bk-accent);
   border: 1px solid var(--bk-accent-line);
-  border-radius: 5px;
+  border-radius: 7px;
   padding: 1px 6px;
 }
 .option p {
@@ -396,7 +396,7 @@ function skip() {
   max-width: 660px;
   margin-top: 18px;
   border: 1px dashed var(--bk-line-2);
-  border-radius: 12px;
+  border-radius: 14px;
 }
 .advanced summary {
   cursor: pointer;
@@ -445,7 +445,7 @@ function skip() {
 .done-hero .badge {
   width: 52px;
   height: 52px;
-  border-radius: 14px;
+  border-radius: 16px;
   background: var(--bk-accent-soft);
   border: 1px solid var(--bk-accent-line);
   display: grid;
@@ -476,7 +476,7 @@ function skip() {
   align-items: center;
   background: var(--bk-ink-2);
   border: 1px solid var(--bk-line);
-  border-radius: 12px;
+  border-radius: 14px;
   padding: 14px 16px;
 }
 .tp .tp-no {

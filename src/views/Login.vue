@@ -396,7 +396,7 @@ async function handleLogin() {
   justify-content: center;
   border: none;
   background: transparent;
-  border-radius: var(--kk-radius-sm, 4px);
+  border-radius: var(--kk-radius-sm, 6px);
   color: var(--text-secondary, #909399);
   cursor: pointer;
   transition: all var(--kk-transition-fast, 0.15s);
@@ -454,7 +454,7 @@ async function handleLogin() {
   height: 40px;
   flex-shrink: 0;
   border: 1px solid var(--border-base, #dcdfe6);
-  border-radius: 6px;
+  border-radius: 8px;
   background: var(--bg-content, #f5f7fa);
   display: flex;
   align-items: center;

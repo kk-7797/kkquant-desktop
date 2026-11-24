@@ -411,7 +411,7 @@ usePolling(refreshAll, { intervalMs: 5_000 })
   color: var(--kk-text-secondary);
   background: var(--kk-bg-card);
   border: 1px solid var(--kk-border);
-  border-radius: 20px;
+  border-radius: 22px;
   cursor: pointer;
   transition: all var(--kk-transition-fast);
   .el-icon { font-size: 12px; }
@@ -471,7 +471,7 @@ usePolling(refreshAll, { intervalMs: 5_000 })
       color: var(--kk-text-faint);
       padding: 1px 6px;
       border: 1px solid var(--kk-border);
-      border-radius: 10px;
+      border-radius: 12px;
     }
   }
 }

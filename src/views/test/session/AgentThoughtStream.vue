@@ -39,7 +39,7 @@ function typeLabel(type: ThoughtStep['type']): string {
 .test-msg-thought {
   width: 100%;
   border: 1px solid var(--el-border-color-lighter);
-  border-radius: 6px;
+  border-radius: 8px;
   overflow: hidden;
 
   &.expanded .test-msg-thought-body { display: block; }

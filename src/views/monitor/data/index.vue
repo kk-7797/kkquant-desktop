@@ -1,4 +1,4 @@
-﻿<template>
+<template>
   <div class="page-container">
     <TitleArea title="数据中心监控" description="Nacos 注册中心服务实例状态" :loading="loading" show-refresh @refresh="load" />
 
@@ -74,6 +74,6 @@ onMounted(load)
 
 <style scoped lang="scss">
 .section-card {
-  border-radius: 8px;
+  border-radius: 10px;
 }
 </style>

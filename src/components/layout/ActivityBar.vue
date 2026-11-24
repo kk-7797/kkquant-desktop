@@ -84,7 +84,7 @@ function termDef(id: string): string {
   display: flex;
   align-items: center;
   justify-content: center;
-  border-radius: 12px;
+  border-radius: 14px;
   color: var(--kk-text-secondary);
   transition: all var(--kk-transition-base);
   position: relative;

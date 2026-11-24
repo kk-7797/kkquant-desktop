@@ -875,7 +875,7 @@ onMounted(async () => {
   color: var(--kk-danger, #e0653f);
   font-size: 11px;
   border: 1px solid currentColor;
-  border-radius: 4px;
+  border-radius: 6px;
   padding: 0 5px;
 }
 .hist-fail-msg {
@@ -896,7 +896,7 @@ onMounted(async () => {
   border: 1px solid var(--kk-brand, var(--kk-primary, #4a7cf7));
   background: transparent;
   color: var(--kk-brand, var(--kk-primary, #4a7cf7));
-  border-radius: var(--kk-radius-sm, 6px);
+  border-radius: var(--kk-radius-sm, 8px);
   padding: 5px 10px;
   font-size: 11.5px;
   cursor: pointer;

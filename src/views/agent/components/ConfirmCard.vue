@@ -69,7 +69,7 @@ const sideLabel = computed(() => {
 <style scoped>
 .confirm-card {
   border: 1px solid var(--kk-border);
-  border-radius: 8px;
+  border-radius: 10px;
   padding: 10px 12px;
   background: var(--kk-bg-card);
 }
@@ -97,7 +97,7 @@ const sideLabel = computed(() => {
 
 .confirm-side {
   padding: 1px 6px;
-  border-radius: 4px;
+  border-radius: 6px;
   font-size: 12px;
 }
 

@@ -142,7 +142,7 @@ const countChips = computed(() => {
 <style scoped lang="scss">
 .rv {
   border: 1px solid var(--kk-border-highlight);
-  border-radius: 12px;
+  border-radius: 14px;
   background: var(--kk-bg-card);
   padding: 14px 16px 16px;
   display: flex;
@@ -179,7 +179,7 @@ const countChips = computed(() => {
 .rv-status {
   font-size: 12px;
   padding: 2px 8px;
-  border-radius: 9px;
+  border-radius: 11px;
   border: 1px solid currentColor;
   flex-shrink: 0;
 
@@ -203,7 +203,7 @@ const countChips = computed(() => {
 .rv-error {
   border: 1px solid var(--kk-color-danger);
   background: color-mix(in srgb, var(--kk-color-danger) 8%, transparent);
-  border-radius: 8px;
+  border-radius: 10px;
   padding: 8px 10px;
   font-size: 12px;
   color: var(--kk-color-danger);
@@ -243,7 +243,7 @@ const countChips = computed(() => {
   align-items: baseline;
   gap: 5px;
   padding: 4px 10px;
-  border-radius: 8px;
+  border-radius: 10px;
   background: var(--kk-bg-hover);
   font-size: 12px;
   color: var(--kk-text-secondary);
@@ -296,7 +296,7 @@ const countChips = computed(() => {
 
 .rv-week-cell {
   border: 1px solid var(--kk-border-highlight);
-  border-radius: 8px;
+  border-radius: 10px;
   padding: 8px 10px;
   display: flex;
   flex-direction: column;

@@ -1,4 +1,4 @@
-﻿<template>
+<template>
   <div class="page-container">
     <TitleArea title="量化执行计划" description="定时任务调度与执行记录" :loading="loading" show-refresh @refresh="load" />
 
@@ -161,7 +161,7 @@ onMounted(load)
 
 <style scoped lang="scss">
 .section-card {
-  border-radius: 8px;
+  border-radius: 10px;
 }
 .filters {
   display: flex;

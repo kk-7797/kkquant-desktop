@@ -29,6 +29,8 @@ import {
   type LocalPaperSummary
 } from '@/api/modules/local'
 import { quantAccountApi, type ServerQuantAccount } from '@/api/modules/quantAccount'
+import { claimAllLocalAccounts, dropSlotLink, slotOfCloudAccount } from '@/utils/account-claim'
+import { reconcileApi, type ReconcileDiff, type ReconcileRunResult } from '@/api/modules/reconcile'
 import { useUserStore } from '@/stores/user'
 import { useTradingModeStore } from '@/stores/trading-mode'
 import { resolveLiveChannel, DEFAULT_LIVE_CHANNEL } from '@/utils/live-channel'
@@ -72,6 +74,8 @@ interface AcctRow {
   total?: number | string
   /** 单机账户的分配资金（元） */
   capital?: number
+  /** 在线模式：该云端账户已认领的本机 slot（P0-2 映射），未认领为 undefined */
+  localSlot?: number
 }
 
 const rows = computed<AcctRow[]>(() => {
@@ -86,7 +90,8 @@ const rows = computed<AcctRow[]>(() => {
       status: a.status,
       accountType: a.accountType,
       cash: a.cashAvailable,
-      total: a.totalAsset
+      total: a.totalAsset,
+      localSlot: slotOfCloudAccount(a.id)?.slot
     }))
   }
   return (state.value?.accounts ?? []).map((a: LocalAccount) => ({
@@ -153,6 +158,11 @@ async function load() {
       state.value = null
       paper.value = null
       loading.value = false
+      // P0-2：在线模式把本机 slot 账户认领到云端台账。这一步解决"两端各建户"：
+      // 同一券商账号在云端只会有一行，本机 slot 只是它的执行句柄。
+      void claimLocalAccountsToLedger()
+      // P1：日终对账（每天自动跑一次，之后只读列表；手动按钮随时可重跑）
+      void refreshReconcile(true)
       return
     } catch (e) {
       fallbackReason.value = (e as Error)?.message || '服务端不可达'
@@ -184,6 +194,123 @@ async function load() {
     }
   }
   loading.value = false
+}
+
+// --- P0-2 本机账户 → 云端台账认领 ----------------------------------------------
+// 在线模式下，本机引擎的 slot 账户只是个执行句柄，身份必须落到云端台账里同一行。
+// 这里在打开账户页时静默对齐一次：同一 (broker, account_no, slot) 只会在云端建一个户，
+// 已存在的只改名字、不动金额（云端台账才是资金权威）。
+const claimBusy = ref(false)
+const claimResult = ref<{ claimed: number; failed: number; skipped: number; at: string } | null>(null)
+
+async function claimLocalAccountsToLedger() {
+  if (source.value !== 'server' || claimBusy.value) return
+  claimBusy.value = true
+  try {
+    const local = await getLocalAccounts()
+    const all = local?.accounts ?? []
+    // 没有券商账号的本机账户没法算唯一键——硬建户只会再造一个"两边各建"
+    const claimable = all.filter((a) => (a.broker || '').trim() && (a.account_no || '').trim())
+    const at = new Date().toLocaleTimeString('zh-CN', { hour12: false })
+    if (!claimable.length) {
+      claimResult.value = { claimed: 0, failed: 0, skipped: all.length, at }
+      return
+    }
+    const { claimed, failed } = await claimAllLocalAccounts(claimable, {
+      originClientId: userStore.userId ? `desktop:${userStore.userId}` : 'desktop'
+    })
+    claimResult.value = {
+      claimed: claimed.length,
+      failed: failed.length,
+      skipped: all.length - claimable.length,
+      at
+    }
+    if (claimed.length) {
+      const page = await quantAccountApi.list()
+      serverAccounts.value = page.records ?? []
+    }
+  } catch (e) {
+    // 本机引擎没起/认领失败都不阻断账户页：云端台账照常展示
+    console.warn('[P0-2] 本机账户认领到云端台账失败', e)
+  } finally {
+    claimBusy.value = false
+  }
+}
+
+// --- P1 日终对账（只告警不改数）-----------------------------------------------
+// 对账的目的不是把两端数字对齐，而是把"结构性错误"顶到用户面前：
+// 有成交量却没成交记录（补传漏账）、流水没归到账户、台账总资产勾稽不平。
+// 资金/持仓的口径差是常态，不在这里抹平，也不自动改任何金额。
+const reconcileBusy = ref(false)
+const reconcileOpen = ref(false)
+const reconcileDiffs = ref<ReconcileDiff[]>([])
+const reconcileResult = ref<ReconcileRunResult | null>(null)
+
+const reconcileWarn = computed(
+  () => reconcileDiffs.value.filter((d) => (d.severity || '').toUpperCase() === 'WARN').length
+)
+
+const reconcileTitle = computed(() => {
+  if (!reconcileResult.value && !reconcileDiffs.value.length) return '今日尚未对账'
+  const warn = reconcileWarn.value
+  if (warn > 0) return `对账发现 ${warn} 项需要处理（共 ${reconcileDiffs.value.length} 项待确认）`
+  if (reconcileDiffs.value.length > 0) return `对账记录 ${reconcileDiffs.value.length} 项提示，无需处理`
+  return '对账通过：没有发现漏账或勾稽不平'
+})
+
+// 交易日按本机时区算：toISOString 是 UTC，东八区 0-8 点会拿到昨天，对账会跑错日子
+function reconcileToday() {
+  const d = new Date()
+  const m = String(d.getMonth() + 1).padStart(2, '0')
+  const day = String(d.getDate()).padStart(2, '0')
+  return `${d.getFullYear()}-${m}-${day}`
+}
+
+async function refreshReconcile(autoRun = false) {
+  if (source.value !== 'server') return
+  const today = reconcileToday()
+  // 每天只自动跑一次：run 是幂等 upsert，但没必要每次进页面都写一遍
+  const lastRun = localStorage.getItem('kk.reconcile.lastRun')
+  if (autoRun && lastRun !== today) {
+    try {
+      reconcileResult.value = await reconcileApi.run(today)
+      localStorage.setItem('kk.reconcile.lastRun', today)
+    } catch {
+      // 权限不足/服务不可达：不阻断账户页，用户仍可手动点
+    }
+  }
+  try {
+    reconcileDiffs.value = await reconcileApi.diffs({ status: 'OPEN', limit: 50 })
+  } catch {
+    reconcileDiffs.value = []
+  }
+}
+
+async function runReconcile() {
+  if (reconcileBusy.value) return
+  reconcileBusy.value = true
+  try {
+    const today = reconcileToday()
+    reconcileResult.value = await reconcileApi.run(today)
+    localStorage.setItem('kk.reconcile.lastRun', today)
+    reconcileDiffs.value = await reconcileApi.diffs({ status: 'OPEN', limit: 50 })
+    if (reconcileDiffs.value.length === 0) ElMessage.success('对账通过：没有发现漏账或勾稽不平')
+    else ElMessage.warning(`对账完成：${reconcileDiffs.value.length} 项待确认（其中 ${reconcileWarn.value} 项需要处理）`)
+  } catch (e) {
+    ElMessage.error((e as Error)?.message || '对账失败')
+  } finally {
+    reconcileBusy.value = false
+  }
+}
+
+async function ackDiff(row: ReconcileDiff) {
+  try {
+    await reconcileApi.ack(row.id)
+    reconcileDiffs.value = reconcileDiffs.value.filter((d) => d.id !== row.id)
+    ElMessage.success('已标记知晓（明细再次变化会自动重开）')
+  } catch (e) {
+    ElMessage.error((e as Error)?.message || '操作失败')
+  }
 }
 
 // --- 实盘资金账户同步（FQGate 只读回查，切到实盘后这里能看到券商侧的真实资金） ---
@@ -386,7 +513,12 @@ async function remove(row: AcctRow) {
   }
   try {
     if (isServer && row.id) await quantAccountApi.close(row.id)
-    else if (row.slot) await deleteLocalAccount(row.slot)
+    else if (row.slot) {
+      await deleteLocalAccount(row.slot)
+      // 删本机账户就断掉它和云端户的映射：否则云端那行会一直显示本机 slot 徽标，
+      // 但那个 slot 已经不存在了（云端账户本身不删，它是台账权威）
+      dropSlotLink(row.slot)
+    }
     ElMessage.success(isServer ? '已销户' : '已删除')
     await load()
   } catch (e) {
@@ -596,6 +728,25 @@ onMounted(() => {
       </div>
     </el-alert>
 
+    <el-alert
+      v-if="source === 'server'"
+      class="note"
+      :type="reconcileWarn > 0 ? 'warning' : 'info'"
+      :closable="false"
+      show-icon
+      :title="reconcileTitle"
+    >
+      <div class="outbox-actions">
+        <el-button size="small" type="primary" plain :loading="reconcileBusy" @click="runReconcile">
+          今日对账
+        </el-button>
+        <el-button size="small" plain :disabled="!reconcileDiffs.length" @click="reconcileOpen = true">
+          查看差异（{{ reconcileDiffs.length }}）
+        </el-button>
+        <span class="outbox-hint">对账只提示不自动改数：资金/持仓以撮合发生地为准，这里查的是漏账与勾稽不平</span>
+      </div>
+    </el-alert>
+
     <section v-if="source !== 'server'" class="panel current-panel">
       <div class="panel-head">
         <span class="panel-title">当前账户</span>
@@ -654,7 +805,25 @@ onMounted(() => {
       <div class="panel-head">
         <span class="panel-title">{{ source === 'server' ? '资金账户台账' : '账户列表' }}（{{ rows.length }}）</span>
         <span class="panel-note">
-          {{ source === 'server' ? '服务端台账：SIM=模拟 / LIVE=实盘，资金字段由服务端记账' : '同一策略 + 账户只能跑一个运行实例' }}
+          <template v-if="source === 'server'">
+            服务端台账：SIM=模拟 / LIVE=实盘，资金字段由服务端记账
+            <template v-if="claimResult">
+              · 本机账户已认领 {{ claimResult.claimed }} 个
+              <template v-if="claimResult.failed">（{{ claimResult.failed }} 个失败）</template>
+              <template v-if="claimResult.skipped">，{{ claimResult.skipped }} 个缺券商账号跳过</template>
+            </template>
+            <el-button
+              v-if="userStore.isPersonalMode"
+              size="small"
+              link
+              type="primary"
+              :loading="claimBusy"
+              @click="claimLocalAccountsToLedger"
+            >
+              {{ claimBusy ? '认领中' : '重新认领本机账户' }}
+            </el-button>
+          </template>
+          <template v-else>同一策略 + 账户只能跑一个运行实例</template>
         </span>
       </div>
 
@@ -668,6 +837,12 @@ onMounted(() => {
         <el-table-column prop="accountType" label="类型" width="80" />
         <el-table-column prop="broker" label="通道" width="110" />
         <el-table-column prop="accountNo" label="账号" min-width="120" show-overflow-tooltip />
+        <el-table-column label="本机执行" width="100">
+          <template #default="{ row }">
+            <span v-if="row.localSlot" class="slot-link">slot {{ row.localSlot }}</span>
+            <span v-else class="muted">—</span>
+          </template>
+        </el-table-column>
         <el-table-column label="可用资金" width="130">
           <template #default="{ row }">{{ money(row.cash) }}</template>
         </el-table-column>
@@ -882,6 +1057,36 @@ onMounted(() => {
         <el-button v-if="syncEligible" type="primary" :loading="pushing" @click="pushNow">立即补传</el-button>
       </template>
     </el-drawer>
+
+    <!-- P1 对账差异：只展示与确认，不提供任何"一键修正"入口 -->
+    <el-dialog v-model="reconcileOpen" title="日终对账差异" width="820px">
+      <p class="outbox-drawer-note">
+        WARN 是需要处理的（漏成交记录、台账勾稽不平）；INFO 只是记录（例如当日流水未归到账户）。
+        确认后不再列出；同一问题明细再次变化会自动重开。对账不会改任何金额或状态。
+      </p>
+      <el-table :data="reconcileDiffs" size="small" empty-text="没有待确认的对账差异" max-height="420">
+        <el-table-column prop="checkType" label="类型" width="150" />
+        <el-table-column label="级别" width="70">
+          <template #default="{ row }">
+            <span :class="['reconcile-sev', (row.severity || '').toLowerCase()]">{{ row.severity }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column prop="refId" label="对象" width="140" show-overflow-tooltip />
+        <el-table-column prop="symbol" label="标的" width="90" />
+        <el-table-column prop="detail" label="说明" min-width="320" show-overflow-tooltip />
+        <el-table-column label="操作" width="90" fixed="right">
+          <template #default="{ row }">
+            <el-button size="small" link type="primary" @click="ackDiff(row as ReconcileDiff)">已知晓</el-button>
+          </template>
+        </el-table-column>
+      </el-table>
+      <template #footer>
+        <span class="outbox-hint">
+          最近一次对账：{{ reconcileResult?.tradeDate || '—' }}
+        </span>
+        <el-button @click="reconcileOpen = false">关闭</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -919,7 +1124,7 @@ onMounted(() => {
 .source {
   margin-left: 8px;
   padding: 1px 8px;
-  border-radius: 10px;
+  border-radius: 12px;
   font-size: 11px;
   font-weight: 500;
   vertical-align: 2px;
@@ -1012,12 +1217,43 @@ onMounted(() => {
 .panel-note {
   font-size: 11px;
   color: var(--kk-text-faint);
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex-wrap: wrap;
+}
+
+/* P0-2 本机 slot 是云端账户的执行句柄，用低饱和标记，避免和金额抢注意力 */
+.slot-link {
+  font-size: 11px;
+  padding: 1px 7px;
+  border-radius: 10px;
+  color: var(--el-color-primary);
+  border: 1px solid var(--el-color-primary-light-7);
+  background: var(--el-color-primary-light-9);
+}
+
+.muted {
+  color: var(--kk-text-faint);
+}
+
+.reconcile-sev {
+  font-size: 11px;
+  padding: 1px 7px;
+  border-radius: 10px;
+  color: var(--el-color-info);
+  border: 1px solid var(--el-border-color);
+
+  &.warn {
+    color: var(--el-color-warning);
+    border-color: var(--el-color-warning-light-5);
+  }
 }
 
 .badge {
   font-size: 11px;
   padding: 1px 8px;
-  border-radius: 10px;
+  border-radius: 12px;
   color: var(--el-color-success);
   border: 1px solid var(--el-color-success-light-5);
 
@@ -1069,7 +1305,7 @@ onMounted(() => {
   gap: 4px;
   padding: 8px 10px;
   border: 1px solid var(--el-border-color-lighter);
-  border-radius: 8px;
+  border-radius: 10px;
 
   label {
     font-size: 11px;

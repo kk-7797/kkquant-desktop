@@ -1,7 +1,7 @@
 .empty-cta { display: flex; gap: 12px; justify-content: center; margin-top: 8px; }
 /* ── 运行日志 ─────────────────────────────── */
 .logs-container {
-  max-height: 60vh; overflow-y: auto; background: #1e1e2e; border-radius: 8px;
+  max-height: 60vh; overflow-y: auto; background: #1e1e2e; border-radius: 10px;
   padding: 12px; font-family: 'Consolas', 'Monaco', monospace; font-size: 12px;
 }
 .log-line { display: flex; gap: 8px; padding: 2px 0; color: #cdd6f4; }
@@ -210,7 +210,7 @@
 
 /* 确认对话框 */
 .confirm-content { display: flex; flex-direction: column; gap: 16px; }
-.confirm-detail { padding: 12px; background: var(--bg-color-quaternary); border-radius: 8px; }
+.confirm-detail { padding: 12px; background: var(--bg-color-quaternary); border-radius: 10px; }
 .confirm-row { display: flex; gap: 8px; font-size: 14px; padding: 3px 0; }
 
 .loading-mask {

@@ -691,7 +691,7 @@ onMounted(() => {
   font-size: 11px;
   line-height: 18px;
   border: 1px solid var(--kk-border-card);
-  border-radius: 10px;
+  border-radius: 12px;
 }
 
 .pill--ok {

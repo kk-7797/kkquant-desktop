@@ -92,7 +92,7 @@ const chatStore = useChatStore()
   font-weight: 700;
   background: var(--el-color-danger);
   color: var(--text-color-inverse);
-  border-radius: 8px;
+  border-radius: 10px;
   padding: 1px 5px;
   line-height: 1.2;
   border: 1.5px solid var(--bg-color-primary, var(--gray-950));
@@ -104,7 +104,7 @@ const chatStore = useChatStore()
   left: -4px;
   min-width: 18px;
   height: 18px;
-  border-radius: 9px;
+  border-radius: 11px;
   background: var(--el-color-danger);
   color: var(--text-color-inverse);
   font-size: 11px;

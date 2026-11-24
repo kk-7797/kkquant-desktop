@@ -23,10 +23,11 @@
   --kk-statusbar-h: 32px;
 
   // ---------- 圆角 ----------
-  --kk-radius-sm: 6px;
-  --kk-radius-md: 10px;
-  --kk-radius-lg: 16px;
-  --kk-radius-xl: 20px;
+  // 个人端整体调圆一档：卡片 14、控件 10、弹窗 22（原先 10/8/20 偏方正）
+  --kk-radius-sm: 10px;
+  --kk-radius-md: 14px;
+  --kk-radius-lg: 18px;
+  --kk-radius-xl: 22px;
   --kk-radius-pill: 999px;
 
   // ---------- 间距 ----------
@@ -270,11 +271,11 @@ html.ink {
   --kk-scroll-thumb: #333333;
   --kk-scroll-track: transparent;
 
-  // ---------- 圆角：对齐 demo（卡片 12、控件 8、chip 999）----------
-  --kk-radius-sm: 8px;
-  --kk-radius-md: 12px;
-  --kk-radius-lg: 16px;
-  --kk-radius-xl: 20px;
+  // ---------- 圆角：对齐 demo（卡片 14、控件 10、chip 999）----------
+  --kk-radius-sm: 10px;
+  --kk-radius-md: 14px;
+  --kk-radius-lg: 18px;
+  --kk-radius-xl: 22px;
   --kk-sidebar-w: 206px;
 }
 
@@ -381,10 +382,10 @@ html.light {
   --kk-scroll-track: transparent;
 
   // ---------- 圆角（与深色同口径）----------
-  --kk-radius-sm: 8px;
-  --kk-radius-md: 12px;
-  --kk-radius-lg: 16px;
-  --kk-radius-xl: 20px;
+  --kk-radius-sm: 10px;
+  --kk-radius-md: 14px;
+  --kk-radius-lg: 18px;
+  --kk-radius-xl: 22px;
 }
 
 // ============================================================
@@ -568,6 +569,13 @@ html.light {
   --el-fill-color: var(--kk-bg-card-hover);
   --el-fill-color-light: var(--kk-bg-card-hover);
   --el-fill-color-blank: var(--kk-bg-card);
+
+  // Element Plus 圆角（默认 base 只有 4px，深色卡片上偏方正）：
+  // 统一到 tokens 口径，避免 EP 组件（输入框/按钮/弹窗/标签）与自研组件"一半圆一半方"。
+  --el-border-radius-base: 10px;
+  --el-border-radius-small: 8px;
+  --el-border-radius-round: 22px;
+  --el-border-radius-circle: 100%;
 }
 
 // ============================================================

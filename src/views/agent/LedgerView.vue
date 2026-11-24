@@ -460,7 +460,7 @@ onMounted(() => {
   display: inline-block;
   margin-left: 8px;
   padding: 0 6px;
-  border-radius: 4px;
+  border-radius: 6px;
   border: 1px dashed rgba(216, 162, 74, 0.45);
   color: var(--kk-accent);
   font-size: 11px;
@@ -490,7 +490,7 @@ onMounted(() => {
   gap: 10px;
   padding: 12px 14px;
   border: 1px solid var(--kk-border-highlight);
-  border-radius: 10px;
+  border-radius: 12px;
   background: var(--kk-bg-card);
 }
 
@@ -506,7 +506,7 @@ onMounted(() => {
   height: 30px;
   padding: 0 8px;
   border: 1px solid var(--kk-border-control);
-  border-radius: 6px;
+  border-radius: 8px;
   background: var(--kk-bg-page);
   color: var(--kk-text-primary);
   font-size: 13px;
@@ -532,7 +532,7 @@ onMounted(() => {
 .ld-btn {
   height: 30px;
   padding: 0 14px;
-  border-radius: 6px;
+  border-radius: 8px;
   border: 1px solid var(--kk-brand);
   background: var(--kk-brand);
   color: #fff;
@@ -601,7 +601,7 @@ onMounted(() => {
 .ld-tag {
   display: inline-block;
   padding: 1px 7px;
-  border-radius: 9px;
+  border-radius: 11px;
   font-size: 12px;
   border: 1px solid currentColor;
 
@@ -660,7 +660,7 @@ onMounted(() => {
 .ld-error {
   padding: 40px 16px;
   border: 1px dashed var(--kk-border-highlight);
-  border-radius: 10px;
+  border-radius: 12px;
   text-align: center;
   color: var(--kk-text-secondary);
   font-size: 13px;
@@ -749,7 +749,7 @@ section {
   justify-content: center;
   min-height: 320px;
   border: 1px dashed var(--kk-border, var(--el-border-color));
-  border-radius: 10px;
+  border-radius: 12px;
   margin-top: 16px;
 }
 

@@ -1,0 +1,222 @@
+<template>
+  <div class="boot-overlay" :class="{ 'is-failed': failed }">
+    <div class="boot-aurora" />
+    <div class="boot-card">
+      <div class="boot-logo">
+        <div class="boot-ring" />
+        <div class="boot-logo-icon">
+          <svg viewBox="0 0 32 32" width="46" height="46" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <path d="M6 13L8 3L14 10Z" fill="currentColor" />
+            <path d="M26 13L24 3L18 10Z" fill="currentColor" />
+            <ellipse cx="16" cy="19" rx="11" ry="9" fill="currentColor" />
+            <ellipse cx="12" cy="17" rx="1.5" ry="2.2" fill="#1B1405" />
+            <ellipse cx="20" cy="17" rx="1.5" ry="2.2" fill="#1B1405" />
+            <path d="M16 20.5L14.5 22L17.5 22Z" fill="#1B1405" />
+          </svg>
+        </div>
+      </div>
+
+      <div class="boot-title">KK 量化</div>
+      <div class="boot-subtitle">{{ subtitle }}</div>
+
+      <div class="boot-progress">
+        <div class="boot-progress-bar" />
+      </div>
+
+      <div class="boot-status">{{ status }}</div>
+      <div class="boot-meta">{{ elapsedText }}</div>
+    </div>
+  </div>
+</template>
+
+<script setup lang="ts">
+/**
+ * 启动层：盖在主窗口最上层，环境没准备好之前既不给看半初始化的界面，也不接收点击。
+ *
+ * 为什么不用独立窗口：实测 Windows 上那个透明 splash 窗口的 WebView 一直画不出内容
+ * （只透出一条原生菜单栏），用户完全看不到动画。做成主窗口内的全屏层，渲染路径和
+ * 业务界面完全一致，一定画得出来。
+ */
+import { computed, onMounted, onUnmounted, ref } from 'vue'
+
+const props = defineProps<{ status: string; failed: boolean }>()
+
+const elapsed = ref(0)
+let timer: ReturnType<typeof setInterval> | null = null
+
+const elapsedText = computed(() => {
+  if (elapsed.value < 60) return `已等待 ${elapsed.value} 秒`
+  return `已等待 ${Math.floor(elapsed.value / 60)} 分 ${elapsed.value % 60} 秒`
+})
+
+const subtitle = computed(() => {
+  if (props.failed) return '启动遇到问题，即将进入主界面'
+  if (elapsed.value > 25) return '首次启动需要下载并安装依赖，请稍候'
+  return '正在准备运行环境'
+})
+
+onMounted(() => {
+  timer = setInterval(() => {
+    elapsed.value += 1
+  }, 1000)
+})
+
+onUnmounted(() => {
+  if (timer) clearInterval(timer)
+})
+</script>
+
+<style scoped lang="scss">
+// 全屏层：z-index 高于业务界面与 Element Plus 浮层，拦截下层的所有鼠标事件
+.boot-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #0e0e0e;
+  overflow: hidden;
+  user-select: none;
+  cursor: default;
+  -webkit-app-region: drag;
+}
+
+// 极光氛围：和主界面的黑金口径保持一致，避免启动层与主界面切换时色差突兀
+.boot-aurora {
+  position: absolute;
+  inset: 0;
+  background-image:
+    radial-gradient(720px 520px at 12% -10%, rgba(216, 162, 74, 0.16), transparent 62%),
+    radial-gradient(640px 460px at 96% 108%, rgba(216, 162, 74, 0.07), transparent 60%),
+    linear-gradient(rgba(255, 255, 255, 0.014) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.014) 1px, transparent 1px);
+  background-size: auto, auto, 48px 48px, 48px 48px;
+  pointer-events: none;
+}
+
+.boot-card {
+  position: relative;
+  width: 360px;
+  padding: 30px 30px 22px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 13px;
+  border-radius: 22px;
+  background: rgba(23, 23, 23, 0.86);
+  border: 1px solid rgba(216, 162, 74, 0.14);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  color: #eae8e3;
+}
+
+.boot-logo {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 84px;
+  height: 84px;
+}
+
+.boot-ring {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 1px solid rgba(216, 162, 74, 0.38);
+  animation: boot-ring 2.4s ease-in-out infinite;
+}
+
+.boot-logo-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 64px;
+  height: 64px;
+  border-radius: 18px;
+  background: linear-gradient(135deg, #e3b063 0%, #d8a24a 55%, #b0802f 100%);
+  color: #fff;
+  box-shadow: 0 10px 30px rgba(216, 162, 74, 0.32);
+  animation: boot-pulse 2s ease-in-out infinite;
+}
+
+.boot-title {
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: 3px;
+  color: #f2efe8;
+}
+
+.boot-subtitle {
+  font-size: 12px;
+  letter-spacing: 0.5px;
+  color: #8d8b84;
+}
+
+.boot-progress {
+  width: 220px;
+  height: 3px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+  overflow: hidden;
+}
+
+.boot-progress-bar {
+  width: 38%;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, transparent, #d8a24a, transparent);
+  animation: boot-slide 1.6s ease-in-out infinite;
+}
+
+.boot-status {
+  font-size: 12.5px;
+  line-height: 1.6;
+  text-align: center;
+  color: #c4c1b9;
+  min-height: 20px;
+}
+
+.boot-meta {
+  font-size: 11px;
+  color: #6f6d67;
+  font-variant-numeric: tabular-nums;
+}
+
+.is-failed .boot-status {
+  color: #e0a15f;
+}
+
+@keyframes boot-pulse {
+  0%,
+  100% {
+    transform: scale(1);
+    box-shadow: 0 10px 30px rgba(216, 162, 74, 0.28);
+  }
+  50% {
+    transform: scale(1.04);
+    box-shadow: 0 14px 40px rgba(216, 162, 74, 0.5);
+  }
+}
+
+@keyframes boot-ring {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 0.5;
+  }
+  50% {
+    transform: scale(1.12);
+    opacity: 0.16;
+  }
+}
+
+@keyframes boot-slide {
+  0% {
+    transform: translateX(-110%);
+  }
+  100% {
+    transform: translateX(320%);
+  }
+}
+</style>

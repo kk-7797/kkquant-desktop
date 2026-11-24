@@ -133,7 +133,7 @@ const totalMonths = computed(() =>
   align-items: center;
   justify-content: center;
   height: 26px;
-  border-radius: 4px;
+  border-radius: 6px;
   font-size: 11px;
   font-variant-numeric: tabular-nums;
   color: var(--kk-text-primary);
@@ -169,7 +169,7 @@ const totalMonths = computed(() =>
 .sw {
   width: 10px;
   height: 10px;
-  border-radius: 3px;
+  border-radius: 5px;
   display: inline-block;
 }
 .sw-up {

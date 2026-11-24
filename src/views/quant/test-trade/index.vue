@@ -1,4 +1,4 @@
-﻿<template>
+<template>
   <div class="test-trade-page">
     <TitleArea title="量化全链路测试" subtitle="发送一笔「无效交易」（不存在的标的）到 guling 中继 → 同花顺，验证 vue→java→ guling 中继→同花顺 链路连通性" />
 
@@ -37,5 +37,5 @@ async function send() {
 <style scoped>
 .test-trade-page { padding: 20px; }
 .row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
-.box { background: var(--el-fill-color-light); padding: 12px; border-radius: 4px; font-size: 12px; max-height: 420px; overflow: auto; white-space: pre-wrap; }
+.box { background: var(--el-fill-color-light); padding: 12px; border-radius: 6px; font-size: 12px; max-height: 420px; overflow: auto; white-space: pre-wrap; }
 </style>

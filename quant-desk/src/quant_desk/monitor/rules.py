@@ -190,15 +190,26 @@ def _evaluate_one(rule: Rule, snap: MarketSnapshot) -> AlertTrigger | None:
     return None
 
 
-def _system_state(snap: MarketSnapshot) -> str:
-    """系统健康状态串：用于把「持续离线」变成边沿事件（只在掉线那一次告警）。"""
-    trader_down = bool(snap.trader_expected and not snap.trader_online)
-    parts: list[str] = []
-    if not snap.market_online:
-        parts.append("market")
-    if trader_down:
-        parts.append("trader")
-    return "degraded:" + "+".join(parts) if parts else "ok"
+_SYSTEM_LABELS = {"market": "行情网关", "trader": "受控端"}
+
+
+def _system_flags(snap: MarketSnapshot) -> dict[str, bool]:
+    """各通道当前是否异常：``{"market": 行情不可用, "trader": 期望在线却离线}``。
+
+    按维度保存，而不是拼成一个状态串：行情网关恢复/重启不该把「受控端离线」
+    重新武装成一次新事件。2026-11-24 13:24 那条 P0 就是这么来的——FQGate 起来
+    后状态串从 ``degraded:market+trader`` 变成 ``degraded:trader``，边沿判定
+    误以为"又掉线了一次"，而受控端其实从头到尾没上线。
+    """
+    return {
+        "market": not snap.market_online,
+        "trader": bool(snap.trader_expected and not snap.trader_online),
+    }
+
+
+def _degraded_message(keys: list[str]) -> str:
+    """只讲这次真的变坏的通道，不把历史离线项一起带进文案。"""
+    return "/".join(_SYSTEM_LABELS.get(k, k) for k in keys) + " 离线"
 
 
 class RuleEngine:
@@ -220,8 +231,9 @@ class RuleEngine:
         self._suppressed: dict[str, tuple[str, int]] = {}
         # 已发过汇总的 key（当天）
         self._digest_sent: set[str] = set()
-        # 系统健康状态（rule_id -> ok/degraded:...），用于 edge_only 规则
-        self._last_system_state: dict[str, str] = {}
+        # 系统健康状态（rule_id -> {"market": 异常?, "trader": 异常?}），
+        # 用于 edge_only 规则按维度做边沿判定
+        self._last_system_state: dict[str, dict[str, bool]] = {}
         # 引擎启动时刻：开机几十秒内网关探测结果会从"未探测"翻成"离线"，
         # 那不是掉线，是还没连上；窗口内不把 degraded 当事件发出去。
         self._started_at = time.monotonic()
@@ -254,17 +266,27 @@ class RuleEngine:
             # edge_only（默认的通道掉线规则）：只在「正常 → 异常」的那一次告警。
             # 开机就离线、或一直离线，都由状态条常驻展示，不再每 10 分钟写一条 P0；
             # 否则没装 FQGate 的机器每次启动都堆一条，告警中心很快变垃圾桶。
+            newly_down: list[str] = []
             if rule.type == "system_degraded" and rule.params.get("edge_only"):
-                state = _system_state(snap)
+                flags = _system_flags(snap)
                 prev = self._last_system_state.get(rule.id)
-                self._last_system_state[rule.id] = state
+                self._last_system_state[rule.id] = flags
                 # 启动宽限：探测结果从"未探测"翻成"离线"是启动噪声，不是掉线事件
                 warming = time.monotonic() - self._started_at < SYSTEM_WARMUP_SECS
-                if state == "ok" or prev is None or prev == state or warming:
+                if prev is None or warming:
+                    continue
+                # 只对「刚刚变坏」的维度告警：恢复不报（状态条常驻展示），
+                # 一个维度恢复也不该把另一个仍在坏的维度重新报一遍
+                newly_down = [k for k, down in flags.items()
+                              if down and not prev.get(k, False)]
+                if not newly_down:
                     continue
             raw = _evaluate_one(rule, snap)
             if raw is None:
                 continue
+            if newly_down:
+                # 文案只描述这次真正发生变化的通道
+                raw.message = _degraded_message(newly_down)
             key = f"{rule.id}:{raw.symbol}"
             # 冷却期：直接跳过，不计入"被上限挡下"
             last = self._last_trigger.get(key)

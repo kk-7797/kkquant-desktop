@@ -1,4 +1,4 @@
-﻿<template>
+<template>
   <div class="data-lineage-page">
     <TitleArea title="数据血缘" subtitle="解析数据源血缘关系并可视化（DataLineageController /data/lineage/v1）" />
 
@@ -129,6 +129,6 @@ onMounted(() => { /* 等待用户输入数据源编码 */ })
 .mt { margin-top: 16px; }
 .hint { color: var(--el-text-color-secondary); font-size: 13px; }
 .graph-wrap { margin-top: 12px; }
-.graph-svg { background: var(--el-fill-color-light); border-radius: 8px; }
+.graph-svg { background: var(--el-fill-color-light); border-radius: 10px; }
 .node-label { font-size: 12px; fill: #fff; }
 </style>
