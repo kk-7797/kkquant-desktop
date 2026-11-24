@@ -631,7 +631,7 @@ onUnmounted(() => {
 .source {
   margin-left: 8px;
   padding: 1px 8px;
-  border-radius: 10px;
+  border-radius: 12px;
   font-size: 11px;
   font-weight: 500;
   vertical-align: 2px;
@@ -715,7 +715,7 @@ onUnmounted(() => {
   gap: 4px;
   padding: 8px 10px;
   border: 1px solid var(--el-border-color-lighter);
-  border-radius: 8px;
+  border-radius: 10px;
 
   label {
     font-size: 11px;
@@ -743,7 +743,7 @@ onUnmounted(() => {
   margin-top: 10px;
   padding: 8px 10px;
   border: 1px dashed var(--el-border-color);
-  border-radius: 8px;
+  border-radius: 10px;
 }
 
 .fqgate-path {
@@ -789,7 +789,7 @@ onUnmounted(() => {
 
 .channel-card {
   border: 1px solid var(--el-border-color-lighter);
-  border-radius: 8px;
+  border-radius: 10px;
   padding: 10px 12px;
   display: flex;
   flex-direction: column;
@@ -837,7 +837,7 @@ onUnmounted(() => {
   gap: 10px;
   padding: 7px 10px;
   border: 1px solid var(--el-border-color-lighter);
-  border-radius: 8px;
+  border-radius: 10px;
 
   .al-text {
     display: flex;
@@ -870,7 +870,7 @@ onUnmounted(() => {
   padding: 8px 10px 9px;
   border: 1px solid var(--kk-border-control);
   border-left-width: 3px;
-  border-radius: 8px;
+  border-radius: 10px;
   background: rgba(148, 163, 184, 0.06);
 
   .cs-title {

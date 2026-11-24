@@ -180,7 +180,7 @@ onMounted(() => {
   border: 1px solid var(--kk-border-control);
   background: transparent;
   color: var(--kk-text-secondary);
-  border-radius: 6px;
+  border-radius: 8px;
   padding: 4px 10px;
   font-size: 12px;
   cursor: pointer;
@@ -190,7 +190,7 @@ onMounted(() => {
 .mm-error {
   border: 1px solid var(--kk-color-danger);
   background: color-mix(in srgb, var(--kk-color-danger) 8%, transparent);
-  border-radius: 8px;
+  border-radius: 10px;
   padding: 8px 10px;
   font-size: 12px;
   color: var(--kk-color-danger);
@@ -203,7 +203,7 @@ onMounted(() => {
   font-size: 12px;
   color: var(--kk-color-success);
   border: 1px solid var(--kk-color-success);
-  border-radius: 8px;
+  border-radius: 10px;
   padding: 6px 10px;
 }
 
@@ -275,7 +275,7 @@ onMounted(() => {
   font-size: 11px;
   color: var(--kk-color-warning, #d48806);
   border: 1px solid currentColor;
-  border-radius: 6px;
+  border-radius: 8px;
   padding: 0 6px;
 }
 
@@ -300,7 +300,7 @@ onMounted(() => {
   border: 1px solid var(--kk-border-control);
   background: transparent;
   color: var(--kk-text-secondary);
-  border-radius: 6px;
+  border-radius: 8px;
   padding: 3px 9px;
   font-size: 12px;
   cursor: pointer;
@@ -310,7 +310,7 @@ onMounted(() => {
   border: 1px solid var(--kk-color-danger);
   background: transparent;
   color: var(--kk-color-danger);
-  border-radius: 6px;
+  border-radius: 8px;
   padding: 3px 9px;
   font-size: 12px;
   cursor: pointer;
@@ -320,7 +320,7 @@ onMounted(() => {
   font-size: 11px;
   color: var(--kk-text-secondary);
   border: 1px dashed var(--kk-border-highlight);
-  border-radius: 6px;
+  border-radius: 8px;
   padding: 2px 8px;
 }
 

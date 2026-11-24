@@ -106,7 +106,7 @@ usePolling(loadCalls, { intervalMs: 15_000 })
   margin-bottom: 16px;
 }
 .stat-card {
-  border-radius: 8px;
+  border-radius: 10px;
   text-align: center;
 }
 .stat-label {
@@ -128,7 +128,7 @@ usePolling(loadCalls, { intervalMs: 15_000 })
   align-items: center;
 }
 .section-card {
-  border-radius: 8px;
+  border-radius: 10px;
 }
 .raw-json {
   margin: 0;

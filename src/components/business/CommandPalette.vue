@@ -210,7 +210,7 @@ defineExpose({ scoredResults })
   max-width: 92vw;
   max-height: 70vh;
   background: var(--kk-bg-card, var(--el-bg-color));
-  border-radius: 10px;
+  border-radius: 12px;
   box-shadow: 0 16px 48px rgba(0, 0, 0, 0.22);
   overflow: hidden;
   display: flex;
@@ -237,7 +237,7 @@ defineExpose({ scoredResults })
 .cmd-kbd {
   font-size: 11px;
   padding: 2px 6px;
-  border-radius: 4px;
+  border-radius: 6px;
   background: var(--kk-bg-hover, var(--el-fill-color-light));
   color: var(--kk-text-secondary, var(--el-text-color-secondary));
   border: 1px solid var(--kk-border-light, var(--el-border-color-lighter));
@@ -259,7 +259,7 @@ defineExpose({ scoredResults })
   align-items: center;
   gap: 8px;
   padding: 8px 12px;
-  border-radius: 8px;
+  border-radius: 10px;
   cursor: pointer;
   font-size: 14px;
   color: var(--kk-text-primary, var(--el-text-color-primary));
@@ -295,7 +295,7 @@ defineExpose({ scoredResults })
 .cmd-shortcut {
   font-size: 10px;
   padding: 1px 5px;
-  border-radius: 3px;
+  border-radius: 5px;
   border: 1px solid var(--kk-border-light, var(--el-border-color-lighter));
   color: var(--kk-text-secondary, var(--el-text-color-secondary));
   flex-shrink: 0;
@@ -304,7 +304,7 @@ defineExpose({ scoredResults })
   font-size: 11px;
   color: var(--kk-text-secondary, var(--el-text-color-secondary));
   padding: 1px 6px;
-  border-radius: 4px;
+  border-radius: 6px;
   background: var(--kk-bg-hover, var(--el-fill-color-light));
   flex-shrink: 0;
 }
@@ -339,7 +339,7 @@ defineExpose({ scoredResults })
 .cmd-footer kbd {
   font-size: 10px;
   padding: 1px 4px;
-  border-radius: 3px;
+  border-radius: 5px;
   background: var(--kk-bg-hover, var(--el-fill-color-light));
   border: 1px solid var(--kk-border-light, var(--el-border-color-lighter));
   margin-right: 2px;

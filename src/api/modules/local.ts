@@ -8,6 +8,8 @@
 import { platformFetch } from '@/config/server'
 import { invoke } from '@tauri-apps/api/core'
 import { ownerHeaders } from '@/config/ownerContext'
+// 只读本机索引（localStorage），不带任何出网链路：单机模式导入本模块也不会拖进网关 axios
+import { linkOfSlot } from '@/utils/account-claim'
 
 /** 本机 quant-desk 默认端口（F4：仅绑 127.0.0.1）。运行时优先端口被占用时会换随机端口，故实际地址按下方解析 */
 export const LOCAL_AI_PORT = 18788
@@ -1460,6 +1462,25 @@ export function ackLocalAlert(id: string) {
     `/api/alerts/${encodeURIComponent(id)}/ack`, { method: 'POST' })
 }
 
+/**
+ * 按折叠组确认：dedup 折叠出来的是"一个事件"，同 rule_id + 标的 + 级别的
+ * 未确认记录必须一起归档。只 ack 最新一条，组里历史行仍会让事件"复活"。
+ */
+export function ackLocalAlertGroup(opts: {
+  rule_id: string
+  symbol?: string | null
+  level?: string
+}) {
+  return localJson<{ acked: number }>('/api/alerts/ack-group', {
+    method: 'POST',
+    body: JSON.stringify({
+      rule_id: opts.rule_id,
+      symbol: opts.symbol ?? null,
+      level: opts.level,
+    }),
+  })
+}
+
 /** 批量确认历史告警（一次性归档）：只写 ack_at，不删记录；before 可选 */
 export function ackAllLocalAlerts(before?: string) {
   const q = before ? `?before=${encodeURIComponent(before)}` : ''
@@ -1699,6 +1720,11 @@ async function syncLocalOrderReceiptsToCloudInner(force: boolean): Promise<Local
     const items = pending.items.map((r) => {
       let payload: Record<string, any> = {}
       try { payload = JSON.parse(r.payload_json || '{}') } catch { /* 空 payload 交给服务端跳过 */ }
+      // P0-2/P0-3：本机 slot 已认领到云端账户时带上 cloudAccountId，
+      // 云端据此精确归账（否则只能拿券商账号原文去撞内部编号，永远撞不上）。
+      // 没有映射就留空，服务端会退化到 掩码+slot / 内部编号 匹配，再不行记 UNCLASSIFIED。
+      const slot = payload.account_slot == null ? undefined : Number(payload.account_slot)
+      const cloudAccountId = linkOfSlot(slot)?.cloudAccountId
       return {
         entryId: r.id,
         clientOrderId: r.client_order_id,
@@ -1711,9 +1737,10 @@ async function syncLocalOrderReceiptsToCloudInner(force: boolean): Promise<Local
         channel: r.channel || payload.channel,
         // 账户/模式维度：云端据此把成交归到 quant_account，并在流水页区分模拟/实盘
         accountNo: payload.account_no || undefined,
+        cloudAccountId,
         accountType: payload.account_type || undefined,
         execMode: payload.exec_mode || undefined,
-        accountSlot: payload.account_slot == null ? undefined : Number(payload.account_slot),
+        accountSlot: slot,
         adviceId: payload.advice_id || '',
         placedAt: payload.placed_at,
         fillPrice: payload.fill_price == null ? undefined : Number(payload.fill_price),
@@ -2108,6 +2135,8 @@ export interface LocalRun {
   /** sim 固定 paper；live 为 fqgate | guling */
   channel: string
   symbols: string[]
+  /** 标的来源：user=启动时手填；strategy=策略自带；auto=留空后开盘自动选股 */
+  symbolsSource?: 'user' | 'strategy' | 'auto' | string
   capital: number
   tickInterval: number
   status: 'running' | 'stopped' | 'error' | string

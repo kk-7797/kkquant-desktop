@@ -445,11 +445,11 @@ function onOpen() {
 .env-failed { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; }
 .env-error { color: #ff6b6b; font-size: 13px; margin: 0 0 12px; }
 .env-status { display: flex; gap: 8px; margin-bottom: 14px; flex-wrap: wrap; }
-.env-chip { font-size: 12px; padding: 2px 10px; border-radius: 10px; border: 1px solid #3a3a3a; color: #9aa0a6; }
+.env-chip { font-size: 12px; padding: 2px 10px; border-radius: 12px; border: 1px solid #3a3a3a; color: #9aa0a6; }
 .env-chip.ok { border-color: #4caf5066; color: #7fd487; }
 .env-chip.warn { border-color: #e0a45866; color: #e3b573; }
 .env-modes { display: flex; flex-direction: column; gap: 12px; width: 100%; }
-.env-radio { height: auto; margin: 0; padding: 12px 14px; border: 1px solid #2f2f2f; border-radius: 8px; }
+.env-radio { height: auto; margin: 0; padding: 12px 14px; border: 1px solid #2f2f2f; border-radius: 10px; }
 .env-mode-title { font-weight: 600; color: #e6e6e6; }
 .env-mode-desc { font-size: 12px; color: #8b9198; margin-top: 4px; white-space: normal; line-height: 1.5; }
 .env-warn { color: #ff9a9a; }
@@ -465,12 +465,12 @@ function onOpen() {
 .env-pkg-source { width: 130px; }
 .env-presets { display: flex; gap: 6px; align-items: center; margin-top: 8px; flex-wrap: wrap; }
 .env-preset { cursor: pointer; }
-.env-pkg-list { margin-top: 14px; max-height: 180px; overflow-y: auto; border: 1px solid #2f2f2f; border-radius: 8px; padding: 6px 10px; }
+.env-pkg-list { margin-top: 14px; max-height: 180px; overflow-y: auto; border: 1px solid #2f2f2f; border-radius: 10px; padding: 6px 10px; }
 .env-pkg-row { display: flex; align-items: center; gap: 10px; padding: 4px 0; font-size: 13px; }
 .env-pkg-name { color: #e6e6e6; flex: 1; }
 .env-pkg-ver { color: #8b9198; font-size: 12px; }
 .env-diag { margin-top: 10px; }
-.env-diag-text { margin-top: 8px; padding: 10px; background: #111; border: 1px solid #2a2a2a; border-radius: 8px; font-size: 11px; line-height: 1.6; color: #b8bdc4; white-space: pre-wrap; max-height: 200px; overflow: auto; }
-.env-progress { margin-top: 12px; padding: 8px 12px; background: #1a2a1a; border: 1px solid #4caf5044; border-radius: 6px; font-size: 12px; color: #9fd7a3; }
-code { background: #1e1e1e; padding: 1px 5px; border-radius: 4px; }
+.env-diag-text { margin-top: 8px; padding: 10px; background: #111; border: 1px solid #2a2a2a; border-radius: 10px; font-size: 11px; line-height: 1.6; color: #b8bdc4; white-space: pre-wrap; max-height: 200px; overflow: auto; }
+.env-progress { margin-top: 12px; padding: 8px 12px; background: #1a2a1a; border: 1px solid #4caf5044; border-radius: 8px; font-size: 12px; color: #9fd7a3; }
+code { background: #1e1e1e; padding: 1px 5px; border-radius: 6px; }
 </style>

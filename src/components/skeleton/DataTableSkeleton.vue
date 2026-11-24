@@ -113,7 +113,7 @@ function getCellStyle(idx: number, col: Column): Record<string, string> {
 <style scoped>
 .data-table-skeleton {
   background: var(--el-bg-color-blank);
-  border-radius: var(--radius-lg, 10px);
+  border-radius: var(--radius-lg, 12px);
   overflow: hidden;
 }
 
@@ -129,7 +129,7 @@ function getCellStyle(idx: number, col: Column): Record<string, string> {
 /* 表格骨架 */
 .skeleton-table {
   border: 1px solid var(--el-border-color-lighter);
-  border-radius: var(--radius-md, 6px);
+  border-radius: var(--radius-md, 8px);
   overflow: hidden;
 }
 

@@ -239,7 +239,7 @@ function go(path: string) {
 .flow-progress {
   border: 1px solid var(--bk-accent-line);
   background: var(--bk-accent-soft);
-  border-radius: 10px;
+  border-radius: 12px;
   padding: 8px 14px;
   display: flex;
   align-items: baseline;
@@ -265,7 +265,7 @@ function go(path: string) {
 .step-card {
   background: var(--bk-ink-1);
   border: 1px solid var(--bk-line);
-  border-radius: 14px;
+  border-radius: 16px;
   padding: 16px 18px;
   display: flex;
   flex-direction: column;
@@ -286,7 +286,7 @@ function go(path: string) {
 }
 .sc-state {
   font-size: 11px;
-  border-radius: 5px;
+  border-radius: 7px;
   padding: 1px 7px;
   border: 1px solid var(--bk-line-2);
   color: var(--bk-faint);
@@ -307,7 +307,7 @@ function go(path: string) {
   gap: 4px;
   background: var(--bk-ink-3);
   border: 1px solid var(--bk-line);
-  border-radius: 10px;
+  border-radius: 12px;
   padding: 10px 12px;
 }
 .check-item {
@@ -393,7 +393,7 @@ function go(path: string) {
   font-size: 12.5px;
   color: var(--bk-muted);
   border: 1px solid var(--bk-line);
-  border-radius: 10px;
+  border-radius: 12px;
   padding: 9px 14px;
   background: transparent;
   cursor: pointer;

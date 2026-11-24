@@ -1,4 +1,4 @@
-﻿<template>
+<template>
   <div class="batch-task-page">
     <TitleArea title="定时任务" subtitle="批处理定时任务（调度引擎）的增删改查、启停与立即执行" />
 
@@ -209,5 +209,5 @@ onMounted(() => { loadJobs(); loadInstances() })
 .batch-task-page { padding: 20px; }
 .card-head { display: flex; justify-content: space-between; align-items: center; }
 .filters { display: flex; gap: 12px; margin-bottom: 16px; flex-wrap: wrap; align-items: center; }
-.log { max-height: 320px; overflow: auto; background: var(--el-fill-color-light); padding: 12px; border-radius: 4px; font-size: 12px; white-space: pre-wrap; }
+.log { max-height: 320px; overflow: auto; background: var(--el-fill-color-light); padding: 12px; border-radius: 6px; font-size: 12px; white-space: pre-wrap; }
 </style>

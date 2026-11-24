@@ -139,6 +139,6 @@ onMounted(load)
   color: var(--el-text-color-primary);
   background: var(--el-fill-color-light);
   padding: 12px;
-  border-radius: 8px;
+  border-radius: 10px;
 }
 </style>

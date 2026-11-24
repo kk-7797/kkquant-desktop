@@ -1,4 +1,4 @@
-﻿<template>
+<template>
   <div class="compare-page">
     <TitleArea title="回测对比" subtitle="选择 2~10 个回测结果进行归一化对比与排名" />
 
@@ -82,5 +82,5 @@ onMounted(load)
 <style scoped>
 .compare-page { padding: 20px; }
 .card-head { display: flex; justify-content: space-between; align-items: center; }
-.detail { max-height: 480px; overflow: auto; background: var(--el-fill-color-light); padding: 12px; border-radius: 4px; font-size: 12px; white-space: pre-wrap; }
+.detail { max-height: 480px; overflow: auto; background: var(--el-fill-color-light); padding: 12px; border-radius: 6px; font-size: 12px; white-space: pre-wrap; }
 </style>

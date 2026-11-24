@@ -1,4 +1,4 @@
-﻿<template>
+<template>
   <div class="report-detail-container">
     <el-card v-if="!accessDenied" shadow="never">
       <template #header>
@@ -113,5 +113,5 @@ onMounted(async () => {
 <style scoped>
 .report-detail-container { padding: 16px; }
 .card-header { display: flex; justify-content: space-between; align-items: center; }
-.version-diff { background: #f5f5f5; padding: 12px; border-radius: 4px; margin-top: 8px; }
+.version-diff { background: #f5f5f5; padding: 12px; border-radius: 6px; margin-top: 8px; }
 </style>

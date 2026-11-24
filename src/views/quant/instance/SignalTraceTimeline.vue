@@ -98,7 +98,7 @@ function finalStatusType(spans: SignalTrace[]): 'primary' | 'success' | 'warning
   margin-bottom: 16px;
   padding: 10px 12px;
   background: #fafafa;
-  border-radius: 6px;
+  border-radius: 8px;
   border: 1px solid #f0f0f0;
 }
 .trace-group-header {
@@ -123,7 +123,7 @@ function finalStatusType(spans: SignalTrace[]): 'primary' | 'success' | 'warning
 }
 .span-bar {
   padding: 4px 8px;
-  border-radius: 4px 4px 0 0;
+  border-radius: 6px 6px 0 0;
   text-align: center;
   font-size: 11px;
   color: #fff;
@@ -140,7 +140,7 @@ function finalStatusType(spans: SignalTrace[]): 'primary' | 'success' | 'warning
   background: #fff;
   border: 1px solid #ebeef5;
   border-top: none;
-  border-radius: 0 0 4px 4px;
+  border-radius: 0 0 6px 6px;
   font-size: 10px;
   color: #909399;
   line-height: 1.5;

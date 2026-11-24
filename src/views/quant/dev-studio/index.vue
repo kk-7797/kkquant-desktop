@@ -1,4 +1,4 @@
-﻿<template>
+<template>
   <div class="dev-studio-page">
     <TitleArea title="量化开发工作台" subtitle="4 步式研发闭环：基本信息 → 策略自检 → 回测执行 → 历史归档" />
 
@@ -121,5 +121,5 @@ onMounted(() => { loadHealth(); loadHistory() })
 <style scoped>
 .dev-studio-page { padding: 20px; }
 .row { display: flex; gap: 12px; align-items: center; margin-bottom: 12px; flex-wrap: wrap; }
-.result { background: var(--el-fill-color-light); padding: 12px; border-radius: 4px; font-size: 12px; max-height: 320px; overflow: auto; white-space: pre-wrap; }
+.result { background: var(--el-fill-color-light); padding: 12px; border-radius: 6px; font-size: 12px; max-height: 320px; overflow: auto; white-space: pre-wrap; }
 </style>

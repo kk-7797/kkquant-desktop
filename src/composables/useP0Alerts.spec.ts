@@ -12,9 +12,11 @@ vi.mock('@/api/modules/local', () => ({
   LocalApiError: class LocalApiError extends Error {},
   listLocalAlerts: vi.fn(),
   ackLocalAlert: vi.fn(),
+  ackLocalAlertGroup: vi.fn(),
 }))
 
 import { useP0Alerts } from '@/composables/useP0Alerts'
+import { ackLocalAlert, ackLocalAlertGroup } from '@/api/modules/local'
 
 function alert(id: string, level: string) {
   return {
@@ -69,6 +71,42 @@ describe('useP0Alerts', () => {
     })
     await flushPromises()
     expect(api.notifyState.value).toBe('denied')
+  })
+
+  it('折叠事件确认时按整组归档，不只 ack 最新一条', async () => {
+    const notify = vi.fn().mockResolvedValue('sent')
+    const folded = {
+      ...alert('a9', 'P0'),
+      repeat_count: 3,
+      first_triggered_at: '2026-11-13T13:49:19',
+      latest_triggered_at: '2026-11-24T13:24:44',
+    }
+    const { api } = harness({ fetchP0: async () => [folded], notify })
+    await flushPromises()
+
+    vi.mocked(ackLocalAlert).mockClear()
+    vi.mocked(ackLocalAlertGroup).mockClear().mockResolvedValue({ acked: 3 })
+    await api.ack(folded as never)
+
+    expect(ackLocalAlertGroup).toHaveBeenCalledWith({
+      rule_id: 'rule-1', symbol: '600519', level: 'P0',
+    })
+    expect(ackLocalAlert).not.toHaveBeenCalled()
+    expect(api.alerts.value).toHaveLength(0)
+  })
+
+  it('单条告警仍然只 ack 自己那一条', async () => {
+    const notify = vi.fn().mockResolvedValue('sent')
+    const single = alert('a10', 'P0')
+    const { api } = harness({ fetchP0: async () => [single], notify })
+    await flushPromises()
+
+    vi.mocked(ackLocalAlert).mockClear().mockResolvedValue({ acked: true })
+    vi.mocked(ackLocalAlertGroup).mockClear()
+    await api.ack(single as never)
+
+    expect(ackLocalAlert).toHaveBeenCalledWith('a10')
+    expect(ackLocalAlertGroup).not.toHaveBeenCalled()
   })
 
   it('读取失败要报错，且列表清空而不是留旧数据', async () => {

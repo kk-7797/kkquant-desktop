@@ -157,7 +157,7 @@ function fallbackStandalone() {
 .le-card {
   width: 660px;
   padding: 32px;
-  border-radius: 14px;
+  border-radius: 16px;
   background: var(--kk-bg-card);
   border: 1px solid var(--kk-border);
   text-align: center;
@@ -182,7 +182,7 @@ function fallbackStandalone() {
   flex-direction: column;
   gap: 6px;
   padding: 18px;
-  border-radius: 10px;
+  border-radius: 12px;
   text-align: left;
   cursor: pointer;
 }

@@ -359,6 +359,25 @@ class AdviceStore:
         self._conn.commit()
         return cur.rowcount > 0
 
+    def ack_alerts_group(self, *, rule_id: str, symbol: str | None = None,
+                         level: str | None = None) -> int:
+        """确认同一折叠组（rule_id + 标的 + 级别）的全部未确认告警。
+
+        列表接口把同规则的重复触发折叠成"一个事件"，但确认按钮只带最新那条的
+        id。只 ack 单条的话，组里剩下的历史行仍是 ``ack_at IS NULL``，
+        ``acked=false`` 的轮询会把同一个折叠事件又取回来——用户按了确认，
+        横幅和红点却永远消不掉。
+        """
+        sql = ("UPDATE alert SET ack_at=? WHERE ack_at IS NULL "
+               "AND rule_id=? AND COALESCE(symbol,'')=COALESCE(?,'')")
+        params: list[Any] = [_now_iso(), rule_id, symbol]
+        if level:
+            sql += " AND level=?"
+            params.append(level)
+        cur = self._conn.execute(sql, params)
+        self._conn.commit()
+        return cur.rowcount
+
     def ack_all_alerts(self, *, before: str | None = None) -> int:
         """批量确认历史告警（"一次性归档"）。
 

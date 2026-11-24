@@ -1213,7 +1213,7 @@ onMounted(async () => {
   background: #f0f9eb;
   border: 1px solid #e1f3d8;
   color: #67c23a;
-  border-radius: 10px;
+  border-radius: 12px;
   padding: 1px 6px;
   font-size: 11px;
   font-weight: 600;
@@ -1255,7 +1255,7 @@ onMounted(async () => {
   gap: 6px;
   background: #f0f9eb;
   border: 1px solid #e1f3d8;
-  border-radius: 4px;
+  border-radius: 6px;
   padding: 6px 12px;
   font-size: 12px;
   color: #67c23a;
@@ -1268,7 +1268,7 @@ onMounted(async () => {
   overflow: auto;
   background: #f5f7fa;
   padding: 12px;
-  border-radius: 4px;
+  border-radius: 6px;
   font-size: 13px;
   white-space: pre-wrap;
   word-break: break-all;
@@ -1284,7 +1284,7 @@ onMounted(async () => {
 .metric-card {
   background: linear-gradient(135deg, #f8fafc 0%, #f0f4ff 100%);
   border: 1px solid #e4e7ed;
-  border-radius: 8px;
+  border-radius: 10px;
   padding: 14px 16px 12px;
   transition: box-shadow 0.2s;
 }
@@ -1294,9 +1294,9 @@ onMounted(async () => {
 .metric-label { font-size: 12px; color: #909399; margin-bottom: 6px; font-weight: 400; }
 .metric-value { font-size: 22px; font-weight: 700; color: #303133; line-height: 1; font-variant-numeric: tabular-nums; }
 
-.chart-wrapper { background: #fafbfd; border: 1px solid #f0f0f0; border-radius: 8px; padding: 12px 8px 4px; }
+.chart-wrapper { background: #fafbfd; border: 1px solid #f0f0f0; border-radius: 10px; padding: 12px 8px 4px; }
 .chart-loading { text-align: center; color: #909399; padding: 60px 0; font-size: 14px; }
-.signal-table { border: 1px solid #f0f0f0; border-radius: 8px; overflow: hidden; }
+.signal-table { border: 1px solid #f0f0f0; border-radius: 10px; overflow: hidden; }
 
 /* ── 回测抽屉两栏布局 ── */
 .bt-drawer-body {
@@ -1325,7 +1325,7 @@ onMounted(async () => {
 .bt-progress-meta { font-size: 12px; color: #909399; margin-top: 4px; text-align: center; }
 .bt-log {
   background: #0d1419;
-  border-radius: 6px;
+  border-radius: 8px;
   padding: 10px 12px;
   font-family: 'Consolas', 'Monaco', monospace;
   font-size: 12px;

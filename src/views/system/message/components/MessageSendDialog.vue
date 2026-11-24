@@ -1,4 +1,4 @@
-﻿<template>
+<template>
   <el-dialog v-model="visible" title="发送站内信" width="750px" append-to-body @close="handleClose">
     <el-form ref="formRef" :model="form" :rules="rules" label-width="100px">
       <el-form-item label="消息模板">
@@ -400,7 +400,7 @@ watch(() => props.modelValue, (v) => {
   width: 100%;
   padding: 8px 12px;
   border: 1px solid var(--border-color-lighter);
-  border-radius: 4px;
+  border-radius: 6px;
   background: var(--bg-color-tertiary);
   font-size: 13px;
   line-height: 1.6;
@@ -408,7 +408,7 @@ watch(() => props.modelValue, (v) => {
 .editor-wrap {
   width: 100%;
   border: 1px solid var(--border-color-lighter);
-  border-radius: 4px;
+  border-radius: 6px;
   z-index: 20;
 }
 .editor-wrap :deep(.w-e-toolbar) {

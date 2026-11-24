@@ -50,6 +50,7 @@ function markBoot(stage: string, error?: unknown) {
  * 真机/浏览器里出现过 #app 永远为空、控制台干净的现场，用户只能看到一片白。
  */
 function renderBootFailure(error: unknown) {
+  dismissStaticBoot()
   const el = document.querySelector('#app')
   if (!el) return
   const detail = error instanceof Error ? (error.stack || `${error.name}: ${error.message}`) : String(error)
@@ -84,6 +85,14 @@ function escapeHtml(s: string): string {
   return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 }
 
+/**
+ * index.html 里的静态启动画面：在任何 JS 初始化（存储、服务地址、模块加载）之前就能看到动画。
+ * Vue 首帧渲染完成（App.vue 的 BootOverlay 已挂上）后立刻移除，避免两层启动画面叠在一起。
+ */
+function dismissStaticBoot() {
+  document.getElementById('kk-boot-static')?.remove()
+}
+
 const windowLabel = getCurrentWindowLabel()
 
 if (windowLabel === 'tray-popover') {
@@ -91,11 +100,7 @@ if (windowLabel === 'tray-popover') {
     const app = createApp(TrayPopover)
     app.use(createPinia())
     app.mount('#app')
-  })
-} else if (windowLabel === 'splash') {
-  import('./views/Splash.vue').then(({ default: Splash }) => {
-    const app = createApp(Splash)
-    app.mount('#app')
+    dismissStaticBoot()
   })
 } else {
   themeManager.init()
@@ -136,15 +141,9 @@ if (windowLabel === 'tray-popover') {
     }
 
     app.mount('#app')
+    dismissStaticBoot()
     markBoot('mounted')
-
-    // 主窗口挂载后立即通知 Rust 侧收起 splash、显示主窗口。
-    // 不能依赖 Layout.vue：未登录时路由跳 /login-entry，Layout 不挂载，窗口会永远停在 splash。
-    if (windowLabel === 'main') {
-      import('@tauri-apps/api/event')
-        .then(({ emit }) => emit('app:ready'))
-        .catch(() => {})
-    }
+    // 启动层由 App.vue 内部根据 Rust 的 BootState 撤下，这里不再向 Rust 发 app:ready。
   }).catch((err: unknown) => {
     // 启动链任何一步失败都不能只是空白窗口：给出阶段 + 错误 + 可复制诊断
     markBoot('failed', err)

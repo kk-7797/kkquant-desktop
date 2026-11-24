@@ -194,7 +194,7 @@ usePolling(loadData, { intervalMs: 10_000 })
 }
 
 .section-card {
-  border-radius: 8px;
+  border-radius: 10px;
 }
 
 .code-display {

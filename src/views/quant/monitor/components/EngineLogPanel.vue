@@ -98,7 +98,7 @@ usePolling(loadLogs, { intervalMs: 3_000 })
   max-height: 400px;
   overflow-y: auto;
   background: #1e1e1e;
-  border-radius: 6px;
+  border-radius: 8px;
   padding: 8px 12px;
   font-family: 'Monaco', 'Menlo', 'Consolas', monospace;
   font-size: 12px;

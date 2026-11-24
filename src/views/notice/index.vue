@@ -328,7 +328,7 @@ onMounted(() => {
   font-size: 12px;
   color: var(--el-color-danger);
   border: 1px solid var(--el-color-danger);
-  border-radius: 4px;
+  border-radius: 6px;
   padding: 0 6px;
 }
 .detail-content {

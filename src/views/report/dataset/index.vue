@@ -1,4 +1,4 @@
-﻿<template>
+<template>
   <div class="dataset-page">
     <TitleArea title="报表数据集" subtitle="数据集定义（SQL / 静态 JSON），支持字段解析与试运行" />
 
@@ -162,5 +162,5 @@ onMounted(load)
 .dataset-page { padding: 20px; }
 .card-head { display: flex; justify-content: space-between; align-items: center; }
 .filters { display: flex; gap: 12px; margin-bottom: 16px; flex-wrap: wrap; align-items: center; }
-.result { max-height: 420px; overflow: auto; background: var(--el-fill-color-light); padding: 12px; border-radius: 4px; font-size: 12px; }
+.result { max-height: 420px; overflow: auto; background: var(--el-fill-color-light); padding: 12px; border-radius: 6px; font-size: 12px; }
 </style>

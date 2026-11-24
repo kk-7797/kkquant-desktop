@@ -309,7 +309,7 @@ const footerText = computed(() => {
   height: 100%;
   background: #1e1e24;
   border: 1px solid #3a3a44;
-  border-radius: 8px;
+  border-radius: 10px;
   color: #e0e0e6;
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif;
   font-size: 12px;

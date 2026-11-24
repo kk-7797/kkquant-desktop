@@ -273,7 +273,7 @@ const instancePieOption = computed(() => {
 .chart-card {
   flex: 1;
   background: var(--el-bg-color, #fff);
-  border-radius: 8px;
+  border-radius: 10px;
   padding: 12px;
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.06);
 }

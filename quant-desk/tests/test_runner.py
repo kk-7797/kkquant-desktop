@@ -97,6 +97,27 @@ class FakeMarket:
             rows = self.override(rows)
         return self.source, rows
 
+    async def catalog_cn(self, *, page_size: int = 1000,
+                         max_items: int = 6000) -> list[dict[str, str]]:
+        """自动选股目录替身：固定三只，成交额从高到低。"""
+        return [
+            {"symbol": "USHA600000", "market": "USHA", "code": "600000", "name": "浦发银行"},
+            {"symbol": "USHA600036", "market": "USHA", "code": "600036", "name": "招商银行"},
+            {"symbol": "USHA601318", "market": "USHA", "code": "601318", "name": "中国平安"},
+        ][:max(1, max_items)]
+
+    async def quote_snapshots(self, symbols, *, batch_size: int = 100,
+                              concurrency: int = 8) -> list[dict]:
+        amounts = {"USHA600000": 9_000_000_000.0,
+                   "USHA600036": 6_000_000_000.0,
+                   "USHA601318": 3_000_000_000.0}
+        return [
+            {"symbol": s, "market": s[:4], "code": s[4:],
+             "name": s, "price": 10.0, "prev_close": 10.0,
+             "volume": 1_000_000.0, "amount": amounts.get(s, 0.0)}
+            for s in symbols if s in amounts
+        ]
+
 
 class FakePregateResult:
     def __init__(self, ready: bool, reason: str = "") -> None:
@@ -371,8 +392,8 @@ async def test_start_run_rejects_invalid_symbols(manager: RunManager, svc):
         await manager.start_run(strategy_id=sid, mode="sim", symbols=["abc"])
 
 
-async def test_start_run_empty_symbols_uses_strategy_symbol(svc, run_store, paper):
-    """标的留空 = 用策略自带标的（params.assumptions.symbol）。"""
+async def test_start_run_empty_symbols_goes_auto_even_with_strategy_symbol(svc, run_store, paper):
+    """标的留空 = 自动选股：即使策略自带 600519，也不能被引擎悄悄回退。"""
     strategy = await svc.create(StrategyCreate(
         name="自带标的", code=PARITY_CODE,
         params={"assumptions": {"symbol": "600519"}}, explanation="测试"))
@@ -382,18 +403,43 @@ async def test_start_run_empty_symbols_uses_strategy_symbol(svc, run_store, pape
         trader=FakeOrderClient(), registry=FakeRegistry())
     try:
         run = await mgr.start_run(strategy_id=strategy.id, mode="sim", symbols=[])
-        assert run.symbols == ["600519"]
+        assert run.symbols == []
+        assert run.symbols_source == "auto"
         events = run_store.list_events(run.id)
-        assert any('"symbolsSource": "strategy"' in str(e["detail"])
+        assert any('"symbolsSource": "auto"' in str(e["detail"])
                    for e in events)
     finally:
         mgr.shutdown()
 
 
-async def test_start_run_empty_symbols_without_strategy_symbol_rejected(manager, svc):
+async def test_start_run_empty_symbols_without_strategy_symbol_goes_auto(manager, svc):
+    """标的留空：无论策略有没有自带标的，都进入自动选股，不再拒绝启动。"""
     sid = await _create_strategy(svc)
-    with pytest.raises(ValueError, match="未自带标的"):
-        await manager.start_run(strategy_id=sid, mode="sim", symbols=[])
+    run = await manager.start_run(strategy_id=sid, mode="sim", symbols=[])
+    assert run.status == "running"
+    assert run.symbols == []
+    assert run.symbols_source == "auto"
+
+
+async def test_auto_universe_scans_and_trades(manager, svc, paper):
+    """自动选股：开盘扫成交额榜 → 策略买入信号命中 → 改标的列表并成交。"""
+    sid = await _create_strategy(svc)
+    run = await manager.start_run(strategy_id=sid, mode="sim", symbols=[],
+                                  capital=300_000)
+    assert run.symbols_source == "auto"
+
+    result = await manager.manual_tick(run.id)
+    assert len(result["executed"]) == 3, result
+    assert len(paper.positions) == 3
+    refreshed = manager.store.get(run.id)
+    assert refreshed is not None
+    assert set(refreshed.symbols) == {"USHA600000", "USHA600036", "USHA601318"}
+    assert any('"event": "auto_universe"' in str(e["detail"])
+               for e in manager.store.list_events(run.id))
+
+    # 同日不重复扫，也不重复成交（同一根 bar 去重）
+    second = await manager.manual_tick(run.id)
+    assert second["executed"] == []
 
 
 async def test_start_run_live_uses_channel_funds(svc, run_store, paper):

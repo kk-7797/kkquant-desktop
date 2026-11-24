@@ -1,4 +1,4 @@
-﻿<template>
+<template>
   <div class="page-container">
     <TitleArea title="行情数据中心" description="行情数据源注册与健康中心" :loading="loading" show-refresh @refresh="loadAll">
       <template #actions>
@@ -130,14 +130,14 @@ onUnmounted(() => timer && clearInterval(timer))
 
 <style scoped lang="scss">
 .section-card {
-  border-radius: 8px;
+  border-radius: 10px;
   margin-top: 16px;
 }
 .auto {
   margin-left: 12px;
 }
 .src-card {
-  border-radius: 8px;
+  border-radius: 10px;
   border-left: 4px solid var(--el-color-success);
 }
 .card-bad {

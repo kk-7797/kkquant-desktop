@@ -443,7 +443,7 @@ watch(
     code {
       font-size: 12px;
       padding: 1px 4px;
-      border-radius: 3px;
+      border-radius: 5px;
       background: var(--el-fill-color-light);
     }
 

@@ -244,6 +244,13 @@ class AdviceService:
     async def ack_alert(self, alert_id: str) -> bool:
         return await asyncio.to_thread(self.store.ack_alert, alert_id)
 
+    async def ack_alerts_group(self, *, rule_id: str, symbol: str | None = None,
+                               level: str | None = None) -> int:
+        """按折叠组确认（同 rule_id + 标的 + 级别的未确认告警一起归档）。"""
+        return await asyncio.to_thread(
+            self.store.ack_alerts_group, rule_id=rule_id, symbol=symbol,
+            level=level)
+
     async def ack_all_alerts(self, *, before: str | None = None) -> int:
         return await asyncio.to_thread(self.store.ack_all_alerts, before=before)
 

@@ -143,7 +143,7 @@ defineExpose({ target, gate, cloudBlockedReason })
 }
 .rts-opt {
   padding: 4px 12px;
-  border-radius: 6px;
+  border-radius: 8px;
   border: 1px solid var(--kk-border, #2a2a2a);
   background: transparent;
   color: var(--kk-text-secondary, #cfd3d8);

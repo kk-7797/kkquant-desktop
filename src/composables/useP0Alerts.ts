@@ -8,7 +8,12 @@
  *    否则用户以为"P0 会提醒我"，实际什么都没弹。
  */
 import { onMounted, onUnmounted, ref } from 'vue'
-import { listLocalAlerts, ackLocalAlert, type LocalAlert } from '@/api/modules/local'
+import {
+  ackLocalAlert,
+  ackLocalAlertGroup,
+  listLocalAlerts,
+  type LocalAlert,
+} from '@/api/modules/local'
 import { notifyDesktop, type NotifyResult } from '@/utils/desktop-notify'
 
 const SEEN_KEY = 'kk.p0.notified'
@@ -77,9 +82,26 @@ export function useP0Alerts(options: P0WatcherOptions = {}) {
     }
   }
 
-  async function ack(id: string) {
+  /**
+   * 确认一个事件。dedup 折叠行代表整组：只 ack 最新一条的话，组里其余历史行
+   * 仍是未确认，60s 轮询会把同一个事件取回来，横幅永远消不掉——所以有重复时
+   * 按 rule_id + 标的 + 级别整组归档。
+   */
+  async function ack(target: LocalAlert | string) {
+    const alert = typeof target === 'string'
+      ? alerts.value.find((a) => a.id === target)
+      : target
+    const id = alert?.id ?? (typeof target === 'string' ? target : '')
     try {
-      await ackLocalAlert(id)
+      if (alert && (alert.repeat_count ?? 1) > 1) {
+        await ackLocalAlertGroup({
+          rule_id: alert.rule_id,
+          symbol: alert.symbol,
+          level: alert.level,
+        })
+      } else {
+        await ackLocalAlert(id)
+      }
       alerts.value = alerts.value.filter((a) => a.id !== id)
       return true
     } catch (exc) {

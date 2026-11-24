@@ -1,4 +1,4 @@
-﻿<template>
+<template>
   <div class="auto-test-page">
     <TitleArea title="自动化自测" subtitle="自测任务编排、执行记录与修复报告（SysAutoTestController）" />
 
@@ -142,5 +142,5 @@ onMounted(() => { loadTasks(); loadRuns() })
 <style scoped>
 .auto-test-page { padding: 20px; }
 .filters { display: flex; gap: 12px; margin-bottom: 16px; flex-wrap: wrap; align-items: center; }
-.box { background: var(--el-fill-color-light); padding: 12px; border-radius: 4px; font-size: 12px; max-height: 420px; overflow: auto; white-space: pre-wrap; }
+.box { background: var(--el-fill-color-light); padding: 12px; border-radius: 6px; font-size: 12px; max-height: 420px; overflow: auto; white-space: pre-wrap; }
 </style>

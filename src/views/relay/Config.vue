@@ -81,7 +81,7 @@ onMounted(load)
   margin-bottom: 16px;
 }
 .section-card {
-  border-radius: 8px;
+  border-radius: 10px;
   margin-bottom: 16px;
 }
 .light-card {

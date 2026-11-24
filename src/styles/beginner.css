@@ -36,7 +36,7 @@
 .bk-btn {
   font-family: inherit;
   font-size: 14px;
-  border-radius: 10px;
+  border-radius: 12px;
   min-height: 44px;
   padding: 0 20px;
   cursor: pointer;
@@ -78,7 +78,7 @@
   min-height: 36px;
   padding: 0 13px;
   font-size: 12.5px;
-  border-radius: 8px;
+  border-radius: 10px;
 }
 
 /* 状态 chip */
@@ -115,7 +115,7 @@
 .bk-card {
   background: var(--bk-ink-2);
   border: 1px solid var(--bk-line);
-  border-radius: 14px;
+  border-radius: 16px;
 }
 
 /* 术语提示 */
@@ -146,7 +146,7 @@
   width: 210px;
   background: var(--bk-ink-3);
   border: 1px solid var(--bk-line-2);
-  border-radius: 10px;
+  border-radius: 12px;
   padding: 10px 12px;
   font-size: 12px;
   color: var(--bk-muted);
@@ -164,7 +164,7 @@
 /* 折叠区 */
 .bk-fold {
   border: 1px solid var(--bk-line);
-  border-radius: 12px;
+  border-radius: 14px;
   background: var(--bk-ink-1);
   margin-top: 12px;
   overflow: hidden;

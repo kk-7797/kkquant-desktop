@@ -44,6 +44,11 @@ _OFFLINE_SLEEP_SECS = 120
 _WINDOW_BARS = 200
 # 实盘委托超过该时长仍查不到成交/活动记录，标记 expired 并提示人工核对
 _ORDER_STALE_SECS = 900
+# 自动选股：每日开盘后扫全 A，取成交额前 N 作为候选池（再按策略买入信号筛选）
+_AUTO_UNIVERSE_TOP_N = 50
+_AUTO_UNIVERSE_MAX_ITEMS = 6000
+_AUTO_SCAN_START = dt_time(9, 32)
+_AUTO_SCAN_RETRY_SECS = 300
 
 
 def _split_symbol(symbol: str) -> tuple[str, str] | None:
@@ -305,6 +310,13 @@ class RunManager:
         self._runtimes: dict[tuple[str, str], StrategyRuntime] = {}
         # run_id → 策略级风控闸门（状态随 run 持久化）
         self._risk_gates: dict[str, StrategyRiskGate] = {}
+        # 自动选股：每日只扫一次；目录/成交额榜按日缓存，多个实例共享
+        self._auto_scan_lock = asyncio.Lock()
+        self._auto_scan_day: dict[str, str] = {}
+        self._auto_scan_retry_at: dict[str, datetime] = {}
+        self._auto_note: dict[str, str] = {}
+        self._universe_day = ""
+        self._universe_top: list[dict[str, Any]] = []
 
     # --- 生命周期 -------------------------------------------------------------
 
@@ -354,16 +366,15 @@ class RunManager:
         clean_symbols = self._normalize_symbols(symbols)
         symbols_source = "user"
         if not clean_symbols:
-            # 留空 = 由策略自带标的（策略参数/假设里的 symbol）；再空就明确拒绝，
-            # 不替用户猜一个标的
-            clean_symbols = self._strategy_symbols(strategy)
-            symbols_source = "strategy" if clean_symbols else "none"
+            # 留空 = 自动选股。**不再回退到策略自带标的**：
+            # 策略自带标的由前端启动弹窗预填（用户看得见、可改），一旦用户把它清空，
+            # 就应当按"自动选股"跑，而不是又被引擎悄悄改回 600519。
+            # 每日开盘扫全 A 成交额前 50，再用策略买入信号筛选。
+            symbols_source = "auto"
         bad = [s for s in clean_symbols if _split_symbol(s) is None]
         if bad:
             raise ValueError(
                 f"无效标的代码：{', '.join(bad)}（示例：600000 或 USHA600000）")
-        if not clean_symbols:
-            raise ValueError("策略未自带标的，请在启动时填写标的（如 600000）")
 
         if mode == "live":
             channel = (channel or "").strip().lower()
@@ -411,6 +422,7 @@ class RunManager:
             mode=mode,
             channel=channel,
             symbols=clean_symbols,
+            symbols_source=symbols_source,
             # 不再对 sim 做 1 万下限：前端输入什么就落什么（0 已在上面拒绝）
             capital=float(capital),
             tick_interval=max(int(tick_interval), 15),
@@ -431,6 +443,12 @@ class RunManager:
                                      "capitalSource": "channel" if mode == "live" and funds_source != "manual" else "manual",
                                      "symbols": clean_symbols,
                                      "symbolsSource": symbols_source})
+        if symbols_source == "auto":
+            self.store.add_event(
+                run.id, "info",
+                detail={"event": "auto_universe_pending",
+                        "note": (f"标的留空：开盘后自动选股"
+                                 f"（全A成交额前 {_AUTO_UNIVERSE_TOP_N}）")})
         if run.phase == "waiting_open":
             at = (run.next_open_at[11:16]
                   if len(run.next_open_at) >= 16 else "09:30")
@@ -569,6 +587,14 @@ class RunManager:
                             "error": str(exc)})
             open_symbols = {o["symbol"]
                             for o in self.store.list_open_orders(run.id)}
+        if run.symbols_source == "auto":
+            # 自动选股：空标的时每日开盘扫描一次；选中后照常按标的跑策略
+            await self._refresh_auto_symbols(run, manual=manual)
+            if not run.symbols:
+                skipped.append({
+                    "symbol": "",
+                    "reason": (self._auto_note.get(run.id)
+                               or "自动选股：本次未选出标的")})
         for symbol in run.symbols:
             parts = _split_symbol(symbol)
             if parts is None:
@@ -676,8 +702,9 @@ class RunManager:
             if failed_strategy or risk_blocked:
                 self._drop_runtime(run.id, symbol)
 
-        if executed or skipped:
-            self.store.mark_tick(run.id)
+        # 心跳：每个走完的 tick 都写，不能只在「有成交/有跳过」时写，
+        # 否则策略空转时 lastTickAt 长时间不动，界面看起来像停摆
+        self.store.mark_tick(run.id)
 
         # 跳过原因必须可见：自动 tick 时只有「已执行 N 次」，用户不知道为何没动作
         reason = "；".join(
@@ -692,6 +719,164 @@ class RunManager:
         elif run.last_error:
             self.store.update_status(run.id, "running", "")
         return {"executed": executed, "skipped": skipped}
+
+    # --- 自动选股（标的留空时，每日开盘扫全A成交额前 50 再用策略信号筛） ---------
+
+    async def _refresh_auto_symbols(self, run: RunInstance, *,
+                                    manual: bool = False) -> None:
+        day = datetime.now().date().isoformat()
+        if self._auto_scan_day.get(run.id) == day:
+            return
+        now = datetime.now()
+        if not manual and now.time() < _AUTO_SCAN_START:
+            self._auto_note[run.id] = (
+                "自动选股：等待开盘后扫描"
+                f"（{_AUTO_SCAN_START.strftime('%H:%M')} 之后）")
+            return
+        retry_at = self._auto_scan_retry_at.get(run.id)
+        if retry_at is not None and now < retry_at:
+            return
+        try:
+            await self._auto_scan(run)
+        except MarketUnavailable as exc:
+            self._auto_scan_failed(run, f"自动选股失败：行情不可用（{exc}）")
+        except Exception as exc:  # noqa: BLE001 - 选股失败不拖垮运行循环
+            logger.warning("运行实例 %s 自动选股失败：%s", run.id, exc)
+            self._auto_scan_failed(run, f"自动选股失败：{exc}")
+
+    def _auto_scan_failed(self, run: RunInstance, reason: str) -> None:
+        changed = self._auto_note.get(run.id) != reason
+        self._auto_note[run.id] = reason
+        self._auto_scan_retry_at[run.id] = (
+            datetime.now() + timedelta(seconds=_AUTO_SCAN_RETRY_SECS))
+        if changed:
+            self.store.add_event(
+                run.id, "error",
+                detail={"event": "auto_universe_failed", "reason": reason})
+
+    async def _auto_scan(self, run: RunInstance) -> None:
+        """一轮自动选股：成交额榜 → 逐只跑策略买入信号 → 资金可买性过滤 → 落库。"""
+        async with self._auto_scan_lock:
+            top = await self._turnover_top()
+        strategy = await self.strategy_service.get(run.strategy_id)
+        if strategy is None:
+            raise SignalProbeError("策略已被删除，运行实例失效")
+        selected, scanned, errors = await self._scan_entry_signals(
+            run, strategy, top)
+
+        # 已有持仓必须保留（策略要靠它出卖出信号），不参与“前 50”名额竞争
+        held = [s for s in run.symbols
+                if int(run.positions.get(s) or 0) > 0]
+        slots = max(0, _AUTO_UNIVERSE_TOP_N - len(held))
+        chosen = selected[:slots]
+
+        # 单标的预算 = 资金 / 总标的数；买不起一手的直接剔除，
+        # 否则策略在 _target_size 里会算出 0 手、永远不出信号
+        while chosen:
+            budget = float(run.capital) / max(1, len(chosen) + len(held))
+            keep = [c for c in chosen if _lot_size(budget, c["price"]) >= 100]
+            if len(keep) == len(chosen):
+                break
+            chosen = keep
+        affordable = len(chosen)
+
+        new_symbols = held + [c["symbol"] for c in chosen
+                              if c["symbol"] not in held]
+        if new_symbols != run.symbols:
+            for stale in [s for s in run.symbols if s not in new_symbols]:
+                self._drop_runtime(run.id, stale)
+            run.symbols = new_symbols
+            self.store.update_symbols(run.id, new_symbols)
+
+        self._auto_scan_day[run.id] = datetime.now().date().isoformat()
+        self._auto_scan_retry_at.pop(run.id, None)
+
+        if not selected:
+            note = (f"自动选股：候选 {len(top)} 只（全A成交额前 "
+                    f"{_AUTO_UNIVERSE_TOP_N}），今日无买入信号")
+        elif affordable == 0:
+            budget = float(run.capital) / max(1, len(selected) + len(held))
+            note = (f"自动选股：{len(selected)} 只出买入信号，但单标的预算 "
+                    f"{budget:.2f} 元不足一手，已全部跳过（提高资金或减少标的数）")
+        else:
+            note = (f"自动选股：候选 {len(top)} 只，信号 {len(selected)} 只，"
+                    f"选中 {len(chosen)} 只")
+        self._auto_note[run.id] = note
+        self.store.add_event(
+            run.id, "info",
+            detail={"event": "auto_universe",
+                    "universe": len(top),
+                    "candidateCount": _AUTO_UNIVERSE_TOP_N,
+                    "scanned": scanned,
+                    "scanErrors": errors,
+                    "signals": len(selected),
+                    "selected": new_symbols,
+                    "affordable": affordable,
+                    "note": note})
+
+    async def _turnover_top(self) -> list[dict[str, Any]]:
+        """全 A 成交额榜前 N（按日缓存，多个运行实例共用一次扫描）。"""
+        day = datetime.now().date().isoformat()
+        if self._universe_day == day and self._universe_top:
+            return self._universe_top
+        items = await self.market.catalog_cn(
+            max_items=_AUTO_UNIVERSE_MAX_ITEMS)
+        if not items:
+            raise MarketUnavailable("A 股目录为空（stock-cn 无返回）")
+        snaps = await self.market.quote_snapshots(
+            [i["symbol"] for i in items])
+        ranked = sorted(
+            (s for s in snaps if s.get("price", 0) > 0),
+            key=lambda s: float(s.get("amount") or 0), reverse=True,
+        )[:_AUTO_UNIVERSE_TOP_N]
+        if not ranked:
+            raise MarketUnavailable("实时快照全为空，无法生成成交额榜")
+        self._universe_day = day
+        self._universe_top = ranked
+        return ranked
+
+    async def _scan_entry_signals(
+        self, run: RunInstance, strategy: Any,
+        candidates: list[dict[str, Any]],
+    ) -> tuple[list[dict[str, Any]], int, int]:
+        """逐只回放日线，命中策略买入信号才纳入。返回 (命中, 扫描数, 错误数)。"""
+        factory = make_strategy_factory(strategy.code)
+        selected: list[dict[str, Any]] = []
+        scanned = 0
+        errors = 0
+        for item in candidates:
+            market_name = str(item.get("market") or "")
+            code = str(item.get("code") or "")
+            if not market_name or not code:
+                errors += 1
+                continue
+            try:
+                _, bars = await self.market.klines(
+                    market_name, code, count=_WINDOW_BARS, interval="day")
+            except Exception as exc:  # noqa: BLE001 - 单只失败不影响整榜
+                logger.debug("自动选股 K 线失败 %s：%s", item.get("symbol"), exc)
+                errors += 1
+                continue
+            if not bars or len(bars) < 3:
+                errors += 1
+                continue
+            scanned += 1
+            runtime: StrategyRuntime | None = None
+            try:
+                runtime = StrategyRuntime(
+                    factory, symbol=code,
+                    initial_cash=float(run.capital), position_qty=0)
+                intents = await asyncio.to_thread(runtime.push, bars)
+            except Exception as exc:  # noqa: BLE001
+                logger.debug("自动选股信号失败 %s：%s", item.get("symbol"), exc)
+                errors += 1
+                continue
+            finally:
+                if runtime is not None:
+                    runtime.stop()
+            if any(i.side == "buy" for i in intents):
+                selected.append(item)
+        return selected, scanned, errors
 
     async def _execute(self, run: RunInstance, symbol: str, market: str,
                        code: str, intent: TradeIntent,
@@ -1310,7 +1495,7 @@ class RunManager:
 
     @staticmethod
     def _strategy_symbols(strategy: Any) -> list[str]:
-        """从策略参数/假设里取自带标的；取不到返回空列表。"""
+        """从策略参数/假设里取自带标的；仅供前端预填，引擎启动时不再回退到它。"""
         params = getattr(strategy, "params", None) or {}
         if not isinstance(params, dict):
             return []

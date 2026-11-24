@@ -369,7 +369,7 @@ onUnmounted(() => {
   }
 
   &::-webkit-scrollbar-thumb {
-    border-radius: 2px;
+    border-radius: 4px;
     background: var(--kk-border);
   }
 }
@@ -415,7 +415,7 @@ onUnmounted(() => {
       top: 6px;
       bottom: 6px;
       width: 3px;
-      border-radius: 0 2px 2px 0;
+      border-radius: 0 4px 4px 0;
       background: var(--kk-brand);
     }
   }
@@ -450,7 +450,7 @@ onUnmounted(() => {
 .pn-locked {
   flex-shrink: 0;
   padding: 0 4px;
-  border-radius: 4px;
+  border-radius: 6px;
   border: 1px solid var(--kk-border);
   color: var(--kk-text-muted);
   font-size: 10px;
@@ -462,7 +462,7 @@ onUnmounted(() => {
   min-width: 18px;
   height: 18px;
   padding: 0 5px;
-  border-radius: 9px;
+  border-radius: 11px;
   background: var(--kk-color-danger);
   color: #fff;
   font-size: 11px;
@@ -500,14 +500,14 @@ onUnmounted(() => {
 
 .pn-trust-bar {
   height: 4px;
-  border-radius: 2px;
+  border-radius: 4px;
   background: rgba(255, 255, 255, 0.08);
   overflow: hidden;
 
   i {
     display: block;
     height: 100%;
-    border-radius: 2px;
+    border-radius: 4px;
     background: var(--kk-brand);
   }
 }

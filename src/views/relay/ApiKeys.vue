@@ -201,7 +201,7 @@ onMounted(loadData)
 
 <style scoped lang="scss">
 .section-card {
-  border-radius: 8px;
+  border-radius: 10px;
 }
 .mt-12 {
   margin-top: 12px;

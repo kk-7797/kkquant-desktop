@@ -1,4 +1,4 @@
-﻿<template>
+<template>
   <div class="prosperity-page">
     <TitleArea title="行业景气度" subtitle="行业景气度评分、因子分解与多行业排名" />
 
@@ -58,5 +58,5 @@ onMounted(() => { industry.value = '半导体'; rankInput.value = '半导体\n�
 <style scoped>
 .prosperity-page { padding: 20px; }
 .row { display: flex; gap: 12px; align-items: flex-start; margin-bottom: 12px; flex-wrap: wrap; }
-.box { background: var(--el-fill-color-light); padding: 12px; border-radius: 4px; font-size: 12px; max-height: 320px; overflow: auto; }
+.box { background: var(--el-fill-color-light); padding: 12px; border-radius: 6px; font-size: 12px; max-height: 320px; overflow: auto; }
 </style>

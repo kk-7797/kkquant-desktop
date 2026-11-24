@@ -113,7 +113,7 @@ watch(() => props.activePath, async () => {
   padding: 0 14px;
   min-width: 80px;
   max-width: 200px;
-  border-radius: 8px 8px 0 0;
+  border-radius: 10px 10px 0 0;
   background: var(--kk-bg-tab);
   border: 1px solid transparent;
   border-bottom: none;

@@ -1,4 +1,4 @@
-﻿<template>
+<template>
   <div class="page-container">
     <TitleArea title="实时行情监控" description="行情源连接、快照与入库统计" :loading="loading" show-refresh @refresh="loadAll">
       <template #actions>
@@ -153,13 +153,13 @@ onUnmounted(() => timer && clearInterval(timer))
 
 <style scoped lang="scss">
 .section-card {
-  border-radius: 8px;
+  border-radius: 10px;
 }
 .auto {
   margin-left: 12px;
 }
 .src-card {
-  border-radius: 8px;
+  border-radius: 10px;
   text-align: center;
 }
 .src-name {

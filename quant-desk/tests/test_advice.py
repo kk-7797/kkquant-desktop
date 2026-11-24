@@ -275,6 +275,31 @@ async def test_alert_ack_all_archives_only_unacked(service: AdviceService):
 # --- 持久化 ---------------------------------------------------------------
 
 @pytest.mark.asyncio
+async def test_alert_ack_group_archives_all_duplicates(service: AdviceService):
+    """折叠事件的确认必须整组归档：只 ack 最新一条，其余行会让事件"复活"。"""
+    first = await service.create_alert(AlertCreate(
+        rule_id="rule-g", symbol="600000", level="P0", message="受控端 离线"))
+    # 把首条推到 10 分钟前，绕过 create_alert 的 5 分钟去重窗口，制造同规则重复
+    old = (datetime.now() - timedelta(minutes=10)).isoformat(timespec="seconds")
+    service.store._conn.execute(
+        "UPDATE alert SET triggered_at=? WHERE id=?", (old, first.id))
+    service.store._conn.commit()
+    await service.create_alert(AlertCreate(
+        rule_id="rule-g", symbol="600000", level="P0", message="受控端 离线"))
+    # 同规则但不同标的的未确认告警不能被误伤
+    await service.create_alert(AlertCreate(
+        rule_id="rule-g", symbol="000001", level="P0", message="别的标的"))
+
+    n = await service.ack_alerts_group(rule_id="rule-g", symbol="600000", level="P0")
+
+    assert n == 2
+    unacked = await service.list_alerts(acked=False)
+    assert len(unacked) == 1
+    assert unacked[0].symbol == "000001"
+    assert len(await service.list_alerts()) == 3   # 只写 ack_at，记录不删
+
+
+@pytest.mark.asyncio
 async def test_persistence_across_reopen(tmp_path: Path):
     store1 = AdviceStore(tmp_path / "persist.db")
     svc1 = AdviceService(store1)

@@ -162,7 +162,7 @@ function ratioWidth(v: number): string {
   color: var(--kk-text-muted);
   text-align: center;
   border: 1px dashed var(--kk-border-subtle, rgba(255, 255, 255, 0.12));
-  border-radius: 8px;
+  border-radius: 10px;
 }
 .donut-center {
   position: absolute;
@@ -235,13 +235,13 @@ function ratioWidth(v: number): string {
 }
 .bar-track {
   height: 4px;
-  border-radius: 2px;
+  border-radius: 4px;
   background: var(--kk-bg-hover, rgba(255, 255, 255, 0.06));
   overflow: hidden;
 }
 .bar-fill {
   height: 100%;
-  border-radius: 2px;
+  border-radius: 4px;
   transition: width 200ms ease;
 }
 .fill-broker {
@@ -257,7 +257,7 @@ function ratioWidth(v: number): string {
   transform: translateY(-100%);
   font-size: 10px;
   padding: 0 4px;
-  border-radius: 3px;
+  border-radius: 5px;
   opacity: 0;
 }
 .badge-real {

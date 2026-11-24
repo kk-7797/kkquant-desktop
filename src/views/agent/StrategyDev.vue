@@ -30,6 +30,7 @@ import {
   templateLabel,
   type LibraryStrategy
 } from '@/api/modules/strategy-library'
+import { getStrategyList, type QuantStrategy } from '@/api/modules/quant'
 import { useUserStore } from '@/stores/user'
 
 // --- 状态口径 ----------------------------------------------------------------
@@ -148,12 +149,12 @@ function fmtTime(v?: string): string {
   return v.replace('T', ' ').slice(0, 16)
 }
 
-/** 标的：策略假设里的 symbol 优先，其次 params.symbol / code */
+/** 标的：策略假设里的 symbol 优先，其次 params.symbol / code；都没有 = 运行时自动选股 */
 function symbolOf(row: LocalStrategy): string {
   const params = row.params || {}
   const assumptions = (params.assumptions as Record<string, unknown> | undefined) || {}
   const raw = assumptions.symbol ?? params.symbol ?? params.code
-  return raw === undefined || raw === null || raw === '' ? '—' : String(raw)
+  return raw === undefined || raw === null || raw === '' ? '自动选股' : String(raw)
 }
 
 function originOf(row: LocalStrategy): string {
@@ -164,14 +165,44 @@ function originOf(row: LocalStrategy): string {
 }
 
 /**
- * 共享策略库（团队/云端沉淀）：在线模式下与网页端「策略管理」同源（/quant/strategy/list）。
- * 共享库只存元数据、没有可执行代码，因此这里只读展示；本机可跑的是本机库那一份。
+ * 云端策略（/quant/strategy/list）：在线模式下与网页端「策略管理」同一份数据。
+ * 只读展示；编辑/发布/删除统一去网页端，本页不再从本机库取值。
  */
 const sharedStrategies = ref<LibraryStrategy[]>([])
 const sharedError = ref('')
 const sharedLocked = ref(false)
 const sharedDetailVisible = ref(false)
 const sharedDetail = ref<LibraryStrategy | null>(null)
+
+/** 云端策略 → 列表行（保留原始对象，详情里按真实字段展示） */
+function cloudStrategyToRow(s: QuantStrategy): LibraryStrategy {
+  const sid = Number(s.strategyId ?? 0)
+  return {
+    key: `cloud:${sid || s.strategyCode || s.strategyName || 'unknown'}`,
+    name: s.strategyName || s.strategyCode || (sid ? `策略 ${sid}` : '未命名策略'),
+    status: String(s.status || 'DRAFT'),
+    // currentVersion 是 `v...` 字符串，不是数字；版本列单独按原文展示
+    version: null,
+    createdAt: s.createTime || s.updateTime || '—',
+    description: s.description || s.remark || '—',
+    origin: 'shared',
+    raw: { ...(s as unknown as Record<string, unknown>) }
+  }
+}
+
+function cloudRows(res: unknown): QuantStrategy[] {
+  const r = res as { data?: { data?: unknown; records?: unknown[] } } | undefined
+  const body = r?.data?.data ?? r?.data ?? res
+  const raw = body as { records?: unknown[]; list?: unknown[] } | unknown[] | undefined
+  const rows = Array.isArray(raw) ? raw : raw?.records ?? raw?.list ?? []
+  return rows as QuantStrategy[]
+}
+
+function sharedVersion(row: LibraryStrategy): string {
+  const cur = String((row.raw as Record<string, unknown> | undefined)?.currentVersion ?? '').trim()
+  if (cur) return cur.startsWith('v') ? cur : `v${cur}`
+  return row.version ? `v${row.version}` : '—'
+}
 
 const SHARED_STATUS_META: Record<string, { text: string; tag: TagType }> = {
   PUBLISHED: { text: '已发布', tag: 'success' },
@@ -295,7 +326,16 @@ async function load() {
   lastError.value = ''
   sharedError.value = ''
   try {
-    // 一次取两库：本机库给可操作的列表，共享库只读展示（与网页端策略管理同源）
+    // 在线模式只读云端策略：不再请求本机库，也不再走 MCP 共享库，
+    // 避免"云端页签里混进本机/另一套数据源"。
+    if (userStore.isOnline) {
+      const rows = cloudRows(await getStrategyList({ pageNum: 1, pageSize: 100 }, 45_000))
+      strategies.value = []
+      sharedStrategies.value = rows.map(cloudStrategyToRow)
+      sharedLocked.value = false
+      return
+    }
+    // 单机模式：一次取两库，本机库给可操作的列表，共享库只读展示
     const res = await listLibraryStrategies()
     strategies.value = res.items
       .filter((i) => i.origin === 'local' && i.local)
@@ -309,7 +349,11 @@ async function load() {
   } catch (e) {
     strategies.value = []
     sharedStrategies.value = []
-    lastError.value = `读取策略列表失败：${(e as Error)?.message || '接口异常'}`
+    if (userStore.isOnline) {
+      sharedError.value = `读取云端策略失败：${(e as Error)?.message || '接口异常'}`
+    } else {
+      lastError.value = `读取策略列表失败：${(e as Error)?.message || '接口异常'}`
+    }
   } finally {
     loading.value = false
   }
@@ -377,6 +421,11 @@ function startRun(row: LocalStrategy) {
 /** 运行中的策略去运行页查看/停止（本页不重复提供启停） */
 function gotoRuns(row: LocalStrategy) {
   void router.push({ path: '/agent/runs', query: { strategyId: row.id } })
+}
+
+/** 在线模式的云端策略只读展示；编辑/发布/删除统一去网页端「策略管理」 */
+function goCloudStrategyPage() {
+  void router.push('/quant/strategy')
 }
 
 async function removeStrategy(row: LocalStrategy) {
@@ -491,7 +540,11 @@ async function generateDraft() {
   }
 }
 
-async function saveDraft(payload: { name: string; assumptions: Record<string, string> }) {
+async function saveDraft(payload: {
+  name: string
+  assumptions: Record<string, string>
+  syncToCloud?: boolean
+}) {
   if (!draft.value) return
   savingDraft.value = true
   try {
@@ -507,7 +560,23 @@ async function saveDraft(payload: { name: string; assumptions: Record<string, st
       ElMessage.error(resp.error || '沙箱未通过，草稿未保存')
       return
     }
-    ElMessage.success(`已新增草稿 v${resp.strategy.version}：发布后即可启动运行`)
+    let cloudId = ''
+    let cloudError = ''
+    if (payload.syncToCloud && userStore.isOnline) {
+      try {
+        const uploaded = await uploadLocalStrategyToCloud(resp.strategy.id, resp.strategy.name)
+        cloudId = uploaded.cloudId
+      } catch (e) {
+        cloudError = (e as Error)?.message || '云端接口异常'
+      }
+    }
+    if (cloudId) {
+      ElMessage.success(`已新增草稿 v${resp.strategy.version}，并同步到云端（id ${cloudId}）`)
+    } else if (cloudError) {
+      ElMessage.warning(`草稿已保存在本机，但同步云端失败：${cloudError}`)
+    } else {
+      ElMessage.success(`已新增草稿 v${resp.strategy.version}：发布后即可启动运行`)
+    }
     createVisible.value = false
     draft.value = null
     await load()
@@ -639,11 +708,16 @@ onMounted(load)
       <div>
         <h2>策略开发</h2>
         <p class="sd-sub">
-          本机 {{ strategies.length }} 份 · 已发布 {{ publishedCount }} 份（含运行中） · 运行中
-          {{ runningCount }} 份 · 已停用
-          {{ stoppedCount }} 份。启动运行时要求策略处于「已发布」状态，启动它的状态会转为运行中。
-          <template v-if="!sharedLocked">
-            · 共享库 {{ sharedStrategies.length }} 份（只读，与网页端策略管理同源）
+          <template v-if="userStore.isOnline">
+            云端 {{ sharedStrategies.length }} 份（只读，与网页端「策略管理」同一份数据）；编辑、发布、删除请到网页端。
+          </template>
+          <template v-else>
+            本机 {{ strategies.length }} 份 · 已发布 {{ publishedCount }} 份（含运行中） · 运行中
+            {{ runningCount }} 份 · 已停用
+            {{ stoppedCount }} 份。启动运行时要求策略处于「已发布」状态，启动它的状态会转为运行中。
+            <template v-if="!sharedLocked">
+              · 共享库 {{ sharedStrategies.length }} 份（只读，与网页端策略管理同源）
+            </template>
           </template>
         </p>
       </div>
@@ -653,10 +727,19 @@ onMounted(load)
       </div>
     </div>
 
-    <el-alert v-if="lastError" type="warning" :closable="false" show-icon :title="lastError" />
+    <el-alert
+      v-if="userStore.isOnline"
+      type="info"
+      :closable="false"
+      show-icon
+      class="sd-name-alert"
+      title="在线模式只展示云端策略：这里与网页端「策略管理」同源；本机草稿请切到单机模式查看。新增策略保存时可勾选同步到云端。"
+    />
+
+    <el-alert v-if="lastError && !userStore.isOnline" type="warning" :closable="false" show-icon :title="lastError" />
 
     <el-alert
-      v-if="duplicateNames.length || demoCount"
+      v-if="!userStore.isOnline && (duplicateNames.length || demoCount)"
       type="info"
       :closable="false"
       show-icon
@@ -670,7 +753,7 @@ onMounted(load)
       </template>
     </el-alert>
 
-    <div class="sd-toolbar">
+    <div v-if="!userStore.isOnline" class="sd-toolbar">
       <el-input
         v-model="keyword"
         size="small"
@@ -685,7 +768,7 @@ onMounted(load)
       <span class="sd-count">显示 {{ filtered.length }} / {{ strategies.length }}</span>
     </div>
 
-    <div class="sd-table">
+    <div v-if="!userStore.isOnline" class="sd-table">
       <el-table :data="filtered" v-loading="loading" size="small" row-key="id">
         <template #empty>
           <StateBlock
@@ -805,15 +888,16 @@ onMounted(load)
       </el-table>
     </div>
 
-    <p class="sd-hint">
+    <p v-if="!userStore.isOnline" class="sd-hint">
       草稿 → 发布 → 已发布（可启动运行）；撤回发布回到草稿。回测在「回测」页跑，启停与持仓在「策略运行」页。
     </p>
 
     <!-- 共享策略库：在线模式下与网页端「策略管理」同一份数据（/quant/strategy/list），只读 -->
     <section v-if="!sharedLocked" class="sd-shared">
       <div class="sd-shared-head">
-        <h3>共享策略库 <em>({{ sharedStrategies.length }})</em></h3>
-        <span class="sd-shared-hint">团队 / 云端沉淀 · 只读 · 与网页端同源</span>
+        <h3>{{ userStore.isOnline ? '云端策略' : '共享策略库' }} <em>({{ sharedStrategies.length }})</em></h3>
+        <span class="sd-shared-hint">与网页端「策略管理」同源 · 只读</span>
+        <el-button v-if="userStore.isOnline" size="small" @click="goCloudStrategyPage">打开网页端管理</el-button>
       </div>
 
       <el-alert
@@ -834,14 +918,14 @@ onMounted(load)
           <StateBlock
             type="empty"
             size="small"
-            title="共享库还没有策略"
-            description="团队/云端发布策略后会出现在这里；本机库的策略仍在上面那张表"
+            :title="userStore.isOnline ? '云端账号下还没有策略' : '共享库还没有策略'"
+            :description="userStore.isOnline ? '到网页端「策略管理」新建或发布策略后，这里会同步显示。' : '团队/云端发布策略后会出现在这里；本机库的策略仍在上面那张表'"
           />
         </template>
         <el-table-column label="策略名称" min-width="180" show-overflow-tooltip>
           <template #default="{ row }">
             <span>{{ row.name }}</span>
-            <el-tag size="small" type="info" effect="plain" class="sd-demo-tag">共享</el-tag>
+            <el-tag size="small" type="info" effect="plain" class="sd-demo-tag">{{ userStore.isOnline ? '云端' : '共享' }}</el-tag>
           </template>
         </el-table-column>
         <el-table-column label="状态" width="110">
@@ -853,7 +937,7 @@ onMounted(load)
         </el-table-column>
         <el-table-column label="版本" width="80">
           <template #default="{ row }">
-            <span class="sd-version">{{ row.version ? `v${row.version}` : '—' }}</span>
+            <span class="sd-version">{{ sharedVersion(asShared(row)) }}</span>
           </template>
         </el-table-column>
         <el-table-column label="说明" min-width="220" show-overflow-tooltip>
@@ -862,9 +946,9 @@ onMounted(load)
         <el-table-column label="创建时间" width="170" show-overflow-tooltip>
           <template #default="{ row }">{{ fmtTime(row.createdAt) }}</template>
         </el-table-column>
-        <el-table-column label="操作" width="168" fixed="right">
+        <el-table-column label="操作" :width="userStore.isOnline ? 96 : 168" fixed="right">
           <template #default="{ row }">
-            <el-tooltip :content="reproHint(asShared(row))" placement="top">
+            <el-tooltip v-if="!userStore.isOnline" :content="reproHint(asShared(row))" placement="top">
               <el-button
                 link
                 type="primary"
@@ -881,17 +965,19 @@ onMounted(load)
       </el-table>
 
       <p class="sd-hint">
-        共享库只存策略元数据、没有可执行代码：本机不能直接发布或运行。点「复现回测」会用同族本机模板生成一份「共享复现」策略再回测，结果不等于原实现。
+        {{ userStore.isOnline
+          ? '云端策略只读：代码、发布状态与运行实例都以网页端为准；在桌面端只做查看，编辑请点上方「打开网页端管理」。'
+          : '共享库只存策略元数据、没有可执行代码：本机不能直接发布或运行。点「复现回测」会用同族本机模板生成一份「共享复现」策略再回测，结果不等于原实现。' }}
       </p>
     </section>
 
-    <!-- 新增策略：一句话 → 草稿卡（假设必填 + 沙箱通过才可保存） -->
+    <!-- 新增策略：一句话 → 草稿卡（必填假设补齐 + 沙箱通过才可保存；标的可留空） -->
     <el-dialog v-model="createVisible" title="新增策略 · 一句话生成" width="720px" class="sd-create">
-      <p class="sd-note">本机生成，不联网。写法要能认出信号类型与标的；认不出只会反问，不会编一个策略塞给你。</p>
+      <p class="sd-note">本机生成，不联网。写法要能认出信号类型；标的可写可不写，不写就由引擎开盘自动选股。</p>
       <div class="sd-prompt-row">
         <el-input
           v-model="prompt"
-          placeholder="例如：5 日 20 日均线金叉买入 600000"
+          placeholder="例如：5 日 20 日均线金叉买入"
           @keyup.enter="generateDraft"
         />
         <el-button type="primary" :loading="drafting" @click="generateDraft">生成草稿</el-button>
@@ -912,7 +998,7 @@ onMounted(load)
         </ul>
       </el-alert>
 
-      <StrategyDraftCard v-if="draft" :draft="draft" @save="saveDraft" />
+      <StrategyDraftCard v-if="draft" :draft="draft" :can-sync-to-cloud="userStore.isOnline" @save="saveDraft" />
       <div v-if="draft && savingDraft" class="sd-note">保存中…</div>
 
       <template #footer>
@@ -1130,7 +1216,7 @@ onMounted(load)
   border: 1px solid var(--kk-border-card);
   background: transparent;
   color: var(--kk-text-muted);
-  border-radius: var(--kk-radius-sm, 6px);
+  border-radius: var(--kk-radius-sm, 8px);
   width: 28px;
   height: 24px;
   line-height: 1;
@@ -1250,7 +1336,7 @@ onMounted(load)
   cursor: pointer;
   background: var(--kk-bg-card-hover);
   border: 1px solid var(--kk-border-card);
-  border-radius: 10px;
+  border-radius: 12px;
 }
 
 .sd-create .sd-chip:hover {

@@ -1088,7 +1088,7 @@ function handleShortcut(e: KeyboardEvent) {
   flex-direction: column;
   overflow: hidden;
   border: 1px solid var(--kk-border-divider);
-  border-radius: 4px;
+  border-radius: 6px;
 }
 
 /* 单面板最大化：单列铺满 + 隐藏其余面板 */
@@ -1198,7 +1198,7 @@ function handleShortcut(e: KeyboardEvent) {
   overflow-y: auto;
   align-content: start;
 }
-.engine-item { display: flex; flex-direction: column; gap: 2px; padding: 6px 8px; background: var(--kk-bg-content); border-radius: 4px; border: 1px solid var(--kk-border-card); }
+.engine-item { display: flex; flex-direction: column; gap: 2px; padding: 6px 8px; background: var(--kk-bg-content); border-radius: 6px; border: 1px solid var(--kk-border-card); }
 .engine-item-full { grid-column: 1 / -1; }
 .engine-label { font-size: 11px; color: var(--kk-text-tertiary); }
 .engine-value { font-size: 13px; color: var(--kk-text-primary); word-break: break-all; }

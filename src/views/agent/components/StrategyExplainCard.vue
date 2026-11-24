@@ -1,4 +1,4 @@
-﻿<script setup lang="ts">
+<script setup lang="ts">
 // 回测解释卡（W5-4）。两条纪律必须显示出来：
 // ① 每个数字都要能回到报告里找到同值——卡上直接给"数字核对 N/N"和 refs 路径；
 // ② 判不了的要说判不了（verdict=unknown），不拿"没有样本外"当"没问题"。
@@ -97,7 +97,7 @@ const verdictText = { ok: '通过', warn: '留意', unknown: '判不了' } as co
 .verify {
   padding: 2px 8px;
   font-size: 12px;
-  border-radius: 10px;
+  border-radius: 12px;
 
   &.ok {
     color: var(--kk-color-success, #12b76a);
@@ -157,7 +157,7 @@ const verdictText = { ok: '通过', warn: '留意', unknown: '判不了' } as co
   flex: none;
   padding: 1px 6px;
   font-size: 11px;
-  border-radius: 8px;
+  border-radius: 10px;
 
   &.ok { color: var(--kk-color-success, #12b76a); background: color-mix(in oklab, var(--kk-color-success, #12b76a) 10%, transparent); }
   &.warn { color: var(--kk-color-warning, #dc6803); background: color-mix(in oklab, var(--kk-color-warning, #dc6803) 10%, transparent); }

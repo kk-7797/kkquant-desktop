@@ -6,8 +6,8 @@
   "build": {
     "frontendDist": "../dist",
     "devUrl": "http://localhost:5183",
-    "beforeDevCommand": "pnpm dev",
-    "beforeBuildCommand": "pnpm build"
+    "beforeDevCommand": "npm run dev",
+    "beforeBuildCommand": "npm run build"
   },
   "app": {
     "windows": [
@@ -23,18 +23,8 @@
         "center": true,
         "decorations": false,
         "transparent": false,
-        "visible": false
-      },
-      {
-        "label": "splash",
-        "title": "KK量化",
-        "width": 400,
-        "height": 300,
-        "decorations": false,
-        "resizable": false,
-        "center": true,
-        "visible": true,
-        "transparent": true
+        "backgroundColor": "#0E0E0E",
+        "visible": true
       },
       {
         "label": "tray-popover",

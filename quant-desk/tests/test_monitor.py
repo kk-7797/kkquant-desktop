@@ -150,6 +150,43 @@ def test_system_degraded_edge_only_fires_on_transition():
     assert len(engine.evaluate(_snap(market_online=False))) == 1
 
 
+def test_system_degraded_market_recovery_does_not_realarm_trader():
+    """行情网关恢复不能让「受控端离线」再报一次（2026-11-24 13:24 的复现）。
+
+    FQGate 13:24:40 启动，4 秒后写了一条「受控端 离线」——受控端从头到尾没上线，
+    只是状态串从 degraded:market+trader 变成 degraded:trader。边沿必须按维度判，
+    否则网关每次启动都重新武装一次受控端告警。
+    """
+    rule = Rule(id="r-edge", type="system_degraded",
+                params={"edge_only": True}, cooldown_secs=0)
+    engine = RuleEngine()
+    engine.add(rule)
+    engine._started_at -= 300
+    # 先跑一帧"都正常"，建立基线（首帧永远是基线，不告警）
+    assert engine.evaluate(_snap(market_online=True, trader_online=True)) == []
+    both = engine.evaluate(_snap(market_online=False, trader_online=False))
+    assert len(both) == 1
+    assert "行情网关" in both[0].message and "受控端" in both[0].message
+    # 网关恢复、受控端仍离线：不是新事件，不报
+    assert engine.evaluate(_snap(market_online=True, trader_online=False)) == []
+    # 受控端恢复后再掉线：这才是新事件，且文案只讲受控端
+    assert engine.evaluate(_snap(market_online=True, trader_online=True)) == []
+    dropped = engine.evaluate(_snap(market_online=True, trader_online=False))
+    assert len(dropped) == 1
+    assert dropped[0].message == "受控端 离线"
+
+
+def test_system_degraded_ignores_trader_when_not_expected():
+    """单机模式（没配实盘账户 / 没有本地交易端）不该把受控端离线算成故障。"""
+    rule = Rule(id="r-edge", type="system_degraded",
+                params={"edge_only": True}, cooldown_secs=0)
+    engine = RuleEngine()
+    engine.add(rule)
+    engine._started_at -= 300
+    snap = _snap(market_online=True, trader_online=False, trader_expected=False)
+    assert engine.evaluate(snap) == []
+
+
 def test_ensure_default_rules_migrates_edge_only():
     """升级用户的旧 monitor_rules.json 没有 edge_only，启动时必须补上。"""
     from quant_desk.monitor import ensure_default_rules

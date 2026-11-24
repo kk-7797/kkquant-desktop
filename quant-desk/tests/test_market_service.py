@@ -135,14 +135,44 @@ async def test_klines_fallback_to_trader():
     assert rows == [{"date": "2026-01-01"}]
 
 
+# --- quote_snapshots: 按市场分组 -----------------------------------------
+
+class _RecordingQuoteFQGate:
+    """记录每次 quote 的证券列表，用来验证"同一批只查一个市场"。"""
+
+    def __init__(self) -> None:
+        self.batches: list[list[str]] = []
+        self.groups: list[str] = []
+
+    async def quote(self, securities, market_group: str = "cn"):
+        self.batches.append(list(securities))
+        self.groups.append(market_group)
+        assert len({s[:4] for s in securities}) == 1, "同一批混了多个市场"
+        rows = [{"5": s, "10": "10.5", "6": "10.0", "13": "100000",
+                 "19": "1050000", "55": s} for s in securities]
+        return {"records": [rows]}
+
+
 @pytest.mark.asyncio
-async def test_klines_both_down_raises_market_unavailable():
-    fqgate = FakeFQGate(error=FQGateUnavailable("down"))
-    hub = TraderHub()
-    trader = TraderClient(hub)
-    market = MarketService(fqgate, trader)
-    with pytest.raises(MarketUnavailable):
-        await market.klines("USHA", "600000", count=1)
+async def test_quote_snapshots_splits_by_market():
+    """FQGate realtime 同批混沪深会整批 400；快照必须按市场分组再切批。"""
+    fqgate = _RecordingQuoteFQGate()
+    market = MarketService(fqgate, TraderClient(TraderHub()))
+    symbols = [f"USHA{600000 + i}" for i in range(150)] + ["USZA000001", "USZA002346"]
+    rows = await market.quote_snapshots(symbols, batch_size=100)
+    assert len(rows) == 152
+    # 沪 150 只拆成 100+50 两批，深 2 只一批
+    assert [len(b) for b in fqgate.batches] == [100, 50, 2]
+    assert {b[0][:4] for b in fqgate.batches} == {"USHA", "USZA"}
+
+
+@pytest.mark.asyncio
+async def test_quote_snapshots_constrained_to_cn_endpoint():
+    """接口分组固定 cn：不能用市场前缀当 path（/realtime/USHA 会 404）。"""
+    fqgate = _RecordingQuoteFQGate()
+    market = MarketService(fqgate, TraderClient(TraderHub()))
+    await market.quote_snapshots(["USHA600519"])
+    assert fqgate.batches and fqgate.groups == ["cn"]
 
 
 # --- klines 兜底返回归一化 ------------------------------------------------

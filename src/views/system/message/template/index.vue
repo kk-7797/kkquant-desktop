@@ -1,4 +1,4 @@
-﻿<template>
+<template>
   <div class="page-container">
     <TitleArea title="消息模板" />
     <SearchArea :model="queryParams" @search="handleQuery" @reset="resetQuery">
@@ -368,7 +368,7 @@ onMounted(() => {
   width: 100%;
   padding: 8px 12px;
   border: 1px solid var(--border-color-lighter);
-  border-radius: 4px;
+  border-radius: 6px;
   background: var(--bg-color-tertiary);
   font-size: 13px;
   line-height: 1.6;
@@ -377,7 +377,7 @@ onMounted(() => {
 .editor-wrap {
   width: 100%;
   border: 1px solid var(--border-color-lighter);
-  border-radius: 4px;
+  border-radius: 6px;
   z-index: 20;
 }
 .editor-wrap :deep(.w-e-toolbar) {

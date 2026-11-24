@@ -1,4 +1,4 @@
-﻿<template>
+<template>
   <div class="page-container">
     <TitleArea title="缓存监控" description="Redis 实例运行指标" :loading="loading" show-refresh @refresh="load">
       <template #actions>
@@ -115,7 +115,7 @@ onMounted(load)
   margin-bottom: 16px;
 }
 .stat-card {
-  border-radius: 8px;
+  border-radius: 10px;
   text-align: center;
 }
 .stat-label {
@@ -128,6 +128,6 @@ onMounted(load)
   margin-top: 6px;
 }
 .section-card {
-  border-radius: 8px;
+  border-radius: 10px;
 }
 </style>

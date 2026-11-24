@@ -82,7 +82,7 @@ async function onAdopt() {
   max-width: calc(100vw - 32px);
   background: var(--el-bg-color-overlay, #fff);
   color: var(--el-text-color-primary, #303133);
-  border-radius: 10px;
+  border-radius: 12px;
   padding: 20px 22px 16px;
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.22);
 }
@@ -111,7 +111,7 @@ async function onAdopt() {
 .gad-btn {
   padding: 6px 14px;
   font-size: 13px;
-  border-radius: 6px;
+  border-radius: 8px;
   border: 1px solid var(--el-border-color, #dcdfe6);
   background: transparent;
   color: inherit;

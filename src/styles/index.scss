@@ -10,11 +10,11 @@
 // 原生控件 reset — 关键！
 // 不重置的话 WebKit 默认按钮样式（border: 2px outset + ButtonFace 底色）
 // 会透出来，导致所有手写 <button> 呈现土灰色立体描边（浅色/深色主题都丑）
+// 只清"浏览器自带外观"，**不抹背景和边框**：背景/边框交给下面的 :where 基线，
+// 页面自己写了 class 样式的再由 class 覆盖。
 // Element Plus 组件类名优先级更高，不受此 reset 影响
 // ============================================================
 button {
-  border: none;
-  background: none;
   font: inherit;
   color: inherit;
   cursor: pointer;
@@ -22,29 +22,50 @@ button {
   appearance: none;
 }
 
-// 兜底：手写但忘了写 class 的 <button> 也要长得像按钮。
-// reset 之后这类按钮只剩纯文字，看起来"没样式"；这里给一层基础控件外观，
-// 任何带 class 的按钮都不受影响（:not([class]) 只命中零 class 的元素）。
-button:not([class]) {
-  padding: 7px 14px;
+// ============================================================
+// 原生 <button> 控件外观基线（特异性 0，靠 :where() 实现）
+//
+// 事故背景：reset 抹掉了 border/background 之后，只命中 `button:not([class])` 的兜底，
+// 于是"写了 class 但该 class 只设了颜色/字重"的按钮全变成一行光秃秃的字，
+// 看上去不像按钮（用户反馈：很多页面都是这样）。
+//
+// 用 :where() 把整条规则特异性降到 0：任何页面自己的 .xxx（特异性 ≥ 0,1,0）都能覆盖它，
+// 只有"什么都没写"的按钮才拿到这层外观。副作用可控——想当纯文字链的按钮，
+// 在自己的样式里写 background: transparent; border: none; padding: 0 即可（项目里 .wb-link 就是这么做的）。
+// ============================================================
+:where(button:not(.el-button):not(.is-bare-button)) {
+  padding: 6px 12px;
   border: 1px solid var(--kk-border-control);
   border-radius: var(--kk-radius-sm);
   background: var(--kk-bg-card-hover);
   color: var(--kk-text-primary);
-  font-size: 13px;
-  line-height: 1.4;
+  font-size: 12px;
+  line-height: 1.45;
   transition: background var(--kk-transition-fast), border-color var(--kk-transition-fast),
     color var(--kk-transition-fast);
+}
 
-  &:hover:not(:disabled) {
-    background: var(--kk-bg-hover);
-    border-color: var(--kk-border-hover);
-  }
+:where(button:not(.el-button):not(.is-bare-button):hover:not(:disabled)) {
+  background: var(--kk-bg-hover);
+  border-color: var(--kk-border-hover);
+}
 
-  &:disabled {
-    opacity: 0.55;
-    cursor: not-allowed;
-  }
+:where(button:not(.el-button):not(.is-bare-button):disabled) {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+// 布局壳层里"本意就是透明、hover 才显底色"的图标 / 幽灵按钮：显式退出上面的兜底基线，
+// 否则会被加上边框和 padding，窗口控制键、侧栏折叠键这类 24~32px 的按钮会直接挤变形。
+// 新增同类按钮时，把 class 补到对应清单里即可。
+:where(.win-btn, .search-btn, .theme-toggle-btn, .collapse-btn, .pn-collapse) {
+  padding: 0;
+  border: none;
+  background: transparent;
+}
+:where(.qa-item, .qa-item-collapsed, .pn-item, .pn-notice, .user-btn) {
+  border: none;
+  background: transparent;
 }
 
 // 键盘可达性：focus 环统一走当前模式强调色（鼠标点击不出现）
@@ -144,7 +165,7 @@ a {
 }
 ::-webkit-scrollbar-thumb {
   background: var(--border-divider);
-  border-radius: 4px;
+  border-radius: 6px;
   transition: background var(--transition-base);
 }
 ::-webkit-scrollbar-thumb:hover {

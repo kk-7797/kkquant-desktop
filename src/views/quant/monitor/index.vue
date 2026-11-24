@@ -1,4 +1,4 @@
-﻿<template>
+<template>
   <div class="quant-monitor">
     <BreadcrumbNav />
     <TitleArea title="量化引擎监控" description="实时监控引擎运行状态、任务进度与交易信号" :loading="loading">
@@ -562,7 +562,7 @@ onUnmounted(() => {
   gap: 0;
   margin-top: 16px;
   border: 1px solid var(--line-1, #e4e7ed);
-  border-radius: var(--radius-sm, 4px);
+  border-radius: var(--radius-sm, 6px);
   overflow: hidden;
   min-height: calc(100vh - 120px);
 }

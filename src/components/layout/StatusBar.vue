@@ -17,7 +17,10 @@
         {{ offlineModeText }}
       </span>
     </div>
-    <div class="statusbar-center" />
+    <div class="statusbar-center">
+      <!-- 委托播报：哪条策略买了/卖了哪个标的（个人模式用的是 PersonalStatusBar，同一组件） -->
+      <TradeTapeMarquee :mode="isLive ? 'LIVE' : 'SIM'" />
+    </div>
     <div class="statusbar-right">
       <!-- 模拟/实盘视图：常驻状态栏，解决"开关埋在账户设置页里看不见" -->
       <span class="status-item mode-switch">
@@ -48,6 +51,7 @@ import { useAppVersion } from '@/composables/useAppVersion'
 import { getMonitorRelayStatus, getMonitorPortfolio } from '@/api/modules/quant'
 import { getLocalPaperSummaryTyped } from '@/api/modules/local'
 import TradingModeSwitch from './TradingModeSwitch.vue'
+import TradeTapeMarquee from './TradeTapeMarquee.vue'
 
 const desktopStore = useDesktopStore()
 const userStore = useUserStore()
@@ -175,12 +179,22 @@ onUnmounted(() => {
 }
 
 .statusbar-left,
-.statusbar-center,
 .statusbar-right {
   display: flex;
   align-items: center;
   gap: 16px;
 }
+
+/* 中间播报区：占据剩余宽度，两侧状态项不能被挤走 */
+.statusbar-center {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0 14px;
+}
+
 
 .status-item {
   display: inline-flex;

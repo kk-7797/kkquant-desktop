@@ -448,7 +448,7 @@ defineExpose({ open })
   justify-content: space-between;
   padding: 8px 12px;
   border: 1px solid var(--el-border-color-lighter);
-  border-radius: 8px;
+  border-radius: 10px;
 }
 
 .model-item-title {
@@ -496,7 +496,7 @@ defineExpose({ open })
   gap: 10px;
   padding: 8px 12px;
   border: 1px solid var(--el-border-color-lighter);
-  border-radius: 8px;
+  border-radius: 10px;
 }
 
 .channel-main {

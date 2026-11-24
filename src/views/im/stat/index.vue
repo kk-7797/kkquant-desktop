@@ -1,4 +1,4 @@
-﻿<template>
+<template>
   <div class="page-container">
     <TitleArea title="IM 数据统计" description="即时通讯在线、会话、消息与违规概览" :loading="loading" show-refresh @refresh="load" />
 
@@ -63,7 +63,7 @@ onMounted(load)
   margin-bottom: 16px;
 }
 .stat-card {
-  border-radius: 8px;
+  border-radius: 10px;
   text-align: center;
 }
 .stat-label {
@@ -80,7 +80,7 @@ onMounted(load)
   color: var(--el-text-color-secondary);
 }
 .section-card {
-  border-radius: 8px;
+  border-radius: 10px;
 }
 .notes {
   margin: 0;

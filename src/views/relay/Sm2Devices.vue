@@ -343,7 +343,7 @@ onMounted(() => {
   margin-bottom: 16px;
 }
 .section-card {
-  border-radius: 8px;
+  border-radius: 10px;
 }
 .toolbar {
   display: flex;

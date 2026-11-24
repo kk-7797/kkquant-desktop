@@ -1,4 +1,4 @@
-﻿<template>
+<template>
   <div class="data-audit-page">
     <TitleArea title="数据审计" subtitle="数据源操作审计日志（DataAuditController /data/audit/v1）" />
 
@@ -77,5 +77,5 @@ onMounted(load)
 <style scoped>
 .data-audit-page { padding: 20px; }
 .filters { display: flex; gap: 12px; margin-bottom: 16px; flex-wrap: wrap; align-items: center; }
-.box { background: var(--el-fill-color-light); padding: 12px; border-radius: 4px; font-size: 12px; max-height: 460px; overflow: auto; white-space: pre-wrap; }
+.box { background: var(--el-fill-color-light); padding: 12px; border-radius: 6px; font-size: 12px; max-height: 460px; overflow: auto; white-space: pre-wrap; }
 </style>

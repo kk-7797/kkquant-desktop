@@ -181,7 +181,7 @@ async function disagree() {
   flex-direction: column;
   gap: 14px;
   padding: 24px 26px 18px;
-  border-radius: 14px;
+  border-radius: 16px;
   background: var(--kk-bg-card);
   border: 1px solid var(--kk-border);
   color: var(--kk-text-primary);
@@ -200,7 +200,7 @@ async function disagree() {
 .dg-body {
   overflow: auto;
   padding: 14px 16px;
-  border-radius: 10px;
+  border-radius: 12px;
   background: var(--kk-bg-content);
   border: 1px solid var(--kk-border);
   max-height: 42vh;
@@ -228,7 +228,7 @@ async function disagree() {
   align-items: center;
   gap: 10px;
   padding: 10px 12px;
-  border-radius: 8px;
+  border-radius: 10px;
   border: 1px dashed var(--kk-border-control);
   background: var(--kk-bg-card-hover);
 }
@@ -244,7 +244,7 @@ async function disagree() {
 .dg-copy {
   flex: 0 0 auto;
   padding: 5px 10px;
-  border-radius: 6px;
+  border-radius: 8px;
   border: 1px solid var(--kk-border-control);
   background: var(--kk-border);
   color: var(--kk-text-secondary);
@@ -260,7 +260,7 @@ async function disagree() {
   width: 100%;
   resize: none;
   padding: 9px 11px;
-  border-radius: 8px;
+  border-radius: 10px;
   border: 1px solid var(--kk-border-control);
   background: var(--kk-bg-card-hover);
   color: var(--kk-text-primary);
@@ -290,7 +290,7 @@ async function disagree() {
 }
 .dg-btn {
   padding: 8px 16px;
-  border-radius: 8px;
+  border-radius: 10px;
   font-size: 13px;
   cursor: pointer;
 }

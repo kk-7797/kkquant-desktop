@@ -11,8 +11,10 @@ README 写「FQGate 直连 + 兜底」——FQGate 是本机闭源网关，可�
 """
 from __future__ import annotations
 
+import asyncio
 import logging
-from typing import Any
+import re
+from typing import Any, Iterable
 
 from ..relay.hub import TraderOffline, TraderTimeout
 from .fqgate import FQGateClient, FQGateUnavailable
@@ -84,6 +86,77 @@ class MarketService:
     # --- FQGate 直连行情（无受控端兜底） -------------------------------------
     # 以下能力受控端不转发，仅 FQGate 直连；失败统一抛 MarketUnavailable。
 
+    # --- 自动选股用的目录与批量快照 -------------------------------------------
+
+    async def catalog_cn(self, *, page_size: int = 1000,
+                         max_items: int = 6000) -> list[dict[str, str]]:
+        """A 股目录（``stock-cn`` 分页），返回 ``symbol/market/code/name``。
+
+        只走 FQGate 直连：目录是选股入口，兜底端不转发该能力。
+        """
+        page_size = max(1, min(int(page_size), 1000))
+        max_items = max(1, int(max_items))
+        items: list[dict[str, str]] = []
+        offset = 0
+        while offset < max_items:
+            _, data = await self._direct(
+                self.fqgate.stock_cn(page_size, offset), "stock_cn")
+            rows = _hx_records(data)
+            if not rows:
+                break
+            for row in rows:
+                item = _catalog_item(row)
+                if item is not None:
+                    items.append(item)
+                if len(items) >= max_items:
+                    break
+            if len(rows) < page_size:
+                break
+            offset += page_size
+        return items
+
+    async def quote_snapshots(
+        self, symbols: Iterable[str], *,
+        batch_size: int = 100, concurrency: int = 8,
+    ) -> list[dict[str, Any]]:
+        """批量实时快照，统一成 ``symbol/price/prev_close/amount/volume``。
+
+        FQGate 限制单次 100 个，这里按批并发；单批失败只跳过该批，不拖垮整轮选股。
+        返回顺序不保证，调用方按成交额自行排序。
+        """
+        pending = [str(s).strip().upper() for s in symbols if str(s).strip()]
+        if not pending:
+            return []
+        batch_size = max(1, min(int(batch_size), 100))
+        # FQGate 的 realtime 接口一次只能查**同一个市场**：把沪/深混在一批会整批 400
+        # （code=1003 请求内容不完整）。这里先按市场分组，再在组内按 batch_size 切批。
+        by_market: dict[str, list[str]] = {}
+        for sec in pending:
+            if len(sec) < 5:
+                continue
+            by_market.setdefault(sec[:4], []).append(sec)
+        batches = [group[i:i + batch_size]
+                   for group in by_market.values()
+                   for i in range(0, len(group), batch_size)]
+        sem = asyncio.Semaphore(max(1, int(concurrency)))
+        out: list[dict[str, Any]] = []
+
+        async def run(batch: list[str]) -> None:
+            async with sem:
+                try:
+                    # 分组只约束"同批同市场"；接口分组固定 cn，混市场会 400
+                    _, data = await self.quote(batch)
+                except (MarketUnavailable, ValueError) as exc:
+                    logger.warning("批量行情失败（%d 个）：%s", len(batch), exc)
+                    return
+                for row in _hx_records(data):
+                    snap = _quote_snapshot(row)
+                    if snap is not None:
+                        out.append(snap)
+
+        await asyncio.gather(*(run(b) for b in batches))
+        return out
+
     async def _direct(self, coro: Any, label: str) -> tuple[str, Any]:
         try:
             return "fqgate", await coro
@@ -124,3 +197,75 @@ def _normalize_klines_data(data: Any) -> list[dict[str, Any]]:
                 return value
         return [data]
     return []
+
+
+_CATALOG_CODE_RE = re.compile(r"^([A-Z]+)([0-9]{6})$")
+
+
+def _field(cell: Any) -> Any:
+    """FQGate hxfile 单元格 ``{"type","value"}`` → 值；兼容平铺格式。"""
+    if isinstance(cell, dict) and "value" in cell:
+        return cell.get("value")
+    return cell
+
+
+def _hx_records(data: Any) -> list[dict[str, Any]]:
+    """把 ``records``（分段数组）展开成平铺行；兼容已解码的 data。"""
+    if not isinstance(data, dict):
+        return []
+    payload = data.get("data")
+    if isinstance(payload, dict):
+        data = payload
+    records = data.get("records")
+    if isinstance(records, list):
+        out: list[dict[str, Any]] = []
+        for segment in records:
+            if isinstance(segment, list):
+                out.extend(r for r in segment if isinstance(r, dict))
+            elif isinstance(segment, dict):
+                out.append(segment)
+        return out
+    # 受控端兜底可能直接把行放在 data 里
+    for key in ("rows", "items", "data"):
+        value = data.get(key)
+        if isinstance(value, list):
+            return [r for r in value if isinstance(r, dict)]
+    return []
+
+
+def _catalog_item(row: dict[str, Any]) -> dict[str, str] | None:
+    full = str(_field(row.get("5")) or "").strip().upper()
+    match = _CATALOG_CODE_RE.match(full)
+    if match is None:
+        return None
+    market, code = match.group(1), match.group(2)
+    name = str(_field(row.get("55")) or "").strip()
+    return {"symbol": full, "market": market, "code": code, "name": name}
+
+
+def _quote_snapshot(row: dict[str, Any]) -> dict[str, Any] | None:
+    full = str(_field(row.get("5")) or "").strip().upper()
+    match = _CATALOG_CODE_RE.match(full)
+    if match is None:
+        return None
+
+    def num(key: str) -> float:
+        try:
+            return float(_field(row.get(key)) or 0)
+        except (TypeError, ValueError):
+            return 0.0
+
+    price = num("10")
+    if price <= 0:
+        return None
+    return {
+        "symbol": full,
+        "market": match.group(1),
+        "code": match.group(2),
+        "name": str(_field(row.get("55")) or "").strip(),
+        "price": price,
+        "prev_close": num("6"),
+        "volume": num("13"),
+        "amount": num("19"),
+    }
+

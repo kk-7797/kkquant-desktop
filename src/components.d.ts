@@ -13,6 +13,7 @@ declare module 'vue' {
     AiModelDialog: typeof import('./components/ai-gen/AiModelDialog.vue')['default']
     BacktestAnalytics: typeof import('./components/quant/BacktestAnalytics.vue')['default']
     BacktestReport: typeof import('./components/agent/BacktestReport.vue')['default']
+    BootOverlay: typeof import('./components/common/BootOverlay.vue')['default']
     BreadcrumbNav: typeof import('./components/business/BreadcrumbNav.vue')['default']
     BrokerSelect: typeof import('./components/business/BrokerSelect.vue')['default']
     CloudServiceNoticeDialog: typeof import('./components/business/CloudServiceNoticeDialog.vue')['default']
@@ -114,6 +115,7 @@ declare module 'vue' {
     TitleArea: typeof import('./components/business/TitleArea.vue')['default']
     TitleBar: typeof import('./components/layout/TitleBar.vue')['default']
     TopToolbar: typeof import('./components/layout/TopToolbar.vue')['default']
+    TradeTapeMarquee: typeof import('./components/layout/TradeTapeMarquee.vue')['default']
     TradingModeSwitch: typeof import('./components/layout/TradingModeSwitch.vue')['default']
     UpdateDialog: typeof import('./components/layout/UpdateDialog.vue')['default']
   }

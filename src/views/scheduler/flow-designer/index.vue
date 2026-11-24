@@ -1,4 +1,4 @@
-﻿<template>
+<template>
   <div class="task-flow-page">
     <TitleArea title="任务流设计" subtitle="任务流程编排（草稿/发布/下线）、启停与手动触发执行" />
 
@@ -203,5 +203,5 @@ onMounted(() => { loadFlows(); loadInstances() })
 <style scoped>
 .task-flow-page { padding: 20px; }
 .filters { display: flex; gap: 12px; margin-bottom: 16px; flex-wrap: wrap; align-items: center; }
-.detail { max-height: 420px; overflow: auto; background: var(--el-fill-color-light); padding: 12px; border-radius: 4px; font-size: 12px; white-space: pre-wrap; }
+.detail { max-height: 420px; overflow: auto; background: var(--el-fill-color-light); padding: 12px; border-radius: 6px; font-size: 12px; white-space: pre-wrap; }
 </style>

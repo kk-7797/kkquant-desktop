@@ -5,13 +5,65 @@ use commands::{
     auth, cache, clipboard, crash_report, dependency, file, notification, system, update, window
 };
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use tauri::{
     menu::{Menu, MenuItem, PredefinedMenuItem, Submenu},
     tray::TrayIconBuilder,
     Emitter,
-    Listener,
     Manager,
 };
+
+/// 启动期状态：给前端启动层用的一份可查询快照。
+///
+/// 之前用「独立透明 splash 窗口 + 双条件门控」显示启动动画，实测在 Windows 上
+/// 那个透明窗口的 WebView 一直画不出内容（只剩一条原生菜单栏），而主窗口又在
+/// 前端刚 mount 时就露出来 —— 用户看到的还是"直接进登录页 + 点一下卡死"。
+///
+/// 现在改成：主窗口第一时间显示（窗口底色就是深色），启动动画由前端在主窗口内
+/// 以全屏启动层绘制并拦截点击；这里只负责记录「本机运行环境是否就绪」并把状态
+/// 推给前端，前端据此决定什么时候撤掉启动层。
+#[derive(Default)]
+pub struct BootState {
+    runtime_ready: AtomicBool,
+    failed: AtomicBool,
+    status: Mutex<String>,
+}
+
+impl BootState {
+    fn set_status(&self, text: &str) {
+        if let Ok(mut guard) = self.status.lock() {
+            *guard = text.to_string();
+        }
+    }
+
+    fn mark_runtime(&self, ok: bool, text: &str) {
+        self.set_status(text);
+        self.failed.store(!ok, Ordering::SeqCst);
+        self.runtime_ready.store(true, Ordering::SeqCst);
+    }
+}
+
+/// 启动层首帧拉取一次当前状态：事件可能在雪崩式启动阶段先于前端监听发出，
+/// 只靠事件会永远等不到"就绪"，所以必须有一条可主动查询的快照接口。
+#[derive(serde::Serialize)]
+pub struct BootSnapshot {
+    runtime_ready: bool,
+    failed: bool,
+    status: String,
+}
+
+#[tauri::command]
+fn boot_state(state: tauri::State<'_, Arc<BootState>>) -> BootSnapshot {
+    BootSnapshot {
+        runtime_ready: state.runtime_ready.load(Ordering::SeqCst),
+        failed: state.failed.load(Ordering::SeqCst),
+        status: state
+            .status
+            .lock()
+            .map(|guard| guard.clone())
+            .unwrap_or_default(),
+    }
+}
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -119,6 +171,7 @@ pub fn run() {
             app.manage(file::DialogPathRegistry::default());
             app.manage(update::UpdateCache::default());
             app.manage(runtime::LocalRuntime::default());
+            app.manage(Arc::new(BootState::default()));
             crash_report::register_panic_hook(app.package_info().version.to_string());
 
             TrayIconBuilder::with_id("main-tray")
@@ -197,39 +250,19 @@ pub fn run() {
                 })
                 .build(app)?;
 
-            let app_handle = app.handle().clone();
-            app.listen("app:ready", move |_| {
-                if let Some(main) = app_handle.get_webview_window("main") {
-                    let _ = main.show();
-                    let _ = main.set_focus();
-                }
-                if let Some(splash) = app_handle.get_webview_window("splash") {
-                    let _ = splash.close();
-                }
-            });
-
-            // 兜底：前端因异常未能发出 app:ready 时，超时后也要显示主窗口并收起 splash，
-            // 否则用户只能看到一个 400x300 的透明小窗（表现为“启动后空白”）。
-            let fallback_handle = app.handle().clone();
-            std::thread::spawn(move || {
-                std::thread::sleep(std::time::Duration::from_secs(8));
-                if let Some(main) = fallback_handle.get_webview_window("main") {
-                    if !main.is_visible().unwrap_or(false) {
-                        let _ = main.show();
-                        let _ = main.set_focus();
-                    }
-                }
-                if let Some(splash) = fallback_handle.get_webview_window("splash") {
-                    let _ = splash.close();
-                }
-            });
+            // 主窗口的显示时机交给窗口配置（visible: true，底色深色），
+            // 启动动画由前端在主窗口内绘制成全屏启动层：比"独立透明 splash 窗口"
+            // 可靠（实测那个透明窗口的 WebView 在 Windows 上画不出内容），也不会
+            // 让用户在环境没准备好时点到半初始化的界面。
 
             // A：启动期就把本机引擎拉起来。
             // 之前 start_local_runtime 只注册成 command、没人调用，引擎永远不起，
             // 前端所有 /api/advice、/api/health 都是"连接被拒"，被包成"本机量化引擎未连接"。
             // 这里放到后台线程：首次运行要建 venv、装依赖，不能卡住窗口显示。
+            // 结束（或跳过）时把状态写进 BootState 并广播，前端启动层据此撤掉。
             {
                 let boot_handle = app.handle().clone();
+                let boot_state = app.state::<Arc<BootState>>().inner().clone();
                 std::thread::spawn(move || {
                     let state = boot_handle.state::<runtime::LocalRuntime>();
                     // 在线模式默认吃云端算力：启动期不白起一个本机引擎（省内存/CPU，
@@ -242,18 +275,46 @@ pub fn run() {
                         .unwrap_or(true);
                     if !auto {
                         eprintln!("[runtime] 在线模式：跳过启动期自动拉起引擎（按需再起）");
+                        boot_state.mark_runtime(
+                            true,
+                            "在线模式：本机引擎按需启动，正在进入主界面…",
+                        );
+                        let _ = boot_handle.emit("boot:status", "在线模式：本机引擎按需启动，正在进入主界面…");
+                        let _ = boot_handle.emit("boot:runtime-ready", true);
                         return;
                     }
-                    match runtime::start_local_runtime(boot_handle.clone(), state) {
-                        Ok(text) => eprintln!("[runtime] 自动启动：{text}"),
-                        Err(text) => eprintln!("[runtime] 自动启动失败：{text}"),
-                    }
+                    boot_state.set_status("正在启动本机量化引擎（首次运行要建环境、装依赖，可能要几分钟）…");
+                    let _ = boot_handle.emit(
+                        "boot:status",
+                        "正在启动本机量化引擎（首次运行要建环境、装依赖，可能要几分钟）…",
+                    );
+                    let ok = match runtime::start_local_runtime(boot_handle.clone(), state) {
+                        Ok(text) => {
+                            eprintln!("[runtime] 自动启动：{text}");
+                            true
+                        }
+                        Err(text) => {
+                            eprintln!("[runtime] 自动启动失败：{text}");
+                            // 起不来也要放行：界面里能看引擎状态条并就地修复，
+                            // 比一直卡在启动动画上更可诊断。
+                            false
+                        }
+                    };
+                    let done_text = if ok {
+                        "运行环境已就绪，正在进入主界面…"
+                    } else {
+                        "本机引擎未能启动，先进入界面（可在设置里一键修复运行环境）"
+                    };
+                    boot_state.mark_runtime(ok, done_text);
+                    let _ = boot_handle.emit("boot:status", done_text);
+                    let _ = boot_handle.emit("boot:runtime-ready", ok);
                 });
             }
 
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            boot_state,
             window::save_window_state,
             window::get_window_state,
             window::check_window_visible,
