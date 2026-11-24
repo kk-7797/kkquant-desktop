@@ -83,7 +83,7 @@
       <button class="wb-p0-btn primary" type="button" @click="router.push('/agent/alerts').catch(() => {})">
         去处理
       </button>
-      <button class="wb-p0-btn" type="button" @click="ackP0(visibleP0[0].id)">确认</button>
+      <button class="wb-p0-btn" type="button" @click="ackP0(visibleP0[0])">确认</button>
     </div>
     <p v-else-if="p0Error" class="wb-note error">
       P0 告警读取失败：{{ p0Error }}
@@ -91,6 +91,9 @@
     <p v-else-if="hidingRecoveredAlert" class="wb-note">
       有 {{ p0Alerts.length }} 条行情告警已恢复（行情现在可用），已从首屏收起；记录保留在告警中心。
     </p>
+
+    <!-- 实时脉搏：真实成交流水聚合的净值 + 今天的委托分布（严格跟随当前模拟/实盘口径） -->
+    <LivePulsePanel :mode="isLive ? 'LIVE' : 'SIM'" />
 
     <!-- 实盘视图：只展示券商只读快照与 mode=live 的运行，不加载模拟账本/建议/回测 -->
     <template v-if="isLive">
@@ -910,6 +913,7 @@ import {
 } from '@/utils/confirm-card'
 import ConfirmCard from './components/ConfirmCard.vue'
 import ConfirmPinDialog from './components/ConfirmPinDialog.vue'
+import LivePulsePanel from './components/LivePulsePanel.vue'
 import ReceiptCard from './components/ReceiptCard.vue'
 import { useP0Alerts } from '@/composables/useP0Alerts'
 import { useTradingModeStore } from '@/stores/trading-mode'
@@ -2528,7 +2532,7 @@ onUnmounted(() => {
   gap: 10px;
   padding: 10px 12px;
   border: 1px solid var(--kk-border-card);
-  border-radius: 10px;
+  border-radius: 12px;
 }
 
 .wb-advice-main {
@@ -2568,7 +2572,7 @@ onUnmounted(() => {
   flex-wrap: wrap;
   gap: 6px;
   padding: 6px 8px;
-  border-radius: 6px;
+  border-radius: 8px;
   background: var(--kk-bg-card-hover);
 }
 
@@ -2584,7 +2588,7 @@ onUnmounted(() => {
   color: var(--kk-text-primary);
   background: var(--kk-bg-card);
   border: 1px solid var(--kk-border);
-  border-radius: 4px;
+  border-radius: 6px;
 }
 
 .wb-receipt {
@@ -2638,7 +2642,7 @@ onUnmounted(() => {
   color: var(--kk-text-secondary);
   background: transparent;
   border: 1px solid var(--kk-border);
-  border-radius: 10px;
+  border-radius: 12px;
   cursor: pointer;
 }
 
@@ -2674,7 +2678,7 @@ onUnmounted(() => {
 .wb-rejected-reason {
   margin-left: auto;
   padding: 0 6px;
-  border-radius: 4px;
+  border-radius: 6px;
   background: var(--kk-bg-card-hover);
 }
 
@@ -2743,7 +2747,7 @@ onUnmounted(() => {
   font-size: 11px;
   line-height: 1;
   padding: 2px 5px;
-  border-radius: 4px;
+  border-radius: 6px;
   color: var(--kk-text-muted);
   border: 1px solid var(--kk-border-highlight);
 }
@@ -2751,7 +2755,7 @@ onUnmounted(() => {
 .wb-strategy-tag {
   font-size: 11px;
   padding: 1px 6px;
-  border-radius: 8px;
+  border-radius: 10px;
   border: 1px solid currentColor;
   flex-shrink: 0;
 
@@ -2823,7 +2827,7 @@ onUnmounted(() => {
   gap: 8px;
   border: 1px solid var(--kk-color-danger);
   background: color-mix(in srgb, var(--kk-color-danger) 10%, transparent);
-  border-radius: 8px;
+  border-radius: 10px;
   padding: 8px 12px;
 }
 
@@ -2832,7 +2836,7 @@ onUnmounted(() => {
   font-weight: 700;
   color: var(--kk-color-danger);
   border: 1px solid currentColor;
-  border-radius: 4px;
+  border-radius: 6px;
   padding: 0 5px;
 }
 
@@ -2857,7 +2861,7 @@ onUnmounted(() => {
   border: 1px solid var(--kk-border-control);
   background: transparent;
   color: var(--kk-text-primary);
-  border-radius: 6px;
+  border-radius: 8px;
   padding: 3px 10px;
   font-size: 12px;
   cursor: pointer;

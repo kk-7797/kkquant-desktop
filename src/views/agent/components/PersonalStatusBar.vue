@@ -26,6 +26,7 @@
         信任 {{ trustInfo.label }}
       </span>
     </div>
+    <TradeTapeMarquee :mode="isLive ? 'LIVE' : 'SIM'" />
     <div class="psb-right">
       <!-- 模拟/实盘视图：个人模式下状态栏也要常驻，不能只埋在账户设置页 -->
       <TradingModeSwitch />
@@ -43,6 +44,7 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { Connection, Link, Lock } from '@element-plus/icons-vue'
 import TradingModeSwitch from '@/components/layout/TradingModeSwitch.vue'
+import TradeTapeMarquee from '@/components/layout/TradeTapeMarquee.vue'
 import { useEngineStatus } from '@/composables/useEngineStatus'
 import { useUserStore } from '@/stores/user'
 import { useTradingModeStore } from '@/stores/trading-mode'
@@ -115,6 +117,7 @@ onUnmounted(() => {
   align-items: center;
   gap: 16px;
   min-width: 0;
+  flex: 0 0 auto;
 }
 
 .psb-item {
