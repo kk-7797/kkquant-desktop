@@ -24,7 +24,13 @@
       </div>
 
       <div class="boot-status">{{ status }}</div>
-      <div class="boot-meta">{{ elapsedText }}</div>
+      <ul class="boot-steps">
+        <li v-for="s in steps" :key="s.key" :class="['boot-step', `is-${s.state}`]">
+          <span class="boot-step-dot" />
+          <span class="boot-step-text">{{ s.label }}</span>
+        </li>
+      </ul>
+      <div class="boot-meta">{{ elapsedText }} · {{ etaText }}</div>
     </div>
   </div>
 </template>
@@ -51,8 +57,45 @@ const elapsedText = computed(() => {
 
 const subtitle = computed(() => {
   if (props.failed) return '启动遇到问题，即将进入主界面'
-  if (elapsed.value > 25) return '首次启动需要下载并安装依赖，请稍候'
+  if (elapsed.value > 25) return '启动比平时慢，正在等待本机引擎响应'
   return '正在准备运行环境'
+})
+
+/**
+ * 分阶段进度（P3）：之前只有一句「已等待 N 秒」，2 分半里用户不知道卡在哪一步。
+ * 阶段由 Rust 侧 `boot:status` 文案驱动（见 runtime.rs 的 emit_boot 调用），
+ * 这里只做关键词归类，不改协议。
+ */
+const STEPS = [
+  { key: 'check', label: '检查运行环境' },
+  { key: 'prepare', label: '准备 Python 与依赖' },
+  { key: 'start', label: '启动本机引擎' },
+  { key: 'ready', label: '进入主界面' },
+]
+
+const activeIndex = computed(() => {
+  const s = props.status || ''
+  if (props.failed) return STEPS.length - 1
+  if (/已就绪|进入主界面|进入工作台/.test(s)) return 3
+  if (/启动引擎|拉起引擎|等待引擎|启动本机量化引擎|正在启动/.test(s)) return 2
+  if (/venv|依赖|Python|安装|运行环境/.test(s)) return 1
+  return 0
+})
+
+const steps = computed(() =>
+  STEPS.map((s, i) => ({
+    ...s,
+    state: i < activeIndex.value ? 'done' : i === activeIndex.value ? 'active' : 'todo',
+  }))
+)
+
+/** 预估：首次装依赖 1–3 分钟；装完之后再启动通常 10–20 秒 */
+const etaText = computed(() => {
+  if (props.failed) return '即将进入界面，可在设置里一键修复运行环境'
+  if (activeIndex.value >= 3) return '马上就好'
+  if (elapsed.value > 60) return '比平时慢，仍在等引擎响应（首次装依赖会更久）'
+  if (activeIndex.value === 2) return '通常 10–30 秒；首次可能要 1–3 分钟'
+  return '首次启动约 1–3 分钟，之后通常 10–20 秒'
 })
 
 onMounted(() => {
@@ -181,6 +224,50 @@ onUnmounted(() => {
   font-size: 11px;
   color: #6f6d67;
   font-variant-numeric: tabular-nums;
+}
+
+.boot-steps {
+  width: 100%;
+  margin: 2px 0 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.boot-step {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11.5px;
+  color: #5f5d58;
+  transition: color 0.2s ease;
+}
+
+.boot-step-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.14);
+  flex: 0 0 auto;
+}
+
+.is-done {
+  color: #7d7a72;
+}
+
+.is-done .boot-step-dot {
+  background: rgba(216, 162, 74, 0.55);
+}
+
+.is-active {
+  color: #e3b063;
+}
+
+.is-active .boot-step-dot {
+  background: #d8a24a;
+  box-shadow: 0 0 0 3px rgba(216, 162, 74, 0.16);
 }
 
 .is-failed .boot-status {

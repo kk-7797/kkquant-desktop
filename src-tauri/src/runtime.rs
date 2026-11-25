@@ -23,6 +23,12 @@ use tauri::{AppHandle, Emitter, Manager, State};
 /// 首选监听端口；占用则回落到随机空闲端口
 pub const PREFERRED_PORT: u16 = 18788;
 
+/// 启动层阶段推送（P3）：启动层按文案把进度归到「检查环境 → 准备依赖 → 启动引擎 → 进入界面」，
+/// 每个阶段各发一次，用户能看出卡在哪一步，而不是只看到「已等待 N 秒」。
+fn emit_boot(app: &AppHandle, text: &str) {
+    let _ = app.emit("boot:status", text);
+}
+
 /// 去掉 Windows 的 verbatim 前缀（`\\?\C:\...`）。
 ///
 /// Tauri 的 `resource_dir()` 在 Windows 上返回的就是 verbatim 路径，原样交给
@@ -522,6 +528,7 @@ fn launch_inner(app: &AppHandle, state: &LocalRuntime) -> Result<String, String>
                 "[runtime] 127.0.0.1:{port} 已有实例在监听，直接复用（health={}）",
                 is_healthy(port)
             );
+            emit_boot(app, &format!("检测到已在运行的引擎（127.0.0.1:{port}），直接复用，正在进入主界面…"));
             return Ok(format!("already running on 127.0.0.1:{port}（复用已在运行的实例）"));
         }
         // 清理残留进程：端口不通但手里还攥着子进程，说明它已经僵死
@@ -564,7 +571,9 @@ fn launch_inner(app: &AppHandle, state: &LocalRuntime) -> Result<String, String>
     // 注意顺序：先找"已经装好的解释器"（venv / 显式指定），找不到才需要去解析
     // Python 来建 venv。否则一台已经建好 venv 的机器，会因为 PATH 里没有
     // python 而直接报"未找到私有 Python"，明明可以直接复用。
+    emit_boot(app, "正在检查并准备 Python 运行环境（venv / 依赖）…");
     let venv_python = ensure_venv(&resources, &venv_dir, &log_path)?;
+    emit_boot(app, "运行环境已就绪，正在启动本机引擎…");
 
     let quant_desk = resources.join("quant-desk");
     if !quant_desk.exists() {
@@ -624,6 +633,11 @@ fn launch_inner(app: &AppHandle, state: &LocalRuntime) -> Result<String, String>
         let out = open_log(&log_path)?;
         let err = open_log(&log_path)?;
         cmd.stdout(Stdio::from(out)).stderr(Stdio::from(err));
+
+        emit_boot(
+            app,
+            &format!("正在等待引擎响应（127.0.0.1:{port}，首次要加载依赖，约 10–60 秒）…"),
+        );
 
         // Windows：安装包主进程是 GUI 子系统，没有可继承的控制台，
         // 不显式加 CREATE_NO_WINDOW 时 python.exe 会给自己弹一个黑底终端窗口，

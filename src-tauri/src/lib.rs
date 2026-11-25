@@ -13,6 +13,116 @@ use tauri::{
     Manager,
 };
 
+/// 探测结果落盘到 `%APPDATA%\com.kk.desktop\gpu-render.txt`。
+/// GUI 子系统下 eprintln 进不了任何日志文件，没有这份落盘就无法证明判断真的生效。
+#[cfg(windows)]
+fn write_render_probe(note: &str) {
+    if let Some(dir) = dirs::data_dir() {
+        let dir = dir.join("com.kk.desktop");
+        if std::fs::create_dir_all(&dir).is_ok() {
+            let _ = std::fs::write(dir.join("gpu-render.txt"), note);
+        }
+    }
+}
+
+/// 在注册表里找「虚拟显示适配器」：命中返回适配器名，同时返回探测摘要（写盘用）。
+///
+/// 为什么看注册表：这类适配器（GameViewer / Parsec / IDD / SpaceDesk 等）只登记在
+/// 显卡类键下，用 WMI 或 DXGI 枚举都要额外依赖；`reg query` 一次几十毫秒、零依赖。
+#[cfg(windows)]
+fn find_virtual_display_adapter() -> (Option<String>, String) {
+    const CLASS_KEY: &str =
+        r"HKLM\SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}";
+    const MARKERS: [&str; 10] = [
+        "gameviewer",
+        "parsec",
+        "sunshine",
+        "virtual display",
+        "idd",
+        "spacedesk",
+        "usb display",
+        "vmware",
+        "virtualbox",
+        "hyper-v",
+    ];
+
+    let mut cmd = std::process::Command::new("reg");
+    cmd.args(["query", CLASS_KEY, "/s", "/v", "DriverDesc"]);
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    let out = match cmd.output() {
+        Ok(o) => o,
+        Err(e) => return (None, format!("reg 启动失败: {e}")),
+    };
+    let text = String::from_utf8_lossy(&out.stdout).to_lowercase();
+    let mut descs: Vec<String> = Vec::new();
+    for line in text.lines() {
+        if let Some(idx) = line.find("reg_sz") {
+            descs.push(line[idx + 6..].trim().to_string());
+        }
+    }
+    let note = format!(
+        "reg exit={:?} 适配器=[{}]",
+        out.status.code(),
+        descs.join(" | ")
+    );
+    for d in &descs {
+        if MARKERS.iter().any(|m| d.contains(m)) {
+            return (Some(d.clone()), note);
+        }
+    }
+    (None, note)
+}
+
+/// WebView2 GPU 兜底（2026-11-25 真机结论）。
+///
+/// 在「远程会话」或装了虚拟显示适配器的机器上，WebView2 的 GPU 合成路径拿不到
+/// surface，表现为启动后只有壁纸/白屏（1.0.8 在这台机上必现，加 `--disable-gpu`
+/// 后立刻正常）。WebView2 创建时会读 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS`，
+/// 所以必须在 Tauri 建窗口之前注入。
+///
+/// 三条边界：
+/// 1. 用户自己设了这个环境变量 → 完全尊重，不做任何改写；
+/// 2. `KK_DESKTOP_FORCE_GPU=1` → 跳过检测（万一误判，用户有后门强制回到硬件加速）；
+/// 3. 命中才追加，并在日志里写清触发原因，方便以后排障。
+#[cfg(windows)]
+fn detect_software_rendering() -> Option<String> {
+    if std::env::var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS")
+        .map(|v| !v.trim().is_empty())
+        .unwrap_or(false)
+    {
+        write_render_probe("用户已指定 WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS，保持原样");
+        return None;
+    }
+    if std::env::var("KK_DESKTOP_FORCE_GPU").map(|v| v == "1").unwrap_or(false) {
+        write_render_probe("KK_DESKTOP_FORCE_GPU=1，跳过软件渲染兜底");
+        return None;
+    }
+
+    let session = std::env::var("SESSIONNAME").unwrap_or_default();
+    let mut reason: Option<String> = None;
+    // 远程桌面会话（RDP/远程控制）走软件渲染，硬件加速在会话里常常拿不到 surface
+    if !session.is_empty() && !session.eq_ignore_ascii_case("console") {
+        reason = Some(format!("远程会话（SESSIONNAME={session}）"));
+    }
+    let (adapter, adapter_note) = find_virtual_display_adapter();
+    let mut note = format!("SESSIONNAME={session}；{adapter_note}；");
+    if reason.is_none() {
+        if let Some(a) = &adapter {
+            reason = Some(format!("虚拟显示适配器（{a}）"));
+        }
+    }
+    match &reason {
+        Some(r) => note.push_str(&format!("决定=软件渲染（{r}）")),
+        None => note.push_str("决定=硬件加速"),
+    }
+    write_render_probe(&note);
+    reason
+}
+
 /// 启动期状态：给前端启动层用的一份可查询快照。
 ///
 /// 之前用「独立透明 splash 窗口 + 双条件门控」显示启动动画，实测在 Windows 上
@@ -43,6 +153,35 @@ impl BootState {
     }
 }
 
+/// 启动关键路径留痕：GUI 子系统下 eprintln 没有任何去处，窗口类问题（主窗口没出来、
+/// 被最小化）只能靠这份文件判断，路径 `%APPDATA%\com.kk.desktop\startup-trace.log`。
+fn trace(msg: &str) {
+    if let Some(dir) = dirs::data_dir() {
+        let dir = dir.join("com.kk.desktop");
+        if std::fs::create_dir_all(&dir).is_ok() {
+            if let Ok(mut f) = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(dir.join("startup-trace.log"))
+            {
+                use std::io::Write;
+                let _ = writeln!(f, "[{}] {msg}", chrono_like_now());
+            }
+        }
+    }
+}
+
+/// 只用来给 trace 打时间戳，避免为一个时间格式再拉一个依赖。
+fn chrono_like_now() -> String {
+    use std::time::{SystemTime, UNIX_EPOCH};
+    let secs = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let (h, m, s) = ((secs / 3600) % 24, (secs / 60) % 60, secs % 60);
+    format!("{h:02}:{m:02}:{s:02}Z")
+}
+
 /// 确保主窗口「还原 + 显示 + 前置」。
 ///
 /// 2026-11-25 真机复现：二次启动后主窗口会停在「最小化 + 坐标 -32000,-32000」，
@@ -50,15 +189,16 @@ impl BootState {
 /// 启动流程结束时（以及启动后几秒内）统一做一次状态校正，把窗口从任何残留的
 /// minimized / hidden 状态里拉回来；只在启动期做，用户主动最小化后不会被强行顶起。
 fn ensure_main_window_visible(app: &tauri::AppHandle, tag: &str) {
-    if let Some(window) = app.get_webview_window("main") {
-        let minimized = window.is_minimized().unwrap_or(false);
-        let visible = window.is_visible().unwrap_or(false);
-        if minimized || !visible {
-            eprintln!("[window] {tag}: 主窗口状态异常 minimized={minimized} visible={visible}，执行还原");
+    match app.get_webview_window("main") {
+        None => trace(&format!("{tag}: 找不到 main 窗口")),
+        Some(window) => {
+            let minimized = window.is_minimized().unwrap_or(false);
+            let visible = window.is_visible().unwrap_or(false);
+            trace(&format!("{tag}: main minimized={minimized} visible={visible}"));
+            let _ = window.unminimize();
+            let _ = window.show();
+            let _ = window.set_focus();
         }
-        let _ = window.unminimize();
-        let _ = window.show();
-        let _ = window.set_focus();
     }
 }
 
@@ -188,6 +328,24 @@ pub fn run() {
         })
 
         .setup(|app| {
+            // 主窗口仍然由 tauri.conf.json 创建（visible: true），保持 1.0.10 验证过的路径。
+            //
+            // 2026-11-25 试过两条 GPU 兜底路线，都不成立，已回退：
+            // 1) 设 WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS：Tauri v2 自己会传浏览器参数，
+            //    WebView2 就不再读该环境变量，装机版命令行里没有 --disable-gpu；
+            // 2) 配置 create:false + 在 setup 里程序化建窗口再 additional_browser_args：
+            //    编译与 build() 都返回成功，但窗口不进事件循环 —— show() 无效、
+    //    IsWindowVisible 一直 false、EnumWindows 里看不到可见主窗口，
+    //    等于主界面丢失。结构性改动风险太大，回退。
+            // 现在只保留"检测 + 落盘"（gpu-render.txt），供技术支持判断白屏机器。
+            #[cfg(windows)]
+            {
+                std::thread::spawn(move || {
+                    std::thread::sleep(std::time::Duration::from_millis(1000));
+                    let _ = detect_software_rendering();
+                });
+            }
+
             let show_item = MenuItem::with_id(app, "show", "显示主窗口", true, None::<&str>)?;
             let quit_item = MenuItem::with_id(app, "quit", "退出", true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&show_item, &quit_item])?;
