@@ -78,7 +78,10 @@
     <section class="wb-card ow-card">
       <header class="wb-card-head">
         <span class="wb-card-title">在线账户</span>
-        <span class="wb-card-hint">{{ accounts.length }} 个 · 与网页端同一套台账</span>
+        <div class="ow-hints">
+          <span class="ow-pill font-numeric" :class="{ 'is-dim': !accounts.length }">{{ accounts.length }} 个</span>
+          <span class="ow-pill is-ghost">与网页端同一套台账</span>
+        </div>
       </header>
       <el-table v-if="accounts.length" :data="accounts" size="small" stripe>
         <el-table-column label="账户" min-width="130" show-overflow-tooltip>
@@ -110,7 +113,14 @@
       <section class="wb-card ow-card">
         <header class="wb-card-head">
           <span class="wb-card-title">策略运行</span>
-          <span class="wb-card-hint">实盘 {{ liveInstances.length }} · 模拟 {{ simInstances.length }}</span>
+          <div class="ow-hints">
+            <span class="ow-pill" :class="{ 'is-dim': !liveInstances.length }">
+              实盘 <b class="font-numeric">{{ liveInstances.length }}</b>
+            </span>
+            <span class="ow-pill" :class="{ 'is-dim': !simInstances.length }">
+              模拟 <b class="font-numeric">{{ simInstances.length }}</b>
+            </span>
+          </div>
         </header>
         <el-table v-if="allInstances.length" :data="allInstances" size="small" stripe>
           <el-table-column label="策略" min-width="130" show-overflow-tooltip>
@@ -142,7 +152,10 @@
       <section class="wb-card ow-card">
         <header class="wb-card-head">
           <span class="wb-card-title">最近委托</span>
-          <span class="wb-card-hint">实盘 + 模拟 · {{ tape.length }} 笔</span>
+          <div class="ow-hints">
+            <span class="ow-pill is-ghost">实盘 + 模拟</span>
+            <span class="ow-pill font-numeric" :class="{ 'is-dim': !tape.length }">{{ tape.length }} 笔</span>
+          </div>
         </header>
         <el-table v-if="tape.length" :data="tape" size="small" stripe>
           <el-table-column label="时间" width="90">
@@ -478,6 +491,47 @@ onMounted(() => { void load() })
 .ow-empty-sub { max-width: 320px; font-size: 12px; color: var(--el-text-color-secondary); line-height: 1.6; }
 
 .ow-card { min-width: 0; display: flex; flex-direction: column; }
+
+/* 卡片头的统计改成和顶部「在线 · 网页端账号」同一套胶囊语言。
+   以前是三段灰字拼在一行（「0 个 · 与网页端同一套台账」），
+   零值和真实数据的视觉分量一样，读起来分不清哪个是重点。 */
+.ow-hints {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.ow-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 8px;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--el-color-primary, #409eff);
+  background: rgba(64, 158, 255, 0.1);
+  border: 1px solid rgba(64, 158, 255, 0.25);
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.ow-pill b { font-weight: 600; }
+
+/* 说明类（与网页端同一套台账 / 实盘 + 模拟）：中性描边，不跟数字抢眼 */
+.ow-pill.is-ghost {
+  color: var(--kk-text-muted);
+  background: transparent;
+  border-color: var(--kk-border);
+}
+
+/* 零值弱化：0 个 / 0 笔 不该比 13 更显眼 */
+.ow-pill.is-dim {
+  color: var(--kk-text-muted);
+  background: transparent;
+  border-color: var(--kk-border);
+}
 
 /* 在线首屏：自己一套布局，不复用单机 hero 的 flex-end——那边有三张卡要贴底，
    这边只有"资产 + 三个统计"，贴着底基线反而显得空、零值数字还特别抢眼 */
