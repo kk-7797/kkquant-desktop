@@ -69,12 +69,17 @@ let bootFinished = false
 let offLeaseLost: (() => void) | null = null
 let bootHideTimer: ReturnType<typeof setTimeout> | null = null
 let bootMaxTimer: ReturnType<typeof setTimeout> | null = null
+let bootPollTimer: ReturnType<typeof setInterval> | null = null
 const bootUnlisteners: Array<() => void> = []
 
 function finishBoot(failed = false) {
   if (bootFinished) return
   bootFinished = true
   bootFailed.value = failed
+  if (bootPollTimer) {
+    clearInterval(bootPollTimer)
+    bootPollTimer = null
+  }
   const remain = Math.max(0, BOOT_MIN_MS - (Date.now() - bootStartedAt))
   bootHideTimer = setTimeout(() => {
     // 撤层这一刻才是用户"第一次看到并点界面"的时刻。业务页首帧里要建表格、图表、
@@ -131,6 +136,33 @@ function wireBootEvents() {
         .catch(() => finishBoot(false))
     )
     .catch(() => finishBoot(false))
+
+  // 兜底轮询：Tauri 的 emit 是"发完即忘"，如果 `boot:runtime-ready` 正好落在
+  // 页面订阅完成之前，事件就永久丢了 —— 真机上出现过一次启动层停在
+  // 「正在进入主界面…」不动、只能等 180 秒兜底。这里每 3 秒问一次 Rust 的
+  // BootState，就绪就撤层，不依赖事件时序。
+  bootPollTimer = setInterval(() => {
+    if (bootFinished) {
+      if (bootPollTimer) {
+        clearInterval(bootPollTimer)
+        bootPollTimer = null
+      }
+      return
+    }
+    import('@tauri-apps/api/core')
+      .then(({ invoke }) =>
+        invoke<{ runtime_ready: boolean; failed: boolean }>('boot_state')
+          .then((snapshot) => {
+            if (snapshot.runtime_ready) finishBoot(snapshot.failed)
+          })
+          .catch(() => {
+            /* 单次查询失败不处理，等下一轮 */
+          })
+      )
+      .catch(() => {
+        /* 非 Tauri 环境：上面已经放行 */
+      })
+  }, 3000)
 
   import('@tauri-apps/api/event')
     .then(async ({ listen }) => {

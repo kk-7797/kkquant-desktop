@@ -47,15 +47,22 @@
       </div>
     </section>
 
-    <el-alert
-      v-if="errors.length"
-      class="ow-error"
-      type="warning"
-      :closable="false"
-      show-icon
-      title="部分服务端数据读取失败"
-      :description="errors.join('；')"
-    />
+    <!-- 之前直接把后端的「系统异常，请稍后重试。异常ID: xxx」四条并排铺在页面上，
+         用户既看不懂也没法处理。现在主文案说人话，异常 ID 收进折叠区留给排查。 -->
+    <div v-if="errors.length" class="ow-error-block">
+      <div class="ow-error-main">
+        <div>
+          <div class="ow-error-title">云端数据暂时读不到（{{ errors.length }} 项）</div>
+          <div class="ow-error-sub">{{ errorHint }}</div>
+        </div>
+      </div>
+      <details class="ow-error-more">
+        <summary>查看排查信息</summary>
+        <ul>
+          <li v-for="e in errors" :key="e">{{ e }}</li>
+        </ul>
+      </details>
+    </div>
 
     <div class="ow-pulse">
       <div class="ow-pulse-head">
@@ -93,7 +100,10 @@
           <template #default="{ row }">{{ accountStatusLabel(row.status) }}</template>
         </el-table-column>
       </el-table>
-      <div v-else class="wb-empty">网页端账号下还没有资金账户</div>
+      <div v-else class="ow-empty">
+        <div class="ow-empty-title">还没有资金账户</div>
+        <div class="ow-empty-sub">在网页端「账户管理」建账后，这里的总资产、可用与持仓会自动同步</div>
+      </div>
     </section>
 
     <div class="ow-grid">
@@ -123,7 +133,10 @@
             <template #default="{ row }"><span class="ow-mono">{{ row.instanceId || '—' }}</span></template>
           </el-table-column>
         </el-table>
-        <div v-else class="wb-empty">网页端账号下还没有策略实例</div>
+        <div v-else class="ow-empty">
+          <div class="ow-empty-title">还没有策略实例</div>
+          <div class="ow-empty-sub">在客户端或网页端启动一个模拟 / 实盘实例，这里会列出运行状态</div>
+        </div>
       </section>
 
       <section class="wb-card ow-card">
@@ -145,7 +158,10 @@
           </el-table-column>
           <el-table-column label="状态" min-width="70" prop="status" />
         </el-table>
-        <div v-else class="wb-empty">网页端账号下还没有委托记录</div>
+        <div v-else class="ow-empty">
+          <div class="ow-empty-title">还没有委托记录</div>
+          <div class="ow-empty-sub">策略产生信号并下单后，成交记录会出现在这里</div>
+        </div>
       </section>
     </div>
 
@@ -311,6 +327,20 @@ const equitySub = computed(() =>
 )
 const tapeCountText = computed(() => (tape.value.length ? String(tape.value.length) : '—'))
 
+/** 错误提示的「人话」版本：异常 ID 留给排查，不摆在第一行 */
+const errorHint = computed(() => {
+  const networkish = errors.value.some((e) =>
+    /Network Error|Failed to fetch|ECONN|ETIMEDOUT|timeout|超时|未连接/i.test(e),
+  )
+  if (networkish) {
+    return '云端服务没有响应（本机可能没部署网关，或网络暂时不通）。单机模式不受影响，恢复后点「刷新」重试。'
+  }
+  if (errors.value.length >= 3) {
+    return '好几个云端接口同时失败了，通常是云端服务暂时不可用。单机模式不受影响，恢复后点「刷新」重试。'
+  }
+  return '云端接口返回了错误，点「刷新」可以重试；持续失败请把下面的排查信息一起反馈。'
+})
+
 function mapInstances(): void {
   const nameById = new Map<number, string>()
   for (const s of strategies.value) {
@@ -416,7 +446,38 @@ onMounted(() => { void load() })
 
 <style scoped>
 .ow-page { padding-bottom: 24px; }
-.ow-error { margin: 12px 0; }
+/* 在线模式出错时不要再把后端原文（系统异常 + 异常ID）直接铺给用户：
+   主文案一句人话，排查信息折叠，页面上只占一条卡片高度。 */
+.ow-error-block {
+  margin: 12px 0 0;
+  padding: 12px 14px;
+  border: 1px solid color-mix(in srgb, var(--el-color-warning) 45%, transparent);
+  border-radius: var(--kk-radius-md);
+  background: color-mix(in srgb, var(--el-color-warning) 8%, transparent);
+}
+.ow-error-title { font-size: 13px; font-weight: 600; }
+.ow-error-sub { margin-top: 4px; font-size: 12px; color: var(--el-text-color-secondary); line-height: 1.6; }
+.ow-error-more { margin-top: 6px; font-size: 12px; color: var(--el-text-color-secondary); }
+.ow-error-more summary { cursor: pointer; }
+.ow-error-more ul { margin: 6px 0 0 18px; line-height: 1.7; word-break: break-all; }
+
+/* 空态：三块卡片统一成「标题 + 一句说明」，并在卡片内垂直居中，
+   避免以前那种一行灰字贴在卡片顶边、右列空着、左列一长串表格的失衡感。 */
+.ow-empty {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 140px;
+  padding: 24px 12px;
+  text-align: center;
+}
+.ow-empty-title { font-size: 13px; color: var(--el-text-color-regular); }
+.ow-empty-sub { max-width: 320px; font-size: 12px; color: var(--el-text-color-secondary); line-height: 1.6; }
+
+.ow-card { min-width: 0; display: flex; flex-direction: column; }
 
 /* 在线首屏：自己一套布局，不复用单机 hero 的 flex-end——那边有三张卡要贴底，
    这边只有"资产 + 三个统计"，贴着底基线反而显得空、零值数字还特别抢眼 */
@@ -636,8 +697,8 @@ onMounted(() => { void load() })
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 16px;
+  align-items: stretch;
 }
-.ow-card { min-width: 0; }
 .ow-list { max-height: 280px; overflow: auto; }
 .ow-mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; }
 .ow-up { color: #e45656; }
