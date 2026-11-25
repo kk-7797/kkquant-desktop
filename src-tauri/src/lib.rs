@@ -182,6 +182,163 @@ fn chrono_like_now() -> String {
     format!("{h:02}:{m:02}:{s:02}Z")
 }
 
+/// 窗口圆角。
+///
+/// 无边框窗口（decorations: false）在 Windows 上默认是直角，看着像块硬铁皮。
+/// 两个平台的现实不一样，所以分两条路：
+/// - Windows 11（build ≥ 22000）：DWM 的 `DWMWA_WINDOW_CORNER_PREFERENCE`，
+///   系统自己做抗锯齿、最大化时自动取消圆角，效果最正。
+/// - Windows 10：没有这个属性（调用返回失败），退回 `SetWindowRgn` 用圆角矩形
+///   裁剪窗口区域。硬裁剪、边缘没有抗锯齿，但半径小的时候观感可以接受。
+///   代价是窗口尺寸/最大化状态变化后要重算区域，否则会残留旧形状。
+#[cfg(windows)]
+mod win_corners {
+    use std::ffi::c_void;
+
+    #[link(name = "dwmapi")]
+    extern "system" {
+        fn DwmSetWindowAttribute(hwnd: isize, attr: u32, value: *const c_void, size: u32) -> i32;
+    }
+
+    #[link(name = "gdi32")]
+    extern "system" {
+        fn CreateRoundRectRgn(x1: i32, y1: i32, x2: i32, y2: i32, w: i32, h: i32) -> isize;
+        fn DeleteObject(obj: isize) -> i32;
+    }
+
+    #[link(name = "user32")]
+    extern "system" {
+        fn SetWindowRgn(hwnd: isize, rgn: isize, redraw: i32) -> i32;
+        fn GetWindowRect(hwnd: isize, rect: *mut Rect) -> i32;
+    }
+
+    #[repr(C)]
+    #[derive(Default)]
+    struct Rect {
+        left: i32,
+        top: i32,
+        right: i32,
+        bottom: i32,
+    }
+
+    /// Win11 原生圆角；系统不支持时返回 false。
+    pub fn dwm_round(hwnd: isize) -> bool {
+        const DWMWA_WINDOW_CORNER_PREFERENCE: u32 = 33;
+        const DWMWCP_ROUND: u32 = 2;
+        unsafe {
+            DwmSetWindowAttribute(
+                hwnd,
+                DWMWA_WINDOW_CORNER_PREFERENCE,
+                &DWMWCP_ROUND as *const u32 as *const c_void,
+                4,
+            ) == 0
+        }
+    }
+
+    /// Windows 11 才真正按这个属性画圆角（且半径固定 8 逻辑像素）；
+    /// Windows 10 上调用不报错但形状不变，所以这里按版本判断，别指望返回值。
+    pub fn is_win11() -> bool {
+        #[repr(C)]
+        struct OsVersionInfoExW {
+            size: u32,
+            major: u32,
+            minor: u32,
+            build: u32,
+            platform: u32,
+            csd: [u16; 128],
+        }
+        #[link(name = "ntdll")]
+        extern "system" {
+            fn RtlGetVersion(info: *mut OsVersionInfoExW) -> i32;
+        }
+        let mut info = OsVersionInfoExW {
+            size: std::mem::size_of::<OsVersionInfoExW>() as u32,
+            major: 0,
+            minor: 0,
+            build: 0,
+            platform: 0,
+            csd: [0; 128],
+        };
+        let ok = unsafe { RtlGetVersion(&mut info) } == 0;
+        ok && info.build >= 22000
+    }
+
+    /// 用圆角矩形区域裁剪窗口；`radius <= 0` 或最大化时传 0 表示恢复成整窗。
+    pub fn region_round(hwnd: isize, radius: i32) -> bool {
+        if radius <= 0 {
+            unsafe { SetWindowRgn(hwnd, 0, 1) != 0 }
+        } else {
+            unsafe {
+                let mut r = Rect::default();
+                if GetWindowRect(hwnd, &mut r) == 0 {
+                    return false;
+                }
+                let w = r.right - r.left;
+                let h = r.bottom - r.top;
+                if w <= 0 || h <= 0 {
+                    return false;
+                }
+                // 圆角直径 = radius * 2；右下角 +1 是因为 CreateRoundRectRgn 的右/下边界是开区间
+                let rgn = CreateRoundRectRgn(0, 0, w + 1, h + 1, radius * 2, radius * 2);
+                if rgn == 0 {
+                    return false;
+                }
+                if SetWindowRgn(hwnd, rgn, 1) == 0 {
+                    // 设置失败时区域所有权还在我们手里，必须自己释放
+                    let _ = DeleteObject(rgn);
+                    false
+                } else {
+                    true
+                }
+            }
+        }
+    }
+}
+
+
+/// 主窗口圆角半径（物理像素；本机 125% 缩放下 12 ≈ 逻辑 9.6px，跟 Win11 的 8px 接近但更明显）。
+#[cfg(windows)]
+const MAIN_CORNER_RADIUS: i32 = 12;
+/// 托盘弹窗更小，圆角相对大一点才协调。
+#[cfg(windows)]
+const POPOVER_CORNER_RADIUS: i32 = 12;
+
+/// 对某个 hwnd 应用圆角；Win11 用 DWM（成功返回 true，无需后续维护），
+/// Win10 用区域裁剪（最大化时必须传 0 恢复整窗，否则四角会露出桌面）。
+#[cfg(windows)]
+fn round_window(hwnd: isize, maximized: bool, radius: i32) -> bool {
+    // Win11：交给系统，半径固定 8 逻辑像素、带抗锯齿、最大化自动取消，最稳。
+    // Win10：这个属性调用不报错但形状不变（真机验证过），只能自己裁区域。
+    if win_corners::is_win11() && win_corners::dwm_round(hwnd) {
+        return true;
+    }
+    win_corners::region_round(hwnd, if maximized { 0 } else { radius })
+}
+
+/// 窗口尺寸变化后重算圆角区域。
+///
+/// 拖动窗口时 `Resized` 是逐帧触发的，直接在里面重建 GDI 区域会拖慢拖动，
+/// 所以防抖 200ms：期间只要有新的 resize 就跳过，停下来后再按最终尺寸算一次。
+#[cfg(windows)]
+fn round_window_debounced(window: tauri::Window, radius: i32) {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    static PENDING: AtomicBool = AtomicBool::new(false);
+    if PENDING.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        PENDING.store(false, Ordering::SeqCst);
+        if let Ok(hwnd) = window.hwnd() {
+            let maximized = window.is_maximized().unwrap_or(false);
+            let ok = round_window(hwnd.0 as isize, maximized, radius);
+            trace(&format!(
+                "窗口圆角刷新: maximized={maximized} ok={ok}"
+            ));
+        }
+    });
+}
+
 /// 确保主窗口「还原 + 显示 + 前置」。
 ///
 /// 2026-11-25 真机复现：二次启动后主窗口会停在「最小化 + 坐标 -32000,-32000」，
@@ -317,6 +474,9 @@ pub fn run() {
                     if size.width <= 1 || size.height <= 1 {
                         eprintln!("[window] 主窗口被最小化（Resized {}x{}）", size.width, size.height);
                     }
+                    // 圆角区域要跟着窗口尺寸走（Win10 走区域裁剪时尤其必要）
+                    #[cfg(windows)]
+                    round_window_debounced(window.clone(), MAIN_CORNER_RADIUS);
                 }
             }
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
@@ -344,6 +504,31 @@ pub fn run() {
                     std::thread::sleep(std::time::Duration::from_millis(1000));
                     let _ = detect_software_rendering();
                 });
+            }
+
+            // 无边框窗口默认是直角，四角给一点弧度（Win11 走系统 DWM，
+            // Win10 走区域裁剪，两条路都在 round_window 里兜住）。
+            #[cfg(windows)]
+            {
+                if let Some(w) = app.get_webview_window("main") {
+                    if let Ok(hwnd) = w.hwnd() {
+                        let ok = round_window(
+                            hwnd.0 as isize,
+                            w.is_maximized().unwrap_or(false),
+                            MAIN_CORNER_RADIUS,
+                        );
+                        trace(&format!("主窗口圆角: ok={ok}"));
+                    }
+                }
+                if let Some(p) = app.get_webview_window("tray-popover") {
+                    if let Ok(hwnd) = p.hwnd() {
+                        let _ = round_window(
+                            hwnd.0 as isize,
+                            p.is_maximized().unwrap_or(false),
+                            POPOVER_CORNER_RADIUS,
+                        );
+                    }
+                }
             }
 
             let show_item = MenuItem::with_id(app, "show", "显示主窗口", true, None::<&str>)?;
