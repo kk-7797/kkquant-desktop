@@ -317,3 +317,97 @@ def test_mark_failed_and_stats(tmp_path: Path):
     assert stats["synced"] == 1
     # synced 后 failed 不再计入（口径：未同步且尝试过才算失败）
     assert stats["failed"] == 0
+
+
+def test_enqueue_writes_biz_key_and_payload_hash(tmp_path: Path):
+    """v11 新增三列：幂等键落 biz_key、内容摘要落 payload_hash（冲突检测用）。"""
+    import hashlib
+    store = _store(tmp_path)
+    assert _enqueue(store, "gl-hash", payload={"symbol": "600000", "qty": 100}) is True
+    row = store.pending()[0]
+    assert row["biz_key"] == "gl-hash"
+    assert int(row["rev"]) == 1
+    expected = hashlib.sha256(row["payload_json"].encode("utf-8")).hexdigest()
+    assert row["payload_hash"] == expected
+    assert row["blocked_reason"] is None
+
+
+def test_mark_blocked_exits_queue_without_attempts(tmp_path: Path):
+    """AC-13：403 归属错配 → blocked，不累加 attempts、不退避、不参与补传。"""
+    store = _store(tmp_path)
+    for coid in ("gl-bk1", "gl-bk2", "gl-ok"):
+        _enqueue(store, coid)
+    ids = {r["client_order_id"]: r["id"] for r in store.pending()}
+
+    assert store.mark_blocked([ids["gl-bk1"], ids["gl-bk2"]], "OWNER_MISMATCH") == 2
+
+    stats = store.stats()
+    assert stats["blocked"] == 2
+    assert stats["pending"] == 1
+    assert stats["failed"] == 0          # 阻塞不是失败：不污染失败计数
+    assert stats["retrying"] == 0        # 也不写退避窗口
+    # 自动补传通路拿不到 blocked，明细默认也拿不到（要显式 include_blocked）
+    assert {r["client_order_id"] for r in store.pending(ready_only=True)} == {"gl-ok"}
+    assert {r["client_order_id"] for r in store.pending()} == {"gl-ok"}
+    blocked = store.pending(include_blocked=True)
+    row = [r for r in blocked if r["client_order_id"] == "gl-bk1"][0]
+    assert row["blocked_reason"] == "OWNER_MISMATCH"
+    assert int(row["attempts"]) == 0
+    assert row["next_retry_at"] is None
+
+
+def test_unblock_returns_to_pending(tmp_path: Path):
+    """IF-16：解除阻塞只回 pending，不立即推送；重复解除幂等（0 行）。"""
+    store = _store(tmp_path)
+    _enqueue(store, "gl-ub")
+    entry = store.pending()[0]
+    store.mark_blocked([entry["id"]], "OWNER_MISMATCH")
+    assert store.stats()["blocked"] == 1
+
+    assert store.unblock([entry["id"]]) == 1
+    stats = store.stats()
+    assert stats["blocked"] == 0
+    assert stats["pending"] == 1
+    assert store.pending(ready_only=True)[0]["id"] == entry["id"]
+    # 再解除：行已不在 blocked，更新 0 行（幂等）
+    assert store.unblock([entry["id"]]) == 0
+
+
+def test_blocked_then_failed_again_stays_out_of_queue(tmp_path: Path):
+    """解除后再次 403 会重新 blocked，attempts 仍不累加（不来回刷退避）。"""
+    store = _store(tmp_path)
+    _enqueue(store, "gl-again")
+    entry = store.pending()[0]
+    store.mark_blocked([entry["id"]], "OWNER_MISMATCH")
+    store.unblock([entry["id"]])
+    store.mark_blocked([entry["id"]], "OWNER_MISMATCH")
+    row = store.pending(include_blocked=True)[0]
+    assert row["blocked_reason"] == "OWNER_MISMATCH"
+    assert int(row["attempts"]) == 0
+    assert store.stats()["blocked"] == 1
+
+
+def test_blocked_is_owner_scoped(tmp_path: Path):
+    """A 账号的阻塞不拖累 B 账号的计数（同一 sqlite 多账号共存）。"""
+    store = _store(tmp_path)
+    _enqueue(store, "gl-a", owner_scope="PERSON", owner_id="userA")
+    _enqueue(store, "gl-b", owner_scope="PERSON", owner_id="userB")
+    a_id = store.pending(owner_scope="PERSON", owner_id="userA")[0]["id"]
+    store.mark_blocked([a_id], "OWNER_MISMATCH")
+
+    assert store.stats(owner_scope="PERSON", owner_id="userA")["blocked"] == 1
+    b_stats = store.stats(owner_scope="PERSON", owner_id="userB")
+    assert b_stats["blocked"] == 0
+    assert b_stats["pending"] == 1
+
+
+def test_mark_synced_clears_blocked_reason(tmp_path: Path):
+    """人工处理完外部原因后直接 ack：阻塞位必须清掉，否则统计里留下幽灵行。"""
+    store = _store(tmp_path)
+    _enqueue(store, "gl-fix")
+    entry = store.pending()[0]
+    store.mark_blocked([entry["id"]], "OWNER_MISMATCH")
+    assert store.mark_synced(entry["id"]) is True
+    stats = store.stats()
+    assert stats["blocked"] == 0
+    assert stats["synced"] == 1

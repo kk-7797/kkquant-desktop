@@ -109,7 +109,9 @@ import AgentDataPanel from '@/views/agent/components/AgentDataPanel.vue'
 import AgentStatusBar from '@/views/agent/components/AgentStatusBar.vue'
 import PersonalStatusBar from '@/views/agent/components/PersonalStatusBar.vue'
 import { getGuestDataPreview, bootstrapLocalRuntime, syncLocalOrderReceiptsToCloud, type GuestDataPreview } from '@/api/modules/local'
+import { pushLocalBusinessChanges } from '@/api/modules/business-sync'
 import { useUserStore } from '@/stores/user'
+import { useSettingsStore } from '@/stores/settings'
 import { useChatStore } from '@/stores/chat'
 import { useUiModeStore } from '@/stores/ui-mode'
 import { isTauriEnv } from '@/config/server'
@@ -121,6 +123,7 @@ const route = useRoute()
 const router = useRouter()
 const app = useAppStore()
 const userStore = useUserStore()
+const settingsStore = useSettingsStore()
 const chatStore = useChatStore()
 const uiModeStore = useUiModeStore()
 const uiModeClass = computed(() => 'ui-mode-' + uiModeStore.mode)
@@ -134,11 +137,17 @@ watch(
   ([mode, personal, userId]) => {
     userStore.syncOwnerContext()
     if (mode === 'ONLINE' && personal && userId) {
+      // 换账号/重新登录：设置必须按新归属重新水合（6.2.9.9），不沿用上一归属的值
+      settingsStore.reset()
+      void settingsStore.hydrate(true)
       void maybePromptGuestAdopt()
       // 双模式账本同步：进入登录态时静默补传一次单机成交回执。
       // 失败不提示（可能还没连上本地引擎/云端），下次进入登录态会再试；
       // Java 侧按 client_order_id 幂等，重复补传不会重复入账。
       void syncLocalOrderReceiptsToCloud()
+      // 业务事件（建议等）同批推送：走另一条契约（mobile-sync 批次），
+      // 与成交回执分开，混批会被云端整批拒。失败同样静默，下一轮再补。
+      void pushLocalBusinessChanges()
     }
   },
   { immediate: true }
@@ -147,11 +156,22 @@ watch(
 // 在线态定时补传：上面只在「进入登录态」补一次，若当时本机引擎没起 / 云端抖动，
 // 这批单机成交就要等到下次切模式才重试——用户整天在线时账本会一直漏算。
 // 这里按固定间隔重试（补传内部并发去重，成功有 ack 才清历史），失败静默。
-const RECEIPT_SYNC_INTERVAL_MS = 3 * 60 * 1000
+/** 定时器心跳：实际补传节奏由设置项 sync.interval 决定，这里只做"到点没有"的判定 */
+const RECEIPT_SYNC_TICK_MS = 60 * 1000
 let receiptSyncTimer: ReturnType<typeof setInterval> | null = null
+let lastReceiptSyncAt = 0
+
+/** 设置里的补传周期（秒）；性能吃紧时用户可以在设置页调大，本机自行降频 */
+function receiptSyncIntervalMs(): number {
+  const seconds = Number(settingsStore.get('sync.interval') || 180)
+  const safe = Number.isFinite(seconds) ? Math.min(86_400, Math.max(30, seconds)) : 180
+  return safe * 1000
+}
 
 function shouldRetryReceiptSync(): boolean {
   if (userStore.sessionMode !== 'ONLINE' || !userStore.isPersonalMode || !userStore.userId) return false
+  // 设置页关掉"自动补传"：不再定时出网（手动切模式/登录时的那一次仍会补）
+  if (!settingsStore.isOn('sync.auto')) return false
   // 明确离线（断网）时不做无用请求，恢复 online 后定时器下一轮自然接上。
   return typeof navigator === 'undefined' || navigator.onLine
 }
@@ -159,8 +179,12 @@ function shouldRetryReceiptSync(): boolean {
 function startReceiptSyncTimer() {
   if (receiptSyncTimer) return
   receiptSyncTimer = setInterval(() => {
-    if (shouldRetryReceiptSync()) void syncLocalOrderReceiptsToCloud()
-  }, RECEIPT_SYNC_INTERVAL_MS)
+    if (!shouldRetryReceiptSync()) return
+    if (Date.now() - lastReceiptSyncAt < receiptSyncIntervalMs()) return
+    lastReceiptSyncAt = Date.now()
+    void syncLocalOrderReceiptsToCloud()
+    void pushLocalBusinessChanges()
+  }, RECEIPT_SYNC_TICK_MS)
 }
 
 // T22：进入登录态只查数量并提示，绝不自动导入（导入必须用户点确认）
@@ -244,6 +268,9 @@ function onTabClose(path: string) {
 onMounted(async () => {
   initShortcut()
   checkUpdateOnStartup()
+  // 设置先水合：单机只读本机缓存；在线拉云端覆盖。补传节奏/开关都读这份值，
+  // 必须早于第一次定时补传，否则第一轮会按默认值空跑一次。
+  void settingsStore.hydrate()
   startReceiptSyncTimer()
   if (userStore.menuLoaded) {
     restoreTabs()

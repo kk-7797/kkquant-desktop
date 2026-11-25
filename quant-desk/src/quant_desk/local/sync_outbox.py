@@ -17,6 +17,7 @@
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import sqlite3
@@ -43,11 +44,31 @@ def _now() -> str:
 # 也让"失败次数"失去参考价值；退避窗口内的条目由 pending(ready_only=True) 过滤。
 _RETRY_BASE_SECONDS = 60
 _RETRY_MAX_SECONDS = 3600
+# 云端 Retry-After 上限：24h。超过就按 24h 算，避免一条脏 header 把行卡死一年。
+_RETRY_AFTER_MAX_SECONDS = 86400
 
 
 def _retry_backoff_seconds(attempts: int) -> int:
     n = max(1, min(int(attempts), 5))
     return min(_RETRY_BASE_SECONDS * (3 ** (n - 1)), _RETRY_MAX_SECONDS)
+
+
+def _retry_delay_seconds(attempts: int, retry_after: int | None = None) -> int:
+    """本轮退避秒数：本地指数退避与云端 Retry-After 取较大者。
+
+    取 max 而不是直接采信云端：本地窗口是"不打扰云端"的下限，云端说更久才尊重；
+    云端给一个更短的值没有意义——只会把同一批提前打回去。
+    """
+    backoff = _retry_backoff_seconds(attempts)
+    if retry_after is None:
+        return backoff
+    try:
+        hinted = int(retry_after)
+    except (TypeError, ValueError):  # noqa: TRY302 - 脏 header 直接忽略
+        return backoff
+    if hinted <= 0:
+        return backoff
+    return max(backoff, min(hinted, _RETRY_AFTER_MAX_SECONDS))
 
 
 def _owner_clause(owner_scope: str | None, owner_id: str | None,
@@ -106,6 +127,7 @@ class SyncOutboxStore:
         entry_id = uuid.uuid4().hex
         now = _now()
         op_value = op or ("cancel" if event_type == EVENT_ORDER_CANCELLED else "place")
+        payload_hash = hashlib.sha256(payload_json.encode("utf-8")).hexdigest()
         conn = self._connect()
         try:
             # INSERT ... WHERE NOT EXISTS：并发/重复回执下也不会产生第二条。
@@ -114,15 +136,16 @@ class SyncOutboxStore:
                 INSERT INTO sync_outbox
                     (id, table_name, row_id, op, event_type, client_order_id,
                      channel, payload_json, owner_scope, owner_id, attempts,
-                     created_at, synced_at)
-                SELECT ?, 'trade_order', ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, NULL
+                     biz_key, rev, payload_hash, created_at, synced_at)
+                SELECT ?, 'trade_order', ?, ?, ?, ?, ?, ?, ?, ?, 0,
+                       ?, 1, ?, ?, NULL
                 WHERE NOT EXISTS (
                     SELECT 1 FROM sync_outbox
                     WHERE event_type = ? AND client_order_id = ?
                 )
                 """,
                 (entry_id, coid, op_value, event_type, coid, channel, payload_json,
-                 owner_scope, owner_id, now, event_type, coid),
+                 owner_scope, owner_id, coid, payload_hash, now, event_type, coid),
             )
             conn.commit()
             inserted = conn.execute(
@@ -132,23 +155,113 @@ class SyncOutboxStore:
         finally:
             conn.close()
 
+    def enqueue_change(self, *, table_name: str, row_id: str, op: str,
+                       payload: dict[str, Any] | str | None,
+                       owner_scope: str = "GUEST", owner_id: str = "",
+                       occurred_at: str | None = None) -> bool:
+        """业务行变更入队（建议/预警/复盘/记忆/风险：`op=upsert|delete`）。
+
+        与成交事件的差别是"同一条数据可以被反复改"：幂等键用 ``biz_key =
+        <table>:<row_id>``，同一条未同步的变更再次入队时**合并成一条**并只保留
+        最新 payload——云端只做存档展示，中间态没有价值；不合并就会把一次
+        "改了三遍状态"变成三条批次、云端还要自己挑哪条算数。
+
+        删除同理：pending 的 upsert 后面紧跟删除时直接改写成 delete，避免
+        云端先写进来再删一次（也就避免拉取侧先看到一条其实已经不存在的行）。
+
+        合并时把 attempts/退避清掉：内容变了就是一次新的尝试机会，沿用上一轮
+        的退避窗口只会让"刚改完的状态"卡在窗口里不出去。
+
+        返回 ``True`` 表示新增，``False`` 表示合并或忽略（调用方不需要区别对待，
+        入队是 fail-safe 的旁路）。
+        """
+        table = (table_name or "").strip()
+        rid = (row_id or "").strip()
+        op_value = "delete" if str(op or "").lower() == "delete" else "upsert"
+        if not table or not rid:
+            logger.warning("outbox 跳过缺少表名/行号的业务事件：%s/%s", table, rid)
+            return False
+        if isinstance(payload, str):
+            payload_json = payload
+        else:
+            try:
+                payload_json = json.dumps(payload or {}, ensure_ascii=False,
+                                          separators=(",", ":"))
+            except (TypeError, ValueError) as exc:
+                logger.warning("outbox 业务事件序列化失败，跳过：%s", exc)
+                return False
+        event_type = f"{table}_{op_value}"
+        biz_key = f"{table}:{rid}"
+        payload_hash = hashlib.sha256(payload_json.encode("utf-8")).hexdigest()
+        now = occurred_at or _now()
+        conn = self._connect()
+        try:
+            pending = conn.execute(
+                """
+                SELECT id FROM sync_outbox
+                 WHERE synced_at IS NULL AND biz_key = ? AND table_name = ?
+                 ORDER BY created_at DESC LIMIT 1
+                """,
+                (biz_key, table),
+            ).fetchone()
+            if pending is not None:
+                conn.execute(
+                    """
+                    UPDATE sync_outbox
+                       SET op = ?, event_type = ?, payload_json = ?, payload_hash = ?,
+                           rev = rev + 1, attempts = 0, next_retry_at = NULL,
+                           last_error = NULL, blocked_reason = NULL
+                     WHERE id = ?
+                    """,
+                    (op_value, event_type, payload_json, payload_hash, pending["id"]),
+                )
+                conn.commit()
+                return False
+            conn.execute(
+                """
+                INSERT INTO sync_outbox
+                    (id, table_name, row_id, op, event_type, client_order_id,
+                     channel, payload_json, owner_scope, owner_id, attempts,
+                     biz_key, rev, payload_hash, created_at, synced_at)
+                VALUES (?,?,?,?,?,'','',?,?,?,0,?,1,?,?,NULL)
+                """,
+                (uuid.uuid4().hex, table, rid, op_value, event_type, payload_json,
+                 owner_scope, owner_id, biz_key, payload_hash, now),
+            )
+            conn.commit()
+            return True
+        finally:
+            conn.close()
+
     def pending(self, *, owner_scope: str | None = None, owner_id: str | None = None,
                 limit: int = 100, ready_only: bool = False,
-                include_skipped: bool = False) -> list[dict[str, Any]]:
+                include_skipped: bool = False,
+                include_blocked: bool = False,
+                business_only: bool = False,
+                order_only: bool = False) -> list[dict[str, Any]]:
         """列出未同步事件（oldest first），按归属过滤。
 
         ``ready_only=True`` 只返回退避窗口已到期的（补传通路用）；明细展示/ack
         校验仍走全量，否则"失败 N 笔"的计数会因为窗口内不可见而看起来像丢了。
         跳过的条目默认排除（既不补传也不进 pending 计数），明细展示用
         ``include_skipped=True`` 显式带出来——用户要能看到"哪些被跳过、为什么"。
+        blocked 条目同理默认排除：它们不可自愈、不参与自动补传，只在明细里用
+        ``include_blocked=True`` 露出，交给用户切账号或人工 unblock。
         """
         sql = "SELECT * FROM sync_outbox WHERE synced_at IS NULL"
         params: list[Any] = []
+        if order_only:
+            # 成交回执表固定是 trade_order；业务事件（advice/alert…）由 enqueue_change 落表
+            sql += " AND table_name = 'trade_order'"
+        if business_only:
+            sql += " AND table_name <> 'trade_order'"
         if ready_only:
             sql += " AND (next_retry_at IS NULL OR next_retry_at <= ?)"
             params.append(_now())
         if not include_skipped:
             sql += " AND skip_reason IS NULL"
+        if not include_blocked:
+            sql += " AND blocked_reason IS NULL"
         clause, clause_params = _owner_clause(owner_scope, owner_id)
         sql += clause
         params.extend(clause_params)
@@ -194,7 +307,8 @@ class SyncOutboxStore:
         conn = self._connect()
         try:
             cur = conn.execute(
-                "UPDATE sync_outbox SET synced_at = ?, next_retry_at = NULL"
+                "UPDATE sync_outbox SET synced_at = ?, next_retry_at = NULL,"
+                " blocked_reason = NULL"
                 " WHERE id = ? AND synced_at IS NULL",
                 (_now(), entry_id),
             )
@@ -203,8 +317,13 @@ class SyncOutboxStore:
         finally:
             conn.close()
 
-    def mark_failed(self, entry_id: str, error: str) -> None:
-        """记一次补传失败：attempts+1，并按次数写退避窗口（下一轮到期才重试）。"""
+    def mark_failed(self, entry_id: str, error: str,
+                    retry_after: int | None = None) -> None:
+        """记一次补传失败：attempts+1，并按次数写退避窗口（下一轮到期才重试）。
+
+        ``retry_after`` 是云端 Retry-After（秒）。与本地指数退避取较大者，
+        429/503 明确要求"X 秒后再来"时就不会按 1 分钟硬撞。
+        """
         conn = self._connect()
         try:
             row = conn.execute(
@@ -215,7 +334,7 @@ class SyncOutboxStore:
                 return
             attempts = int(row["attempts"] or 0) + 1
             next_retry = (
-                datetime.now() + timedelta(seconds=_retry_backoff_seconds(attempts))
+                datetime.now() + timedelta(seconds=_retry_delay_seconds(attempts, retry_after))
             ).strftime("%Y-%m-%dT%H:%M:%S")
             conn.execute(
                 """
@@ -229,11 +348,12 @@ class SyncOutboxStore:
         finally:
             conn.close()
 
-    def mark_failed_many(self, entry_ids: list[str], error: str) -> int:
+    def mark_failed_many(self, entry_ids: list[str], error: str,
+                        retry_after: int | None = None) -> int:
         """批量记失败（一次云端请求打回一整批时用），返回实际更新行数。"""
         updated = 0
         for entry_id in entry_ids:
-            self.mark_failed(str(entry_id), error)
+            self.mark_failed(str(entry_id), error, retry_after)
             updated += 1
         return updated
 
@@ -273,6 +393,64 @@ class SyncOutboxStore:
             for entry_id in entry_ids:
                 cur = conn.execute(
                     "UPDATE sync_outbox SET skip_reason = NULL WHERE id = ? AND synced_at IS NULL",
+                    (str(entry_id),),
+                )
+                total += cur.rowcount
+            conn.commit()
+            return int(total or 0)
+        finally:
+            conn.close()
+
+    def mark_blocked(self, entry_ids: list[str], reason: str) -> int:
+        """置为阻塞态（403 归属/租户不匹配这类不可自愈错误）。
+
+        与 ``mark_failed`` 的区别是明确的：不累加 attempts、不写退避窗口，
+        直接退出自动补传，等用户切回正确归属或人工 unblock。按失败处理会让
+        在线窗口每 3 分钟重推同一批被拒事件、污染失败计数；按成功处理又会
+        "看似已补、实际未入账"。只动未同步行，返回实际更新行数。
+        """
+        if not entry_ids:
+            return 0
+        conn = self._connect()
+        try:
+            total = 0
+            for entry_id in entry_ids:
+                cur = conn.execute(
+                    """
+                    UPDATE sync_outbox
+                       SET blocked_reason = ?, next_retry_at = NULL
+                     WHERE id = ? AND synced_at IS NULL
+                    """,
+                    ((reason or "OWNER_MISMATCH")[:200], str(entry_id)),
+                )
+                total += cur.rowcount
+            conn.commit()
+            return int(total or 0)
+        finally:
+            conn.close()
+
+    def unblock(self, entry_ids: list[str]) -> int:
+        """解除阻塞：清 blocked_reason 与退避窗口、attempts 归零，回到待补传。
+
+        只把行恢复成 pending，真正入账仍要等下一次取批被云端接受；解除后再次
+        403 会重新置 blocked（不累加 attempts）。归属校验由调用方（API 层）做，
+        这里只管状态位。
+
+        ``blocked_reason IS NOT NULL`` 的过滤不只是幂等：若放开，前端误传一个
+        "正在退避的失败行" 会把它的 attempts 清零，指数退避被悄悄改成每轮重试。
+        """
+        if not entry_ids:
+            return 0
+        conn = self._connect()
+        try:
+            total = 0
+            for entry_id in entry_ids:
+                cur = conn.execute(
+                    """
+                    UPDATE sync_outbox
+                       SET blocked_reason = NULL, next_retry_at = NULL, attempts = 0
+                     WHERE id = ? AND synced_at IS NULL AND blocked_reason IS NOT NULL
+                    """,
                     (str(entry_id),),
                 )
                 total += cur.rowcount
@@ -328,30 +506,46 @@ class SyncOutboxStore:
             conn.close()
 
     def stats(self, *, owner_scope: str | None = None,
-              owner_id: str | None = None) -> dict[str, int]:
+              owner_id: str | None = None,
+              order_only: bool = False,
+              business_only: bool = False) -> dict[str, int]:
         """给前端状态卡用：pending / synced / failed / retrying / skipped 计数（按归属过滤）。
 
         ``failed`` 是"此前失败过"、``retrying`` 是"此刻在退避窗口里", 两者都是 pending
         的子集——前者回答"有没有出过问题", 后者回答"还要等多久才会再试"；
         ``earliest_retry_at`` 是窗口内最早的重试时间，给前端渲染"约 N 分钟后重试"。
         ``skipped`` 已跳过不参与补传，不计入 pending（口径：pending = 还在等补传的）。
+
+        ``order_only`` / ``business_only`` 分流通路计数：成交回执卡只该显示成交笔数，
+        把业务事件（建议状态流转）算进"还有 N 笔成交待补传"会让用户以为单子丢了。
         """
         clause, params = _owner_clause(owner_scope, owner_id)
+        if order_only:
+            clause += " AND table_name = 'trade_order'"
+        elif business_only:
+            clause += " AND table_name <> 'trade_order'"
         now = _now()
         conn = self._connect()
         try:
             row = conn.execute(
                 """
                 SELECT
-                    SUM(CASE WHEN synced_at IS NULL AND skip_reason IS NULL THEN 1 ELSE 0 END) AS pending,
+                    SUM(CASE WHEN synced_at IS NULL AND skip_reason IS NULL
+                              AND blocked_reason IS NULL THEN 1 ELSE 0 END) AS pending,
                     SUM(CASE WHEN synced_at IS NOT NULL THEN 1 ELSE 0 END) AS synced,
                     SUM(CASE WHEN attempts > 0 AND synced_at IS NULL
-                              AND skip_reason IS NULL THEN 1 ELSE 0 END) AS failed,
+                              AND skip_reason IS NULL AND blocked_reason IS NULL
+                         THEN 1 ELSE 0 END) AS failed,
                     SUM(CASE WHEN synced_at IS NULL AND skip_reason IS NULL
+                              AND blocked_reason IS NULL
                               AND next_retry_at IS NOT NULL
                               AND next_retry_at > ? THEN 1 ELSE 0 END) AS retrying,
-                    SUM(CASE WHEN synced_at IS NULL AND skip_reason IS NOT NULL THEN 1 ELSE 0 END) AS skipped,
+                    SUM(CASE WHEN synced_at IS NULL AND skip_reason IS NOT NULL
+                         THEN 1 ELSE 0 END) AS skipped,
+                    SUM(CASE WHEN synced_at IS NULL AND blocked_reason IS NOT NULL
+                         THEN 1 ELSE 0 END) AS blocked,
                     MIN(CASE WHEN synced_at IS NULL AND skip_reason IS NULL
+                              AND blocked_reason IS NULL
                               AND next_retry_at IS NOT NULL
                               AND next_retry_at > ? THEN next_retry_at END) AS earliest_retry_at
                 FROM sync_outbox WHERE 1=1
@@ -364,6 +558,7 @@ class SyncOutboxStore:
                 "failed": int(row["failed"] or 0),
                 "retrying": int(row["retrying"] or 0),
                 "skipped": int(row["skipped"] or 0),
+                "blocked": int(row["blocked"] or 0),
                 "earliest_retry_at": row["earliest_retry_at"] or None,
             }
         finally:

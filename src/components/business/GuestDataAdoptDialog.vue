@@ -56,6 +56,9 @@ async function onAdopt() {
       <p class="gad-desc">
         导入后复制到当前账号：单机模式的数据保留（退出登录后仍能看到），账号里已有的数据不会被覆盖。
       </p>
+      <p v-if="props.preview?.warnings?.length" class="gad-warn">
+        会重复的部分：{{ props.preview.warnings.join('；') }}。
+      </p>
       <p v-if="error" class="gad-err">{{ error }}</p>
       <div class="gad-actions">
         <button class="gad-btn" :disabled="loading" @click="close">稍后</button>
@@ -101,6 +104,15 @@ async function onAdopt() {
   margin: 6px 0 0;
   font-size: 12px;
   color: var(--el-color-danger, #f56c6c);
+}
+.gad-warn {
+  margin: 0 0 8px;
+  padding: 6px 8px;
+  font-size: 12px;
+  line-height: 1.6;
+  border-radius: 6px;
+  color: var(--el-color-warning-dark-2, #b88230);
+  background: var(--el-color-warning-light-9, #fdf6ec);
 }
 .gad-actions {
   display: flex;

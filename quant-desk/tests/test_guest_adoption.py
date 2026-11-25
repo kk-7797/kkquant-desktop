@@ -210,3 +210,75 @@ def test_empty_guest_marks_adopted_without_rows(db):
     result = adopt_guest_data(db, "u-1", confirm=True)
     assert result.get("empty") is True
     assert preview_guest_data(db, "u-1")["already_adopted"] is True
+
+
+# --- P6：预览冲突提示 / 单事务回滚 / 审计留痕 --------------------------------
+
+def test_preview_reports_overlap_with_person_space(db):
+    """复制一律新建 id，但同名策略/同日同股建议会在界面上出现两份——预览要先说清楚。"""
+    _seed_guest(db)
+    conn = sqlite3.connect(str(db))
+    now = _now()
+    conn.execute(
+        "INSERT INTO strategy (id, name, description, code, params_json, status, version,"
+        " explanation, tags_json, source, created_at, updated_at, owner_scope, owner_id)"
+        " VALUES ('s-person','游客策略','x','code','{}','draft',1,NULL,NULL,'user',?,?,"
+        " 'PERSON','u-1')", (now, now),
+    )
+    conn.execute(
+        "INSERT INTO advice (id, created_at, trade_date, symbol, market, side, qty, price_ref,"
+        " stop_loss, position_pct, thesis, confidence, evidence_json, status, decided_at,"
+        " reject_reason, order_client_id, source, owner_scope)"
+        " VALUES ('a-person',?,'2026-11-10','600519','USHA','buy',100,1700,1600,0.2,'t','high',"
+        " '[]','proposed',NULL,NULL,NULL,'scan','PERSON')", (now,),
+    )
+    conn.commit()
+    conn.close()
+
+    preview = preview_guest_data(db, "u-1")
+    assert preview["conflicts"] == {"strategies": 1, "advices": 1}
+    assert len(preview["warnings"]) == 2
+    assert "同名" in preview["warnings"][0]
+
+
+def test_adopt_rolls_back_whole_copy_on_failure(db, monkeypatch):
+    """中途失败必须整体回滚：不能留下"导了一半"的个人空间。"""
+    _seed_guest(db)
+    before = _counts(db)
+
+    import quant_desk.local.adopt as adopt_mod
+
+    def boom(conn, advice_map):
+        raise RuntimeError("模拟复制失败")
+
+    monkeypatch.setattr(adopt_mod, "_copy_outcomes", boom)
+    with pytest.raises(RuntimeError):
+        adopt_guest_data(db, "u-1", confirm=True)
+
+    after = _counts(db)
+    assert after["strategy_PERSON"] == 0 and after["memory_PERSON"] == 0
+    assert after["advice_PERSON"] == 0
+    # 已复制的子行也要回滚（strategy_version 没有归属列，直接数行）
+    conn = sqlite3.connect(str(db))
+    versions = conn.execute("SELECT count(*) FROM strategy_version").fetchone()[0]
+    conn.close()
+    assert versions == 1, "只剩游客原本那一条版本记录"
+    # 没写成脏凭据：修好问题后还能再导一次
+    assert preview_guest_data(db, "u-1")["already_adopted"] is False
+    # 失败也留痕
+    conn = sqlite3.connect(str(db))
+    actions = [r[0] for r in conn.execute(
+        "SELECT action FROM local_audit ORDER BY created_at").fetchall()]
+    conn.close()
+    assert "adopt_failed" in actions
+
+
+def test_adopt_writes_audit_on_success(db):
+    _seed_guest(db)
+    adopt_guest_data(db, "u-1", confirm=True)
+    conn = sqlite3.connect(str(db))
+    rows = conn.execute(
+        "SELECT actor, action, target FROM local_audit WHERE action='adopt'").fetchall()
+    conn.close()
+    assert rows and rows[0][0] == "PERSON:u-1"
+    assert "strategies=1" in rows[0][2]

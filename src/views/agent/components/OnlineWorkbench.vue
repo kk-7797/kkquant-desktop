@@ -1,32 +1,47 @@
 <template>
   <div class="workbench ow-page">
-    <section class="wb-hero">
-      <div class="wb-hero-main">
-        <div class="wb-hero-kicker">
-          {{ dateLine }} ·
+    <section class="wb-hero ow-hero">
+      <div class="ow-hero-top">
+        <div class="wb-hero-kicker ow-hero-meta">
+          {{ dateLine }}
           <b class="wb-scope-tag is-online">网页端账号 · 在线</b>
         </div>
-        <div class="wb-hero-kpi font-numeric">{{ money(totalAsset) }}</div>
-        <div class="wb-hero-sub">{{ heroSub }}</div>
-      </div>
-      <div class="wb-hero-side">
-        <div class="wb-mini">
-          <span>运行中</span>
-          <b class="font-numeric">{{ runningCount }}</b>
-        </div>
-        <div class="wb-mini">
-          <span>云端策略</span>
-          <b class="font-numeric">{{ strategies.length }}</b>
-        </div>
-        <div class="wb-mini">
-          <span>今日委托</span>
-          <b class="font-numeric">{{ tape.length }}</b>
+        <div class="wb-hero-actions">
+          <el-button size="small" :icon="Refresh" :loading="loading" @click="load">刷新</el-button>
+          <el-button size="small" @click="go('/agent/accounts')">账户管理</el-button>
+          <el-button size="small" type="primary" @click="go('/quant/instance')">实例总览</el-button>
         </div>
       </div>
-      <div class="wb-hero-actions">
-        <el-button size="small" :icon="Refresh" :loading="loading" @click="load">刷新</el-button>
-        <el-button size="small" @click="go('/agent/accounts')">账户管理</el-button>
-        <el-button size="small" type="primary" @click="go('/quant/instance')">实例总览</el-button>
+
+      <div class="ow-hero-body">
+        <div class="ow-hero-asset">
+          <div class="ow-hero-label">
+            <span>总资产（元）</span>
+            <em>{{ accounts.length }} 个账户</em>
+          </div>
+          <div class="wb-hero-kpi font-numeric">{{ money(totalAsset) }}</div>
+          <div class="ow-hero-detail">
+            <span>可用 <b class="font-numeric">{{ money(cashTotal) }}</b></span>
+            <span>持仓市值 <b class="font-numeric">{{ money(marketTotal) }}</b></span>
+          </div>
+        </div>
+
+        <div class="ow-hero-tiles">
+          <div class="ow-tile">
+            <span class="ow-tile-label">运行中实例</span>
+            <b class="ow-tile-value font-numeric">
+              {{ runningCount }}<i class="ow-tile-total">/{{ allInstances.length }}</i>
+            </b>
+          </div>
+          <div class="ow-tile">
+            <span class="ow-tile-label">云端策略</span>
+            <b class="ow-tile-value font-numeric">{{ strategies.length }}</b>
+          </div>
+          <div class="ow-tile">
+            <span class="ow-tile-label">今日委托</span>
+            <b class="ow-tile-value font-numeric">{{ tape.length }}</b>
+          </div>
+        </div>
       </div>
     </section>
 
@@ -240,9 +255,11 @@ function shortTime(v?: string): string {
   return m ? m[1] : v
 }
 
-const dateLine = computed(() =>
-  new Date().toLocaleDateString('zh-CN', { month: 'long', day: 'numeric', weekday: 'long' })
-)
+const dateLine = computed(() => {
+  const d = new Date()
+  const weekday = d.toLocaleDateString('zh-CN', { weekday: 'long' })
+  return `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日 ${weekday}`
+})
 
 const totalAsset = computed<number | null>(() => {
   if (!accounts.value.length) return null
@@ -254,14 +271,25 @@ const totalAsset = computed<number | null>(() => {
   return vals.reduce((a, b) => a + b, 0)
 })
 
+const cashTotal = computed<number | null>(() => {
+  if (!accounts.value.length) return null
+  return accounts.value.reduce((sum, a) => sum + (num(a.cashAvailable) ?? 0), 0)
+})
+
+const marketTotal = computed<number | null>(() => {
+  if (!accounts.value.length) return null
+  return accounts.value.reduce((sum, a) => {
+    const mv = num(a.marketValue)
+    if (mv !== null) return sum + mv
+    // 服务端没给持仓市值时按「总资产 − 可用」倒算，避免整块显示成 0
+    return sum + Math.max(0, (num(a.totalAsset) ?? 0) - (num(a.cashAvailable) ?? 0))
+  }, 0)
+})
+
 const allInstances = computed(() => [...liveInstances.value, ...simInstances.value])
 
 const runningCount = computed(() =>
   allInstances.value.filter((r) => normStatus(r.status) === 'RUNNING').length
-)
-
-const heroSub = computed(() =>
-  `${accounts.value.length} 个账户 · ${runningCount.value} 个运行中实例 · ${strategies.value.length} 个策略`
 )
 
 function mapInstances(): void {
@@ -373,6 +401,89 @@ onMounted(() => { void load() })
 .wb-scope-tag.is-online {
   background: rgba(64, 158, 255, 0.12);
   color: #409eff;
+}
+/* 在线首屏：日期/范围在上，金额与三块计数在下，避免同一组数字在标题区和右侧再报一遍 */
+.ow-hero { display: block; padding: 16px 20px; }
+.ow-hero-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 16px;
+  flex-wrap: wrap;
+}
+.ow-hero-meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 11.5px;
+}
+.ow-hero-body {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 18px 28px;
+  flex-wrap: wrap;
+  margin-top: 12px;
+}
+.ow-hero-asset { min-width: 240px; }
+.ow-hero-label {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 4px;
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  color: var(--kk-text-muted);
+
+  em { font-style: normal; letter-spacing: 0; color: var(--kk-text-faint, var(--kk-text-muted)); }
+}
+.ow-hero-kpi { font-size: 34px; line-height: 1.08; }
+.ow-hero-detail {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  flex-wrap: wrap;
+  margin-top: 8px;
+  font-size: 11.5px;
+  color: var(--kk-text-muted);
+
+  b { color: var(--kk-text-primary); font-weight: 600; }
+}
+.ow-hero-tiles {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  flex: 1 1 300px;
+  max-width: 420px;
+}
+.ow-tile {
+  min-width: 104px;
+  padding: 9px 13px 10px;
+  border: 1px solid var(--kk-border);
+  border-radius: 10px;
+  background: var(--kk-bg-card);
+}
+.ow-tile-label {
+  display: block;
+  font-size: 10.5px;
+  color: var(--kk-text-muted);
+}
+.ow-tile-value {
+  display: block;
+  margin-top: 3px;
+  font-size: 19px;
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: -0.3px;
+  color: var(--kk-text-primary);
+}
+.ow-tile-total {
+  margin-left: 1px;
+  font-size: 12px;
+  font-style: normal;
+  font-weight: 500;
+  color: var(--kk-text-muted);
 }
 .ow-pulse { margin: 12px 0 16px; }
 .ow-pulse-head {

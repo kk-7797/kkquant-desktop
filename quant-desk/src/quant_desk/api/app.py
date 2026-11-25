@@ -66,11 +66,24 @@ from ..agent.llm_client import LlmClient
 from ..local.confirm import ConfirmError, ConfirmGuard
 from ..local.guest_profile import audit as write_audit
 from ..local.adopt import AdoptError, adopt_guest_data, preview_guest_data
+from ..local.settings_store import (
+    SettingsValidationError,
+    default_settings,
+    mark_synced,
+    read_cache,
+    reset_settings,
+    save_from_cloud,
+    save_local,
+    whitelist_keys,
+)
+from ..local.ops import ops_report, purge_synced
 from ..local.order_gate import audit_actor, check_order_source, check_channel_order_access
 from ..local.scope import sanitize_owner_id, storage_scope
 from ..local.receipt import (ReceiptStore, build_receipt, position_view,
                              resolve_order_truth, find_in_rows)
 from ..local.sync_outbox import SyncOutboxStore, EVENT_ORDER_PLACED, EVENT_ORDER_CANCELLED
+from ..local.business_sync import BusinessSyncBridge
+from ..local import sync_pull
 from ..memory import MemoryCreate, MemoryService, MemoryStore, MemoryUpdate
 from ..monitor import (MonitorEngine, Rule, RuleEngine, ensure_default_rules,
                        explain_alert, sync_stop_loss_rules)
@@ -763,6 +776,10 @@ async def lifespan(app: FastAPI):
     receipt_store = ReceiptStore(settings.data_dir)
     # 双模式账本同步：本机下单事件入队，联网后补传 Java 账本（本组件只写不发）
     sync_outbox = SyncOutboxStore(settings.data_dir / "quant_desk.sqlite3")
+    # 业务事件上云（P3）：建议等本机业务行的变更也进同一张 outbox。
+    # 只推登录态（PERSON）行——单机/游客零出网；预警不进这条通道：预警是设备级
+    # 提醒、本机权威，alert 表也没有归属列，推上去只会让云端存一堆分不清是谁的行。
+    advice_store.on_change = BusinessSyncBridge(sync_outbox).emit_row
     allocation_service = AllocationService(settings.data_dir / "allocation.json")
     emergency_service = EmergencyService()
     trading_rules = TradingRules()
@@ -963,6 +980,25 @@ class TradeConfigUpdate(BaseModel):
 class GuestAdoptReq(BaseModel):
     """T22 游客数据导入：必须显式确认为 True，缺省 False（不自动导入）。"""
     confirm: bool = False
+
+
+class LocalSettingsPutReq(BaseModel):
+    """F09 本机设置缓存写入：只接受白名单键，未知键/密钥类键由端点回 422。"""
+    settings: dict[str, Any] = Field(default_factory=dict)
+    clientUpdatedAt: str | None = None
+    dirty: bool = True
+
+
+class LocalSettingsFromCloudReq(BaseModel):
+    """F09 云端水合 / 同步确认：settings 缺省表示"只清 dirty，不改值"。"""
+    settings: dict[str, Any] | None = None
+    syncedAt: str | None = None
+
+
+class OpsPurgeReq(BaseModel):
+    """P8 清理已同步历史：默认保留 30 天、最多 2000 条。"""
+    retention_days: int = Field(default=30, ge=1, le=3650)
+    keep_latest: int = Field(default=2000, ge=0, le=100_000)
 
 
 def create_app() -> FastAPI:
@@ -1325,31 +1361,137 @@ def create_app() -> FastAPI:
             logger.warning("导入游客数据审计写入失败：%s", exc)
         return result
 
+    # --- F09 设置同步：本机兜底缓存 -----------------------------------------
+    # 权威在云端（6.2.9），这里只存"云端不可用时的兜底值"。不建队列、不写
+    # sync_conflict、不占 outbox：设置是弱一致数据，按最后写入云端者生效。
+    def _settings_db_path() -> Path:
+        return _state(app, "settings").data_dir / "quant_desk.sqlite3"
+
+    def _settings_owner(request: Request) -> tuple[str, str]:
+        owner = get_owner_context(request)
+        return storage_scope(owner.owner_scope), sanitize_owner_id(owner.owner_id)
+
+    def _reject_settings(exc: SettingsValidationError) -> HTTPException:
+        # 与服务端 422 同形：带上 unknownKeys/secretKeys，界面据此指出具体键名
+        return HTTPException(
+            status_code=422,
+            detail={
+                "code": "SETTINGS_KEY_REJECTED",
+                "message": str(exc),
+                "unknownKeys": exc.unknown,
+                "secretKeys": exc.secret,
+                "invalidKeys": exc.invalid,
+            },
+        )
+
+    @app.get("/api/local/settings/whitelist")
+    async def local_settings_whitelist() -> dict[str, Any]:
+        """白名单清单（只读）：前端展示"哪些项上云"、排查 422 用。"""
+        return {
+            "keys": whitelist_keys(),
+            "defaults": default_settings(),
+            "note": "密钥类键、引擎端口与令牌不在白名单内，永远只存本机",
+        }
+
+    @app.get("/api/local/settings")
+    async def local_settings_get(request: Request) -> dict[str, Any]:
+        scope, owner_id = _settings_owner(request)
+        return await asyncio.to_thread(read_cache, _settings_db_path(), scope, owner_id)
+
+    @app.put("/api/local/settings")
+    async def local_settings_put(req: LocalSettingsPutReq, request: Request) -> dict[str, Any]:
+        """写本机缓存（界面即时生效），默认置 dirty 等云端确认。"""
+        scope, owner_id = _settings_owner(request)
+        try:
+            return await asyncio.to_thread(
+                save_local, _settings_db_path(), req.settings, scope, owner_id,
+                dirty=req.dirty)
+        except SettingsValidationError as exc:
+            raise _reject_settings(exc) from exc
+
+    @app.post("/api/local/settings/from-cloud")
+    async def local_settings_from_cloud(req: LocalSettingsFromCloudReq,
+                                        request: Request) -> dict[str, Any]:
+        """云端水合成功：以云端为准整体覆盖本机缓存并清 dirty。"""
+        scope, owner_id = _settings_owner(request)
+        return await asyncio.to_thread(
+            save_from_cloud, _settings_db_path(), req.settings, scope, owner_id,
+            synced_at=req.syncedAt)
+
+    @app.post("/api/local/settings/mark-synced")
+    async def local_settings_mark_synced(req: LocalSettingsFromCloudReq,
+                                        request: Request) -> dict[str, Any]:
+        """云端 PUT 成功：清 dirty（不带回包值时保留本机值）。"""
+        scope, owner_id = _settings_owner(request)
+        return await asyncio.to_thread(
+            mark_synced, _settings_db_path(), req.settings, scope, owner_id)
+
+    @app.post("/api/local/settings/reset")
+    async def local_settings_reset(request: Request) -> dict[str, Any]:
+        """恢复默认：只重置白名单内的键，不碰券商账号与密钥。"""
+        scope, owner_id = _settings_owner(request)
+        return await asyncio.to_thread(reset_settings, _settings_db_path(), scope, owner_id)
+
+    # --- P8 运维体检：容量 / 阻塞 / 冲突 / 已同步历史 -----------------------
+    # 只读体检 + 显式清理。不在这里排定时任务：由界面或运维脚本按周/按月调用。
+    @app.get("/api/local/ops/report")
+    async def local_ops_report() -> dict[str, Any]:
+        return await asyncio.to_thread(ops_report, _settings_db_path())
+
+    @app.post("/api/local/ops/purge-synced")
+    async def local_ops_purge_synced(req: OpsPurgeReq) -> dict[str, Any]:
+        """清已同步历史（pending/failed/blocked 一行不动）。"""
+        deleted = await asyncio.to_thread(
+            purge_synced, _settings_db_path(), req.retention_days, req.keep_latest)
+        return {"deleted": deleted}
+
     # --- 本地 outbox 状态（双模式账本同步）---------------------------------
     # 纯本地查询，不补传、不出网——单机模式也能看"有多少笔待补传"。
     # 真正的补传由在线模式的独立组件消费 /api/local/sync-outbox/pending。
 
     @app.get("/api/local/sync-outbox/stats")
-    async def sync_outbox_stats(request: Request) -> dict[str, Any]:
+    async def sync_outbox_stats(request: Request, business: int = 0,
+                                order: int = 0) -> dict[str, Any]:
+        """补传队列计数。``order=1`` 只数成交回执、``business=1`` 只数业务事件——
+        两条通路的进度分开显示，混在一起会把"建议改状态"误报成"成交待补传"。"""
         owner = get_owner_context(request)
         store: SyncOutboxStore = _state(app, "sync_outbox")
-        return store.stats(owner_scope=storage_scope(owner.owner_scope),
-                           owner_id=sanitize_owner_id(owner.owner_id))
+        result = store.stats(owner_scope=storage_scope(owner.owner_scope),
+                             owner_id=sanitize_owner_id(owner.owner_id),
+                             order_only=bool(order),
+                             business_only=bool(business) and not bool(order))
+        # 冲突数不分成交/业务口径：它属于下行通道，状态卡要能一直看到未解决数
+        try:
+            result["conflicts"] = await asyncio.to_thread(
+                sync_pull.count_conflicts, _adopt_db_path(),
+                owner_scope=storage_scope(owner.owner_scope),
+                owner_id=sanitize_owner_id(owner.owner_id))
+        except Exception:   # noqa: BLE001 - 统计失败不影响 outbox 主口径
+            result["conflicts"] = 0
+        return result
 
     @app.get("/api/local/sync-outbox/pending")
     async def sync_outbox_pending(request: Request, limit: int = 100,
-                                  ready: int = 0, include_skipped: int = 0) -> dict[str, Any]:
+                                  ready: int = 0, include_skipped: int = 0,
+                                  include_blocked: int = 0,
+                                  business: int = 0, order: int = 0) -> dict[str, Any]:
         """待补传明细。``ready=1`` 只给退避窗口已到期的（补传通路用）。
 
         明细展示走默认全量：否则"失败 3 笔"的计数会因为窗口内不可见而对不上列表。
-        ``include_skipped=1`` 额外带出已跳过的行（补传通路永远不带）。
+        ``include_skipped=1`` 额外带出已跳过的行（补传通路永远不带）；
+        ``include_blocked=1`` 额外带出被阻塞的行（403 归属错配，等人工解除）。
+        ``order=1`` 只给成交回执（``business=1`` 只给业务事件）：两条补传通路的
+        请求体契约不同，混在一批里发出去会被云端整批拒。
         """
         owner = get_owner_context(request)
         store: SyncOutboxStore = _state(app, "sync_outbox")
         rows = store.pending(owner_scope=storage_scope(owner.owner_scope),
                              owner_id=sanitize_owner_id(owner.owner_id),
                              limit=limit, ready_only=bool(ready),
-                             include_skipped=bool(include_skipped))
+                             include_skipped=bool(include_skipped),
+                             include_blocked=bool(include_blocked),
+                             business_only=bool(business) and not bool(order),
+                             order_only=bool(order))
         return {"items": rows, "count": len(rows)}
 
     @app.post("/api/local/sync-outbox/refresh")
@@ -1450,6 +1592,13 @@ def create_app() -> FastAPI:
         云端不可达时前端无从 ack，只能把"这批没进账本"回报给本地队列；没有这一步
         失败计数永远是 0、退避也无从谈起（此前 mark_failed 只在测试里被调用）。
         只接受属于当前 owner 的 entryId，与 ack 同款校验。
+
+        ``http_status=403``（或 ``error_code=OWNER_MISMATCH``）走阻塞分支：
+        归属/租户错配不会因等待自愈，记失败只会让在线窗口每 3 分钟重推同一批、
+        污染失败计数，因此置 blocked、不累加 attempts、不退避，等人工解除。
+
+        ``retry_after``（秒）来自云端 Retry-After：与本地指数退避取较大者，
+        429/503 要求"X 秒后再来"时不会按 1 分钟硬撞。
         """
         owner = get_owner_context(request)
         scope = storage_scope(owner.owner_scope)
@@ -1458,13 +1607,142 @@ def create_app() -> FastAPI:
         if not isinstance(ids, list):
             raise HTTPException(400, "entry_ids 必须是数组")
         error = str(payload.get("error") or "补传失败")
+        status = int(payload.get("http_status") or 0)
+        code = str(payload.get("error_code") or "")
+        try:
+            retry_after = int(payload.get("retry_after") or 0) or None
+        except (TypeError, ValueError):
+            retry_after = None
         store: SyncOutboxStore = _state(app, "sync_outbox")
         mine = {r["id"] for r in store.pending(owner_scope=scope, owner_id=owner_id,
                                                limit=10000)}
         hit = [str(i) for i in ids if str(i) in mine]
-        marked = await asyncio.to_thread(store.mark_failed_many, hit, error)
+        if status == 403 or code == "OWNER_MISMATCH":
+            blocked = await asyncio.to_thread(store.mark_blocked, hit, error)
+            return {"blocked": blocked, "marked": 0, "requested": len(ids),
+                    **store.stats(owner_scope=scope, owner_id=owner_id)}
+        marked = await asyncio.to_thread(store.mark_failed_many, hit, error, retry_after)
         return {"marked": marked, "requested": len(ids),
                 **store.stats(owner_scope=scope, owner_id=owner_id)}
+
+    @app.post("/api/local/sync-outbox/unblock")
+    async def sync_outbox_unblock(request: Request, payload: dict[str, Any]) -> dict[str, Any]:
+        """解除阻塞（IF-16）：blocked 态的唯一出口，纯本机动作，云端不参与。
+
+        只接受属于当前 owner 的 entryId——否则会出现 A 账号替 B 账号解除阻塞、
+        把他人待补传队列放回重试路径。解除只清状态位，不触发立即推送：真正入账
+        仍要等下一轮取批被云端接受，避免一次点击把整批被拒事件重推一遍。
+        未阻塞的行返回在 ``skipped`` 里（幂等：重复调用不报错）。
+        """
+        owner = get_owner_context(request)
+        scope = storage_scope(owner.owner_scope)
+        owner_id = sanitize_owner_id(owner.owner_id)
+        ids = payload.get("entry_ids") if isinstance(payload, dict) else None
+        if not isinstance(ids, list):
+            raise HTTPException(400, "entry_ids 必须是数组")
+        reason = str(payload.get("reason") or "")
+        store: SyncOutboxStore = _state(app, "sync_outbox")
+        rows = store.pending(owner_scope=scope, owner_id=owner_id, limit=10000,
+                             include_skipped=True, include_blocked=True)
+        blocked_ids = {r["id"] for r in rows if r["blocked_reason"]}
+        hit = [str(i) for i in ids if str(i) in blocked_ids]
+        # 字段名不能叫 skipped：stats 里也有 skipped（"手动跳过"计数），
+        # 展开时会互相覆盖，前端会看到一个 0 而不是"被忽略的 id 列表"。
+        not_blocked = [str(i) for i in ids if str(i) not in blocked_ids]
+        unblocked = await asyncio.to_thread(store.unblock, hit)
+        if hit:
+            try:
+                write_audit(_adopt_db_path(), audit_actor(scope, owner_id),
+                            "unblock", "%d entries %s" % (len(hit), reason[:80]))
+            except Exception as exc:   # noqa: BLE001 - 审计写失败不改解除结果
+                logger.warning("解除阻塞审计写入失败：%s", exc)
+        return {"ok": True, "unblocked": unblocked, "not_blocked": not_blocked,
+                "requested": len(ids),
+                **store.stats(owner_scope=scope, owner_id=owner_id)}
+
+    # ---------------- 云端增量拉取与应用（P4 / IF-11 的本机落点） ----------------
+    # 方向固定（C-02）：云端 /quant/sync/changes 由桌面端取，再交给本机应用；
+    # 本机引擎不出网，也不接受云端回连 127.0.0.1。
+
+    @app.get("/api/local/sync/cursor")
+    async def sync_cursor_get(request: Request, stream: str = "advice") -> dict[str, Any]:
+        """读本流游标（6.2.6.2 第 1 步）。游标按 owner 隔离，跨账号不共用。"""
+        owner = get_owner_context(request)
+        scope = storage_scope(owner.owner_scope)
+        owner_id = sanitize_owner_id(owner.owner_id)
+        if stream not in sync_pull.STREAMS:
+            raise HTTPException(400, "未知 stream")
+        last_seq = await asyncio.to_thread(
+            sync_pull.cursor_of, _adopt_db_path(), stream,
+            owner_scope=scope, owner_id=owner_id)
+        return {"stream": stream, "lastSeq": last_seq}
+
+    @app.post("/api/local/sync/apply")
+    async def sync_apply(request: Request, payload: dict[str, Any]) -> dict[str, Any]:
+        """应用一页云端变更：只写同步元数据与冲突，不动业务行（C-04）。
+
+        整页在一个事务里应用，成功才推进游标；失败整体回滚、保持原 ``last_seq``，
+        重放同一 seq 命中 ``server_seq`` 去重（AC-10）。
+        """
+        owner = get_owner_context(request)
+        scope = storage_scope(owner.owner_scope)
+        owner_id = sanitize_owner_id(owner.owner_id)
+        stream = str(payload.get("stream") or "")
+        if stream not in sync_pull.STREAMS:
+            raise HTTPException(400, "未知 stream")
+        items = payload.get("items")
+        if not isinstance(items, list):
+            raise HTTPException(400, "items 必须是数组")
+        try:
+            next_seq = int(payload.get("nextSeq") or 0)
+        except (TypeError, ValueError):
+            raise HTTPException(400, "nextSeq 必须是整数")
+        result = await asyncio.to_thread(
+            sync_pull.apply_changes, _adopt_db_path(), stream=stream, items=items,
+            next_seq=next_seq, owner_scope=scope, owner_id=owner_id)
+        if result["conflicts"]:
+            try:
+                write_audit(_adopt_db_path(), audit_actor(scope, owner_id),
+                            "sync_conflict", f"{stream} 新增 {result['conflicts']} 条冲突")
+            except Exception as exc:   # noqa: BLE001 - 审计失败不改应用结果
+                logger.warning("拉取冲突审计写入失败：%s", exc)
+        return {"ok": True, **result}
+
+    @app.get("/api/local/sync/conflicts")
+    async def sync_conflicts(request: Request, include_resolved: int = 0) -> dict[str, Any]:
+        """当前归属内可见的冲突（6.2.7.9：未解决的要计入状态卡，不能隐藏）。"""
+        owner = get_owner_context(request)
+        scope = storage_scope(owner.owner_scope)
+        owner_id = sanitize_owner_id(owner.owner_id)
+        rows = await asyncio.to_thread(
+            sync_pull.list_conflicts, _adopt_db_path(), owner_scope=scope,
+            owner_id=owner_id, include_resolved=bool(include_resolved))
+        return {"items": rows, "total": len(rows)}
+
+    @app.post("/api/local/sync/conflicts/{conflict_id}/resolve")
+    async def sync_conflict_resolve(request: Request, conflict_id: str,
+                                    payload: dict[str, Any]) -> dict[str, Any]:
+        """裁决一条冲突（保留本地 / 使用云端 / 另存副本），每次只处理一条并写审计。"""
+        owner = get_owner_context(request)
+        scope = storage_scope(owner.owner_scope)
+        owner_id = sanitize_owner_id(owner.owner_id)
+        resolution = str((payload or {}).get("resolution") or "")
+        if resolution not in sync_pull.SYNC_RESOLUTIONS:
+            raise HTTPException(400, "resolution 不在允许集合内")
+        try:
+            result = await asyncio.to_thread(
+                sync_pull.resolve_conflict, _adopt_db_path(), conflict_id, resolution,
+                owner_scope=scope, owner_id=owner_id, resolved_by=scope or "local")
+        except ValueError as exc:
+            raise HTTPException(400, str(exc))
+        try:
+            write_audit(_adopt_db_path(), audit_actor(scope, owner_id),
+                        "sync_resolve", f"{conflict_id} {resolution}")
+        except Exception as exc:   # noqa: BLE001
+            logger.warning("裁决审计写入失败：%s", exc)
+        return {**result, "conflicts": await asyncio.to_thread(
+            sync_pull.count_conflicts, _adopt_db_path(),
+            owner_scope=scope, owner_id=owner_id)}
 
     @app.post("/api/local/sync-outbox/skip")
     async def sync_outbox_skip(request: Request, payload: dict[str, Any]) -> dict[str, Any]:
@@ -3063,6 +3341,29 @@ def create_app() -> FastAPI:
             rev = int(body.get("rev") or 1)
         except (TypeError, ValueError):
             raise HTTPException(400, "rev 必须是整数") from None
+        # P5：云端副本的 rev 已经比这次转存所基于的修订号高（别的设备推过 / 拉取记下过
+        # 更高的 synced_rev）→ 不静默覆盖，转 F07 裁决（保存双方的版本信息）。
+        current = await _state(app, "strategy").get(sid)
+        if current is not None and current.storage_state == "cloud_linked" \
+                and current.cloud_id == cloud_id:
+            known_cloud_rev = max(
+                int(getattr(current, "rev", 0) or 0),
+                await asyncio.to_thread(sync_pull.synced_rev_of, _adopt_db_path(),
+                                        "strategy", sid, owner_scope, owner_id))
+            if rev < known_cloud_rev:
+                conflict_id = await asyncio.to_thread(
+                    sync_pull.add_conflict, _adopt_db_path(),
+                    table="strategy", row_id=sid, kind="version",
+                    owner_scope=owner_scope, owner_id=owner_id,
+                    local_rev=rev, cloud_rev=known_cloud_rev,
+                    local_payload={"rev": rev, "cloud_id": cloud_id},
+                    cloud_payload={"rev": known_cloud_rev, "cloud_id": cloud_id})
+                raise HTTPException(409, detail={
+                    "code": "SYNC_CONFLICT",
+                    "conflictId": conflict_id,
+                    "message": (f"云端副本已到 rev {known_cloud_rev}，本次转存基于 rev {rev}："
+                                "不自动覆盖，请到同步冲突里裁决"),
+                })
         s = await _state(app, "strategy").link_to_cloud(sid, cloud_id, rev)
         if s is None:
             raise HTTPException(404, f"策略 {sid} 不存在")

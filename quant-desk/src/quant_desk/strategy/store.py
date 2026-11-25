@@ -253,6 +253,10 @@ class StrategyStore:
 
         幂等：同一个 ``cloud_id`` 重复登记不改 ``rev``（用户连点两次"转存"不该把
         版本号刷上去）；换成另一个 ``cloud_id`` 才更新。
+
+        P5：同时把这条策略的 ``sync_state`` 对齐——``synced_rev`` 记下"云端当前拿到
+        的是哪个修订号"，``local_rev`` 只升不降。没有这一步，下次转存无法判断
+        "云端副本是否已被别的设备推高"，版本冲突就发现不了。
         """
         existing = self.get(strategy_id)
         if existing is None:
@@ -261,10 +265,32 @@ class StrategyStore:
             raise ValueError("cloud_id 不能为空：没有云端记录就不算转存")
         if existing.storage_state == "cloud_linked" and existing.cloud_id == cloud_id:
             return existing
+        linked_rev = max(1, int(rev))
         self._conn.execute(
             "UPDATE strategy SET storage_state='cloud_linked', cloud_id=?, "
             "rev=?, updated_at=? WHERE id=?",
-            (cloud_id, max(1, int(rev)), _now(), strategy_id))
+            (cloud_id, linked_rev, _now(), strategy_id))
+        # 老库/单测里可能还没跑过 v11 迁移（没有 sync_state）：这只是记账的附加项，
+        # 缺表不该让"云端已保存"的转存结果整条失败。
+        has_state = self._conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='sync_state'"
+        ).fetchone() is not None
+        if has_state:
+            owner_info = self.get_owner(strategy_id) or ("GUEST", "")
+            self._conn.execute(
+            """
+            INSERT INTO sync_state
+                (table_name, row_id, owner_scope, owner_id, local_rev, synced_rev,
+                 last_pushed_at)
+            VALUES ('strategy', ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(table_name, row_id, owner_scope, owner_id) DO UPDATE SET
+                local_rev = MAX(sync_state.local_rev, excluded.local_rev),
+                synced_rev = excluded.synced_rev,
+                last_pushed_at = excluded.last_pushed_at
+            """,
+            (strategy_id, owner_info[0], owner_info[1] or "",
+             linked_rev, linked_rev, _now()),
+        )
         self._conn.commit()
         return self.get(strategy_id)
 

@@ -25,6 +25,7 @@
 import { ref, onErrorCaptured, onMounted, onUnmounted, watch, computed } from 'vue'
 import { useUserStore } from '@/stores/user'
 import { useUserCapabilityStore } from '@/stores/user-capability'
+import { useSettingsStore } from '@/stores/settings'
 import { useUiModeStore } from '@/stores/ui-mode'
 import { useTradingModeStore } from '@/stores/trading-mode'
 import { startMobileControlAgent, stopMobileControlAgent } from '@/utils/mobile-control-agent'
@@ -161,6 +162,9 @@ onMounted(() => {
       useUserCapabilityStore().initCapability()
       useUiModeStore().initUiMode()
       useTradingModeStore().initTradingMode()
+      // 设置水合在应用启动时就发起：等用户点进「设置」再拉，首帧会先摆默认值
+      // （sync.memory 之类）再跳成云端值，看起来像"开关被改回去了"。
+      void useSettingsStore().hydrate()
     }
   } catch {
     /* 初始化失败不影响渲染，store 内部降级为本地值 */

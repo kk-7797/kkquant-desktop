@@ -113,4 +113,34 @@ describe('uploadLocalStrategyToCloud', () => {
     const mod = await load()
     await expect(mod.uploadLocalStrategyToCloud(ID)).rejects.toMatchObject({ cloudId: '901' })
   })
+
+  it('云端副本 rev 更高：409 不静默覆盖，错误标记 conflict 并保留云端 id', async () => {
+    fetchMock.mockImplementation(async (url: string) => {
+      if (String(url).endsWith(`/api/strategy/${ID}/versions`)) {
+        return json({ count: 1, items: [{ strategy_id: ID, version: 2, code: 'x', params: {}, created_at: '' }] })
+      }
+      if (String(url).endsWith('/cloud-link')) {
+        // 本机引擎的 P5 冲突响应：409 + detail{code,conflictId,message}
+        return {
+          ok: false,
+          status: 409,
+          json: async () => ({
+            detail: {
+              code: 'SYNC_CONFLICT',
+              conflictId: 'cf-1',
+              message: '云端副本已到 rev 5，本次转存基于 rev 2'
+            }
+          })
+        } as unknown as Response
+      }
+      throw new Error(`unexpected ${url}`)
+    })
+    addStrategyMock.mockResolvedValue({ data: { code: 200, data: 902 } })
+
+    const mod = await load()
+    // conflict 标记让 UI 引导到"同步冲突裁决"，而不是让用户反复重试转存
+    await expect(mod.uploadLocalStrategyToCloud(ID)).rejects.toMatchObject({
+      conflict: true, cloudId: '902'
+    })
+  })
 })

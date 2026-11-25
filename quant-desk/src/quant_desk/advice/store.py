@@ -139,6 +139,23 @@ class AdviceStore:
         self._conn.row_factory = sqlite3.Row
         self._conn.executescript(_SCHEMA)
         self._conn.commit()
+        # 变更钩子（由 app.py 接上 BusinessSyncBridge）：写完一行后把快照交给
+        # 同步桥入 outbox。Store 不认识"云"，也不该认识——否则存储层会耦成一个网。
+        # 钩子异常一律吞掉：同步是旁路，绝不能因为入队失败让建议/预警写不进去。
+        self.on_change: Any = None
+
+    def _emit(self, table: str, op: str, row_ids: list[str]) -> None:
+        if self.on_change is None or not row_ids:
+            return
+        for row_id in row_ids:
+            try:
+                row = self._conn.execute(
+                    f"SELECT * FROM {table} WHERE id=?", (row_id,)).fetchone()
+                if row is None:
+                    continue
+                self.on_change(table, op, dict(row))
+            except Exception as exc:   # noqa: BLE001 - 同步旁路，不影响主写
+                logger.warning("同步钩子失败（%s/%s/%s）：%s", table, op, row_id, exc)
 
     def close(self) -> None:
         self._conn.close()
@@ -161,6 +178,7 @@ class AdviceStore:
              req.confidence, evidence_json, "proposed", req.source, owner_scope,
              owner_id))
         self._conn.commit()
+        self._emit("advice", "upsert", [aid])
         return self.get(aid)  # type: ignore[return-value]
 
     def get(self, advice_id: str) -> Advice | None:
@@ -228,19 +246,26 @@ class AdviceStore:
         params.extend(owner_params)
         cur = self._conn.execute(sql, params)
         self._conn.commit()
-        return cur.rowcount > 0
+        changed = cur.rowcount > 0
+        # 状态流转（approve/reject/execute/expired）也要上云：手机端看到的就是这一列
+        if changed:
+            self._emit("advice", "upsert", [str(advice_id)])
+        return changed
 
     def expire_stale(self, owner_scope: str | None = None,
                      owner_id: str | None = None) -> int:
         """把 proposed 超过 T+1 收盘的建议标记为 expired。返回过期条数。"""
         today = _today()
-        sql = "UPDATE advice SET status='expired' WHERE status='proposed' AND trade_date < ?"
-        params: list[Any] = [today]
         owner_sql, owner_params = _owner_clause(owner_scope, owner_id)
-        sql += owner_sql
-        params.extend(owner_params)
-        cur = self._conn.execute(sql, params)
+        where = " WHERE status='proposed' AND trade_date < ?" + owner_sql
+        params: list[Any] = [today, *owner_params]
+        # 先捞 id 再改：批量 UPDATE 拿不到"改了哪几行"，而过期同样是一次状态变更，
+        # 手机端不该继续显示一条早已过期的建议。
+        ids = [r["id"] for r in
+               self._conn.execute("SELECT id FROM advice" + where, params).fetchall()]
+        cur = self._conn.execute("UPDATE advice SET status='expired'" + where, params)
         self._conn.commit()
+        self._emit("advice", "upsert", ids)
         return cur.rowcount
 
     # --- outcome ----------------------------------------------------------

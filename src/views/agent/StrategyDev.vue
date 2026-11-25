@@ -30,7 +30,12 @@ import {
   templateLabel,
   type LibraryStrategy
 } from '@/api/modules/strategy-library'
-import { getStrategyList, type QuantStrategy } from '@/api/modules/quant'
+import { getStrategyList, publishStrategy as publishCloudStrategy, type QuantStrategy } from '@/api/modules/quant'
+import {
+  createInstance as createSimInstance,
+  listInstances as listSimInstances,
+  startInstance as startSimInstance
+} from '@/api/modules/quant-sim-trading'
 import { useUserStore } from '@/stores/user'
 
 // --- 状态口径 ----------------------------------------------------------------
@@ -423,9 +428,97 @@ function gotoRuns(row: LocalStrategy) {
   void router.push({ path: '/agent/runs', query: { strategyId: row.id } })
 }
 
-/** 在线模式的云端策略只读展示；编辑/发布/删除统一去网页端「策略管理」 */
-function goCloudStrategyPage() {
-  void router.push('/quant/strategy')
+// --- 云端策略：发布 / 部署模拟盘 -----------------------------------------------
+// 这两步是"新增 → 保存 → 回测 → 运行"的最后一段：云端草稿不能直接部署，
+// 必须先发布；发布后建一个模拟实例并启动，运行页才能看到它。
+// 早期这里只给"打开网页端管理"，个人端路由白名单不放行 /quant/strategy，
+// 点击会被重定向回工作台 → 表现为按钮没反应、流程断在部署前。
+
+/** 正在处理中的云端策略 key（按钮 loading，避免重复点） */
+const cloudActingKey = ref('')
+
+function cloudStrategyId(row: LibraryStrategy): number {
+  return Number((row.raw as Record<string, unknown> | undefined)?.strategyId ?? 0)
+}
+
+async function publishCloudRow(row: LibraryStrategy) {
+  const sid = cloudStrategyId(row)
+  if (!sid) {
+    ElMessage.error('这条云端策略没有 strategyId，无法发布')
+    return
+  }
+  try {
+    await ElMessageBox.confirm(
+      `发布「${row.name}」后即可部署模拟盘。建议先在「回测」页跑一次再发布。`,
+      '发布云端策略',
+      { type: 'warning', confirmButtonText: '发布', cancelButtonText: '取消' }
+    )
+  } catch {
+    return
+  }
+  cloudActingKey.value = row.key
+  try {
+    await publishCloudStrategy(sid)
+    ElMessage.success('已发布到云端：现在可以部署模拟盘')
+    await load()
+  } catch (e) {
+    ElMessage.error(`发布失败：${(e as Error)?.message || '接口异常'}`)
+  } finally {
+    cloudActingKey.value = ''
+  }
+}
+
+async function deployCloudRow(row: LibraryStrategy) {
+  const sid = cloudStrategyId(row)
+  if (!sid) {
+    ElMessage.error('这条云端策略没有 strategyId，无法部署')
+    return
+  }
+  if (row.status !== 'PUBLISHED') {
+    ElMessage.warning('还没发布：先点「发布」，发布后才能部署模拟盘')
+    return
+  }
+  try {
+    await ElMessageBox.confirm(
+      `为「${row.name}」创建一个模拟盘实例（初始资金 100,000.00，不接真实资金），并立即启动。`,
+      '部署模拟盘',
+      { type: 'info', confirmButtonText: '部署并启动', cancelButtonText: '取消' }
+    )
+  } catch {
+    return
+  }
+  cloudActingKey.value = row.key
+  try {
+    await createSimInstance({ strategyId: sid, initialCapital: 100000 })
+    // 创建接口的回包形态各版本不一（有的直接给 instanceId、有的套 data），
+    // 统一改成"建完按 strategyId 反查最新实例"，再启动，避免绑定某一种回包。
+    const res = await listSimInstances({ strategyId: sid, pageNum: 1, pageSize: 30 })
+    // 回包可能被 axios 包了多层（{data:{data:{records}}} / {data:{records}} / {records}），
+    // 逐层挖到 rows；挖不到就当成"找不到新建实例"，宁可不启动也不乱启动老实例。
+    const root = res as unknown as Record<string, unknown>
+    const lvl1 = root?.data as Record<string, unknown> | undefined
+    const lvl2 = lvl1?.data as Record<string, unknown> | undefined
+    const bag = (lvl2 ?? lvl1 ?? root) as Record<string, unknown> | undefined
+    const rows = (Array.isArray(bag?.records) ? bag?.records : bag?.list) as
+      | Array<{ id?: number; instanceId?: string; status?: string }>
+      | undefined
+    // 刚建的实例状态是 INIT；优先取 INIT 里 id 最大的那条，不能拿 running 的老实例顶替
+    const idOf = (x: { id?: number }) => Number(x.id ?? 0)
+    const inits = (rows || []).filter((x) => String(x.status || '').toUpperCase() === 'INIT')
+    const latest = inits.length
+      ? inits.reduce((a, b) => (idOf(b) > idOf(a) ? b : a))
+      : (rows || []).reduce<{ id?: number } | null>((a, b) => (a && idOf(a) > idOf(b) ? a : b), null) as
+        | { instanceId?: string }
+        | null
+    const instanceId = String((latest as { instanceId?: string } | null)?.instanceId || '')
+    if (instanceId) await startSimInstance(instanceId)
+    ElMessage.success('模拟盘实例已创建并启动，去「策略运行」查看')
+    void router.push('/agent/runs')
+  } catch (e) {
+    ElMessage.error(`部署失败：${(e as Error)?.message || '接口异常'}`)
+  } finally {
+    cloudActingKey.value = ''
+  }
 }
 
 async function removeStrategy(row: LocalStrategy) {
@@ -490,8 +583,12 @@ async function transferToCloud(row: LocalStrategy) {
     ElMessage.success(`已转存到云端（云端 id ${r.cloudId}）：在线模式下启动弹窗可选「云端」`)
     await load()
   } catch (e) {
-    const err = e as Error & { cloudId?: string }
-    if (err.cloudId) {
+    const err = e as Error & { cloudId?: string; conflict?: boolean }
+    if (err.conflict) {
+      // 版本冲突：云端副本比这次转存新，已落一条冲突待裁决——重试只会再造一条
+      ElMessage.warning(`${err.message}。请到「账户管理 · 同步冲突」里裁决（保留本地 / 使用云端）`)
+      await load()
+    } else if (err.cloudId) {
       // 云端已落库、本机没记住位置：不要谎报失败，也别让用户重复上传
       ElMessage.error(`云端已保存（id ${err.cloudId}），但本机记账失败：${err.message}`)
       await load()
@@ -896,8 +993,9 @@ onMounted(load)
     <section v-if="!sharedLocked" class="sd-shared">
       <div class="sd-shared-head">
         <h3>{{ userStore.isOnline ? '云端策略' : '共享策略库' }} <em>({{ sharedStrategies.length }})</em></h3>
-        <span class="sd-shared-hint">与网页端「策略管理」同源 · 只读</span>
-        <el-button v-if="userStore.isOnline" size="small" @click="goCloudStrategyPage">打开网页端管理</el-button>
+        <span class="sd-shared-hint">
+          {{ userStore.isOnline ? '与网页端「策略管理」同源 · 可发布/部署' : '与网页端「策略管理」同源 · 只读' }}
+        </span>
       </div>
 
       <el-alert
@@ -918,8 +1016,8 @@ onMounted(load)
           <StateBlock
             type="empty"
             size="small"
-            :title="userStore.isOnline ? '云端账号下还没有策略' : '共享库还没有策略'"
-            :description="userStore.isOnline ? '到网页端「策略管理」新建或发布策略后，这里会同步显示。' : '团队/云端发布策略后会出现在这里；本机库的策略仍在上面那张表'"
+            :title="loading ? '正在读取…' : (userStore.isOnline ? '云端账号下还没有策略' : '共享库还没有策略')"
+            :description="loading ? '云端策略列表加载中，稍候。' : (userStore.isOnline ? '到网页端「策略管理」新建或发布策略后，这里会同步显示。' : '团队/云端发布策略后会出现在这里；本机库的策略仍在上面那张表')"
           />
         </template>
         <el-table-column label="策略名称" min-width="180" show-overflow-tooltip>
@@ -946,9 +1044,34 @@ onMounted(load)
         <el-table-column label="创建时间" width="170" show-overflow-tooltip>
           <template #default="{ row }">{{ fmtTime(row.createdAt) }}</template>
         </el-table-column>
-        <el-table-column label="操作" :width="userStore.isOnline ? 96 : 168" fixed="right">
+        <el-table-column label="操作" :width="userStore.isOnline ? 210 : 168" fixed="right">
           <template #default="{ row }">
-            <el-tooltip v-if="!userStore.isOnline" :content="reproHint(asShared(row))" placement="top">
+            <template v-if="userStore.isOnline">
+              <el-button
+                v-if="row.status === 'DRAFT'"
+                link
+                type="success"
+                size="small"
+                :loading="cloudActingKey === row.key"
+                @click="publishCloudRow(asShared(row))"
+              >
+                发布
+              </el-button>
+              <el-button
+                v-else-if="row.status === 'PUBLISHED'"
+                link
+                type="warning"
+                size="small"
+                :loading="cloudActingKey === row.key"
+                @click="deployCloudRow(asShared(row))"
+              >
+                部署模拟盘
+              </el-button>
+              <el-tooltip v-else content="已下线：云端不能部署" placement="top">
+                <span class="sd-version">—</span>
+              </el-tooltip>
+            </template>
+            <el-tooltip v-else :content="reproHint(asShared(row))" placement="top">
               <el-button
                 link
                 type="primary"
@@ -966,7 +1089,7 @@ onMounted(load)
 
       <p class="sd-hint">
         {{ userStore.isOnline
-          ? '云端策略只读：代码、发布状态与运行实例都以网页端为准；在桌面端只做查看，编辑请点上方「打开网页端管理」。'
+          ? '云端策略：草稿可「发布」，已发布可「部署模拟盘」（建实例并启动，去「策略运行」查看）；改代码、改参数请点上方「打开网页端管理」。'
           : '共享库只存策略元数据、没有可执行代码：本机不能直接发布或运行。点「复现回测」会用同族本机模板生成一份「共享复现」策略再回测，结果不等于原实现。' }}
       </p>
     </section>

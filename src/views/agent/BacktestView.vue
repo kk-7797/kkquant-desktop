@@ -26,8 +26,10 @@ import {
   type LocalStrategy,
 } from '@/api/modules/local'
 import type { BacktestResult } from '@kk/agent-core'
+import { getBacktest, submitBacktest } from '@/api/modules/quant'
 import { CLOUD_PAID_MESSAGE, hasCloudSubscription } from '@/config/entitlements'
 import { strategyStatusText } from '@/utils/live-gate'
+import { isCloudDialectError } from '@/utils/cloudStrategyCode'
 import { strategySymbol } from '@/utils/strategy-symbol'
 import { fromLocalBacktest, pctToRatio } from '@/utils/backtestMetrics'
 import {
@@ -238,7 +240,7 @@ async function run() {
       ElMessage.info(CLOUD_PAID_MESSAGE)
       return
     }
-    ElMessage.info('云端回测通道尚未接入（P3）：现在先跑本机，接通后同一套参数可直接提交云端')
+    await runCloud()
     return
   }
   running.value = true
@@ -421,6 +423,157 @@ const overfitRows = computed(() => {
   return rows
 })
 
+/** 云端回测结果（P3 通道）：只放服务端真回的东西，不拿本机结果凑数 */
+interface CloudRunState {
+  taskId: number
+  status: string
+  failReason: string
+  metrics: Record<string, unknown> | null
+  extra: Record<string, unknown> | null
+}
+const cloudRun = ref<CloudRunState | null>(null)
+const cloudBusy = ref(false)
+/** 轮询代次：新一次提交/切策略时自增，旧轮询看到代次变了就自己退出 */
+let cloudPollToken = 0
+
+/** 网关回包多层包裹（{data:{data:…}} / {data:…}），逐层挖一层出来 */
+function pickPayload<T>(res: unknown): T | null {
+  const root = res as Record<string, unknown> | undefined
+  if (!root) return null
+  const d1 = root.data as Record<string, unknown> | undefined
+  if (d1 && typeof d1 === 'object' && 'data' in d1) return (d1.data ?? null) as T | null
+  if (d1 && typeof d1 === 'object') return d1 as T
+  return root as T
+}
+
+function lastYearRange(): { startDate: string; endDate: string } {
+  const end = new Date()
+  end.setDate(end.getDate() - 1)
+  const start = new Date(end)
+  start.setFullYear(start.getFullYear() - 1)
+  const f = (d: Date) =>
+    `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+  return { startDate: f(start), endDate: f(end) }
+}
+
+const CLOUD_STATUS_TEXT: Record<string, string> = {
+  PENDING: '排队中',
+  QUEUED: '排队中',
+  RUNNING: '云端执行中',
+  SUCCESS: '已完成',
+  FAILED: '失败',
+}
+
+async function runCloud() {
+  const s = selected.value
+  if (!s) {
+    ElMessage.warning('先选一份本机策略')
+    return
+  }
+  // 云端回测认的是云端策略 id：没转存过就先转存，转完让用户再点一次，不偷偷串两个动作
+  if (!s.cloud_id) {
+    await transferSelected()
+    if (!selected.value?.cloud_id) return
+  }
+  const strategyId = Number(selected.value?.cloud_id ?? 0)
+  if (!strategyId) {
+    ElMessage.error('这份策略没有云端 id，无法提交云端回测')
+    return
+  }
+
+  const { startDate, endDate } = lastYearRange()
+  const token = ++cloudPollToken
+  cloudBusy.value = true
+  cloudRun.value = null
+  report.value = null
+  failure.value = ''
+  try {
+    const submitted = await submitBacktest({
+      strategyId,
+      startDate,
+      endDate,
+      initialCapital: 1000000,
+    })
+    const taskId = Number(pickPayload<number>(submitted) ?? 0)
+    if (!taskId) {
+      throw new Error('提交成功但没拿到任务号')
+    }
+    cloudRun.value = { taskId, status: 'PENDING', failReason: '', metrics: null, extra: null }
+
+    // 轮询：云端排队 + 执行，最多等 3 分钟；超时不假装成功，明确写"还在跑"
+    for (let i = 0; i < 60; i++) {
+      if (cloudPollToken !== token) return
+      await new Promise((r) => setTimeout(r, 3000))
+      const detail = pickPayload<Record<string, unknown>>(await getBacktest(taskId))
+      if (!detail) continue
+      const status = String(detail.status || 'PENDING').toUpperCase()
+      const failReason = String(detail.failReason || '')
+      let metrics: Record<string, unknown> | null = null
+      const rawMetrics = detail.resultMetrics
+      if (rawMetrics && typeof rawMetrics === 'object') metrics = rawMetrics as Record<string, unknown>
+      else if (typeof rawMetrics === 'string' && rawMetrics.trim()) {
+        try {
+          metrics = JSON.parse(rawMetrics) as Record<string, unknown>
+        } catch {
+          metrics = null
+        }
+      }
+      cloudRun.value = {
+        taskId,
+        status,
+        failReason,
+        metrics,
+        extra: { strategyVersion: detail.strategyVersion, startDate, endDate },
+      }
+      if (status === 'SUCCESS') {
+        ElMessage.success('云端回测完成')
+        return
+      }
+      if (status === 'FAILED') {
+        ElMessage.error(`云端回测失败：${cloudFailText(failReason)}`)
+        return
+      }
+    }
+    ElMessage.info('云端回测提交成功，但 3 分钟内还没跑完；可以稍后到运行页/网页端看任务状态')
+  } catch (e) {
+    const msg = (e as Error)?.message || '接口异常'
+    cloudRun.value = { taskId: 0, status: 'FAILED', failReason: msg, metrics: null, extra: null }
+    ElMessage.error(`云端回测提交失败：${msg}`)
+  } finally {
+    if (cloudPollToken === token) cloudBusy.value = false
+  }
+}
+
+/** 云端失败原因说人话：引擎没就绪 / 代码方言不对是最常见的两种 */
+function cloudFailText(reason: string): string {
+  if (!reason) return '云端没给原因'
+  if (reason.includes('ENGINE_UNAVAILABLE')) return '量化引擎未就绪（quant-engine 服务没起），等服务恢复后再试'
+  if (isCloudDialectError(reason)) {
+    return `${reason}（本机策略是 backtrader 写法，云端只认 quant.BaseStrategy；点下方「转存」重新上传云端译版后再跑一次）`
+  }
+  return reason
+}
+
+/** 云端指标展示用：常见键取不到就显示「—」，不补 0 */
+function cloudMetric(key: string, digits = 2): string {
+  const v = cloudRun.value?.metrics?.[key]
+  if (v == null || v === '') return '—'
+  const n = Number(v)
+  return Number.isFinite(n) ? n.toFixed(digits) : String(v)
+}
+
+/** 金额类键统一保留两位小数；其余数值原样展示（比例/股数不该被补零） */
+const CLOUD_MONEY_KEYS = ['initialCapital', 'finalCash', 'cash', 'equity', 'finalEquity',
+  'positionsValue', 'profit', 'totalValue', 'availableCash', 'marketValue']
+function cloudMetricText(key: string, value: unknown): string {
+  if (value == null || value === '') return '—'
+  const n = Number(value as number)
+  if (!Number.isFinite(n)) return String(value)
+  const k = CLOUD_MONEY_KEYS.find((it) => key === it || key.endsWith('_' + it.toLowerCase()))
+  if (k) return n.toFixed(2)
+  return String(value)
+}
+
 async function transferSelected() {
   const s = selected.value
   if (!s) {
@@ -442,7 +595,12 @@ async function transferSelected() {
     s.cloud_id = r.cloudId
     ElMessage.success(`已转存到云端（云端 id ${r.cloudId}）；现在可以选云端运行`)
   } catch (e) {
-    ElMessage.error(`转存失败：${(e as Error)?.message || '未知原因'}`)
+    const err = e as Error & { conflict?: boolean }
+    if (err.conflict) {
+      ElMessage.warning(`${err.message}。请到「账户管理 · 同步冲突」里裁决后再转存`)
+    } else {
+      ElMessage.error(`转存失败：${err.message || '未知原因'}`)
+    }
   }
 }
 
@@ -471,8 +629,10 @@ onMounted(async () => {
       <div class="panel-head">
         <span class="panel-title">回测设置</span>
         <span id="bt-symbol-hint" class="panel-note">
-          策略自带标的时可留空；没有自带标的时请手填（如 600519）。
-          <b v-if="effectiveSymbol">将用 {{ effectiveSymbol }} · {{ count }} 根日线</b>
+          <template v-if="runTarget === 'cloud'">云端回测由云端策略自己按标的池选股，这里的「标的」只对本机回测生效。</template>
+          <template v-else>策略自带标的时可留空；没有自带标的时请手填（如 600519）。</template>
+          <b v-if="runTarget !== 'cloud' && effectiveSymbol">将用 {{ effectiveSymbol }} · {{ count }} 根日线</b>
+          <b v-else-if="runTarget === 'cloud'">云端默认：最近一年 · 100 万本金</b>
         </span>
       </div>
       <div class="form-row">
@@ -512,6 +672,7 @@ onMounted(async () => {
         <el-button type="success" :loading="running" @click="run">跑回测</el-button>
         <RunTargetSwitch
           :storage-state="selected?.storage_state ?? 'local_only'"
+          :cloud-runner-available="true"
           @select="(t) => (runTarget = t)"
           @transfer="transferSelected"
           @switch-mode="router.push('/login-entry')"
@@ -652,6 +813,28 @@ onMounted(async () => {
           </el-table-column>
           <el-table-column prop="trades" label="成交" />
         </el-table>
+      </div>
+    </section>
+
+    <section v-if="cloudRun" class="panel">
+      <div class="panel-head">
+        <span class="panel-title">云端回测{{ cloudRun.taskId ? ` · 任务 #${cloudRun.taskId}` : '' }}</span>
+        <span class="panel-note">{{ CLOUD_STATUS_TEXT[cloudRun.status] || cloudRun.status }}</span>
+      </div>
+      <div v-if="cloudRun.status === 'FAILED'" class="err-text">
+        {{ cloudFailText(cloudRun.failReason) }}
+      </div>
+      <div v-else-if="cloudRun.metrics && Object.keys(cloudRun.metrics).length" class="cloud-metrics">
+        <div v-for="(v, k) in cloudRun.metrics" :key="k" class="kpi">
+          <span class="k">{{ k }}</span>
+          <b>{{ cloudMetricText(String(k), v) }}</b>
+        </div>
+        <div class="panel-note cloud-scope-note">
+          云端按策略自己的标的池选股，不读本页填的标的；收益率/夏普按云端默认标的池口径算出，横向对照请用 benchmarkReturn。
+        </div>
+      </div>
+      <div v-else class="empty-hint">
+        云端排队 / 执行中，指标回填后这里会自动刷新；最多等 3 分钟。
       </div>
     </section>
 
@@ -1037,5 +1220,15 @@ onMounted(async () => {
 .hist-sharpe {
   font-family: var(--kk-font-mono);
   color: var(--kk-text-muted);
+}
+/* 云端指标是网格铺开的，口径说明要独占一行，别被挤成一个小格子 */
+.cloud-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  gap: 8px 14px;
+}
+.cloud-scope-note {
+  grid-column: 1 / -1;
+  margin-top: 6px;
 }
 </style>

@@ -77,6 +77,33 @@ export class SyncOwnerMismatchError extends Error {
   }
 }
 
+/**
+ * 429/503：云端要求稍后再来。``retryAfter`` 是 Retry-After 解析出的秒数，
+ * 调用方把它回写给本机 outbox，退避窗口就不会比云端要求的更短。
+ */
+export class SyncRateLimitedError extends Error {
+  retryAfter?: number
+  constructor(message = '云端同步限流（429）', retryAfter?: number) {
+    super(message)
+    this.name = 'SyncRateLimitedError'
+    this.retryAfter = retryAfter
+  }
+}
+
+/** Retry-After 既可能是秒数，也可能是 HTTP 日期；解析失败返回 undefined */
+export function parseRetryAfter(value: string | null | undefined): number | undefined {
+  if (!value) return undefined
+  const raw = String(value).trim()
+  if (/^\d+$/.test(raw)) {
+    const secs = Number(raw)
+    return secs > 0 ? secs : undefined
+  }
+  const at = Date.parse(raw)
+  if (Number.isNaN(at)) return undefined
+  const diff = Math.ceil((at - Date.now()) / 1000)
+  return diff > 0 ? diff : undefined
+}
+
 const FORBIDDEN_OWNER_KEYS = ['owner_id', 'ownerId', 'owner', 'user_id', 'userId', 'tenant_id', 'tenantId']
 
 /** 深度扫描请求体，命中归属字段就抛错（返回命中的 JSON 路径便于定位） */
@@ -126,7 +153,7 @@ function authHeaders(token: string): Record<string, string> {
   }
 }
 
-function failFromStatus(status: number, body: unknown): never {
+function failFromStatus(status: number, body: unknown, headers?: Headers): never {
   const detail =
     body && typeof body === 'object'
       ? String((body as { msg?: unknown; message?: unknown; detail?: unknown }).msg ??
@@ -136,6 +163,12 @@ function failFromStatus(status: number, body: unknown): never {
       : ''
   if (status === 401) throw new SyncAuthError(detail || undefined)
   if (status === 403) throw new SyncOwnerMismatchError(detail || undefined)
+  if (status === 429 || status === 503) {
+    throw new SyncRateLimitedError(
+      detail || `云端同步限流 (${status})`,
+      parseRetryAfter(headers?.get('retry-after'))
+    )
+  }
   throw new Error(`云端同步失败 (${status})${detail ? `：${detail}` : ''}`)
 }
 
@@ -169,7 +202,7 @@ export async function pushSyncBatch(
     /* 空响应体（假接收端可能不返回 JSON）按状态码处理 */
   }
 
-  if (!resp.ok) failFromStatus(resp.status, body)
+  if (!resp.ok) failFromStatus(resp.status, body, resp.headers)
 
   const data = (body && typeof body === 'object' && 'data' in (body as Record<string, unknown>)
     ? (body as Record<string, unknown>).data

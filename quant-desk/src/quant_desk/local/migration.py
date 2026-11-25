@@ -23,6 +23,14 @@
   last_error`` 列 + ``idx_outbox_pending`` 索引（v1 建表语句同步带列，老库走 ALTER）
 - v9：``sync_outbox`` 加 ``next_retry_at``（补传失败指数退避，窗口内的条目不再每轮重试）
 - v10：``sync_outbox`` 加 ``skip_reason``（单条跳过：脏回执不再重试，可恢复）
+- v11（双模式同步元数据）：新建 ``sync_state`` / ``sync_cursor`` / ``sync_conflict``
+  （三者都按 ``owner_scope + owner_id`` 归属隔离，``sync_cursor`` 的主键是
+  ``(stream, owner_scope, owner_id)``——只按 stream 做主键会让 A 账号的游标
+  被 B 账号推进）；``sync_outbox`` 加 ``biz_key`` / ``rev`` / ``payload_hash`` /
+  ``blocked_reason``，并回填存量行的 biz_key 与 payload_hash
+- v12（冲突裁决）：``sync_conflict`` 加 ``local_payload`` / ``cloud_payload``
+  ——6.2.7.2 要求"保存双方快照"：只留 hash 时裁决界面无从展示差异，
+  "采用云端"也拿不到当时那份快照（它可能已被下一次拉取覆盖）
 
 注意：新建库的建表语句（``store._SCHEMA``）已自带这些列，迁移对新建库全部跳过；
 改列定义时两侧都要改，否则新库与迁移后老库 schema 漂移。
@@ -68,6 +76,10 @@ _MIGRATION_V1 = [
         last_error      TEXT,
         next_retry_at   TEXT,
         skip_reason     TEXT,
+        biz_key         TEXT NOT NULL DEFAULT '',
+        rev             INTEGER NOT NULL DEFAULT 0,
+        payload_hash    TEXT,
+        blocked_reason  TEXT,
         created_at      TEXT NOT NULL,
         synced_at       TEXT
     )
@@ -177,11 +189,129 @@ _MIGRATION_V10 = [
     "ALTER TABLE sync_outbox ADD COLUMN skip_reason TEXT",
 ]
 
+_MIGRATION_V11 = [
+    # 同步元数据三张表：状态位（谁改到了哪一版）、游标（拉到哪个 seq）、冲突（谁跟谁不一致）。
+    # 归属字段进主键/索引：同一台机器上多个登录账号共用一个 sqlite，缺了 owner 维度
+    # 就会出现"B 账号拉了数据把 A 账号游标推走"或"A 看到 B 的冲突"。
+    """
+    CREATE TABLE IF NOT EXISTS sync_state (
+        table_name     TEXT NOT NULL,
+        row_id         TEXT NOT NULL,
+        owner_scope    TEXT NOT NULL DEFAULT 'GUEST',
+        owner_id       TEXT NOT NULL DEFAULT '',
+        local_rev      INTEGER NOT NULL DEFAULT 0,
+        synced_rev     INTEGER NOT NULL DEFAULT 0,
+        payload_hash   TEXT,
+        server_seq     INTEGER,
+        last_pushed_at TEXT,
+        last_pulled_at TEXT,
+        deleted_at     TEXT,
+        PRIMARY KEY (table_name, row_id, owner_scope, owner_id)
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS sync_cursor (
+        stream      TEXT NOT NULL,
+        owner_scope TEXT NOT NULL DEFAULT 'GUEST',
+        owner_id    TEXT NOT NULL DEFAULT '',
+        last_seq    INTEGER NOT NULL DEFAULT 0,
+        updated_at  TEXT NOT NULL,
+        PRIMARY KEY (stream, owner_scope, owner_id)
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS sync_conflict (
+        id          TEXT PRIMARY KEY,
+        table_name  TEXT NOT NULL,
+        row_id      TEXT NOT NULL,
+        owner_scope TEXT NOT NULL DEFAULT 'GUEST',
+        owner_id    TEXT NOT NULL DEFAULT '',
+        kind        TEXT NOT NULL,
+        local_rev   INTEGER,
+        cloud_rev   INTEGER,
+        local_hash  TEXT,
+        cloud_hash  TEXT,
+        created_at  TEXT NOT NULL,
+        resolved_at TEXT,
+        resolution  TEXT,
+        resolved_by TEXT
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS idx_sync_conflict_owner"
+    " ON sync_conflict (owner_scope, owner_id, resolved_at)",
+    "CREATE INDEX IF NOT EXISTS idx_sync_state_pending"
+    " ON sync_state (owner_scope, owner_id, synced_rev)",
+    # outbox 扩展列：通用幂等键 / 修订号 / 内容摘要 / 不可自愈阻塞原因
+    "ALTER TABLE sync_outbox ADD COLUMN biz_key TEXT NOT NULL DEFAULT ''",
+    "ALTER TABLE sync_outbox ADD COLUMN rev INTEGER NOT NULL DEFAULT 0",
+    "ALTER TABLE sync_outbox ADD COLUMN payload_hash TEXT",
+    "ALTER TABLE sync_outbox ADD COLUMN blocked_reason TEXT",
+    "UPDATE sync_outbox SET biz_key = client_order_id WHERE biz_key = ''",
+]
+
+
+_MIGRATION_V12 = [
+    # 冲突要"保存双方快照"（6.2.7.2 步骤 2）：只存 hash 无法在裁决界面展示差异，
+    # 也无法执行"采用云端"（那时云端快照可能已被下一次拉取覆盖）。
+    "ALTER TABLE sync_conflict ADD COLUMN local_payload TEXT",
+    "ALTER TABLE sync_conflict ADD COLUMN cloud_payload TEXT",
+]
+
+
+def _post_v11(conn: sqlite3.Connection) -> None:
+    """v11 补数：payload_hash 无法在 SQL 里算（sqlite 无 sha256），用 Python 回填。
+
+    - outbox：payload_hash = sha256(payload_json)，payload 为空的保持 NULL；
+    - strategy：建 sync_state，local_rev = rev；已转存（cloud_linked）的行
+      synced_rev = rev，未转存的 synced_rev = 0（视作只在本地）。
+    不删除任何历史行。
+    """
+    import hashlib
+
+    rows = conn.execute(
+        "SELECT id, payload_json FROM sync_outbox WHERE payload_hash IS NULL").fetchall()
+    for row in rows:
+        payload = row[1]
+        if payload is None:
+            continue
+        digest = hashlib.sha256(payload.encode("utf-8")).hexdigest()
+        conn.execute("UPDATE sync_outbox SET payload_hash = ? WHERE id = ?",
+                     (digest, row[0]))
+
+    if _table_exists(conn, "strategy"):
+        conn.execute(
+            """
+            INSERT OR IGNORE INTO sync_state
+                (table_name, row_id, owner_scope, owner_id, local_rev, synced_rev)
+            SELECT 'strategy', id, owner_scope, COALESCE(owner_id, ''), COALESCE(rev, 0),
+                   CASE WHEN COALESCE(storage_state, 'local_only') = 'cloud_linked'
+                        THEN COALESCE(rev, 0) ELSE 0 END
+              FROM strategy
+            """
+        )
+    conn.commit()
+
+
+_MIGRATION_V13 = [
+    # F09 设置同步的本机兜底（6.2.9.4“本机落点 settings_json”）：
+    # 设置权威在云端，本机只留一份缓存，云端不可用时界面继续用这份值。
+    # settings_owner 记"这份缓存属于哪个归属"，换账号/切模式后不沿用上一归属的值
+    # （6.2.9.9 明确要求重新水合，不得沿用上一归属的缓存）。
+    "ALTER TABLE local_profile ADD COLUMN settings_json TEXT",
+    "ALTER TABLE local_profile ADD COLUMN settings_updated_at TEXT",
+    "ALTER TABLE local_profile ADD COLUMN settings_synced_at TEXT",
+    "ALTER TABLE local_profile ADD COLUMN settings_dirty INTEGER NOT NULL DEFAULT 0",
+    "ALTER TABLE local_profile ADD COLUMN settings_owner TEXT NOT NULL DEFAULT ''",
+]
+
+
 _MIGRATIONS: dict[int, list[str]] = {
     1: _MIGRATION_V1, 2: _MIGRATION_V2, 3: _MIGRATION_V3, 4: _MIGRATION_V4,
     5: _MIGRATION_V5, 6: _MIGRATION_V6, 7: _MIGRATION_V7, 8: _MIGRATION_V8,
-    9: _MIGRATION_V9, 10: _MIGRATION_V10,
+    9: _MIGRATION_V9, 10: _MIGRATION_V10, 11: _MIGRATION_V11, 12: _MIGRATION_V12,
+    13: _MIGRATION_V13,
 }
+_POST_MIGRATIONS = {11: _post_v11}
 _LATEST_VERSION = max(_MIGRATIONS)
 
 
@@ -207,6 +337,19 @@ def run_migration(db_path: Path) -> int:
     conn = sqlite3.connect(str(db_path))
     try:
         current_version = conn.execute("PRAGMA user_version").fetchone()[0]
+        target = _LATEST_VERSION
+        if db_path.exists() and 0 < current_version < target:
+            # 升级前先留一份二进制快照：v11 动了 outbox 的列与业务表补数，
+            # 一旦某台机器的库里有超出预期的行（老版本手改过 schema 之类），
+            # 没有快照就只能靠备份链恢复。只留一份、按版本命名，不反复复制。
+            backup = db_path.with_name(f"{db_path.name}.v{current_version}.bak")
+            if not backup.exists():
+                import shutil
+
+                conn.close()
+                shutil.copy2(db_path, backup)
+                conn = sqlite3.connect(str(db_path))
+                logger.info("迁移前备份已保存：%s", backup)
         for version in sorted(_MIGRATIONS):
             if current_version >= version:
                 continue
@@ -243,6 +386,10 @@ def run_migration(db_path: Path) -> int:
                         logger.debug("跳过 UPDATE：表 %s 不存在", table)
                         continue
                 conn.execute(stmt)
+            post = _POST_MIGRATIONS.get(version)
+            if post is not None:
+                # 纯 SQL 表达不了的补数（如 sha256）走 Python，仍在同一版本内提交
+                post(conn)
             conn.execute(f"PRAGMA user_version = {version}")
             conn.commit()
             logger.info("迁移 v%s 已应用", version)

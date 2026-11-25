@@ -19,7 +19,12 @@ import {
   markLocalOutboxSkipped,
   switchLocalAccount,
   syncLocalOrderReceiptsToCloud,
+  unblockLocalOutbox,
   unskipLocalOutbox,
+  listLocalSyncConflicts,
+  resolveLocalSyncConflict,
+  type LocalSyncConflict,
+  type LocalSyncResolution,
   updateLocalAccount,
   type LocalAccount,
   type LocalAccountsState,
@@ -31,6 +36,7 @@ import {
 import { quantAccountApi, type ServerQuantAccount } from '@/api/modules/quantAccount'
 import { claimAllLocalAccounts, dropSlotLink, slotOfCloudAccount } from '@/utils/account-claim'
 import { reconcileApi, type ReconcileDiff, type ReconcileRunResult } from '@/api/modules/reconcile'
+import { pullAllStreams } from '@/api/modules/sync-pull'
 import { useUserStore } from '@/stores/user'
 import { useTradingModeStore } from '@/stores/trading-mode'
 import { resolveLiveChannel, DEFAULT_LIVE_CHANNEL } from '@/utils/live-channel'
@@ -550,6 +556,9 @@ const outboxTitle = computed(() => {
     parts.push(`其中 ${outbox.value.retrying} 笔在退避窗口内${retryEtaHint(outbox.value.earliestRetryAt)}自动重试`)
   }
   if (outbox.value.failed > 0) parts.push(`${outbox.value.failed} 笔此前补传失败`)
+  if (outbox.value.blocked > 0) {
+    parts.push(`${outbox.value.blocked} 笔已阻塞：云端认为归属不符，不会自动重试`)
+  }
   if (outbox.value.skipped > 0) parts.push(`另有 ${outbox.value.skipped} 笔已跳过不补传`)
   return parts.join('；')
 })
@@ -596,10 +605,13 @@ const outboxItems = ref<LocalOutboxPendingItem[]>([])
 async function loadOutboxItems() {
   outboxDetailLoading.value = true
   try {
-    // 带 include_skipped：已跳过的行要能看见、能恢复；失败项排前面，
-    // 排障时先看有 last_error 的，正常的待补传只是排队等在线窗口
-    outboxItems.value = (await getLocalOutboxPending(200, true)).sort(
-      (a, b) => Number(b.attempts > 0) - Number(a.attempts > 0) || b.attempts - a.attempts
+    // 带 include_skipped / include_blocked：跳过与阻塞的行都要能看见、能处理；
+    // 阻塞项排最前（它们不会自愈、卡着不放账就对不上），其次失败项
+    outboxItems.value = (await getLocalOutboxPending(200, true, true)).sort(
+      (a, b) =>
+        Number(!!b.blockedReason) - Number(!!a.blockedReason) ||
+        Number(b.attempts > 0) - Number(a.attempts > 0) ||
+        b.attempts - a.attempts
     )
   } finally {
     outboxDetailLoading.value = false
@@ -634,6 +646,29 @@ async function unskipItem(it: LocalOutboxPendingItem) {
   }
 }
 
+/**
+ * 解除阻塞（IF-16）：云端此前以「归属不符」拒收这一批，现在（切回正确账号后）
+ * 放回队列再试。解除不等于已入账——仍要等下一轮取批被云端接受；
+ * 再被拒会重新置 blocked，不会来回刷失败计数。
+ */
+async function unblockItem(it: LocalOutboxPendingItem) {
+  outboxActionBusy.value = it.id
+  try {
+    const n = await unblockLocalOutbox([it.id], '用户在明细里手动解除阻塞')
+    if (n > 0) {
+      ElMessage.success('已解除阻塞：回到待补传队列，下一轮补传会带上')
+      // 解除后立刻试一次：用户点这个按钮通常就是因为刚切回正确账号
+      if (syncEligible.value) void syncLocalOrderReceiptsToCloud(true)
+    } else {
+      ElMessage.warning('这条已不在阻塞状态，刷新后重试')
+    }
+    await loadOutboxItems()
+    await refreshOutbox()
+  } finally {
+    outboxActionBusy.value = ''
+  }
+}
+
 async function openOutboxDetail() {
   outboxDetailOpen.value = true
   await loadOutboxItems()
@@ -658,8 +693,73 @@ function itemEvent(it: LocalOutboxPendingItem): string {
 }
 
 function failedRowClass({ row }: { row: LocalOutboxPendingItem }): string {
+  if (row.blockedReason) return 'outbox-row-blocked'
   if (row.skipReason) return 'outbox-row-skipped'
   return row.attempts > 0 ? 'outbox-row-failed' : ''
+}
+
+// ---------------- 同步冲突（P4 / F07）：可见、可解释、必须显式裁决 ----------------
+// 冲突不是异常，是同步的正常组成部分；系统绝不自动以某一端为准（C-07）。
+// 交易/建议类不给"使用云端"——那等于把执行态改回未执行（6.2.7.3）。
+const conflicts = ref<LocalSyncConflict[]>([])
+const conflictsOpen = ref(false)
+const conflictBusy = ref('')
+
+const CONFLICT_KIND_TEXT: Record<string, string> = {
+  version: '版本冲突：云端与本地修订号不一致',
+  content: '内容冲突：两端都改过这一条',
+  delete: '删除冲突：云端已删、本地还有未上云的改动'
+}
+
+function conflictKindText(kind: string): string {
+  return CONFLICT_KIND_TEXT[kind] || kind
+}
+
+function conflictActions(cf: LocalSyncConflict): LocalSyncResolution[] {
+  if (cf.table_name === 'advice') return ['keep_local', 'save_as_copy']
+  if (cf.table_name === 'strategy') return ['keep_local', 'use_cloud']
+  return ['keep_local']
+}
+
+function conflictDiff(cf: LocalSyncConflict): string {
+  const local = cf.local_payload || {}
+  const cloud = cf.cloud_payload || {}
+  const keys = ['status', 'name', 'rev', 'qty', 'price_ref']
+  const parts = keys
+    .filter((k) => k in local || k in cloud)
+    .map((k) => `${k}：本机 ${String(local[k] ?? '—')} / 云端 ${String(cloud[k] ?? '—')}`)
+  return parts.length ? parts.join('；') : '两端快照见下方明细'
+}
+
+async function loadConflicts() {
+  if (!syncEligible.value) {
+    conflicts.value = []
+    return
+  }
+  conflicts.value = await listLocalSyncConflicts()
+}
+
+async function openConflicts() {
+  conflictsOpen.value = true
+  await loadConflicts()
+}
+
+async function doResolve(cf: LocalSyncConflict, resolution: LocalSyncResolution) {
+  conflictBusy.value = cf.id
+  try {
+    const r = await resolveLocalSyncConflict(cf.id, resolution)
+    if (!r) {
+      ElMessage.error('裁决失败：本机引擎不可达或动作被拒绝')
+      return
+    }
+    const text = resolution === 'keep_local' ? '已保留本地'
+      : resolution === 'use_cloud' ? '已使用云端' : '已另存副本'
+    ElMessage.success(text)
+    await loadConflicts()
+    await refreshOutbox()
+  } finally {
+    conflictBusy.value = ''
+  }
 }
 
 // 顶部模式开关切换时重新取资金快照；先清掉另一边的状态，避免瞬间串数据
@@ -673,6 +773,12 @@ watch(() => tradingMode.isLive, () => {
 onMounted(() => {
   void load()
   void refreshOutbox()
+  // 打开账户列表 = 一次显式拉取（6.2.6 的触发点之一）；冲突随之刷新
+  if (syncEligible.value) {
+    void pullAllStreams().then(() => loadConflicts())
+  } else {
+    void loadConflicts()
+  }
 })
 </script>
 
@@ -709,9 +815,9 @@ onMounted(() => {
     <el-alert v-if="lastError" type="warning" :closable="false" show-icon :title="lastError" class="note" />
 
     <el-alert
-      v-if="outbox && (outbox.pending > 0 || outbox.failed > 0 || outbox.skipped > 0)"
+      v-if="outbox && (outbox.pending > 0 || outbox.failed > 0 || outbox.blocked > 0 || outbox.skipped > 0)"
       class="note"
-      :type="outbox.failed > 0 ? 'warning' : 'info'"
+      :type="outbox.failed > 0 || outbox.blocked > 0 ? 'warning' : 'info'"
       :closable="false"
       show-icon
       :title="outboxTitle"
@@ -727,6 +833,50 @@ onMounted(() => {
         <span v-else class="outbox-hint">切换到在线模式并登录后，这些成交会自动补传进云端账本</span>
       </div>
     </el-alert>
+
+    <el-alert
+      v-if="conflicts.length > 0"
+      class="note"
+      type="warning"
+      :closable="false"
+      show-icon
+      :title="`${conflicts.length} 条同步冲突待裁决：云端与本机都改过同一份数据，系统不会自动选一边`"
+    >
+      <div class="outbox-actions">
+        <el-button size="small" type="primary" plain @click="openConflicts">逐条裁决</el-button>
+        <span class="outbox-hint">保留本地 = 把本机版本再推一次；使用云端 / 另存副本按数据域给出</span>
+      </div>
+    </el-alert>
+
+    <el-dialog v-model="conflictsOpen" title="同步冲突" width="760px">
+      <div v-if="!conflicts.length" class="empty">当前归属内没有未解决的冲突</div>
+      <div v-for="cf in conflicts" :key="cf.id" class="conflict-item">
+        <div class="conflict-head">
+          <b>{{ cf.table_name }} · {{ cf.row_id }}</b>
+          <span class="conflict-kind">{{ conflictKindText(cf.kind) }}</span>
+        </div>
+        <div class="conflict-diff">{{ conflictDiff(cf) }}</div>
+        <div class="conflict-meta">
+          本机 rev {{ cf.local_rev }} · 云端 rev {{ cf.cloud_rev }} · 发现于 {{ cf.created_at }}
+        </div>
+        <div class="outbox-actions">
+          <el-button
+            v-for="act in conflictActions(cf)"
+            :key="act"
+            size="small"
+            :type="act === 'keep_local' ? 'primary' : 'default'"
+            plain
+            :loading="conflictBusy === cf.id"
+            @click="doResolve(cf, act)"
+          >
+            {{ act === 'keep_local' ? '保留本地' : act === 'use_cloud' ? '使用云端' : '另存副本' }}
+          </el-button>
+        </div>
+      </div>
+      <template #footer>
+        <el-button size="small" @click="conflictsOpen = false">关闭</el-button>
+      </template>
+    </el-dialog>
 
     <el-alert
       v-if="source === 'server'"
@@ -998,6 +1148,8 @@ onMounted(() => {
       <p class="outbox-drawer-note">
         这些成交只在本机账本里，尚未进云端账本。红底行表示此前补传失败过（原因看「最近错误」）；
         下一轮自动补传会用同一份回执重试，Java 侧按委托号幂等，不会重复入账。
+        橙底行表示「已阻塞」：云端以归属不符拒收，自动补传已停、只能人工解除——
+        先切回正确的在线账号，再点「解除」，否则再试还会被拒。
         确实无法入账的脏回执可「跳过」（灰底，不再重试），跳错可随时「恢复」。
       </p>
       <el-table
@@ -1025,16 +1177,24 @@ onMounted(() => {
         <el-table-column prop="channel" label="通道" width="80" />
         <el-table-column prop="attempts" label="尝试" width="60" />
         <el-table-column label="下次重试" width="150">
-          <template #default="{ row }">{{ row.skipReason ? '已跳过' : (row.nextRetryAt || '下一轮') }}</template>
+          <template #default="{ row }">{{ row.skipReason ? '已跳过' : (row.blockedReason ? '不会自动重试' : (row.nextRetryAt || '下一轮')) }}</template>
         </el-table-column>
         <el-table-column label="最近错误" min-width="150" show-overflow-tooltip>
-          <template #default="{ row }">{{ row.skipReason || row.lastError || '—' }}</template>
+          <template #default="{ row }">{{ row.skipReason || row.blockedReason || row.lastError || '—' }}</template>
         </el-table-column>
         <el-table-column prop="createdAt" label="产生时间" width="150" />
         <el-table-column label="操作" width="80" fixed="right">
           <template #default="{ row }">
             <el-button
-              v-if="row.skipReason"
+              v-if="row.blockedReason"
+              type="warning"
+              link
+              size="small"
+              :loading="outboxActionBusy === row.id"
+              @click="unblockItem(row as LocalOutboxPendingItem)"
+            >解除</el-button>
+            <el-button
+              v-else-if="row.skipReason"
               type="primary"
               link
               size="small"
@@ -1163,6 +1323,37 @@ onMounted(() => {
   color: var(--el-text-color-secondary);
 }
 
+/* 冲突条目：一条一段，动作紧跟说明，避免"点了不知道后果" */
+.conflict-item {
+  border: 1px solid var(--el-border-color-light);
+  border-radius: 8px;
+  padding: 10px 12px;
+  margin-bottom: 10px;
+}
+
+.conflict-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.conflict-kind {
+  font-size: 12px;
+  color: var(--el-color-warning);
+}
+
+.conflict-diff {
+  margin-top: 6px;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.conflict-meta {
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+}
+
 /* 操作列：并排按钮不带间距时容易误触，统一用 flex + gap */
 .row-actions {
   display: flex;
@@ -1187,6 +1378,11 @@ onMounted(() => {
    跳过的行整体灰化：它们不会出现在任何待补传计数里，只是留在这份明细里可恢复 */
 :deep(.el-table .outbox-row-failed > td) {
   background: var(--el-color-warning-light-9);
+}
+
+/* 已阻塞：比失败更重，用 danger 底色——它不会自愈，放着不管账本就永远不齐 */
+:deep(.el-table .outbox-row-blocked > td) {
+  background: var(--el-color-danger-light-9);
 }
 
 :deep(.el-table .outbox-row-skipped > td) {

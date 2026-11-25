@@ -87,14 +87,16 @@ class ApiConfig:
 
     host: str = field(default_factory=lambda: _env("QD_API_HOST", "127.0.0.1"))
     port: int = field(default_factory=lambda: _env_int("QD_API_PORT", 18788))
-    # 默认放通 quant-desk web（5173）与 kk-desktop 壳：dev 的 5183、Tauri v2 的 tauri://localhost。
+    # 默认放通 quant-desk web（5173）与 kk-desktop 壳：dev 的 5183/5199、Tauri v2 的 tauri://localhost。
     # 少放一个源时，前端 fetch 只会抛 Failed to fetch，看起来像"引擎没启动"，排查成本很高。
+    # 5199 是 kk-desktop 网页端联调常用端口，漏掉它时 POST 的预检直接 400，表现为"按钮没反应"。
     cors_origins: tuple[str, ...] = field(default_factory=lambda: tuple(
         s.strip()
         for s in _env(
             "QD_CORS",
             "http://localhost:5173,http://127.0.0.1:5173,"
             "http://localhost:5183,http://127.0.0.1:5183,"
+            "http://localhost:5199,http://127.0.0.1:5199,"
             "tauri://localhost,http://tauri.localhost,https://tauri.localhost",
         ).split(",")
         if s.strip()

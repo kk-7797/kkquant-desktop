@@ -85,8 +85,11 @@ class PaperTradingAccount:
                 for sym, pos in data.get("positions", {}).items()
             }
             self.trades = [PaperTrade(**t) for t in data.get("trades", [])]
-            logger.info("模拟盘账户已从 %s 恢复：现金 %.2f，持仓 %d，成交 %d 笔",
-                        path, self.cash, len(self.positions), len(self.trades))
+            # 日志里的资金只给量级（P8：金额脱敏）：精确值留在账本与对账里
+            from .local.redact import mask_amount
+
+            logger.info("模拟盘账户已从 %s 恢复：现金 %s，持仓 %d，成交 %d 笔",
+                        path, mask_amount(self.cash), len(self.positions), len(self.trades))
         except Exception as exc:  # 账本损坏不能拖垮引擎启动
             logger.warning("模拟盘账本加载失败，按空仓初始化：%s", exc)
 

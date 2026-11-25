@@ -225,3 +225,155 @@ def test_migration_is_idempotent_after_v6(tmp_path: Path):
     StrategyStore(db)
     assert run_migration(db) == _LATEST_VERSION
     assert run_migration(db) == _LATEST_VERSION
+
+
+def test_v11_creates_sync_metadata_tables_and_outbox_columns(tmp_path: Path):
+    """v11：三张同步元数据表 + outbox 四列，老库升级后必须齐备。"""
+    db = tmp_path / "v11.sqlite3"
+    _old_schema_db(db)
+    assert run_migration(db) == _LATEST_VERSION == 13
+
+    conn = sqlite3.connect(str(db))
+    try:
+        names = {r[0] for r in conn.execute(
+            "SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
+        indexes = {r[0] for r in conn.execute(
+            "SELECT name FROM sqlite_master WHERE type='index'").fetchall()}
+        # 主键必须带归属维度：多账号共用一个库时缺了 owner 会串游标/串冲突
+        state_pk = [r[1] for r in conn.execute(
+            "PRAGMA table_info(sync_state)") if r[5]]
+        cursor_pk = [r[1] for r in conn.execute(
+            "PRAGMA table_info(sync_cursor)") if r[5]]
+    finally:
+        conn.close()
+
+    assert {"sync_state", "sync_cursor", "sync_conflict"} <= names
+    assert {"idx_sync_conflict_owner", "idx_sync_state_pending"} <= indexes
+    assert state_pk == ["table_name", "row_id", "owner_scope", "owner_id"]
+    assert cursor_pk == ["stream", "owner_scope", "owner_id"]
+
+    for col in ("biz_key", "rev", "payload_hash", "blocked_reason"):
+        assert col in _columns(db, "sync_outbox")
+
+
+def test_v11_backfills_outbox_biz_key_and_hash(tmp_path: Path):
+    """老 outbox 行没有 biz_key/payload_hash：v11 要回填，否则新代码按 hash 判重全落空。"""
+    import hashlib
+    db = tmp_path / "v11-backfill.sqlite3"
+    _old_schema_db(db)
+    run_migration(db)
+    # 造一行"v10 时代"的数据：biz_key 空、hash 空
+    conn = sqlite3.connect(str(db))
+    try:
+        payload = '{"symbol":"600000","qty":100}'
+        conn.execute(
+            "INSERT INTO sync_outbox (id, table_name, row_id, op, event_type,"
+            " client_order_id, channel, payload_json, owner_scope, owner_id,"
+            " attempts, created_at, biz_key, payload_hash)"
+            " VALUES ('e1','trade_order','gl-x','place','order_placed','gl-x','fqgate',?,"
+            " 'GUEST','',0,'2026-01-01','',NULL)",
+            (payload,),
+        )
+        conn.execute("PRAGMA user_version = 10")
+        conn.commit()
+    finally:
+        conn.close()
+
+    assert run_migration(db) == 13
+    conn = sqlite3.connect(str(db))
+    try:
+        row = conn.execute(
+            "SELECT biz_key, payload_hash, rev, blocked_reason FROM sync_outbox"
+            " WHERE id='e1'").fetchone()
+    finally:
+        conn.close()
+    assert row[0] == "gl-x"
+    assert row[1] == hashlib.sha256(payload.encode("utf-8")).hexdigest()
+    assert int(row[2]) == 0      # 老行 rev 保持默认，不回写 1（否则与 sync_state 对不上）
+    assert row[3] is None
+
+
+def test_v11_seeds_sync_state_for_strategy(tmp_path: Path):
+    """strategy 的同步水位按 storage_state 初始化：未转存 synced_rev=0。"""
+    db = tmp_path / "v11-state.sqlite3"
+    _old_schema_db(db)
+    run_migration(db)          # 先到 v11 之前的结构（这里一步到 11，再手工重置）
+    conn = sqlite3.connect(str(db))
+    try:
+        conn.execute("DELETE FROM sync_state")
+        conn.executescript(
+            """
+            INSERT INTO strategy (id, name, status, created_at, updated_at,
+                                  owner_scope, owner_id, storage_state, cloud_id, rev)
+            VALUES ('s-local','本地策略','draft','2026-01-01','2026-01-01',
+                    'GUEST','','local_only',NULL,3),
+                   ('s-cloud','云链策略','draft','2026-01-01','2026-01-01',
+                    'PERSON','u1','cloud_linked','c-9',5);
+            """
+        )
+        conn.execute("PRAGMA user_version = 10")
+        conn.commit()
+    finally:
+        conn.close()
+
+    assert run_migration(db) == 13
+    conn = sqlite3.connect(str(db))
+    try:
+        rows = {r[0]: r for r in conn.execute(
+            "SELECT row_id, local_rev, synced_rev FROM sync_state"
+            " WHERE table_name='strategy'").fetchall()}
+    finally:
+        conn.close()
+    assert rows["s-local"][1:] == (3, 0)
+    assert rows["s-cloud"][1:] == (5, 5)
+
+
+def test_v11_does_not_touch_history(tmp_path: Path):
+    """迁移只加列/加表，不删行：已同步的历史回执必须原样留着（本地追溯窗口）。"""
+    db = tmp_path / "v11-keep.sqlite3"
+    _old_schema_db(db)
+    run_migration(db)
+    conn = sqlite3.connect(str(db))
+    try:
+        conn.execute(
+            "INSERT INTO sync_outbox (id, table_name, row_id, op, event_type,"
+            " client_order_id, channel, payload_json, owner_scope, owner_id,"
+            " attempts, created_at, synced_at) VALUES ('keep','trade_order','gl-k',"
+            " 'place','order_placed','gl-k','fqgate','{}','GUEST','',1,"
+            " '2026-01-01','2026-01-02')"
+        )
+        conn.execute("PRAGMA user_version = 10")
+        conn.commit()
+    finally:
+        conn.close()
+
+    run_migration(db)
+    conn = sqlite3.connect(str(db))
+    try:
+        assert conn.execute("SELECT count(*) FROM sync_outbox").fetchone()[0] == 1
+        assert conn.execute(
+            "SELECT synced_at FROM sync_outbox WHERE id='keep'").fetchone()[0] == "2026-01-02"
+    finally:
+        conn.close()
+
+
+def test_upgrade_makes_binary_backup_first(tmp_path: Path):
+    """升级前留一份 v10 二进制快照：库被改坏时还能回到上一版，也不重复复制。"""
+    db = tmp_path / "backup.sqlite3"
+    _old_schema_db(db)
+    run_migration(db)
+    conn = sqlite3.connect(str(db))
+    try:
+        conn.execute("CREATE TABLE IF NOT EXISTS marker (v TEXT)")
+        conn.execute("INSERT INTO marker (v) VALUES ('before')")
+        conn.execute("PRAGMA user_version = 10")
+        conn.commit()
+    finally:
+        conn.close()
+
+    assert run_migration(db) == 13
+    bak = tmp_path / "backup.sqlite3.v10.bak"
+    assert bak.exists()
+    # 第二遍跑（已是 v11）不再产生新快照，也不覆盖既有备份
+    assert run_migration(db) == 13
+    assert bak.read_bytes()[:16] == db.read_bytes()[:16]

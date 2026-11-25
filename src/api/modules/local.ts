@@ -10,6 +10,7 @@ import { invoke } from '@tauri-apps/api/core'
 import { ownerHeaders } from '@/config/ownerContext'
 // 只读本机索引（localStorage），不带任何出网链路：单机模式导入本模块也不会拖进网关 axios
 import { linkOfSlot } from '@/utils/account-claim'
+import { toCloudStrategyCode } from '@/utils/cloudStrategyCode'
 
 /** 本机 quant-desk 默认端口（F4：仅绑 127.0.0.1）。运行时优先端口被占用时会换随机端口，故实际地址按下方解析 */
 export const LOCAL_AI_PORT = 18788
@@ -1632,6 +1633,14 @@ export async function uploadLocalStrategyToCloud(id: string, name?: string): Pro
   const latest = [...(detail.items || [])].sort((a, b) => b.version - a.version)[0]
   if (!latest?.code) throw new Error('这份策略没有可上传的代码：先在本机保存一个版本')
 
+  // 本机跑 backtrader（class X(bt.Strategy)），云端只认 quant.BaseStrategy 且沙箱禁止
+  // import backtrader：原样上传等于传一份云端跑不动的副本，云端回测会报
+  // "name 'bt' is not defined"，发布门禁也就永远过不去。内置模板能翻成云端方言时
+  // 优先传译版；翻不出来的仍传原文（至少云端能看代码），由云端回测的报错提示用户。
+  const cloudCode = toCloudStrategyCode(latest.params as Record<string, unknown> | undefined)
+  const uploadSource = cloudCode || latest.code
+  const translated = Boolean(cloudCode)
+
   // 稳定业务键：由本机 id 派生，重传得到同一个 strategyCode（幂等，不再是新记录）
   const strategyCode = `KKL_${id.replace(/[^0-9A-Za-z]/g, '').slice(0, 8).toUpperCase()}`
   // 云端请求层按需加载：只有真的转存才把 quant.ts（→ axios/网关/router）拖进导入图，
@@ -1641,14 +1650,14 @@ export async function uploadLocalStrategyToCloud(id: string, name?: string): Pro
     strategyName: name?.trim() || `本机策略 ${id.slice(-6)}`,
     strategyCode,
     // Java 侧 strategy_source 就是"策略源码"，与 pythonClass 配合时源码优先
-    strategySource: latest.code,
+    strategySource: uploadSource,
     strategyJson: JSON.stringify(latest.params ?? {}),
     paramsSchema: JSON.stringify(Object.keys(latest.params ?? {}).map((k) => ({ name: k, type: 'number' }))),
     strategyType: 'Python 自定义',
     market: 'A股',
     frequency: '日线',
     status: 'DRAFT',
-    description: `由 kk-desktop 本机策略转存（本机 id: ${id}，版本 ${latest.version}）`,
+    description: `由 kk-desktop 本机策略转存（本机 id: ${id}，版本 ${latest.version}${translated ? '，云端方言译版' : ''}）`,
     // 转存幂等键：云端据此 upsert，而不是每次新建
     originClientId: id,
     originRev: latest.version
@@ -1662,6 +1671,14 @@ export async function uploadLocalStrategyToCloud(id: string, name?: string): Pro
     const strategy = await markLocalStrategyCloudLinked(id, cloudId, latest.version)
     return { cloudId, strategy }
   } catch (e) {
+    // 版本冲突（409）：云端副本比这次转存所基于的修订号新，本机拒绝覆盖并已落下
+    // 一条 sync_conflict。这不是"记账失败"，要把用户引到裁决界面，而不是让他重试。
+    if (e instanceof LocalApiError && e.status === 409) {
+      const err = new Error(e.message) as Error & { cloudId?: string; conflict?: boolean }
+      err.cloudId = cloudId
+      err.conflict = true
+      throw err
+    }
     // 云端已落库、本机没记住位置：把云端 id 塞进错误里，别让这条副本变成"孤儿"
     const err = new Error(
       `云端已保存（id ${cloudId}），但本机记账失败：${(e as Error)?.message || '未知原因'}`
@@ -1687,6 +1704,8 @@ export interface LocalSyncResult {
   pushed: number
   confirmed: number
   pendingLeft: number
+  /** 本轮被判为不可自愈（403 归属错配）并置为 blocked 的条数 */
+  blocked?: number
   error?: string
 }
 
@@ -1707,7 +1726,7 @@ async function syncLocalOrderReceiptsToCloudInner(force: boolean): Promise<Local
     const pending = await localJson<{
       items: Array<Record<string, any>>
       count: number
-    }>(`/api/local/sync-outbox/pending?limit=200${force ? '' : '&ready=1'}`)
+    }>(`/api/local/sync-outbox/pending?limit=200&order=1${force ? '' : '&ready=1'}`)
     if (!pending.count || !pending.items.length) {
       // 队列里可能还有处于退避窗口的：pendingLeft 必须回真实积压数，不能报 0
       // （否则状态条显示"0 笔待补传"，用户会以为账本已经对齐）。
@@ -1754,17 +1773,40 @@ async function syncLocalOrderReceiptsToCloudInner(force: boolean): Promise<Local
       body = resp?.data ?? resp
     } catch (e: any) {
       const status = Number(e?.response?.status || 0)
+      const code = String(e?.response?.data?.code ?? '')
       const msg = e instanceof Error ? e.message : String(e)
-      // 401/403 是登录态问题，不是这批回执的问题：记失败会让它们进退避窗口，
-      // 重新登录后要再等一小时。其余（网关 5xx / 网络断）才回写失败。
-      if (status !== 401 && status !== 403) {
-        await markLocalOutboxFailed(pushedIds, msg)
+      // 429/503 的 Retry-After（秒或 HTTP 日期）：解析成秒回写本机退避窗口，
+      // 避免云端说"30 分钟后再来"而本地 1 分钟就撞一次。
+      const retryAfter = parseRetryAfterHeader(e?.response?.headers?.['retry-after'])
+      // 401 是登录态问题（重新登录就好），不该记失败：记了会进退避窗口，
+      // 重新登录后要再等一小时。403 不同——归属/租户错配不会自己好，
+      // 交给本机队列置 blocked，由用户在明细里解除（IF-16）。
+      if (status === 401) {
+        return { ok: false, pushed: items.length, confirmed: 0,
+                 pendingLeft: pending.count, error: msg }
       }
+      if (status === 403) {
+        await markLocalOutboxFailed(pushedIds, msg, {
+          httpStatus: 403, errorCode: code || 'OWNER_MISMATCH'
+        })
+        return { ok: false, pushed: items.length, confirmed: 0,
+                 pendingLeft: pending.count, blocked: pushedIds.length, error: msg }
+      }
+      await markLocalOutboxFailed(pushedIds, msg, { httpStatus: status, retryAfter })
       return { ok: false, pushed: items.length, confirmed: 0,
                pendingLeft: pending.count, error: msg }
     }
     if (body?.code !== 200) {
       const msg = body?.msg || '云端补传失败'
+      // 网关把归属拒绝包成业务码 403 时也要进 blocked，否则这批会每轮重打
+      const bizCode = Number(body?.code || 0)
+      if (bizCode === 403) {
+        await markLocalOutboxFailed(pushedIds, msg, {
+          httpStatus: 403, errorCode: String(body?.errorCode || 'OWNER_MISMATCH')
+        })
+        return { ok: false, pushed: items.length, confirmed: 0,
+                 pendingLeft: pending.count, blocked: pushedIds.length, error: msg }
+      }
       await markLocalOutboxFailed(pushedIds, msg)
       return { ok: false, pushed: items.length, confirmed: 0,
                pendingLeft: pending.count, error: msg }
@@ -1818,7 +1860,7 @@ export async function purgeLocalOutboxSynced(): Promise<number> {
 
 /** outbox 计数（纯本地查询，单机模式也能看「有多少笔待补传」）。 */
 export interface LocalOutboxStats {
-  /** 待补传（含此前失败待重试的） */
+  /** 待补传（含此前失败待重试的；不含已跳过 / 已阻塞） */
   pending: number
   /** 已补传入云端账本 */
   synced: number
@@ -1828,6 +1870,10 @@ export interface LocalOutboxStats {
   retrying: number
   /** 已跳过、不再参与补传的条数（不计入 pending） */
   skipped: number
+  /** 已阻塞（403 归属错配，不可自愈）的条数：等用户切回正确账号后手动解除 */
+  blocked: number
+  /** 未解决的同步冲突条数（下行通道，不分成交/业务口径） */
+  conflicts?: number
   /** 窗口内最早的重试时间（ISO 本地时间）；空 = 没有条目在退避 */
   earliestRetryAt?: string | null
 }
@@ -1839,7 +1885,7 @@ export interface LocalOutboxStats {
 export async function getLocalOutboxStats(): Promise<LocalOutboxStats | null> {
   try {
     const r = await localJson<Partial<LocalOutboxStats> & { earliest_retry_at?: string | null }>(
-      '/api/local/sync-outbox/stats'
+      '/api/local/sync-outbox/stats?order=1'
     )
     if (!r || typeof r.pending !== 'number') return null
     return {
@@ -1848,8 +1894,93 @@ export async function getLocalOutboxStats(): Promise<LocalOutboxStats | null> {
       failed: r.failed ?? 0,
       retrying: r.retrying ?? 0,
       skipped: r.skipped ?? 0,
+      blocked: r.blocked ?? 0,
+      conflicts: r.conflicts ?? 0,
       earliestRetryAt: r.earliest_retry_at ?? null
     }
+  } catch {
+    return null
+  }
+}
+
+// ==================== 云端增量拉取（P4 / IF-11 的本机落点） ====================
+
+export type LocalSyncStream = 'advice' | 'alert' | 'strategy' | 'account'
+
+export interface LocalSyncChange {
+  table?: string
+  rowId: string
+  op: 'upsert' | 'delete'
+  rev?: number
+  payload?: Record<string, unknown>
+  serverSeq: number
+  updatedAt?: string
+}
+
+export interface LocalSyncConflict {
+  id: string
+  table_name: string
+  row_id: string
+  kind: 'version' | 'content' | 'delete'
+  local_rev: number
+  cloud_rev: number
+  created_at: string
+  resolved_at?: string | null
+  resolution?: string | null
+  local_payload?: Record<string, unknown> | null
+  cloud_payload?: Record<string, unknown> | null
+}
+
+export type LocalSyncResolution = 'keep_local' | 'use_cloud' | 'save_as_copy'
+
+/** 读本流游标；返回 null 表示引擎不可达（调用方应放弃本轮拉取，而不是从 0 重拉） */
+export async function getLocalSyncCursor(stream: LocalSyncStream): Promise<number | null> {
+  try {
+    const r = await localJson<{ lastSeq?: number }>(
+      `/api/local/sync/cursor?stream=${encodeURIComponent(stream)}`
+    )
+    return typeof r?.lastSeq === 'number' ? r.lastSeq : null
+  } catch {
+    return null
+  }
+}
+
+/** 应用一页云端变更：整页成功才由服务端推进游标，失败会整体回滚 */
+export async function applyLocalSyncChanges(input: {
+  stream: LocalSyncStream
+  items: LocalSyncChange[]
+  nextSeq: number
+}): Promise<{ applied: number; skipped: number; conflicts: number; cursor: number } | null> {
+  try {
+    return await localJson('/api/local/sync/apply', {
+      method: 'POST',
+      body: JSON.stringify(input)
+    })
+  } catch {
+    return null
+  }
+}
+
+export async function listLocalSyncConflicts(includeResolved = false): Promise<LocalSyncConflict[]> {
+  try {
+    const r = await localJson<{ items?: LocalSyncConflict[] }>(
+      `/api/local/sync/conflicts?include_resolved=${includeResolved ? 1 : 0}`
+    )
+    return Array.isArray(r?.items) ? r.items : []
+  } catch {
+    return []
+  }
+}
+
+export async function resolveLocalSyncConflict(
+  conflictId: string,
+  resolution: LocalSyncResolution
+): Promise<{ ok: boolean; conflicts: number } | null> {
+  try {
+    return await localJson(`/api/local/sync/conflicts/${encodeURIComponent(conflictId)}/resolve`, {
+      method: 'POST',
+      body: JSON.stringify({ resolution })
+    })
   } catch {
     return null
   }
@@ -1861,16 +1992,127 @@ export async function getLocalOutboxStats(): Promise<LocalOutboxStats | null> {
  * 云端不可达时前端无从 ack，只能把「这批没进账本」回报给本地队列；不回报的话
  * 失败计数永远是 0，下一轮又会把同一批全打一遍。失败静默——连本地引擎都写不进去
  * 时只能等下一轮。
+ *
+ * ``opts.httpStatus=403``（或 ``errorCode=OWNER_MISMATCH``）时引擎侧改走「阻塞」：
+ * 不累加 attempts、不退避，等用户切回正确账号后手动解除。归属错配不会自愈，
+ * 记成失败只会让每轮补传都把同一批重打一遍。
  */
-export async function markLocalOutboxFailed(entryIds: string[], error: string): Promise<void> {
-  if (!entryIds.length) return
+/** Retry-After 可能是秒数或 HTTP 日期，统一成秒；解析不出来就忽略 */
+function parseRetryAfterHeader(value: unknown): number | undefined {
+  if (value == null || value === '') return undefined
+  const raw = String(value).trim()
+  if (/^\d+$/.test(raw)) return Number(raw) > 0 ? Number(raw) : undefined
+  const at = Date.parse(raw)
+  if (Number.isNaN(at)) return undefined
+  const diff = Math.ceil((at - Date.now()) / 1000)
+  return diff > 0 ? diff : undefined
+}
+
+export async function markLocalOutboxFailed(
+  entryIds: string[],
+  error: string,
+  opts: { httpStatus?: number; errorCode?: string; retryAfter?: number } = {}
+): Promise<void> {  if (!entryIds.length) return
   try {
     await localJson('/api/local/sync-outbox/fail', {
       method: 'POST',
-      body: JSON.stringify({ entry_ids: entryIds, error: error.slice(0, 500) })
+      body: JSON.stringify({
+        entry_ids: entryIds,
+        error: error.slice(0, 500),
+        http_status: opts.httpStatus ?? 0,
+        error_code: opts.errorCode ?? '',
+        retry_after: opts.retryAfter && opts.retryAfter > 0 ? Math.floor(opts.retryAfter) : 0
+      })
     })
   } catch {
     /* 忽略：本地都不可达时这一轮补传本就没开始 */
+  }
+}
+
+/**
+ * 解除阻塞（IF-16）：把 blocked 行放回待补传队列。
+ *
+ * 只清状态位，不触发立即推送——解除后还是要等下一轮取批被云端接受，
+ * 否则一次点击就会把整批被拒事件重推一遍。解除本身不代表补传成功。
+ */
+export async function unblockLocalOutbox(entryIds: string[], reason = ''): Promise<number> {
+  if (!entryIds.length) return 0
+  try {
+    const r = await localJson<{ unblocked?: number }>('/api/local/sync-outbox/unblock', {
+      method: 'POST',
+      body: JSON.stringify({ entry_ids: entryIds, reason })
+    })
+    return r?.unblocked ?? 0
+  } catch {
+    return 0
+  }
+}
+
+/**
+ * 通用 ack：把已成功送到云端的 entryId 标成本机已同步。
+ * 成交回执与业务事件共用同一条通路（本机 outbox 只有一张表）。
+ */
+export async function ackLocalOutbox(entryIds: string[]): Promise<number> {
+  if (!entryIds.length) return 0
+  try {
+    const r = await localJson<{ confirmed?: number }>('/api/local/sync-outbox/ack', {
+      method: 'POST',
+      body: JSON.stringify({ entry_ids: entryIds })
+    })
+    return r?.confirmed ?? 0
+  } catch {
+    return 0
+  }
+}
+
+/** 待上云的业务变更（建议/预警/复盘/记忆/风险），由 mobile-sync 批次推送消费。 */
+export interface LocalBusinessChange {
+  /** outbox 行 id（ack 用） */
+  id: string
+  /** 与云端 /quant/mobile/sync/batch 的 table 取值一致 */
+  table: string
+  rowId: string
+  op: 'upsert' | 'delete' | string
+  /** 本机改动发生时间（batchId 用它做确定性，重试同批同 id） */
+  occurredAt: string
+  payloadHash: string
+  payload: Record<string, unknown>
+}
+
+/**
+ * 读待上云的业务变更。
+ *
+ * 只取 ``business=1``（成交回执走另一条通路，请求体契约不同，混批会被云端整批拒）；
+ * 默认按退避窗口过滤（``ready=1``），force=true 是用户手动点「立即同步」。
+ */
+export async function getLocalBusinessPending(
+  limit = 200,
+  force = false
+): Promise<LocalBusinessChange[]> {
+  try {
+    const r = await localJson<{ items?: Array<Record<string, any>> }>(
+      `/api/local/sync-outbox/pending?limit=${limit}&business=1${force ? '' : '&ready=1'}`
+    )
+    return (r?.items || []).map((row) => {
+      let payload: Record<string, unknown> = {}
+      try {
+        const parsed = JSON.parse(String(row.payload_json || '{}'))
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) payload = parsed
+      } catch {
+        payload = {}
+      }
+      return {
+        id: String(row.id || ''),
+        table: String(row.table_name || ''),
+        rowId: String(row.row_id || ''),
+        op: String(row.op || 'upsert'),
+        occurredAt: String(row.created_at || ''),
+        payloadHash: String(row.payload_hash || ''),
+        payload
+      }
+    })
+  } catch {
+    return []
   }
 }
 
@@ -1888,6 +2130,8 @@ export interface LocalOutboxPendingItem {
   nextRetryAt: string
   /** 非空 = 已被跳过、不再参与补传（明细里灰显，可恢复） */
   skipReason: string
+  /** 非空 = 已阻塞（403 归属错配），自动补传已停，需人工解除 */
+  blockedReason: string
   createdAt: string
   /** 回执 payload：symbol/side/qty/state/fill_price... */
   payload: Record<string, unknown>
@@ -1895,13 +2139,21 @@ export interface LocalOutboxPendingItem {
 
 /**
  * 读待补传明细（含此前失败的，它们仍在 pending 里等下一轮重试）。
- * ``includeSkipped=true`` 额外带出已跳过的行（明细抽屉要展示"哪些被跳过"）。
+ * ``includeSkipped=true`` 额外带出已跳过的行（明细抽屉要展示"哪些被跳过"）；
+ * ``includeBlocked=true`` 额外带出被阻塞的行（否则明细里看不到、也无法解除）。
  * 引擎不可达返回空数组——明细是排障辅助，不能因此弹错误挡住页面。
  */
-export async function getLocalOutboxPending(limit = 200, includeSkipped = false): Promise<LocalOutboxPendingItem[]> {
+export async function getLocalOutboxPending(
+  limit = 200,
+  includeSkipped = false,
+  includeBlocked = false
+): Promise<LocalOutboxPendingItem[]> {
   try {
+    const params = [`limit=${limit}`, 'order=1']
+    if (includeSkipped) params.push('include_skipped=1')
+    if (includeBlocked) params.push('include_blocked=1')
     const r = await localJson<{ items?: Array<Record<string, any>> }>(
-      `/api/local/sync-outbox/pending?limit=${limit}${includeSkipped ? '&include_skipped=1' : ''}`
+      `/api/local/sync-outbox/pending?${params.join('&')}`
     )
     return (r?.items || []).map((row) => {
       let payload: Record<string, unknown> = {}
@@ -1920,6 +2172,7 @@ export async function getLocalOutboxPending(limit = 200, includeSkipped = false)
         lastError: String(row.last_error || ''),
         nextRetryAt: String(row.next_retry_at || ''),
         skipReason: String(row.skip_reason || ''),
+        blockedReason: String(row.blocked_reason || ''),
         createdAt: String(row.created_at || ''),
         payload
       }
@@ -2089,6 +2342,10 @@ export interface GuestDataPreview {
   total: number
   already_adopted: boolean
   adopted_at: string | null
+  /** P6：会与个人空间重复的条数（复制一律新建 id，不撞主键，但界面会出现两份） */
+  conflicts?: { strategies: number; advices: number }
+  /** 给用户看的中文提示（预览阶段就该知道重复后果） */
+  warnings?: string[]
 }
 
 export interface GuestDataAdoptResult {
@@ -2563,4 +2820,54 @@ export function resolveLocalSignal(signalId: string, accept: boolean) {
     method: 'POST',
     body: JSON.stringify({ accept }),
   })
+}
+
+// ==================== F09 设置同步：本机兜底缓存 ====================
+// 权威在云端（6.2.9），本机这份只在"云端不可用/单机模式"时兜底，
+// 落 local_profile.settings_json（v13 加列），按归属分开记，不跨账号复用。
+
+export interface LocalSettingsCache {
+  settings: Record<string, string>
+  updatedAt?: string | null
+  syncedAt?: string | null
+  /** 有本机改动还没被云端确认：界面显示"云端未同步"，下次修改/登录时重试 */
+  dirty: boolean
+  /** 这份缓存属于哪个归属：GUEST / PERSON:<id> */
+  ownerKey: string
+  /** cache=有本机缓存；owner_changed=上一归属的缓存，已按默认值重新水合 */
+  source: 'cache' | 'empty' | 'owner_changed' | 'no_schema' | string
+}
+
+/** 读本机设置缓存（纯本地，不出网；单机模式同样可用） */
+export function getLocalSettingsCache() {
+  return localJson<LocalSettingsCache>('/api/local/settings')
+}
+
+/** 写本机缓存（界面即时生效），默认置 dirty 等云端确认 */
+export function putLocalSettingsCache(settings: Record<string, string>) {
+  return localJson<LocalSettingsCache>('/api/local/settings', {
+    method: 'PUT',
+    body: JSON.stringify({ settings })
+  })
+}
+
+/** 云端水合成功：以云端为准整体覆盖本机缓存并清 dirty */
+export function saveLocalSettingsFromCloud(settings: Record<string, string>, syncedAt?: string) {
+  return localJson<LocalSettingsCache>('/api/local/settings/from-cloud', {
+    method: 'POST',
+    body: JSON.stringify({ settings, syncedAt })
+  })
+}
+
+/** 云端 PUT 成功：清 dirty（没带回包值时保留本机值，不回滚用户刚改的） */
+export function markLocalSettingsSynced(settings?: Record<string, string>) {
+  return localJson<LocalSettingsCache>('/api/local/settings/mark-synced', {
+    method: 'POST',
+    body: JSON.stringify(settings ? { settings } : {})
+  })
+}
+
+/** 恢复默认：只重置白名单内的键，不碰券商账号与密钥 */
+export function resetLocalSettings() {
+  return localJson<LocalSettingsCache>('/api/local/settings/reset', { method: 'POST' })
 }

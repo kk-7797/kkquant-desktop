@@ -76,16 +76,40 @@ def _guest_counts(conn: sqlite3.Connection) -> dict[str, int]:
 
 
 def preview_guest_data(db_path: Path, person_id: str) -> dict[str, Any]:
-    """预览：有多少游客数据待导入、这个账号是否已经导入过。"""
+    """预览：有多少游客数据待导入、这个账号是否已经导入过、会与现有数据重复多少。
+
+    P6：预览必须给"冲突提示"——复制一律新建 id，不会撞主键，但同名策略和同日同股
+    的建议会在界面上出现两份。用户要在点确认之前看到这个数，而不是导入后才发现。
+    """
     conn = _connect(db_path)
     try:
         counts = _guest_counts(conn)
         record = _adoption_record(conn, person_id) if person_id else None
+        dup_strategies = _count(conn, """
+            SELECT count(*) FROM strategy g
+            WHERE g.owner_scope='GUEST' AND EXISTS (
+                SELECT 1 FROM strategy p
+                WHERE p.owner_scope='PERSON' AND p.name = g.name)
+        """)
+        dup_advices = _count(conn, """
+            SELECT count(*) FROM advice g
+            WHERE g.owner_scope='GUEST' AND EXISTS (
+                SELECT 1 FROM advice p
+                WHERE p.owner_scope='PERSON' AND p.trade_date = g.trade_date
+                  AND p.symbol = g.symbol AND p.side = g.side)
+        """)
+        warnings: list[str] = []
+        if dup_strategies:
+            warnings.append(f"{dup_strategies} 条策略与个人空间同名：导入后会各存一份")
+        if dup_advices:
+            warnings.append(f"{dup_advices} 条建议与个人空间同日同股同向重复：导入后会各存一份")
         return {
             **counts,
             "total": sum(counts.values()),
             "already_adopted": bool(record),
             "adopted_at": record["adopted_at"] if record else None,
+            "conflicts": {"strategies": dup_strategies, "advices": dup_advices},
+            "warnings": warnings,
         }
     finally:
         conn.close()
@@ -205,7 +229,14 @@ def _copy_signals(conn: sqlite3.Connection, strategy_map: dict[str, str],
 
 
 def adopt_guest_data(db_path: Path, person_id: str, *, confirm: bool) -> dict[str, Any]:
-    """把游客数据复制进 PERSON 空间。``confirm`` 必须为 True（不自动导入）。"""
+    """把游客数据复制进 PERSON 空间。``confirm`` 必须为 True（不自动导入）。
+
+    P6 口径：
+    - **单事务**：任何一张表复制失败整体回滚，不留下"导了一半"的半个账号；
+    - **幂等**：同一 person 只成功一次（``guest_adoption`` 是凭据，不是计数器）；
+    - **审计**：成功写 ``adopt``，失败写 ``adopt_failed``（失败也要留痕，便于排查）；
+    - **不出机**：只动本机 sqlite 里的归属字段，不发任何云端请求。
+    """
     if not person_id:
         raise AdoptError("缺少登录身份（person_id），不能导入")
     if not confirm:
@@ -231,6 +262,7 @@ def adopt_guest_data(db_path: Path, person_id: str, *, confirm: bool) -> dict[st
             conn.commit()
             return {"ok": True, "already_adopted": False, "copied": counts, "empty": True}
 
+        conn.execute("BEGIN")
         strategy_map, strategies = _copy_strategies(conn, person_id)
         children = _copy_strategy_children(conn, strategy_map)
         memories = _copy_memories(conn)
@@ -253,6 +285,28 @@ def adopt_guest_data(db_path: Path, person_id: str, *, confirm: bool) -> dict[st
             (person_id, adopted_at, json.dumps(copied)),
         )
         conn.commit()
-        return {"ok": True, "already_adopted": False, "adopted_at": adopted_at, "copied": copied}
+    except Exception as exc:
+        # 复制中途失败：整体回滚，绝不留下"导了一半"的个人空间
+        try:
+            conn.rollback()
+        except sqlite3.Error:
+            pass
+        _safe_audit(db_path, f"PERSON:{person_id}", "adopt_failed",
+                    f"{type(exc).__name__}: {str(exc)[:120]}")
+        raise
     finally:
         conn.close()
+
+    _safe_audit(db_path, f"PERSON:{person_id}", "adopt",
+                ",".join(f"{k}={v}" for k, v in copied.items()))
+    return {"ok": True, "already_adopted": False, "adopted_at": adopted_at, "copied": copied}
+
+
+def _safe_audit(db_path: Path, actor: str, action: str, target: str) -> None:
+    """审计写失败不影响导入结果（它只是留痕，不是业务事务的一部分）。"""
+    try:
+        from .guest_profile import audit as write_audit
+
+        write_audit(db_path, actor, action, target)
+    except Exception:   # noqa: BLE001
+        pass

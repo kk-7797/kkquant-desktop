@@ -1,12 +1,13 @@
 <script setup lang="ts">
 // 个人端「设置」：只放用户真正需要配置的项（模式/账号、AI 模型、本机环境、外观），
 // 服务端渠道、接入令牌、MCP 等低频能力收进「高级设置」，默认折叠，避免首屏噪音。
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Refresh, Setting, Tools, Star } from '@element-plus/icons-vue'
 import { useUserStore } from '@/stores/user'
 import { useAppStore } from '@/stores/app'
+import { useSettingsStore } from '@/stores/settings'
 import { useAgentModelStore } from '@/stores/agent'
 import { useChatStore } from '@/stores/chat'
 import { getAiChannels, testAiChannel } from '@/api/modules/ai'
@@ -43,6 +44,7 @@ interface ChannelVO {
 const router = useRouter()
 const user = useUserStore()
 const app = useAppStore()
+const settingsStore = useSettingsStore()
 const models = useAgentModelStore()
 const chat = useChatStore()
 
@@ -287,8 +289,56 @@ function scopeText(row: AgentTokenRow) {
   return row.tradeEnabled ? `${names}（含交易）` : names || '—'
 }
 
+// ── 同步与提醒（F09）─────────────────────────────────────────
+// 开关点了先落本机并即时生效，再整体 PUT 云端；保存失败不回滚（6.2.9.9），
+// 只把状态标成「云端未同步」，用户再点一次就是重试。
+async function toggleSetting(key: string, value: boolean) {
+  try {
+    const result = await settingsStore.set(key, value ? '1' : '0')
+    if (!result.synced && !user.isStandalone) {
+      ElMessage.warning(settingsStore.lastError || '已在本机生效，云端未同步')
+    }
+  } catch (e) {
+    ElMessage.warning((e as Error)?.message || '设置项不合法')
+  }
+}
+
+async function changeInterval(value: number | undefined) {
+  if (!value) return
+  try {
+    const result = await settingsStore.set('sync.interval', value)
+    if (!result.synced && !user.isStandalone) {
+      ElMessage.warning(settingsStore.lastError || '已在本机生效，云端未同步')
+    }
+  } catch (e) {
+    ElMessage.warning((e as Error)?.message || '补传周期不合法')
+  }
+}
+
+async function retrySettingSync() {
+  const ok = await settingsStore.push()
+  if (ok) ElMessage.success('设置已同步到云端')
+  else ElMessage.warning(settingsStore.lastError || '云端仍不可用，已保留本机设置')
+}
+
+async function restoreDefaultSettings() {
+  const result = await settingsStore.resetToDefaults()
+  if (result.synced) ElMessage.success('已恢复默认并同步到云端')
+  else ElMessage.info('已恢复默认，仅本机生效')
+}
+
+/** 切模式/重新登录必须重新水合，不沿用上一归属的缓存（6.2.9.9） */
+watch(
+  () => [user.isStandalone, user.isLogin] as const,
+  () => {
+    settingsStore.reset()
+    void settingsStore.hydrate(true)
+  }
+)
+
 onMounted(() => {
   syncMcpMode()
+  void settingsStore.hydrate()
   void loadRuntime()
   // 单机模式没有账号，云端两块（AI 渠道 / 接入令牌）一律不发请求：
   // 否则云侧回 401，全局 401 处理会把用户踢到 /login——而单机模式下根本没有登录入口
@@ -419,6 +469,100 @@ onMounted(() => {
             <el-radio-button value="light">亮色</el-radio-button>
           </el-radio-group>
         </div>
+      </div>
+    </section>
+
+    <!-- 同步与提醒（F09：云端为准，本机兜底） -->
+    <section class="st-card">
+      <header class="st-card-head">
+        <span>同步与提醒</span>
+        <span class="st-pill" :class="`sync-pill--${settingsStore.status}`">
+          {{ settingsStore.statusText }}
+        </span>
+      </header>
+      <div class="st-row">
+        <div class="row-main">
+          <div class="row-title">建议与预警提醒</div>
+          <div class="row-desc">开启后交给你的建议与预警会正常提示；换设备登录保持一致</div>
+        </div>
+        <div class="row-action">
+          <el-switch
+            :model-value="settingsStore.isOn('notify.advice')"
+            @change="(v: any) => toggleSetting('notify.advice', !!v)"
+          />
+        </div>
+      </div>
+      <div class="st-row">
+        <div class="row-main">
+          <div class="row-title">预警弹窗</div>
+          <div class="row-desc">价格/风控告警到点时是否弹窗（关闭后只进告警中心）</div>
+        </div>
+        <div class="row-action">
+          <el-switch
+            :model-value="settingsStore.isOn('notify.alert')"
+            @change="(v: any) => toggleSetting('notify.alert', !!v)"
+          />
+        </div>
+      </div>
+      <div class="st-row">
+        <div class="row-main">
+          <div class="row-title">同步 AI 记忆</div>
+          <div class="row-desc">默认关闭：记忆只留本机，不随账号上云</div>
+        </div>
+        <div class="row-action">
+          <el-switch
+            :model-value="settingsStore.isOn('sync.memory')"
+            @change="(v: any) => toggleSetting('sync.memory', !!v)"
+          />
+        </div>
+      </div>
+      <div class="st-row">
+        <div class="row-main">
+          <div class="row-title">自动补传</div>
+          <div class="row-desc">在线窗口自动把待补传的成交/业务事件推给云端；性能吃紧时可在本机临时关掉</div>
+        </div>
+        <div class="row-action">
+          <el-switch
+            :model-value="settingsStore.isOn('sync.auto')"
+            @change="(v: any) => toggleSetting('sync.auto', !!v)"
+          />
+        </div>
+      </div>
+      <div class="st-row">
+        <div class="row-main">
+          <div class="row-title">补传周期</div>
+          <div class="row-desc">两次自动补传之间的间隔（秒，30–86400）</div>
+        </div>
+        <div class="row-action">
+          <el-input-number
+            :model-value="Number(settingsStore.get('sync.interval') || 180)"
+            :min="30"
+            :max="86400"
+            :step="30"
+            size="small"
+            controls-position="right"
+            @change="(v: any) => changeInterval(Number(v))"
+          />
+        </div>
+      </div>
+      <div class="sync-foot">
+        <span class="sync-dot" :class="`sync-dot--${settingsStore.status}`" />
+        <span class="sync-state">{{ settingsStore.statusText }}</span>
+        <span v-if="settingsStore.syncedAt && !user.isStandalone" class="sync-at">
+          最近同步 {{ settingsStore.syncedAt.slice(0, 16).replace('T', ' ') }}
+        </span>
+        <el-button
+          v-if="settingsStore.dirty && !user.isStandalone"
+          link
+          type="primary"
+          size="small"
+          :loading="settingsStore.saving"
+          @click="retrySettingSync"
+        >
+          立即重试
+        </el-button>
+        <el-button link size="small" @click="restoreDefaultSettings">恢复默认</el-button>
+        <span class="sync-private">券商账号、密钥、引擎端口只存本机，不上云</span>
       </div>
     </section>
 
@@ -905,5 +1049,63 @@ onMounted(() => {
 
 .tok-days {
   width: 110px;
+}
+
+/* 设置同步状态（F09）：三态之一，禁止把"本机生效"画成"已同步" */
+.sync-pill--local {
+  color: var(--kk-text-muted);
+  border-color: var(--kk-border-card);
+}
+
+.sync-pill--syncing {
+  color: var(--kk-text-secondary, var(--kk-text-muted));
+}
+
+.sync-pill--synced {
+  color: var(--kk-up, #2fbf71);
+}
+
+.sync-pill--dirty {
+  color: var(--kk-warn, #e6a23c);
+}
+
+.sync-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--kk-border-card);
+  font-size: 12px;
+  color: var(--kk-text-muted);
+}
+
+.sync-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--kk-text-faint, var(--kk-text-muted));
+}
+
+.sync-dot--synced {
+  background: var(--kk-up, #2fbf71);
+}
+
+.sync-dot--dirty {
+  background: var(--kk-warn, #e6a23c);
+}
+
+.sync-state {
+  color: var(--kk-text-secondary, var(--kk-text-muted));
+}
+
+.sync-at {
+  color: var(--kk-text-faint, var(--kk-text-muted));
+}
+
+.sync-private {
+  margin-left: auto;
+  color: var(--kk-text-faint, var(--kk-text-muted));
 }
 </style>
