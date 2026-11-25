@@ -119,6 +119,8 @@ onUnmounted(() => {
   align-items: center;
   justify-content: center;
   background: #0e0e0e;
+  /* 窗口是 transparent + CSS 圆角，fixed 层不受 body 的圆角约束，这里自己裁一次 */
+  border-radius: 10px;
   overflow: hidden;
   user-select: none;
   cursor: default;
@@ -126,8 +128,7 @@ onUnmounted(() => {
 }
 
 // 极光氛围：和主界面的黑金口径保持一致，避免启动层与主界面切换时色差突兀
-.boot-aurora {
-  position: absolute;
+.boot-aurora {  position: absolute;
   inset: 0;
   background-image:
     radial-gradient(720px 520px at 12% -10%, rgba(216, 162, 74, 0.16), transparent 62%),
@@ -272,6 +273,11 @@ onUnmounted(() => {
 
 .is-failed .boot-status {
   color: #e0a15f;
+}
+
+/* 最大化时窗口铺满工作区，圆角归零，否则四角会漏出桌面 */
+:global(html.is-maximized) .boot-overlay {
+  border-radius: 0;
 }
 
 @keyframes boot-pulse {

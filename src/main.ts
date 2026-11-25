@@ -95,6 +95,27 @@ function dismissStaticBoot() {
 
 const windowLabel = getCurrentWindowLabel()
 
+/**
+ * 窗口四角圆角由 CSS 画（body 的 border-radius），最大化时必须归零，
+ * 否则窗口贴满工作区后四角会漏出桌面。这里在启动时与每次尺寸变化后同步标记。
+ */
+async function syncMaximizedClass() {
+  try {
+    const win = getCurrentWindow()
+    const maximized = await win.isMaximized()
+    document.documentElement.classList.toggle('is-maximized', maximized)
+  } catch {
+    /* 非 Tauri 环境或窗口已销毁：忽略 */
+  }
+}
+
+if (windowLabel === 'main') {
+  void syncMaximizedClass()
+  void import('@tauri-apps/api/window')
+    .then(({ getCurrentWindow }) => getCurrentWindow().onResized(() => void syncMaximizedClass()))
+    .catch(() => {})
+}
+
 if (windowLabel === 'tray-popover') {
   import('./views/TrayPopover.vue').then(({ default: TrayPopover }) => {
     const app = createApp(TrayPopover)

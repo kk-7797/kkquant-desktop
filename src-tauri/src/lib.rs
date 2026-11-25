@@ -203,6 +203,7 @@ mod win_corners {
     #[link(name = "gdi32")]
     extern "system" {
         fn CreateRoundRectRgn(x1: i32, y1: i32, x2: i32, y2: i32, w: i32, h: i32) -> isize;
+        fn CreateRectRgn(x1: i32, y1: i32, x2: i32, y2: i32) -> isize;
         fn DeleteObject(obj: isize) -> i32;
     }
 
@@ -270,6 +271,46 @@ mod win_corners {
         };
         let ok = unsafe { RtlGetVersion(&mut info) } == 0;
         ok && info.build >= 22000
+    }
+
+    /// 把窗口区域收缩成「客户区矩形」，不带弧度。
+    ///
+    /// 2026-11-25 第二轮：窗口改成 `transparent` 后四角弧度交给前端 CSS（WebView 抗锯齿，
+    /// 没有 SetWindowRgn 那种阶梯像素），但无边框窗口外侧仍裹着约 8px 的隐形 resize 边框，
+    /// 那块区域会透出桌面/浅灰，看起来像又加了一圈边。所以这里只做一件事：
+    /// 把 8px 隐形边框裁掉，保留客户区直角矩形；弧度由 `#app` 的 `border-radius` 画。
+    pub fn snap_to_client(hwnd: isize) -> bool {
+        unsafe {
+            let mut r = Rect::default();
+            if GetWindowRect(hwnd, &mut r) == 0 {
+                return false;
+            }
+            let mut cr = Rect::default();
+            if GetClientRect(hwnd, &mut cr) == 0 {
+                return false;
+            }
+            let (mut p0, mut p1) = (Point::default(), Point::default());
+            p1.x = cr.right;
+            p1.y = cr.bottom;
+            if ClientToScreen(hwnd, &mut p0) == 0 || ClientToScreen(hwnd, &mut p1) == 0 {
+                return false;
+            }
+            let il = (p0.x - r.left).max(0);
+            let it = (p0.y - r.top).max(0);
+            let w = (p1.x - p0.x).max(1);
+            let h = (p1.y - p0.y).max(1);
+            // 右/下 +1：Win32 区域边界是开区间
+            let rgn = CreateRectRgn(il, it, il + w + 1, it + h + 1);
+            if rgn == 0 {
+                return false;
+            }
+            if SetWindowRgn(hwnd, rgn, 1) == 0 {
+                let _ = DeleteObject(rgn);
+                false
+            } else {
+                true
+            }
+        }
     }
 
     /// 用圆角矩形区域裁剪窗口；`radius <= 0` 或最大化时传 0 表示恢复成整窗。
@@ -352,11 +393,19 @@ const MAIN_CORNER_RADIUS: i32 = 12;
 #[cfg(windows)]
 const POPOVER_CORNER_RADIUS: i32 = 12;
 
-/// 对某个 hwnd 应用圆角；Win11 用 DWM（成功返回 true，无需后续维护），
-/// Win10 用区域裁剪（最大化时必须传 0 恢复整窗，否则四角会露出桌面）。
+/// 对某个 hwnd 处理边缘。
+///
+/// 2026-11-25 用户放大截图反馈：Win10 的 `SetWindowRgn` 是 1 位掩码，圆弧边缘必然是阶梯像素，
+/// 看起来"像素很低"。主窗口因此改成两条路分工：
+///   1) 区域裁剪只负责把客户区外侧的 8px 隐形 resize 边框裁掉（否则透明后会透出桌面 = 一圈边）；
+///   2) 四角弧度交给前端 CSS（`#app` 的 `border-radius`），由 WebView 合成器做抗锯齿。
+/// 托盘弹窗是不透明窗口、没有 CSS 圆角的余地，继续用区域裁剪画圆角。
 #[cfg(windows)]
-fn round_window(hwnd: isize, maximized: bool, radius: i32) -> bool {
-    // Win11：交给系统，半径固定 8 逻辑像素、带抗锯齿、最大化自动取消，最稳。
+fn round_window(hwnd: isize, maximized: bool, radius: i32, use_region: bool) -> bool {
+    if !use_region {
+        return win_corners::snap_to_client(hwnd);
+    }
+    // Win11：交给系统，半径固定 8 逻辑像素、带抗锯齿。
     // Win10：这个属性调用不报错但形状不变（真机验证过），只能自己裁区域。
     if win_corners::is_win11() && win_corners::dwm_round(hwnd) {
         return true;
@@ -380,7 +429,7 @@ fn round_window_debounced(window: tauri::Window, radius: i32) {
         PENDING.store(false, Ordering::SeqCst);
         if let Ok(hwnd) = window.hwnd() {
             let maximized = window.is_maximized().unwrap_or(false);
-            let ok = round_window(hwnd.0 as isize, maximized, radius);
+            let ok = round_window(hwnd.0 as isize, maximized, radius, false);
             trace(&format!(
                 "窗口圆角刷新: maximized={maximized} ok={ok}"
             ));
@@ -555,8 +604,7 @@ pub fn run() {
                 });
             }
 
-            // 无边框窗口默认是直角，四角给一点弧度（Win11 走系统 DWM，
-            // Win10 走区域裁剪，两条路都在 round_window 里兜住）。
+            // 圆角：主窗口靠 transparent + CSS（抗锯齿），托盘弹窗靠区域裁剪。
             #[cfg(windows)]
             {
                 if let Some(w) = app.get_webview_window("main") {
@@ -565,8 +613,9 @@ pub fn run() {
                             hwnd.0 as isize,
                             w.is_maximized().unwrap_or(false),
                             MAIN_CORNER_RADIUS,
+                            false,
                         );
-                        trace(&format!("主窗口圆角: ok={ok}"));
+                        trace(&format!("主窗口圆角: ok={ok}（由 CSS 负责）"));
                     }
                 }
                 if let Some(p) = app.get_webview_window("tray-popover") {
@@ -575,6 +624,7 @@ pub fn run() {
                             hwnd.0 as isize,
                             p.is_maximized().unwrap_or(false),
                             POPOVER_CORNER_RADIUS,
+                            true,
                         );
                     }
                 }

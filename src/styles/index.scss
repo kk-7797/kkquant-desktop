@@ -113,6 +113,19 @@ body {
   font-family: var(--font-family-base);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+  color: var(--text-primary);
+  transition: background-color var(--transition-base), color var(--transition-base);
+  // 底色搬到 #app：body 的 overflow 会被提升到视口，圆角裁不住子元素
+  background: transparent;
+}
+
+// 窗口四角弧度在这里画。
+// 2026-11-25：原先用 Rust 的 SetWindowRgn 裁区域，1 位掩码没法抗锯齿，
+// 放大看是阶梯像素（用户反馈"边角的像素还是低"）。改成窗口 transparent +
+// CSS 圆角，由 WebView 合成器带抗锯齿渲染，边缘是平滑过渡。
+// 注意必须挂在 #app 而不是 body：body 的 overflow 会被传播到视口，
+// 导致 body 自己不再是裁剪容器，圆角对子元素无效（真机扫描过，全是直角）。
+#app {
   background-color: var(--bg-window);
   // 极光氛围层：让毛玻璃面板背后有可被模糊的内容（否则 blur 对纯色无效）
   background-image:
@@ -120,14 +133,19 @@ body {
     radial-gradient(640px 540px at 104% 4%, var(--kk-aurora-2), transparent 58%),
     radial-gradient(900px 720px at 50% 124%, var(--kk-aurora-3), transparent 60%);
   background-attachment: fixed;
-  color: var(--text-primary);
-  transition: background-color var(--transition-base), color var(--transition-base);
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+// 最大化时窗口贴满工作区，圆角必须归零，否则四角会漏出桌面
+html.is-maximized #app {
+  border-radius: 0;
 }
 
 // 黑金主题（个人端）：不用蓝紫光斑，改用 demo 的两团暖金氛围 + 极淡网格，
 // 让深色底有"交易终端"的坐标感而不是一整块纯黑。
-html.ink body,
-body.ink {
+html.ink #app,
+body.ink #app {
   background-image:
     radial-gradient(1100px 620px at 12% -12%, rgba(216, 162, 74, 0.13), transparent 62%),
     radial-gradient(800px 500px at 100% 110%, rgba(216, 162, 74, 0.05), transparent 60%),

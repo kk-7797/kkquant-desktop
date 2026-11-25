@@ -173,6 +173,8 @@ async function disagree() {
   padding: 24px;
   background: rgba(8, 8, 10, 0.92);
   backdrop-filter: blur(4px);
+  /* fixed 层不受 #app 圆角裁剪，自己裁一次，避免四角是方角 */
+  border-radius: 10px;
 }
 .dg-panel {
   width: min(760px, 100%);
