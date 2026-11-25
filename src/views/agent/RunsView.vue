@@ -1111,15 +1111,15 @@ onUnmounted(() => {
           <span v-else>停止于 {{ row.stoppedAt?.slice(0, 19) || '—' }}</span>
         </template>
       </el-table-column>
-      <el-table-column label="操作" width="176" fixed="right">
+      <el-table-column label="操作" width="214" fixed="right">
         <template #default="{ row }">
           <div class="row-actions">
-            <el-button size="small" link @click="openDetail(asRun(row))">详情</el-button>
+            <el-button size="small" @click="openDetail(asRun(row))">详情</el-button>
             <el-button
               v-if="row.status === 'running'"
               size="small"
               type="primary"
-              link
+              plain
               :loading="busyId === row.id"
               @click="onTick(asRun(row))"
             >
@@ -1129,7 +1129,7 @@ onUnmounted(() => {
               v-if="row.status === 'running'"
               size="small"
               type="warning"
-              link
+              plain
               :loading="busyId === row.id"
               @click="onStop(asRun(row))"
             >
@@ -1139,7 +1139,7 @@ onUnmounted(() => {
               v-else
               size="small"
               type="danger"
-              link
+              plain
               :loading="busyId === row.id"
               @click="onDelete(asRun(row))"
             >

@@ -435,15 +435,15 @@ onUnmounted(() => {
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="170" fixed="right">
+        <el-table-column label="操作" width="214" fixed="right">
           <template #default="{ row }">
             <div class="row-actions">
-              <el-button size="small" link @click="openDetail(asRun(row))">详情</el-button>
+              <el-button size="small" @click="openDetail(asRun(row))">详情</el-button>
               <template v-if="asRun(row).status === 'running'">
                 <el-button
                   size="small"
                   type="primary"
-                  link
+                  plain
                   :loading="busyId === asRun(row).id"
                   @click="onTick(asRun(row))"
                 >
@@ -452,7 +452,7 @@ onUnmounted(() => {
                 <el-button
                   size="small"
                   type="warning"
-                  link
+                  plain
                   :loading="busyId === asRun(row).id"
                   @click="onStop(asRun(row))"
                 >
@@ -463,7 +463,7 @@ onUnmounted(() => {
                 v-else
                 size="small"
                 type="danger"
-                link
+                plain
                 :loading="busyId === asRun(row).id"
                 @click="onDelete(asRun(row))"
               >
