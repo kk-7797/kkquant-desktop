@@ -48,9 +48,17 @@ vi.mock('@/api/modules/local', () => ({
   draftLocalStrategy: vi.fn(),
   saveLocalStrategyDraft: vi.fn(),
   rollbackLocalStrategy: vi.fn(),
+  unlinkLocalStrategyFromCloud: vi.fn(),
+  uploadLocalStrategyToCloud: vi.fn(),
+}))
+
+// 在线模式会顺手读云端策略：mock 掉，避免单测真的去打网关
+vi.mock('@/api/modules/quant', () => ({
+  getStrategyList: vi.fn().mockResolvedValue({ data: { data: { records: [] } } }),
 }))
 
 import StrategyDev from '@/views/agent/StrategyDev.vue'
+import { useUserStore } from '@/stores/user'
 
 function strategy(overrides: Record<string, unknown> = {}) {
   return {
@@ -172,6 +180,23 @@ describe('策略开发 · 策略列表', () => {
     expect(items).toContain('删除')
     // 菜单项渲染为 role=menuitem，而非无语义的 div
     expect(document.querySelector('[role="menuitem"]')).toBeTruthy()
+    wrapper.unmount()
+  })
+
+  it('在线模式仍读本机策略：转存/取消转存入口不能消失', async () => {
+    // 回归：曾经在线模式把本机库整个跳过，策略页只剩云端只读表，
+    // 而"转存/取消转存"又要求在线模式 → 功能在界面上彻底找不到。
+    const user = useUserStore()
+    user.sessionMode = 'ONLINE'
+    user.token = 'test-token'
+
+    mountPage()
+    await flushPromises()
+
+    const text = wrapper.text()
+    expect(text).toContain('本机策略')
+    expect(text).toContain('草稿策略')
+    expect(listLocalStrategies).toHaveBeenCalled()
     wrapper.unmount()
   })
 })

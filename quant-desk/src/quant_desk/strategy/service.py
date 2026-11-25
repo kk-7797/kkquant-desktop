@@ -58,6 +58,10 @@ class StrategyService:
         return await asyncio.to_thread(
             self.store.link_to_cloud, strategy_id, cloud_id, rev)
 
+    async def unlink_from_cloud(self, strategy_id: str) -> Strategy | None:
+        """取消转存：退回 local_only（run_target 一并回落 local），不删云端副本。"""
+        return await asyncio.to_thread(self.store.unlink_from_cloud, strategy_id)
+
     async def delete(self, strategy_id: str) -> bool:
         return await asyncio.to_thread(self.store.delete, strategy_id)
 

@@ -79,7 +79,7 @@ async function unwrap<T>(resp: Response): Promise<T> {
 }
 
 /** 当前客户端版本号；测试/非构建环境没有注入 __APP_VERSION__，typeof 兜底避免 ReferenceError */
-function currentAppVersion(): string {
+function injectedAppVersion(): string {
   try {
     return typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : ''
   } catch {
@@ -87,12 +87,34 @@ function currentAppVersion(): string {
   }
 }
 
+let resolvedAppVersion: string | null = null
+
+/**
+ * 解析客户端版本号。
+ *
+ * <p>Vite 构建会注入 __APP_VERSION__；开发模式（vite dev / 某些旧包）可能为空，
+ * 此时回退到 Tauri 的 get_app_version，避免心跳以空版本上报、管理端「版本」列永远是空的。</p>
+ */
+export async function resolveAppVersion(): Promise<string> {
+  const injected = injectedAppVersion()
+  if (injected) return injected
+  if (resolvedAppVersion !== null) return resolvedAppVersion
+  try {
+    const { invoke } = await import('@tauri-apps/api/core')
+    resolvedAppVersion = (await invoke<string>('get_app_version')) || ''
+  } catch {
+    resolvedAppVersion = ''
+  }
+  return resolvedAppVersion
+}
+
 /** 桌面上报心跳（建议 30 秒一次；90 秒无心跳云端判离线） */
 export async function reportHeartbeat(appVersion?: string): Promise<AgentStatus> {
+  const version = appVersion ?? (await resolveAppVersion())
   const resp = await platformFetch(`${getApiBaseUrl()}${BASE}/agent/heartbeat`, {
     method: 'POST',
     headers: authHeaders(),
-    body: JSON.stringify({ deviceId: getDesktopId(), appVersion: appVersion ?? currentAppVersion() })
+    body: JSON.stringify({ deviceId: getDesktopId(), appVersion: version })
   })
   return unwrap<AgentStatus>(resp)
 }
@@ -124,7 +146,7 @@ export async function reportDevicePresence(): Promise<unknown> {
     body: JSON.stringify({
       deviceId: getDesktopId(),
       deviceName: desktopLabel(),
-      version: currentAppVersion()
+      version: await resolveAppVersion()
     })
   })
   return unwrap<unknown>(resp)

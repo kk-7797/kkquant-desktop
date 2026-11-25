@@ -38,6 +38,10 @@ function jsonResp(body: unknown, status = 200) {
 const failCalls: Array<Record<string, any>> = []
 function engineStub() {
   fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+    // 数据域门控：补传白名单取自"已转存策略"，没有它整轮直接不传（返回早退）
+    if (url.includes('/api/strategy')) {
+      return jsonResp({ count: 1, items: [{ id: 'strat-1', storage_state: 'cloud_linked', cloud_id: '11' }] })
+    }
     if (url.includes('/sync-outbox/refresh')) return jsonResp({ scanned: 1 })
     if (url.includes('/sync-outbox/pending')) return jsonResp({ items: [ROW], count: 1 })
     if (url.includes('/sync-outbox/fail')) {

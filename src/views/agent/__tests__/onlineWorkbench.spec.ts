@@ -1,0 +1,150 @@
+/**
+ * 在线工作台首屏（OnlineWorkbench）测试。
+ *
+ * 锁这次样式重做的三条口径：
+ * 1. 没有资金账户时不能摆一个 0.00，要显示"—"并给出去建账的引导；
+ * 2. 删掉与右侧统计重复的"X 个账户 · Y 个运行中实例 · Z 个策略"；
+ * 3. 三个统计块各自的零值弱化（"—" + 小字），有数据时按真实口径显示。
+ */
+import { flushPromises, mount } from '@vue/test-utils'
+import ElementPlus from 'element-plus'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+const { pushMock } = vi.hoisted(() => ({ pushMock: vi.fn() }))
+
+vi.mock('vue-router', () => ({
+  useRouter: () => ({ push: pushMock }),
+  useRoute: () => ({ path: '/workbench', query: {} }),
+  // 依赖链会经 api/base 触发 @/router 的 createRouter()
+  createRouter: () => ({
+    push: pushMock,
+    beforeEach: vi.fn(),
+    afterEach: vi.fn(),
+    currentRoute: { value: { path: '/' } },
+  }),
+  createWebHistory: () => ({}),
+  createWebHashHistory: () => ({}),
+}))
+
+const acctList = vi.fn()
+const getInstanceList = vi.fn()
+const getStrategyList = vi.fn()
+const listInstances = vi.fn()
+const getTape = vi.fn()
+
+vi.mock('@/api/modules/quantAccount', () => ({
+  quantAccountApi: { list: (...a: unknown[]) => acctList(...a) },
+}))
+vi.mock('@/api/modules/quant', () => ({
+  getInstanceList: (...a: unknown[]) => getInstanceList(...a),
+  getStrategyList: (...a: unknown[]) => getStrategyList(...a),
+}))
+vi.mock('@/api/modules/quant-sim-trading', () => ({
+  listInstances: (...a: unknown[]) => listInstances(...a),
+}))
+vi.mock('@/api/modules/workbench', () => ({
+  getTape: (...a: unknown[]) => getTape(...a),
+}))
+
+import OnlineWorkbench from '@/views/agent/components/OnlineWorkbench.vue'
+
+function mountPage() {
+  return mount(OnlineWorkbench, {
+    global: { plugins: [ElementPlus], stubs: { LivePulsePanel: true } },
+  })
+}
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  acctList.mockResolvedValue({ records: [] })
+  getInstanceList.mockResolvedValue({ data: { records: [] } })
+  getStrategyList.mockResolvedValue({ data: { data: { records: [] } } })
+  listInstances.mockResolvedValue({ data: { records: [] } })
+  getTape.mockResolvedValue({ items: [] })
+})
+
+describe('在线工作台 · 首屏', () => {
+  it('无账户时不显示 0.00，改为弱化占位 + 引导建账', async () => {
+    const wrapper = mountPage()
+    await flushPromises()
+
+    const equity = wrapper.find('.ow-equity-value')
+    expect(equity.text()).toBe('—')
+    expect(equity.classes()).toContain('is-empty')
+    expect(wrapper.find('.ow-equity-sub').text()).toContain('还没有资金账户')
+    expect(wrapper.text()).not.toContain('0.00')
+    wrapper.unmount()
+  })
+
+  it('不再输出与统计块重复的那句汇总', async () => {
+    const wrapper = mountPage()
+    await flushPromises()
+
+    const text = wrapper.text()
+    expect(text).not.toContain('个账户 ·')
+    expect(text).not.toContain('个运行中实例 ·')
+    wrapper.unmount()
+  })
+
+  it('三个统计块零值弱化，并给出可读的空态小字', async () => {
+    const wrapper = mountPage()
+    await flushPromises()
+
+    const values = wrapper.findAll('.ow-stat b').map((b) => b.text())
+    expect(values).toEqual(['—', '—', '—'])
+    for (const b of wrapper.findAll('.ow-stat b')) expect(b.classes()).toContain('is-zero')
+
+    const notes = wrapper.findAll('.ow-stat em').map((e) => e.text())
+    expect(notes).toEqual(['当前没有运行', '还没有策略', '暂无委托'])
+    wrapper.unmount()
+  })
+
+  it('有数据时按真实口径显示，运行中拆分实盘/模拟', async () => {
+    acctList.mockResolvedValue({
+      records: [
+        { id: 1, accountName: '主账户', totalAsset: 100000 },
+        { id: 2, accountName: '备用账户', totalAsset: 50000 },
+      ],
+    })
+    getInstanceList.mockResolvedValue({
+      data: {
+        records: [
+          { instanceId: 'L1', strategyId: 11, status: 'RUNNING' },
+          { instanceId: 'L2', strategyId: 12, status: 'STOPPED' },
+        ],
+      },
+    })
+    listInstances.mockResolvedValue({
+      data: { records: [{ instanceId: 'S1', strategyId: 21, status: 'RUNNING' }] },
+    })
+    getStrategyList.mockResolvedValue({
+      data: { data: { records: [{ strategyId: 1 }, { strategyId: 2 }, { strategyId: 3 }] } },
+    })
+    getTape.mockResolvedValue({
+      items: [{ symbol: '600519' }, { symbol: '000001' }, { symbol: '600000' }, { symbol: '601318' }],
+    })
+
+    const wrapper = mountPage()
+    await flushPromises()
+
+    expect(wrapper.find('.ow-equity-value').text()).toBe('150,000.00')
+    expect(wrapper.find('.ow-equity-value').classes()).not.toContain('is-empty')
+    expect(wrapper.find('.ow-equity-sub').text()).toContain('2 个资金账户')
+
+    const values = wrapper.findAll('.ow-stat b').map((b) => b.text())
+    expect(values).toEqual(['2', '3', '4'])
+    expect(wrapper.findAll('.ow-stat em').map((e) => e.text())).toEqual(['实盘 1 · 模拟 1'])
+    wrapper.unmount()
+  })
+
+  it('统计块里的数字不再被 0 值撑成主角（有数据时去掉 is-zero）', async () => {
+    getTape.mockResolvedValue({ items: [{ symbol: '600519' }] })
+    const wrapper = mountPage()
+    await flushPromises()
+
+    const tapeValue = wrapper.findAll('.ow-stat b')[2]
+    expect(tapeValue.text()).toBe('1')
+    expect(tapeValue.classes()).not.toContain('is-zero')
+    wrapper.unmount()
+  })
+})

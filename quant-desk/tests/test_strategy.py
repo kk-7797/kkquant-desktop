@@ -230,3 +230,33 @@ async def test_link_to_cloud_rejects_blank_cloud_id(svc: StrategyService):
 
 async def test_link_to_cloud_unknown_strategy_returns_none(svc: StrategyService):
     assert await svc.link_to_cloud("no-such-id", "cloud-001") is None
+
+
+# --- D3 反向动作：cloud_unlink -------------------------------------------
+
+async def test_unlink_from_cloud_back_to_local_only(svc: StrategyService):
+    s = await svc.create(StrategyCreate(name="A", code="x=1"))
+    await svc.link_to_cloud(s.id, "cloud-001", 3)
+    # 云端运行意图：取消转存后必须回落 local，不能指向不存在的副本
+    svc.store._conn.execute(
+        "UPDATE strategy SET run_target='cloud' WHERE id=?", (s.id,))
+    svc.store._conn.commit()
+
+    unlinked = await svc.unlink_from_cloud(s.id)
+
+    assert unlinked.storage_state == "local_only"
+    assert unlinked.cloud_id is None
+    assert unlinked.rev == 0
+    assert unlinked.run_target == "local"
+
+
+async def test_unlink_from_cloud_is_idempotent(svc: StrategyService):
+    s = await svc.create(StrategyCreate(name="A", code="x=1"))
+    first = await svc.unlink_from_cloud(s.id)   # 本来就没转存
+    second = await svc.unlink_from_cloud(s.id)
+    assert first.storage_state == second.storage_state == "local_only"
+    assert second.cloud_id is None
+
+
+async def test_unlink_from_cloud_unknown_strategy_returns_none(svc: StrategyService):
+    assert await svc.unlink_from_cloud("no-such-id") is None

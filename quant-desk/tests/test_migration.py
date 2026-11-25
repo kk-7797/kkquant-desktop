@@ -227,11 +227,15 @@ def test_migration_is_idempotent_after_v6(tmp_path: Path):
     assert run_migration(db) == _LATEST_VERSION
 
 
-def test_v11_creates_sync_metadata_tables_and_outbox_columns(tmp_path: Path):
-    """v11：三张同步元数据表 + outbox 四列，老库升级后必须齐备。"""
-    db = tmp_path / "v11.sqlite3"
+def test_v12_creates_sync_metadata_tables_and_outbox_columns(tmp_path: Path):
+    """v12：三张同步元数据表 + outbox 四列，老库升级后必须齐备。
+
+    版本号说明：v11 已被"客户端数据域隔离"占用（sync_outbox.strategy_id），
+    本机这套同步表顺延到 v12，快照 v13、settings v14。
+    """
+    db = tmp_path / "v12.sqlite3"
     _old_schema_db(db)
-    assert run_migration(db) == _LATEST_VERSION == 13
+    assert run_migration(db) == _LATEST_VERSION == 14
 
     conn = sqlite3.connect(str(db))
     try:
@@ -256,10 +260,10 @@ def test_v11_creates_sync_metadata_tables_and_outbox_columns(tmp_path: Path):
         assert col in _columns(db, "sync_outbox")
 
 
-def test_v11_backfills_outbox_biz_key_and_hash(tmp_path: Path):
-    """老 outbox 行没有 biz_key/payload_hash：v11 要回填，否则新代码按 hash 判重全落空。"""
+def test_v12_backfills_outbox_biz_key_and_hash(tmp_path: Path):
+    """老 outbox 行没有 biz_key/payload_hash：v12 要回填，否则新代码按 hash 判重全落空。"""
     import hashlib
-    db = tmp_path / "v11-backfill.sqlite3"
+    db = tmp_path / "v12-backfill.sqlite3"
     _old_schema_db(db)
     run_migration(db)
     # 造一行"v10 时代"的数据：biz_key 空、hash 空
@@ -279,7 +283,7 @@ def test_v11_backfills_outbox_biz_key_and_hash(tmp_path: Path):
     finally:
         conn.close()
 
-    assert run_migration(db) == 13
+    assert run_migration(db) == 14
     conn = sqlite3.connect(str(db))
     try:
         row = conn.execute(
@@ -293,11 +297,11 @@ def test_v11_backfills_outbox_biz_key_and_hash(tmp_path: Path):
     assert row[3] is None
 
 
-def test_v11_seeds_sync_state_for_strategy(tmp_path: Path):
+def test_v12_seeds_sync_state_for_strategy(tmp_path: Path):
     """strategy 的同步水位按 storage_state 初始化：未转存 synced_rev=0。"""
-    db = tmp_path / "v11-state.sqlite3"
+    db = tmp_path / "v12-state.sqlite3"
     _old_schema_db(db)
-    run_migration(db)          # 先到 v11 之前的结构（这里一步到 11，再手工重置）
+    run_migration(db)          # 先到 v12 之前的结构（一步到最新，再手工重置水位）
     conn = sqlite3.connect(str(db))
     try:
         conn.execute("DELETE FROM sync_state")
@@ -316,7 +320,7 @@ def test_v11_seeds_sync_state_for_strategy(tmp_path: Path):
     finally:
         conn.close()
 
-    assert run_migration(db) == 13
+    assert run_migration(db) == 14
     conn = sqlite3.connect(str(db))
     try:
         rows = {r[0]: r for r in conn.execute(
@@ -328,9 +332,9 @@ def test_v11_seeds_sync_state_for_strategy(tmp_path: Path):
     assert rows["s-cloud"][1:] == (5, 5)
 
 
-def test_v11_does_not_touch_history(tmp_path: Path):
+def test_v12_does_not_touch_history(tmp_path: Path):
     """迁移只加列/加表，不删行：已同步的历史回执必须原样留着（本地追溯窗口）。"""
-    db = tmp_path / "v11-keep.sqlite3"
+    db = tmp_path / "v12-keep.sqlite3"
     _old_schema_db(db)
     run_migration(db)
     conn = sqlite3.connect(str(db))
@@ -371,9 +375,10 @@ def test_upgrade_makes_binary_backup_first(tmp_path: Path):
     finally:
         conn.close()
 
-    assert run_migration(db) == 13
+    assert run_migration(db) == 14
     bak = tmp_path / "backup.sqlite3.v10.bak"
     assert bak.exists()
-    # 第二遍跑（已是 v11）不再产生新快照，也不覆盖既有备份
-    assert run_migration(db) == 13
+    # 第二遍跑（已是最新）不再产生新快照，也不覆盖既有备份
+    assert run_migration(db) == 14
     assert bak.read_bytes()[:16] == db.read_bytes()[:16]
+

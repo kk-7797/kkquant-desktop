@@ -38,10 +38,10 @@ def client(tmp_path: Path):
     return TestClient(app), db
 
 
-def test_v13_adds_settings_columns(tmp_path: Path):
+def test_v14_adds_settings_columns(tmp_path: Path):
     db = tmp_path / "quant_desk.sqlite3"
     version = run_migration(db)
-    assert version == 13
+    assert version == 14
     cols = {row[1] for row in sqlite3.connect(str(db)).execute(
         "PRAGMA table_info(local_profile)")}
     assert {"settings_json", "settings_updated_at", "settings_synced_at",
@@ -166,3 +166,4 @@ def test_reset_only_touches_whitelist(tmp_path: Path):
     resp = save_from_cloud(db, {}, "PERSON", "u1")
     assert resp["settings"]["notify.alert"] == "1"
     assert resp["settings"]["ui.mode"] == "STANDARD"
+
