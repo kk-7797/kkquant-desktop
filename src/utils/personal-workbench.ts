@@ -35,6 +35,8 @@ export function marketStatusText(
   engineError?: string,
   warming = false,
   engineIdle = false,
+  /** 健康端点失败但轻量数据接口能通：引擎在响应，只是健康检查这次没回来 */
+  engineReachable = false,
 ): StatusText {
   if (!health) {
     if (engineIdle) {
@@ -51,6 +53,15 @@ export function marketStatusText(
         label: '引擎启动中…',
         tone: 'warn',
         tip: '首次启动要装 Python 依赖，通常 10–30 秒；连上后会自动恢复，不用改环境设置。',
+      }
+    }
+    // P1（2026-11-25）：/api/health 是慢端点（连带探交易端/行情端），失败一次不等于引擎死了。
+    // 轻量数据接口能通时只报「待复核」，不再断言「工作台数据不可用」把用户赶去重装。
+    if (engineReachable) {
+      return {
+        label: '行情状态待复核',
+        tone: 'warn',
+        tip: '本机引擎在响应（本机数据仍可读取），但健康检查这次没返回，暂时无法确认行情连接。',
       }
     }
     return {

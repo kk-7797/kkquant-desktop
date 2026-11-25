@@ -23,7 +23,7 @@ import { unwrapApi } from '@/utils/api-response'
 import { SPONSOR_CARDS } from '@/constants/sponsor'
 import { syncMcpMode, mcpClient } from '@/agent/runtime'
 import { hasRealLogin } from '@/agent/auth-bridge'
-import { getLocalHealth, getPythonChoice, type LocalHealth, type PythonChoiceInfo } from '@/api/modules/local'
+import { getLocalHealth, getLocalTrust, getPythonChoice, type LocalHealth, type PythonChoiceInfo } from '@/api/modules/local'
 import { marketStatusText } from '@/utils/personal-workbench'
 import AiModelDialog from '@/components/ai-gen/AiModelDialog.vue'
 import MemoryPanel from '@/views/agent/components/MemoryPanel.vue'
@@ -69,49 +69,83 @@ const health = ref<LocalHealth | null>(null)
 const choice = ref<PythonChoiceInfo | null>(null)
 const runtimeLoading = ref(false)
 const runtimeError = ref('')
+/** 健康端点失败、但轻量数据接口能通：引擎活着，只是 /api/health 这次没回来 */
+const healthReachable = ref(false)
 
 async function loadRuntime() {
   runtimeLoading.value = true
-  const [h, c] = await Promise.allSettled([getLocalHealth(), getPythonChoice()])
+  // P1（2026-11-25 真机）：getPythonChoice 要探解释器与 venv，实测能把整轮检测拖到
+  // 40–60 秒。之前两个 invoke 用 Promise.allSettled 一起等，健康结果早就到了，
+  // 页面却一直按「health 为 null」渲染成红色的「未连接 / 本机引擎未响应 /
+  // 工作台数据不可用」。现在健康先行出结果，Python 信息异步补上。
+  const [h] = await Promise.allSettled([getLocalHealth()])
   if (h.status === 'fulfilled') {
     health.value = h.value
+    healthReachable.value = true
     runtimeError.value = ''
   } else {
     health.value = null
+    // 健康端点失败一次不代表引擎死了：用 /api/trust 这条轻量读二次确认，
+    // 只要它通就是「健康检查超时」，不能报成「引擎未响应」。
+    const ping = await Promise.allSettled([getLocalTrust()])
+    healthReachable.value = ping[0].status === 'fulfilled'
     runtimeError.value = h.reason instanceof Error ? h.reason.message : '本机引擎未响应'
   }
-  choice.value = c.status === 'fulfilled' ? c.value : null
   runtimeLoading.value = false
+  void loadPythonChoice()
+}
+
+/** Python / venv 信息单独拉：慢，但不该拖住健康状态 */
+async function loadPythonChoice() {
+  const [c] = await Promise.allSettled([getPythonChoice()])
+  choice.value = c.status === 'fulfilled' ? c.value : null
 }
 
 /** 在线模式本机引擎按需启动：没响应不是故障，别在这一页判成红色「未连接」 */
 const engineIdle = computed(() => user.isOnline && !health.value && !runtimeLoading.value)
 
 const runtimeTone = computed(() => {
-  if (!health.value) return engineIdle.value ? 'muted' : 'error'
+  if (!health.value) {
+    // 检测还没出结论时不能先给红：这一栏之前就是这么误报成「未连接」的
+    if (runtimeLoading.value) return 'muted'
+    if (engineIdle.value) return 'muted'
+    return healthReachable.value ? 'warn' : 'error'
+  }
   return health.value.ok && choice.value?.venv_ready !== false ? 'ok' : 'warn'
 })
-const runtimeLabel = computed(() =>
-  runtimeTone.value === 'ok'
-    ? '就绪'
-    : runtimeTone.value === 'error'
-      ? '未连接'
-      : runtimeTone.value === 'muted'
-        ? '按需启动'
-        : '待处理'
-)
+const runtimeLabel = computed(() => {
+  if (!health.value) {
+    if (runtimeLoading.value) return '检测中…'
+    if (runtimeTone.value === 'muted') return '按需启动'
+    return healthReachable.value ? '健康检查超时' : '未连接'
+  }
+  return runtimeTone.value === 'ok' ? '就绪' : '待处理'
+})
 const runtimeDetail = computed(() => {
   if (!health.value) {
-    return engineIdle.value
-      ? '在线模式下本机引擎不常驻：打开策略运行、回测等本机功能时自动拉起'
+    if (runtimeLoading.value) return '正在检测本机运行环境…'
+    if (engineIdle.value) {
+      return '在线模式下本机引擎不常驻：打开策略运行、回测等本机功能时自动拉起'
+    }
+    // 健康端点没回来、但轻量接口通：说明引擎在跑，别写「未响应」
+    return healthReachable.value
+      ? '引擎在响应（本机数据接口可用），健康检查这次没返回，稍后会自动重试'
       : runtimeError.value || '本机引擎未响应'
   }
-  const py = choice.value?.current_version || 'Python 未检测'
-  const deps = choice.value?.venv_ready ? '依赖已就绪' : '依赖待安装'
+  // Python 信息是异步补的：还没回来时说「检测中」，不能提前报「依赖待安装」
+  if (!choice.value) return '正在检测 Python 与依赖…'
+  const py = choice.value.current_version || 'Python 未检测'
+  const deps = choice.value.venv_ready ? '依赖已就绪' : '依赖待安装'
   return `${py} · ${deps}`
 })
 const market = computed(() =>
-  marketStatusText(health.value, runtimeError.value, false, engineIdle.value))
+  marketStatusText(
+    health.value,
+    runtimeError.value,
+    !health.value && runtimeLoading.value,
+    engineIdle.value,
+    healthReachable.value
+  ))
 
 const spaceLabel = computed(() => {
   const t = user.spaceType
@@ -434,7 +468,7 @@ onMounted(() => {
       <div class="st-row">
         <div class="row-main">
           <div class="row-title">Python 与依赖</div>
-          <div class="row-desc">{{ runtimeDetail }} · 引擎{{ health?.ok ? '已响应' : engineIdle ? '待启动' : '未响应' }}</div>
+          <div class="row-desc">{{ runtimeDetail }} · 引擎{{ health?.ok ? '已响应' : runtimeLoading ? '检测中' : engineIdle ? '待启动' : healthReachable ? '在响应（健康检查超时）' : '未响应' }}</div>
         </div>
         <div class="row-action">
           <el-button size="small" plain :icon="Tools" @click="openEnvSetup">环境设置</el-button>
@@ -443,7 +477,7 @@ onMounted(() => {
       <div class="st-row">
         <div class="row-main">
           <div class="row-title">行情连接（仅行情）</div>
-          <div class="row-desc">{{ market.tip }}；能不能实盘下单，看「渠道管理」里的交易通道。</div>
+          <div class="row-desc">{{ market.tip }} 能不能实盘下单，请到「账户 → 通道管理」查看交易通道状态。</div>
         </div>
         <div class="row-action">
           <el-button size="small" plain :icon="Refresh" :loading="runtimeLoading" @click="loadRuntime">

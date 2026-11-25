@@ -43,6 +43,25 @@ impl BootState {
     }
 }
 
+/// 确保主窗口「还原 + 显示 + 前置」。
+///
+/// 2026-11-25 真机复现：二次启动后主窗口会停在「最小化 + 坐标 -32000,-32000」，
+/// 任务栏看不见窗口、进程和引擎都在跑，用户视角就是"程序没启动"。
+/// 启动流程结束时（以及启动后几秒内）统一做一次状态校正，把窗口从任何残留的
+/// minimized / hidden 状态里拉回来；只在启动期做，用户主动最小化后不会被强行顶起。
+fn ensure_main_window_visible(app: &tauri::AppHandle, tag: &str) {
+    if let Some(window) = app.get_webview_window("main") {
+        let minimized = window.is_minimized().unwrap_or(false);
+        let visible = window.is_visible().unwrap_or(false);
+        if minimized || !visible {
+            eprintln!("[window] {tag}: 主窗口状态异常 minimized={minimized} visible={visible}，执行还原");
+        }
+        let _ = window.unminimize();
+        let _ = window.show();
+        let _ = window.set_focus();
+    }
+}
+
 /// 启动层首帧拉取一次当前状态：事件可能在雪崩式启动阶段先于前端监听发出，
 /// 只靠事件会永远等不到"就绪"，所以必须有一条可主动查询的快照接口。
 #[derive(serde::Serialize)]
@@ -128,6 +147,7 @@ pub fn run() {
         .on_menu_event(|app, event| match event.id.as_ref() {
             "quit" => app.exit(0),
             "minimize" => {
+                eprintln!("[window] 菜单触发最小化");
                 let _ = app.get_webview_window("main").and_then(|w| w.minimize().ok());
             }
             "check-update" => {
@@ -150,6 +170,15 @@ pub fn run() {
         // get_webview_window("main") 永远返回 None —— 再点桌面图标既不会退出
         // 也唤不回窗口，只能杀进程。托盘菜单「退出」才是真的退出。
         .on_window_event(|window, event| {
+            if window.label() == "main" {
+                // 诊断：主窗口被最小化时 Windows 会把尺寸压到 0/1 或 160x28 这类值，
+                // 留一条日志，方便下次再出现「窗口不见了」时直接定位是谁压的。
+                if let tauri::WindowEvent::Resized(size) = event {
+                    if size.width <= 1 || size.height <= 1 {
+                        eprintln!("[window] 主窗口被最小化（Resized {}x{}）", size.width, size.height);
+                    }
+                }
+            }
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 if window.label() == "main" {
                     api.prevent_close();
@@ -254,6 +283,16 @@ pub fn run() {
             // 启动动画由前端在主窗口内绘制成全屏启动层：比"独立透明 splash 窗口"
             // 可靠（实测那个透明窗口的 WebView 在 Windows 上画不出内容），也不会
             // 让用户在环境没准备好时点到半初始化的界面。
+            //
+            // P0（2026-11-25 真机）：二次启动出现过主窗口停在「最小化 + -32000」、
+            // 任务栏看不到窗口的情况。窗口建好后先校正一次，避免初始状态就是隐藏/最小化。
+            {
+                let handle = app.handle().clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(std::time::Duration::from_millis(300));
+                    ensure_main_window_visible(&handle, "窗口建立后校正");
+                });
+            }
 
             // A：启动期就把本机引擎拉起来。
             // 之前 start_local_runtime 只注册成 command、没人调用，引擎永远不起，
@@ -281,6 +320,12 @@ pub fn run() {
                         );
                         let _ = boot_handle.emit("boot:status", "在线模式：本机引擎按需启动，正在进入主界面…");
                         let _ = boot_handle.emit("boot:runtime-ready", true);
+                        // 启动完成这一刻再校正几次窗口状态：实测窗口会在这个时间点
+                        // 变成最小化（-32000），只看窗口建立时的一次校正不够。
+                        for _ in 0..4 {
+                            std::thread::sleep(std::time::Duration::from_millis(500));
+                            ensure_main_window_visible(&boot_handle, "启动完成后校正");
+                        }
                         return;
                     }
                     boot_state.set_status("正在启动本机量化引擎（首次运行要建环境、装依赖，可能要几分钟）…");
@@ -308,6 +353,11 @@ pub fn run() {
                     boot_state.mark_runtime(ok, done_text);
                     let _ = boot_handle.emit("boot:status", done_text);
                     let _ = boot_handle.emit("boot:runtime-ready", ok);
+                    // P0：启动完成这一刻窗口可能已被压成最小化，连续校正几次拉回来
+                    for _ in 0..4 {
+                        std::thread::sleep(std::time::Duration::from_millis(500));
+                        ensure_main_window_visible(&boot_handle, "启动完成后校正");
+                    }
                 });
             }
 
