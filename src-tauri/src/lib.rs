@@ -210,6 +210,8 @@ mod win_corners {
     extern "system" {
         fn SetWindowRgn(hwnd: isize, rgn: isize, redraw: i32) -> i32;
         fn GetWindowRect(hwnd: isize, rect: *mut Rect) -> i32;
+        fn GetClientRect(hwnd: isize, rect: *mut Rect) -> i32;
+        fn ClientToScreen(hwnd: isize, point: *mut Point) -> i32;
     }
 
     #[repr(C)]
@@ -219,6 +221,13 @@ mod win_corners {
         top: i32,
         right: i32,
         bottom: i32,
+    }
+
+    #[repr(C)]
+    #[derive(Default)]
+    struct Point {
+        x: i32,
+        y: i32,
     }
 
     /// Win11 原生圆角；系统不支持时返回 false。
@@ -264,6 +273,12 @@ mod win_corners {
     }
 
     /// 用圆角矩形区域裁剪窗口；`radius <= 0` 或最大化时传 0 表示恢复成整窗。
+    ///
+    /// 关键一步：不能按 `GetWindowRect` 裁。无边框窗口外面还裹着一圈约 8px 的
+    /// 隐形 resize 边框（WS_THICKFRAME 留下的），那块区域系统会画成一条浅灰边，
+    /// 直接裁整个矩形的话，窗口四周就一直挂着这条灰边（真机截图 x=300..307 是 180,180,180）。
+    /// 这里用 DWM 的「可见边界」把隐形边框的量算出来，在它内侧重画圆角，
+    /// 这样窗口的可视边缘就是内容边缘，四角是干净的圆弧。
     pub fn region_round(hwnd: isize, radius: i32) -> bool {
         if radius <= 0 {
             unsafe { SetWindowRgn(hwnd, 0, 1) != 0 }
@@ -278,8 +293,42 @@ mod win_corners {
                 if w <= 0 || h <= 0 {
                     return false;
                 }
+
+                // 关键一步：不能用 GetWindowRect 当裁剪范围。
+                // 无边框窗口外面还裹着一圈约 8px 的 resize 边框（WS_THICKFRAME 留下的），
+                // 那块区域系统会画成一条浅灰边，直接裁整个矩形的话窗口四周就永远挂着这条灰边
+                // （真机采样 x=295..302 全是 180,180,180）。DWM 的 EXTENDED_FRAME_BOUNDS
+                // 在这台机器上返回值和 GetWindowRect 完全一样，靠不住，
+                // 所以改用「客户区 → 屏幕」两条边算真实内容边界，只保留内容矩形并加圆角。
+                let mut cr = Rect::default();
+                let mut p0 = Point::default();
+                let mut p1 = Point::default();
+                let (mut il, mut it, mut ir, mut ib) = (0, 0, 0, 0);
+                if GetClientRect(hwnd, &mut cr) != 0 {
+                    p1.x = cr.right;
+                    p1.y = cr.bottom;
+                    if ClientToScreen(hwnd, &mut p0) != 0 && ClientToScreen(hwnd, &mut p1) != 0 {
+                        il = (p0.x - r.left).max(0);
+                        it = (p0.y - r.top).max(0);
+                        ir = (r.right - p1.x).max(0);
+                        ib = (r.bottom - p1.y).max(0);
+                    }
+                }
+                let inner_w = w - il - ir;
+                let inner_h = h - it - ib;
+                if inner_w <= 0 || inner_h <= 0 {
+                    return false;
+                }
+
                 // 圆角直径 = radius * 2；右下角 +1 是因为 CreateRoundRectRgn 的右/下边界是开区间
-                let rgn = CreateRoundRectRgn(0, 0, w + 1, h + 1, radius * 2, radius * 2);
+                let rgn = CreateRoundRectRgn(
+                    il,
+                    it,
+                    il + inner_w + 1,
+                    it + inner_h + 1,
+                    radius * 2,
+                    radius * 2,
+                );
                 if rgn == 0 {
                     return false;
                 }
