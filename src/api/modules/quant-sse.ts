@@ -474,6 +474,14 @@ export function quantSseConnect(): void {
   if (streamStatus === 'connected' || streamStatus === 'connecting') {
     return
   }
+  // 主动连接（含租户切换后的重建）必须重置退避预算：
+  // quantSseDisconnect() 会把 reconnectAttempts 钉到上限以阻止自动重连，
+  // 若不在这里清零，下一次主动连接的首次失败会立刻进入 error 且不再重试。
+  if (reconnectTimer) {
+    clearTimeout(reconnectTimer)
+    reconnectTimer = null
+  }
+  reconnectAttempts = 0
   doConnect()
 }
 

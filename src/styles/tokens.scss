@@ -46,6 +46,21 @@
   --kk-font-size-xl: 18px;
   --kk-font-size-2xl: 22px;
 
+  // ---------- 按钮（设计系统口径：尺寸 / 字重 / 交互）----------
+  // xs 供表格行内操作，sm 供工具栏，md 供表单，lg 供主行动区
+  --kk-button-height-xs: 22px;
+  --kk-button-height-sm: 28px;
+  --kk-button-height-md: 32px;
+  --kk-button-height-lg: 40px;
+  --kk-button-padding-sm: 0 10px;
+  --kk-button-padding-md: 0 14px;
+  --kk-button-padding-lg: 0 20px;
+  --kk-button-font-weight: 600;
+  --kk-button-radius: var(--kk-radius-sm);
+  --kk-button-disabled-opacity: 0.5;
+  --kk-button-transition: background-color var(--kk-transition-fast), border-color var(--kk-transition-fast),
+    color var(--kk-transition-fast), box-shadow var(--kk-transition-fast), transform var(--kk-transition-fast);
+
   // ---------- 字体族 ----------
   --kk-font-family-base: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'PingFang SC', 'Microsoft YaHei', sans-serif;
   --kk-font-family-numeric: 'JetBrains Mono', 'Fira Code', 'SF Mono', 'Cascadia Code', 'Roboto Mono', Consolas, 'Courier New', monospace;
@@ -89,8 +104,9 @@ html.dark {
   --kk-bg-card-hover: #252830;
   --kk-bg-nav-active: #252830;
   --kk-bg-statusbar: #14161c;
-  --kk-bg-button-primary: #3b82f6;
-  --kk-bg-button-primary-hover: #2563eb;
+  // 主按钮填充需与白字达到 WCAG AA（原 #3b82f6 仅 3.68:1）
+  --kk-bg-button-primary: #2563eb;
+  --kk-bg-button-primary-hover: #1d4ed8;
   --kk-bg-badge: rgba(59, 130, 246, 0.15);
   --kk-bg-overlay: rgba(0, 0, 0, 0.65);
   --kk-bg-hover: #252830;
@@ -133,8 +149,8 @@ html.dark {
   --kk-color-success: #4ade80;
   --kk-color-warning: #fbbf24;
   --kk-color-danger: #ef4444;
-  --kk-color-primary: #3b82f6;
-  --kk-color-primary-50: rgba(59, 130, 246, 0.12);
+  --kk-color-primary: #2563eb;
+  --kk-color-primary-50: rgba(37, 99, 235, 0.12);
 
   // ---------- 金融语义色（中国市场惯例：红涨绿跌，色值加深）----------
   --kk-finance-up: #ef4444;
@@ -294,8 +310,9 @@ html.light {
   --kk-bg-card-hover: #F7F8FA;
   --kk-bg-nav-active: rgba(176, 125, 34, 0.10);
   --kk-bg-statusbar: #FFFFFF;
-  --kk-bg-button-primary: #B07D22;
-  --kk-bg-button-primary-hover: #96691B;
+  // 原 #B07D22 配白字仅 3.62:1，加深到 AA 合规暖棕
+  --kk-bg-button-primary: #96691B;
+  --kk-bg-button-primary-hover: #7A5412;
   --kk-bg-badge: rgba(176, 125, 34, 0.10);
   --kk-bg-overlay: rgba(0, 0, 0, 0.45);
   --kk-bg-hover: #F2F4F7;
@@ -318,7 +335,7 @@ html.light {
   --kk-text-tertiary: #6B7280;
   --kk-text-muted: #86909C;
   --kk-text-on-primary: #ffffff;
-  --kk-text-accent: #B07D22;
+  --kk-text-accent: #8A5F14;
 
   // ---------- 边框 ----------
   --kk-border: #E6E8EC;
@@ -342,8 +359,8 @@ html.light {
   --kk-color-success: #16A34A;
   --kk-color-warning: #B07D22;
   --kk-color-danger: #D4380D;
-  --kk-color-primary: #B07D22;
-  --kk-color-primary-50: rgba(176, 125, 34, 0.10);
+  --kk-color-primary: #96691B;
+  --kk-color-primary-50: rgba(150, 105, 27, 0.10);
 
   // ---------- 金融语义色 ----------
   --kk-finance-up: #D4380D;

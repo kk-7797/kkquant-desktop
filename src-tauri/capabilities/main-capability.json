@@ -28,22 +28,6 @@
     "global-shortcut:default",
     "notification:default",
     "clipboard-manager:default",
-    "fs:allow-exists",
-    "fs:allow-read-file",
-    "fs:allow-write-file",
-    "fs:allow-mkdir",
-    "fs:allow-remove",
-    "fs:allow-rename",
-    "fs:allow-copy-file",
-    {
-      "identifier": "fs:scope",
-      "allow": [
-        { "path": "$APPDATA/**" },
-        { "path": "$APPCONFIG/**" },
-        { "path": "$DOWNLOAD/**" },
-        { "path": "$HOME/.kk-desktop/**" }
-      ]
-    },
     "process:default"
   ]
 }

@@ -34,25 +34,33 @@ button {
 // 在自己的样式里写 background: transparent; border: none; padding: 0 即可（项目里 .wb-link 就是这么做的）。
 // ============================================================
 :where(button:not(.el-button):not(.is-bare-button)) {
+  min-height: var(--kk-button-height-sm);
   padding: 6px 12px;
   border: 1px solid var(--kk-border-control);
-  border-radius: var(--kk-radius-sm);
+  border-radius: var(--kk-button-radius);
   background: var(--kk-bg-card-hover);
   color: var(--kk-text-primary);
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
+  font-weight: var(--kk-button-font-weight);
   line-height: 1.45;
-  transition: background var(--kk-transition-fast), border-color var(--kk-transition-fast),
-    color var(--kk-transition-fast);
+  transition: var(--kk-button-transition);
 }
 
 :where(button:not(.el-button):not(.is-bare-button):hover:not(:disabled)) {
   background: var(--kk-bg-hover);
   border-color: var(--kk-border-hover);
+  box-shadow: var(--kk-shadow-button);
+}
+
+:where(button:not(.el-button):not(.is-bare-button):active:not(:disabled)) {
+  box-shadow: none;
+  transform: translateY(1px);
 }
 
 :where(button:not(.el-button):not(.is-bare-button):disabled) {
-  opacity: 0.55;
+  opacity: var(--kk-button-disabled-opacity);
   cursor: not-allowed;
+  box-shadow: none;
 }
 
 // 布局壳层里"本意就是透明、hover 才显底色"的图标 / 幽灵按钮：显式退出上面的兜底基线，
@@ -68,6 +76,12 @@ button {
   background: transparent;
 }
 
+// Element Plus 按钮统一走设计系统字重/过渡，避免各页面按钮轻重不一
+.el-button {
+  font-weight: var(--kk-button-font-weight);
+  transition: var(--kk-button-transition);
+}
+
 // ============================================================
 // `el-button link` 的可点击感（2026-11-26 用户反馈「有些页面的操作区域按钮没有样式」）
 //
@@ -75,37 +89,67 @@ button {
 // Element Plus 对 link 的定义是「padding 2px + 无边框 + 无底色」，
 // 深色底上就只剩一行彩色文字，读起来像文本链接而不是按钮——
 // 90+ 处都是同一形态，改文件不现实，所以在全局给它们补一层「描边胶囊」外观。
-// 颜色取 currentColor（各 type 的语义色），hover 只加深底色，不动布局尺寸。
+// 颜色取 currentColor（各 type 的语义色），hover/active 只加深底色，不动布局尺寸。
 // 真正想要"纯文字链接"的地方（.wb-link 等）用 `button` 或自带 class，不命中此规则。
 // ============================================================
 .el-button.is-link {
-  height: 22px;
+  height: var(--kk-button-height-xs);
   padding: 0 8px;
   border: 1px solid transparent;
-  border-radius: 5px;
+  border-radius: var(--kk-button-radius);
   background: color-mix(in srgb, currentColor 12%, transparent);
-  transition: background var(--kk-transition-fast), border-color var(--kk-transition-fast);
+  font-weight: var(--kk-button-font-weight);
+  transition: var(--kk-button-transition);
 
   &:hover:not(.is-disabled) {
     background: color-mix(in srgb, currentColor 20%, transparent);
     border-color: color-mix(in srgb, currentColor 42%, transparent);
   }
 
+  &:active:not(.is-disabled) {
+    background: color-mix(in srgb, currentColor 26%, transparent);
+    border-color: color-mix(in srgb, currentColor 55%, transparent);
+    transform: translateY(1px);
+  }
+
   &.is-disabled {
     background: transparent;
+    opacity: var(--kk-button-disabled-opacity);
+  }
+
+  &.is-loading {
+    pointer-events: none;
   }
 }
 
-// 主色按钮的底色现在是主题强调色（黑金主题下是浅金 #D8A24A），
-// 白字在浅金上对比度只有 2.5:1 左右，看着发灰、也不符合"金底深字"的终端观感，
-// 所以实心主按钮统一用 tokens 里的 on-primary 文字色（ink 主题是深棕 #1B1405）。
+// 主色按钮：ink 用「金底深字」，深色/浅色主题已把填充加深到白字 AA 合规，
+// 统一用 tokens 里的 on-primary 文字色。投影只给主按钮，层级更清楚。
 .el-button--primary:not(.is-link):not(.is-plain):not(.is-text) {
   color: var(--kk-text-on-primary);
+  box-shadow: var(--kk-shadow-button);
 
-  &:hover,
-  &:focus,
-  &:active {
+  &:hover:not(.is-disabled),
+  &:focus:not(.is-disabled),
+  &:active:not(.is-disabled) {
     color: var(--kk-text-on-primary);
+  }
+
+  &:hover:not(.is-disabled) {
+    box-shadow: 0 4px 12px color-mix(in srgb, var(--kk-color-primary) 35%, transparent);
+  }
+
+  &:active:not(.is-disabled) {
+    box-shadow: none;
+    transform: translateY(1px);
+  }
+
+  &.is-disabled {
+    box-shadow: none;
+    opacity: var(--kk-button-disabled-opacity);
+  }
+
+  &.is-loading {
+    pointer-events: none;
   }
 }
 

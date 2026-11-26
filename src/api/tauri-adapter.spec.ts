@@ -5,8 +5,11 @@ vi.mock('@/config/server', () => ({
   platformFetch: vi.fn()
 }))
 
+vi.mock('@tauri-apps/plugin-log', () => ({ error: vi.fn() }))
+
 import { tauriAdapter } from './tauri-adapter'
 import { platformFetch } from '@/config/server'
+import { error as logError } from '@tauri-apps/plugin-log'
 
 function mockResponse(status: number, statusText: string, body: string) {
   return {
@@ -76,6 +79,21 @@ describe('tauriAdapter', () => {
       code: AxiosError.ERR_BAD_REQUEST,
       response: { status: 401 }
     })
+  })
+
+  it('4xx/5xx 日志不落 Authorization 与响应体', async () => {
+    vi.mocked(platformFetch).mockResolvedValue(
+      mockResponse(500, 'Internal Server Error', '{"token":"secret-response"}') as any
+    )
+    await expect(
+      tauriAdapter(makeConfig({ headers: { Authorization: 'Bearer secret-token' } }))
+    ).rejects.toMatchObject({ response: { status: 500 } })
+
+    expect(logError).toHaveBeenCalled()
+    const logged = vi.mocked(logError).mock.calls.map(c => String(c[0])).join('\n')
+    expect(logged).not.toContain('secret-token')
+    expect(logged).not.toContain('secret-response')
+    expect(logged).toContain('bodyLen=')
   })
 
   it('非 JSON 响应保留原始文本', async () => {

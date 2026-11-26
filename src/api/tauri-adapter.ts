@@ -82,9 +82,9 @@ export const tauriAdapter: AxiosAdapter = async (config) => {
       // 保留原始文本
     }
 
-    // 诊断：4xx/5xx 打印 URL、状态码、请求头、响应体（临时排障）
+    // 诊断：4xx/5xx 只记录 URL、状态码与响应体长度，禁止落请求头或响应体（含凭证/个人信息）
     if (resp.status >= 400) {
-      try { await (await import('@tauri-apps/plugin-log')).error(`[adapter] ${config.method ?? 'GET'} ${url} -> ${resp.status} ${resp.statusText} reqHeaders=${JSON.stringify(extractHeaders(config))} body=${text.slice(0, 300)}`) } catch { /* ignore */ }
+      try { await (await import('@tauri-apps/plugin-log')).error(`[adapter] ${config.method ?? 'GET'} ${url} -> ${resp.status} ${resp.statusText} bodyLen=${text.length}`) } catch { /* ignore */ }
     }
 
     const response = onResponse(resp.status, resp.statusText, data, resp)

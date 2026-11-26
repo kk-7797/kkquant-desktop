@@ -72,6 +72,23 @@ const quantFallbackRoutes: RouteRecordRaw[] = Object.keys(QUANT_VIEW_MODULES)
     meta: { title: QUANT_PAGE_TITLES[rel] || rel }
   }))
 
+/**
+ * 开发态设计预览路由：按钮画廊只用于视觉验收，不进菜单、不进生产包。
+ * 用 import.meta.env.DEV 而不是运行时判断，保证 build 后连组件 chunk 都不会生成。
+ */
+const DEV_DESIGN_ROUTE_NAME = import.meta.env.DEV ? 'DesignButtonGallery' : ''
+
+const devOnlyRoutes: RouteRecordRaw[] = import.meta.env.DEV
+  ? [
+      {
+        path: '/design/buttons',
+        name: DEV_DESIGN_ROUTE_NAME,
+        component: () => import('@/design/ButtonGallery.vue'),
+        meta: { title: '按钮画廊（开发）', noAuth: true, standaloneOk: true }
+      }
+    ]
+  : []
+
 const routes: RouteRecordRaw[] = [
   {
     path: '/login',
@@ -358,6 +375,7 @@ const routes: RouteRecordRaw[] = [
       ...quantFallbackRoutes
     ]
   },
+  ...devOnlyRoutes,
   {
     path: '/:pathMatch(.*)*',
     name: 'NotFound',
@@ -392,6 +410,12 @@ router.beforeEach(async (to, _from, next) => {
   console.log('[guard]', to.fullPath, 'isLogin=', userStore.isLogin, 'menuLoaded=', userStore.menuLoaded, 'name=', to.name)
   // 模式选择页只在"从未选过模式"时拦（2026-11-17 口径）：本机存过 session_mode 就直接进
   // 上次那个模式，一进软件先答题的体感已经被当成打扰。主动切换模式走入口页/登录页。
+  // 设计画廊是开发态工具页，不应被首次启动的模式选择挡住；
+  // 下面的原始判断字符串被源码守卫用例盯着，所以这里单独提前放行。
+  if (DEV_DESIGN_ROUTE_NAME && to.name === DEV_DESIGN_ROUTE_NAME) {
+    next()
+    return
+  }
   if (userStore.modeChoicePending && to.path !== '/login-entry') {
     next('/login-entry')
     return

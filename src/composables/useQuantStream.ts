@@ -169,6 +169,9 @@ export interface UseQuantStreamReturn {
 
 // ==================== 实现 ====================
 
+/** 全局流是单例，按 composable 实例计数，避免某个实例卸载时误断其他实例的连接 */
+const streamOwners = new Set<symbol>()
+
 export function useQuantStream(options: UseQuantStreamOptions = {}): UseQuantStreamReturn {
   const {
     autoConnect = true,
@@ -178,6 +181,10 @@ export function useQuantStream(options: UseQuantStreamOptions = {}): UseQuantStr
     onError,
     onReconnect,
   } = options
+
+  // 每个实例独立持有连接所有权：只有最后一个所有者释放时才真正断开全局流
+  const owner = Symbol('quant-stream-owner')
+  let ownsConnection = false
 
   // ── 状态 ref ──────────────────────────────────────────
   const status = ref<QuantStreamStatus>(getQuantStreamStatus())
@@ -355,11 +362,20 @@ export function useQuantStream(options: UseQuantStreamOptions = {}): UseQuantStr
   // ── 主动方法 ────────────────────────────────────────
 
   function connect() {
+    if (!ownsConnection) {
+      streamOwners.add(owner)
+      ownsConnection = true
+    }
     quantSseConnect()
   }
 
   function disconnect() {
-    quantSseDisconnect()
+    if (ownsConnection) {
+      streamOwners.delete(owner)
+      ownsConnection = false
+    }
+    // 仍有其他使用者时保持全局单例连接，避免误断流的订阅者
+    if (streamOwners.size === 0) quantSseDisconnect()
   }
 
   /** 刷新"最后收到事件"时间戳（供手动 subscribe 场景调用） */
@@ -371,7 +387,11 @@ export function useQuantStream(options: UseQuantStreamOptions = {}): UseQuantStr
     stopHeartbeatMonitor()
     cleanupFns.forEach(fn => fn())
     cleanupFns.length = 0
-    quantSseDisconnect()
+    if (ownsConnection) {
+      streamOwners.delete(owner)
+      ownsConnection = false
+      if (streamOwners.size === 0) quantSseDisconnect()
+    }
   }
 
   // ── 动态订阅方法（供外部按需调用）──────────────────
@@ -405,8 +425,9 @@ export function useQuantStream(options: UseQuantStreamOptions = {}): UseQuantStr
 
   // ── 租户切换：旧连接 close，新连接建立 ──────────────────
   function handleTenantSwitch() {
-    disconnect()
-    connect()
+    // 租户切换必须强制重建全局连接（不能因其他所有者存在而跳过），但所有权不变
+    quantSseDisconnect()
+    quantSseConnect()
   }
 
   // ── 跨租户事件防御：payload.tenantId 与本地不一致则丢弃 ───
