@@ -38,11 +38,14 @@ import { claimAllLocalAccounts, dropSlotLink, slotOfCloudAccount } from '@/utils
 import { reconcileApi, type ReconcileDiff, type ReconcileRunResult } from '@/api/modules/reconcile'
 import { pullAllStreams } from '@/api/modules/sync-pull'
 import { useUserStore } from '@/stores/user'
+import { useNarrowViewport } from '@/composables/useNarrowViewport'
 import { useTradingModeStore } from '@/stores/trading-mode'
 import { resolveLiveChannel, DEFAULT_LIVE_CHANNEL } from '@/utils/live-channel'
 import { channelLabelText } from '@/utils/channel-label'
 
 const userStore = useUserStore()
+/** 窄窗口：10 列台账会溢出，按宽度收起 ID/通道/账号/本机执行，保住金额与操作 */
+const narrow = useNarrowViewport()
 const tradingMode = useTradingModeStore()
 
 // 资金快照按交易模式互斥：模拟态只读本机纸面账本，实盘态只读当前实盘通道的券商快照。
@@ -96,7 +99,13 @@ const rows = computed<AcctRow[]>(() => {
       status: a.status,
       accountType: a.accountType,
       cash: a.cashAvailable,
-      total: a.totalAsset,
+      // 行内总资产与页头汇总同一口径：可用 + 冻结 + 持仓市值
+      total: (() => {
+        const cash = Number(a.cashAvailable)
+        const mv = Number(a.marketValue)
+        if (Number.isFinite(cash) && Number.isFinite(mv)) return cash + Number(a.cashFrozen ?? 0) + mv
+        return a.totalAsset
+      })(),
       localSlot: slotOfCloudAccount(a.id)?.slot
     }))
   }
@@ -113,17 +122,27 @@ const rows = computed<AcctRow[]>(() => {
 
 const localCurrent = computed(() => (source.value === 'server' ? null : (state.value?.current ?? null)))
 
-/** 服务端资金：按账户汇总（服务端没有"当前账户"概念，每笔台账都挂在账户上） */
+/**
+ * 服务端资金：按账户汇总（服务端没有"当前账户"概念，每笔台账都挂在账户上）。
+ * 总资产按「可用 + 冻结 + 持仓市值」现价重算，与网页端 `/quant/dashboard` 的 equity 同口径；
+ * 账户行上的 totalAsset 是上次同步写进去的快照，行情一跳就会和网页端对不上。
+ */
 const serverTotals = computed(() => {
-  const sum = (k: 'initialCapital' | 'cashAvailable' | 'marketValue' | 'totalAsset' | 'realizedPnl') =>
-    serverAccounts.value
-      .filter((a) => (a.status || '').toUpperCase() !== 'CLOSED')
-      .reduce((acc, a) => acc + Number(a[k] ?? 0), 0)
+  const active = serverAccounts.value.filter((a) => (a.status || '').toUpperCase() !== 'CLOSED')
+  const sum = (k: 'initialCapital' | 'cashAvailable' | 'marketValue' | 'realizedPnl') =>
+    active.reduce((acc, a) => acc + Number(a[k] ?? 0), 0)
+  const total = active.reduce((acc, a) => {
+    const cash = Number(a.cashAvailable)
+    const frozen = Number(a.cashFrozen ?? 0)
+    const mv = Number(a.marketValue)
+    if (Number.isFinite(cash) && Number.isFinite(mv)) return acc + cash + (frozen || 0) + mv
+    return acc + Number(a.totalAsset ?? 0)
+  }, 0)
   return {
     initial: sum('initialCapital'),
     cash: sum('cashAvailable'),
     marketValue: sum('marketValue'),
-    total: sum('totalAsset'),
+    total,
     realized: sum('realizedPnl')
   }
 })
@@ -986,29 +1005,30 @@ onMounted(() => {
       </div>
 
       <el-table v-if="source === 'server'" :data="rows" v-loading="loading" size="small" empty-text="服务端还没有账户">
-        <el-table-column prop="id" label="ID" width="70" />
-        <el-table-column label="名称" min-width="150">
+        <!-- 窄窗口下 10 列必然溢出、把金额压到固定操作列底下：按宽度收起 ID/通道/账号/本机执行 -->
+        <el-table-column v-if="!narrow" prop="id" label="ID" width="70" />
+        <el-table-column label="名称" :min-width="narrow ? 118 : 150" show-overflow-tooltip>
           <template #default="{ row }">
             <span class="acct-name">{{ row.name }}</span>
           </template>
         </el-table-column>
-        <el-table-column prop="accountType" label="类型" width="80" />
-        <el-table-column prop="broker" label="通道" width="110" />
-        <el-table-column prop="accountNo" label="账号" min-width="120" show-overflow-tooltip />
-        <el-table-column label="本机执行" width="100">
+        <el-table-column prop="accountType" :width="narrow ? 70 : 80" label="类型" />
+        <el-table-column v-if="!narrow" prop="broker" label="通道" width="110" />
+        <el-table-column v-if="!narrow" prop="accountNo" label="账号" min-width="120" show-overflow-tooltip />
+        <el-table-column v-if="!narrow" label="本机执行" width="100">
           <template #default="{ row }">
             <span v-if="row.localSlot" class="slot-link">slot {{ row.localSlot }}</span>
             <span v-else class="muted">—</span>
           </template>
         </el-table-column>
-        <el-table-column label="可用资金" width="130">
+        <el-table-column label="可用资金" :width="narrow ? 100 : 130">
           <template #default="{ row }">{{ money(row.cash) }}</template>
         </el-table-column>
-        <el-table-column label="总资产" width="130">
+        <el-table-column label="总资产" :width="narrow ? 100 : 130">
           <template #default="{ row }">{{ money(row.total) }}</template>
         </el-table-column>
-        <el-table-column prop="status" label="状态" width="90" />
-        <el-table-column label="操作" width="190" fixed="right">
+        <el-table-column prop="status" label="状态" :width="narrow ? 78 : 90" />
+        <el-table-column label="操作" :width="narrow ? 160 : 190" fixed="right">
           <template #default="{ row }">
             <div class="row-actions">
               <el-button size="small" type="primary" plain @click="openEdit(row as AcctRow)">
@@ -1266,6 +1286,12 @@ onMounted(() => {
   padding: 14px;
   height: 100%;
   overflow: auto;
+}
+
+/* 限高 + 纵向滚动页的通用防压缩：子项保持自身高度，内容再多也走页面滚动，
+   避免 el-alert 被 flex 收缩成 16px（只剩一个图标）。 */
+.accounts-page > * {
+  flex: 0 0 auto;
 }
 
 .head {

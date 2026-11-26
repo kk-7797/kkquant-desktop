@@ -16,7 +16,7 @@
       <div class="ow-hero-body">
         <div class="ow-equity">
           <span class="ow-equity-label">总资产</span>
-          <div class="ow-equity-value font-numeric" :class="{ 'is-empty': !accounts.length }">
+          <div class="ow-equity-value font-numeric" :class="{ 'is-empty': !inUseAccounts.length }">
             {{ equityText }}
           </div>
           <div class="ow-equity-sub">{{ equitySub }}</div>
@@ -79,11 +79,11 @@
       <header class="wb-card-head">
         <span class="wb-card-title">在线账户</span>
         <div class="ow-hints">
-          <span class="ow-pill font-numeric" :class="{ 'is-dim': !accounts.length }">{{ accounts.length }} 个</span>
+          <span class="ow-pill font-numeric" :class="{ 'is-dim': !inUseAccounts.length }">{{ inUseAccounts.length }} 个</span>
           <span class="ow-pill is-ghost">与网页端同一套台账</span>
         </div>
       </header>
-      <el-table v-if="accounts.length" :data="accounts" size="small" stripe>
+      <el-table v-if="inUseAccounts.length" :data="inUseAccounts" size="small" stripe>
         <el-table-column label="账户" min-width="130" show-overflow-tooltip>
           <template #default="{ row }">{{ row.accountName || row.accountNo || `账户 ${row.id}` }}</template>
         </el-table-column>
@@ -91,7 +91,7 @@
           <template #default="{ row }">{{ accountTypeLabel(row.accountType) }}</template>
         </el-table-column>
         <el-table-column label="总资产" width="130" align="right">
-          <template #default="{ row }"><span class="font-numeric">{{ money(row.totalAsset) }}</span></template>
+          <template #default="{ row }"><span class="font-numeric">{{ money(accountEquity(row as ServerQuantAccount)) }}</span></template>
         </el-table-column>
         <el-table-column label="可用" width="130" align="right">
           <template #default="{ row }"><span class="font-numeric">{{ money(row.cashAvailable) }}</span></template>
@@ -292,29 +292,61 @@ const dateLine = computed(() => {
   return `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日 ${weekday}`
 })
 
+/**
+ * 总资产口径：与网页端看板完全一致 —— 可用现金 + 冻结现金 + 持仓市值（现价 × 数量）。
+ *
+ * 2026-11-26 排查「工作台总资产和网页端不一样」：网页端 `/quant/dashboard` 的
+ * `equity` 是**每次现价重算**的（页面口径说明也写着这个公式），
+ * 而客户端原来直接取账户行上的 `totalAsset`——那是服务端上一次同步写进去的快照。
+ * 行情一跳（持仓市值 4,092 → 4,080），两端就差 12 块；服务端没及时重算时差得更多。
+ * 所以这里改成同样按现价字段重算，`totalAsset` 只在缺字段时兜底。
+ * 同时排除已销户（CLOSED）：账户页的「服务端资金汇总」也是这个口径。
+ */
+const inUseAccounts = computed(() =>
+  accounts.value.filter((a) => normStatus(a.status) !== 'CLOSED')
+)
+
+const closedCount = computed(() => accounts.value.length - inUseAccounts.value.length)
+
+/**
+ * 实盘 / 模拟拆开：网页端工作台的「总资产」通常是实盘口径（真实资金），
+ * 模拟盘台账只在「模拟交易」里看。客户端原来把两类账户并进同一个数字，
+ * 于是同一账号下 11 个模拟户（199 万）和网页端的实盘总资产天然对不上。
+ * 现在页面上把两个口径都写出来，谁是多少一目了然，也方便和网页端逐项核对。
+ */
+function sumByType(type: 'LIVE' | 'SIM'): number {
+  return inUseAccounts.value
+    .filter((a) => String(a.accountType || '').toUpperCase() === type)
+    .reduce((sum, a) => sum + accountEquity(a), 0)
+}
+
+const liveTotal = computed(() => sumByType('LIVE'))
+const simTotal = computed(() => sumByType('SIM'))
+
+/** 单账户总资产：优先现价重算（与网页端一致），缺字段才退回服务端缓存值 */
+function accountEquity(a: ServerQuantAccount): number {
+  const cash = num(a.cashAvailable)
+  const frozen = num(a.cashFrozen) ?? 0
+  const mv = num(a.marketValue)
+  if (cash !== null && mv !== null) return cash + frozen + mv
+  const total = num(a.totalAsset)
+  if (total !== null) return total
+  return cash ?? 0
+}
+
 const totalAsset = computed<number | null>(() => {
-  if (!accounts.value.length) return null
-  const vals = accounts.value.map((a) => {
-    const total = num(a.totalAsset)
-    if (total !== null) return total
-    return (num(a.cashAvailable) ?? 0) + (num(a.marketValue) ?? 0)
-  })
-  return vals.reduce((a, b) => a + b, 0)
+  if (!inUseAccounts.value.length) return null
+  return inUseAccounts.value.reduce((sum, a) => sum + accountEquity(a), 0)
 })
 
 const cashTotal = computed<number | null>(() => {
-  if (!accounts.value.length) return null
-  return accounts.value.reduce((sum, a) => sum + (num(a.cashAvailable) ?? 0), 0)
+  if (!inUseAccounts.value.length) return null
+  return inUseAccounts.value.reduce((sum, a) => sum + (num(a.cashAvailable) ?? 0), 0)
 })
 
 const marketTotal = computed<number | null>(() => {
-  if (!accounts.value.length) return null
-  return accounts.value.reduce((sum, a) => {
-    const mv = num(a.marketValue)
-    if (mv !== null) return sum + mv
-    // 服务端没给持仓市值时按「总资产 − 可用」倒算，避免整块显示成 0
-    return sum + Math.max(0, (num(a.totalAsset) ?? 0) - (num(a.cashAvailable) ?? 0))
-  }, 0)
+  if (!inUseAccounts.value.length) return null
+  return inUseAccounts.value.reduce((sum, a) => sum + (num(a.marketValue) ?? 0), 0)
 })
 
 const allInstances = computed(() => [...liveInstances.value, ...simInstances.value])
@@ -333,11 +365,18 @@ const runningBreakdown = computed(() => `实盘 ${runningLiveCount.value} · 模
 
 /** 没有账户时不摆一个 0.00：0 是"没有数据"，不是"资产为零" */
 const equityText = computed(() =>
-  accounts.value.length ? money(totalAsset.value) : '—'
+  inUseAccounts.value.length ? money(totalAsset.value) : '—'
 )
-const equitySub = computed(() =>
-  accounts.value.length ? `${accounts.value.length} 个资金账户` : '还没有资金账户，先去「账户管理」建账'
-)
+const equitySub = computed(() => {
+  if (!inUseAccounts.value.length) return '还没有资金账户，先去「账户管理」建账'
+  const parts = [
+    `${inUseAccounts.value.length} 个在用账户`,
+    `实盘 ${money(liveTotal.value)}`,
+    `模拟 ${money(simTotal.value)}`,
+  ]
+  if (closedCount.value) parts.push(`已销户 ${closedCount.value} 个不计入`)
+  return parts.join(' · ')
+})
 const tapeCountText = computed(() => (tape.value.length ? String(tape.value.length) : '—'))
 
 /** 错误提示的「人话」版本：异常 ID 留给排查，不摆在第一行 */

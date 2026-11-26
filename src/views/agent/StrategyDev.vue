@@ -42,6 +42,7 @@ import { cloudSyncState } from '@/config/dataDomain'
 import { cloudLeaseBlockReason } from '@/config/cloudRunGate'
 import { getRunLeaseStatus } from '@/api/modules/run-lease'
 import { useUserStore } from '@/stores/user'
+import { useNarrowViewport } from '@/composables/useNarrowViewport'
 
 // --- 状态口径 ----------------------------------------------------------------
 // 引擎侧状态机：draft → verified → simulating → live；stopped 只能回 draft。
@@ -85,6 +86,8 @@ function isUnpublished(status?: string): boolean {
 // --- 列表 --------------------------------------------------------------------
 
 const router = useRouter()
+/** 窄窗口：列太多会把中间列压到固定操作列底下，按宽度收起次要列 */
+const narrow = useNarrowViewport()
 const userStore = useUserStore()
 const loading = ref(false)
 const strategies = ref<LocalStrategy[]>([])
@@ -1018,7 +1021,7 @@ onMounted(load)
           />
         </template>
 
-        <el-table-column label="策略名称" min-width="180" show-overflow-tooltip>
+        <el-table-column label="策略名称" :min-width="narrow ? 160 : 180" show-overflow-tooltip>
           <template #default="{ row }">
             <span>{{ asStrategy(row).name }}</span>
             <el-tag v-if="isDemo(asStrategy(row))" size="small" type="info" effect="plain" class="sd-demo-tag">
@@ -1056,28 +1059,28 @@ onMounted(load)
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="状态" width="110">
+        <el-table-column label="状态" :width="narrow ? 108 : 116">
           <template #default="{ row }">
             <el-tag size="small" :type="statusMeta(asStrategy(row).status).tag" effect="plain">
               {{ statusMeta(asStrategy(row).status).text }}
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="版本" width="80">
+        <el-table-column label="版本" :width="narrow ? 86 : 92" show-overflow-tooltip>
           <template #default="{ row }">
             <span class="sd-version">v{{ asStrategy(row).version }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="标的" width="100" show-overflow-tooltip>
+        <el-table-column label="标的" :width="narrow ? 74 : 84" show-overflow-tooltip>
           <template #default="{ row }">{{ symbolOf(asStrategy(row)) }}</template>
         </el-table-column>
-        <el-table-column label="来源" width="110" show-overflow-tooltip>
+        <el-table-column v-if="!narrow" label="来源" width="96" show-overflow-tooltip>
           <template #default="{ row }">{{ originOf(asStrategy(row)) }}</template>
         </el-table-column>
-        <el-table-column label="更新时间" width="170" show-overflow-tooltip>
+        <el-table-column v-if="!narrow" label="更新时间" width="150" show-overflow-tooltip>
           <template #default="{ row }">{{ fmtTime(asStrategy(row).updated_at) }}</template>
         </el-table-column>
-        <el-table-column label="操作" width="168" fixed="right">
+        <el-table-column label="操作" :width="narrow ? 142 : 152" fixed="right">
           <template #default="{ row }">
             <!-- 运行中：本页不重复启停，只给去运行页 -->
             <el-button
@@ -1187,7 +1190,7 @@ onMounted(load)
             :description="loading ? '云端策略列表加载中，稍候。' : (userStore.isOnline ? '到网页端「策略管理」新建或发布策略后，这里会同步显示。' : '团队/云端发布策略后会出现在这里；本机库的策略仍在上面那张表')"
           />
         </template>
-        <el-table-column label="策略名称" min-width="180" show-overflow-tooltip>
+        <el-table-column label="策略名称" :min-width="narrow ? 160 : 180" show-overflow-tooltip>
           <template #default="{ row }">
             <span>{{ row.name }}</span>
             <el-tag size="small" type="info" effect="plain" class="sd-demo-tag">{{ userStore.isOnline ? '云端' : '共享' }}</el-tag>
@@ -1203,25 +1206,26 @@ onMounted(load)
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="状态" width="110">
+        <el-table-column label="状态" :width="narrow ? 108 : 116">
           <template #default="{ row }">
             <el-tag size="small" :type="sharedStatusMeta(row.status).tag" effect="plain">
               {{ sharedStatusMeta(row.status).text }}
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="版本" width="80">
+        <!-- 窄窗口：版本 UUID 太长且操作列占位固定，先收起（详情里仍可查看） -->
+        <el-table-column v-if="!narrow" label="版本" width="96" show-overflow-tooltip>
           <template #default="{ row }">
             <span class="sd-version">{{ sharedVersion(asShared(row)) }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="说明" min-width="220" show-overflow-tooltip>
+        <el-table-column label="说明" :min-width="narrow ? 140 : 160" show-overflow-tooltip>
           <template #default="{ row }">{{ row.description || '—' }}</template>
         </el-table-column>
-        <el-table-column label="创建时间" width="170" show-overflow-tooltip>
+        <el-table-column v-if="!narrow" label="创建时间" width="140" show-overflow-tooltip>
           <template #default="{ row }">{{ fmtTime(row.createdAt) }}</template>
         </el-table-column>
-        <el-table-column label="操作" :width="userStore.isOnline ? 210 : 168" fixed="right">
+        <el-table-column label="操作" :width="narrow ? (userStore.isOnline ? 176 : 148) : (userStore.isOnline ? 190 : 152)" fixed="right">
           <template #default="{ row }">
             <template v-if="userStore.isOnline">
               <el-button
@@ -1484,6 +1488,12 @@ onMounted(load)
   height: 100%;
   padding: 16px;
   overflow: auto;
+}
+
+/* 页面本身是限高 + 纵向滚动：子项绝不能参与收缩。
+   否则内容一超高，el-alert 这类 auto 高度的块会被压成 16px 只剩图标（真机复现于 2026-11-26）。 */
+.sd-page > * {
+  flex: 0 0 auto;
 }
 
 .sd-head {

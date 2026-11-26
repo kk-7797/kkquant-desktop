@@ -134,7 +134,7 @@ async function confirmForceClose() {
   let input = ''
   try {
     const { value } = await ElMessageBox.prompt(
-      `本次将按最新价卖出全部可卖持仓：共 ${affected} 只标的，成本金额约 ¥${amount.toLocaleString('zh-CN', { maximumFractionDigits: 2 })}。此操作立即生效且不可撤销。\n请输入「全平」确认：`,
+      `本次将按最新价卖出全部可卖持仓：共 ${affected} 只标的，成本金额约 ¥${amount.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}。此操作立即生效且不可撤销。\n请输入「全平」确认：`,
       '手动全部强平？',
       {
         type: 'warning',

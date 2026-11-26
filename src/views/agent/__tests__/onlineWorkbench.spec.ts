@@ -102,8 +102,10 @@ describe('在线工作台 · 首屏', () => {
   it('有数据时按真实口径显示，运行中拆分实盘/模拟', async () => {
     acctList.mockResolvedValue({
       records: [
-        { id: 1, accountName: '主账户', totalAsset: 100000 },
-        { id: 2, accountName: '备用账户', totalAsset: 50000 },
+        { id: 1, accountName: '主账户', accountType: 'LIVE', totalAsset: 100000 },
+        { id: 2, accountName: '备用账户', accountType: 'SIM', totalAsset: 50000 },
+        // 已销户账户不计入总资产（2026-11-26 口径统一：与账户页「服务端资金汇总」一致）
+        { id: 3, accountName: '已销户账户', accountType: 'SIM', status: 'CLOSED', totalAsset: 88888 },
       ],
     })
     getInstanceList.mockResolvedValue({
@@ -129,7 +131,11 @@ describe('在线工作台 · 首屏', () => {
 
     expect(wrapper.find('.ow-equity-value').text()).toBe('150,000.00')
     expect(wrapper.find('.ow-equity-value').classes()).not.toContain('is-empty')
-    expect(wrapper.find('.ow-equity-sub').text()).toContain('2 个资金账户')
+    const sub = wrapper.find('.ow-equity-sub').text()
+    expect(sub).toContain('2 个在用账户')
+    expect(sub).toContain('实盘 100,000.00')
+    expect(sub).toContain('模拟 50,000.00')
+    expect(sub).toContain('已销户 1 个不计入')
 
     const values = wrapper.findAll('.ow-stat b').map((b) => b.text())
     expect(values).toEqual(['2', '3', '4'])

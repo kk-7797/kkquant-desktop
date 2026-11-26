@@ -16,12 +16,17 @@ import {
 } from '@/api/modules/local'
 import StateBlock from '@/components/common/StateBlock.vue'
 import { channelLabelText } from '@/utils/channel-label'
+import { useNarrowViewport } from '@/composables/useNarrowViewport'
 import { untrackRunLease } from '@/utils/run-lease-keeper'
 import { useTradingModeStore } from '@/stores/trading-mode'
+import { useUserStore } from '@/stores/user'
 
 const REFRESH_MS = 15_000
 
 const router = useRouter()
+/** 窄窗口：列太多会把持仓/状态压到固定操作列底下，按宽度收起次要列 */
+const narrow = useNarrowViewport()
+const userStore = useUserStore()
 const runs = ref<LocalRun[]>([])
 const loading = ref(false)
 const lastError = ref('')
@@ -317,6 +322,12 @@ onUnmounted(() => {
         <p class="sm-sub">
           盯运行中的策略：状态、本 run 持仓、信号与异常事件。没有运行中的实例时这里是空的 —— 启停在「策略运行」页。
         </p>
+        <!-- 口径说明：在线模式下「策略运行」列的是服务端实例（14 条），本页只列本机引擎的 run，
+             两边数字天然不同，不写清会被读成"实例丢了" -->
+        <p v-if="userStore.isOnline" class="sm-sub sm-sub-note">
+          本页只统计<strong>本机引擎</strong>正在运行的策略；网页端/云端实例（「交易 → 策略运行」里那份服务端清单）
+          不受本页管辖，两套数据不混算。
+        </p>
       </div>
       <div class="sm-head-actions">
         <el-button size="small" @click="gotoStrategyDev">策略开发</el-button>
@@ -396,26 +407,27 @@ onUnmounted(() => {
           />
         </template>
 
-        <el-table-column label="策略" min-width="150" show-overflow-tooltip>
+        <el-table-column label="策略" :min-width="narrow ? 146 : 150" show-overflow-tooltip>
           <template #default="{ row }">{{ asRun(row).strategyName }}</template>
         </el-table-column>
-        <el-table-column label="模式" width="80">
+        <el-table-column label="模式" :width="narrow ? 66 : 80">
           <template #default="{ row }">
             <el-tag size="small" :type="modeMeta(asRun(row).mode).tag" effect="plain">
               {{ modeMeta(asRun(row).mode).label }}
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="通道" width="100" show-overflow-tooltip>
+        <!-- 窄窗口：通道/标的/运行情况会被固定操作列压住，先收起（详情弹窗里仍在） -->
+        <el-table-column v-if="!narrow" label="通道" width="100" show-overflow-tooltip>
           <template #default="{ row }">{{ channelText(asRun(row)) }}</template>
         </el-table-column>
-        <el-table-column label="标的" min-width="90" show-overflow-tooltip>
+        <el-table-column v-if="!narrow" label="标的" min-width="90" show-overflow-tooltip>
           <template #default="{ row }">{{ symbolsText(asRun(row)) }}</template>
         </el-table-column>
-        <el-table-column label="本 run 持仓" min-width="130" show-overflow-tooltip>
+        <el-table-column label="本 run 持仓" :min-width="narrow ? 118 : 130" show-overflow-tooltip>
           <template #default="{ row }">{{ positionsText(asRun(row)) }}</template>
         </el-table-column>
-        <el-table-column label="运行情况" min-width="160" show-overflow-tooltip>
+        <el-table-column v-if="!narrow" label="运行情况" min-width="160" show-overflow-tooltip>
           <template #default="{ row }">
             <span v-if="asRun(row).status === 'error'" class="sm-err">
               {{ asRun(row).lastError || '运行异常' }}
@@ -428,14 +440,14 @@ onUnmounted(() => {
             </span>
           </template>
         </el-table-column>
-        <el-table-column label="状态" width="90">
+        <el-table-column label="状态" :width="narrow ? 82 : 90">
           <template #default="{ row }">
             <el-tag size="small" :type="statusMeta(asRun(row).status).tag" effect="plain">
               {{ statusMeta(asRun(row).status).label }}
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="214" fixed="right">
+        <el-table-column label="操作" :width="narrow ? 178 : 214" fixed="right">
           <template #default="{ row }">
             <div class="row-actions">
               <el-button size="small" @click="openDetail(asRun(row))">详情</el-button>
@@ -571,6 +583,16 @@ onUnmounted(() => {
   font-size: 12px;
   line-height: 1.6;
   color: var(--kk-text-muted);
+}
+
+.sm-sub-note {
+  color: var(--kk-text-secondary, var(--kk-text-muted));
+  opacity: 0.92;
+}
+
+.sm-sub-note strong {
+  color: var(--kk-color-primary);
+  font-weight: 600;
 }
 
 .sm-head-actions {

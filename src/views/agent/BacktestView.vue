@@ -51,6 +51,8 @@ const report = ref<LocalBacktestResult | null>(null)
 const reportSource = ref<string | null>(null)
 const failure = ref('')
 const history = ref<LocalBacktestRecord[]>([])
+/** 历史回测读取失败原因（空字符串=读取正常）。读不到时不再谎报「0 条」 */
+const historyError = ref('')
 const loading = ref(false)
 const runTarget = ref<'local' | 'cloud'>('local')
 
@@ -140,7 +142,7 @@ const analyticsCostStats = computed<Record<string, unknown> | null>(() => {
 
 function fmt(v: number | null | undefined): string {
   if (v === null || v === undefined) return '—'
-  return v.toLocaleString('zh-CN', { maximumFractionDigits: 2 })
+  return v.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 }
 
 function pct(v: number | null | undefined): string {
@@ -172,13 +174,18 @@ function maybePrefillSample() {
 async function loadHistory() {
   if (!strategyId.value) {
     history.value = []
+    historyError.value = ''
     return
   }
   loading.value = true
   try {
     history.value = (await listLocalStrategyBacktests(strategyId.value)).items
-  } catch {
+    historyError.value = ''
+  } catch (e) {
+    // 读不到 ≠ 没有：旧代码把失败也写成「0 条」，用户会以为回测记录丢了。
+    // 这里单独留住错误原因，列表区按"读取失败"渲染，并把修法写出来。
     history.value = []
+    historyError.value = (e as Error)?.message || '本机引擎未响应'
   } finally {
     loading.value = false
   }
@@ -929,10 +936,16 @@ onMounted(async () => {
 
     <section class="panel">
       <div class="panel-head">
-        <span class="panel-title">历史回测（{{ history.length }}）</span>
+        <span class="panel-title">历史回测（{{ historyError ? '—' : history.length }}）</span>
         <span class="panel-note">同一份策略的每次回测都落库，方便对比参数改动</span>
       </div>
       <div v-if="loading" class="empty-hint">读取中…</div>
+      <div v-else-if="historyError" class="empty-hint hist-error">
+        历史回测读取失败：{{ historyError }}。
+        <br />
+        记录存在本机引擎的库里（不是丢了）：先确认本机引擎已启动（在线模式下按需拉起，回到本页会自动拉），再点
+        <button class="bt-sample-btn" @click="void loadHistory()">重新读取</button>
+      </div>
       <div v-else-if="!history.length" class="empty-hint">
         这份策略还没跑过回测。
         <button class="bt-sample-btn" @click="fillSampleSymbol(); void run()">
@@ -1091,6 +1104,12 @@ onMounted(async () => {
   font-size: 12px;
   color: var(--kk-text-faint);
   padding: 4px 0;
+}
+
+/* 读取失败与"确实没有记录"必须看起来不一样，否则用户会以为回测记录丢了 */
+.hist-error {
+  color: var(--el-color-warning);
+  line-height: 1.7;
 }
 .strategy-meta {
   margin-top: 8px;

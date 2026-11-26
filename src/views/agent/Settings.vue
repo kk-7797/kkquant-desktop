@@ -152,8 +152,13 @@ const spaceLabel = computed(() => {
   if (t === 'PERSONAL') return '个人空间'
   if (t === 'COMMUNITY') return '社区空间'
   if (t === 'ENTERPRISE') return '企业空间'
-  // 登录响应里 activeSpace 为空时前端按个人端形态渲染（见 stores/user.ts isPersonalMode）
-  return '未识别（按个人端处理）'
+  // 空间类型为空有两种完全不同的原因，不能都写成"未识别"：
+  // · 单机模式：本来就没接服务端空间；
+  // · 在线模式：登录响应 activeSpace 为空（个人账号/单租户常见），前端按个人空间形态渲染。
+  // 旧文案"未识别（按个人端处理）"会让在线用户以为登录出了问题。
+  return user.isStandalone
+    ? '单机模式（未接空间）'
+    : '服务端未下发空间类型（按个人空间处理）'
 })
 
 // ── 高级设置：服务端渠道 / 接入令牌 / MCP ──────────────────────

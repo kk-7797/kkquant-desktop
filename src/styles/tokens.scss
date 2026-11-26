@@ -596,6 +596,73 @@ html.light {
 }
 
 // ============================================================
+// Element Plus 强调色 → 主题强调色（2026-11-26 用户反馈「按钮不美观」）
+//
+// 事故背景：tokens 只映射了 EP 的底色/文字/边框，**没映射强调色**，
+// 于是 EP 默认的 #409eff 蓝一直生效，而个人端是黑金主题（#D8A24A）：
+// 「发布 / 新增策略 / 详情 / 页签选中」全是突兀的蓝，跟黑金终端完全不搭。
+// EP 的暗色 css 把主色定义在 html.dark 上（特异性高于 :root），
+// 所以必须按主题挂同样的选择器才能盖住。
+// light-N 是 EP 的派生色（hover 底、plain 描边、浅色气泡底），
+// 暗色下按"向面板色靠拢"混，浅色下按"向白色靠拢"混，保证层级关系不变。
+// ============================================================
+[data-theme='dark'],
+html.dark,
+[data-theme='ink'],
+html.ink {
+  --el-color-primary: var(--kk-color-primary);
+  --el-color-primary-light-3: color-mix(in srgb, var(--kk-color-primary) 72%, var(--kk-bg-card));
+  --el-color-primary-light-5: color-mix(in srgb, var(--kk-color-primary) 55%, var(--kk-bg-card));
+  --el-color-primary-light-7: color-mix(in srgb, var(--kk-color-primary) 38%, var(--kk-bg-card));
+  --el-color-primary-light-8: color-mix(in srgb, var(--kk-color-primary) 28%, var(--kk-bg-card));
+  --el-color-primary-light-9: color-mix(in srgb, var(--kk-color-primary) 16%, var(--kk-bg-card));
+  --el-color-primary-dark-2: color-mix(in srgb, var(--kk-color-primary) 82%, #ffffff);
+  --el-color-success: var(--kk-color-success);
+  --el-color-success-light-3: color-mix(in srgb, var(--kk-color-success) 72%, var(--kk-bg-card));
+  --el-color-success-light-5: color-mix(in srgb, var(--kk-color-success) 55%, var(--kk-bg-card));
+  --el-color-success-light-7: color-mix(in srgb, var(--kk-color-success) 38%, var(--kk-bg-card));
+  --el-color-success-light-8: color-mix(in srgb, var(--kk-color-success) 28%, var(--kk-bg-card));
+  --el-color-success-light-9: color-mix(in srgb, var(--kk-color-success) 16%, var(--kk-bg-card));
+  --el-color-danger: var(--kk-color-danger);
+  --el-color-danger-light-3: color-mix(in srgb, var(--kk-color-danger) 72%, var(--kk-bg-card));
+  --el-color-danger-light-5: color-mix(in srgb, var(--kk-color-danger) 55%, var(--kk-bg-card));
+  --el-color-danger-light-7: color-mix(in srgb, var(--kk-color-danger) 38%, var(--kk-bg-card));
+  --el-color-danger-light-8: color-mix(in srgb, var(--kk-color-danger) 28%, var(--kk-bg-card));
+  --el-color-danger-light-9: color-mix(in srgb, var(--kk-color-danger) 16%, var(--kk-bg-card));
+  --el-color-error: var(--kk-color-danger);
+}
+
+// EP 有几处用 rgba(var(--el-color-primary-rgb), a) 拼半透明，
+// 主色改了 rgb 也必须跟着改，否则会出现"金色按钮 + 蓝色投影"的串色。
+[data-theme='dark'],
+html.dark {
+  --el-color-primary-rgb: 59, 130, 246;
+  --el-color-success-rgb: 74, 222, 128;
+  --el-color-danger-rgb: 239, 68, 68;
+}
+
+[data-theme='ink'],
+html.ink {
+  --el-color-primary-rgb: 216, 162, 74;
+  --el-color-success-rgb: 46, 158, 107;
+  --el-color-danger-rgb: 229, 72, 77;
+}
+
+[data-theme='light'],
+html.light {
+  --el-color-primary: var(--kk-color-primary);
+  --el-color-primary-light-3: color-mix(in srgb, var(--kk-color-primary) 70%, #ffffff);
+  --el-color-primary-light-5: color-mix(in srgb, var(--kk-color-primary) 50%, #ffffff);
+  --el-color-primary-light-7: color-mix(in srgb, var(--kk-color-primary) 30%, #ffffff);
+  --el-color-primary-light-8: color-mix(in srgb, var(--kk-color-primary) 20%, #ffffff);
+  --el-color-primary-light-9: color-mix(in srgb, var(--kk-color-primary) 10%, #ffffff);
+  --el-color-primary-dark-2: color-mix(in srgb, var(--kk-color-primary) 80%, #000000);
+  --el-color-primary-rgb: 176, 125, 34;
+  --el-color-success: var(--kk-color-success);
+  --el-color-danger: var(--kk-color-danger);
+}
+
+// ============================================================
 // 主题切换全局过渡（颜色属性平滑切换，避免闪烁）
 // ============================================================
 html {

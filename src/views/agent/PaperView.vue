@@ -62,7 +62,9 @@ const gateText = computed(() => {
 
 function money(v: number | null | undefined): string {
   if (v === null || v === undefined) return '—'
-  return v.toLocaleString('zh-CN', { maximumFractionDigits: 2 })
+  // 金额一律两位小数：maximumFractionDigits:2 会把 1,000,000 显示成 1,000,000，
+  // 与同一页的 580,228.11 混排时看着像两种口径。
+  return v.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 }
 
 async function load() {

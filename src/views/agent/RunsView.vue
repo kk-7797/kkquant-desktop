@@ -344,7 +344,9 @@ function channelText(run: LocalRun): string {
 function moneyText(v: number | undefined): string {
   const n = Number(v ?? 0)
   return n > 0
-    ? n.toLocaleString('zh-CN', { maximumFractionDigits: 0 })
+    // 两位小数与工作台/账户台账一致：这里曾是 maximumFractionDigits:0，同一笔 100,000
+    // 在运行列表里没有小数、到工作台又变成 100,000.00。
+    ? n.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
     : '未分配'
 }
 

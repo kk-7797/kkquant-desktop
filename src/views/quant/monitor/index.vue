@@ -329,7 +329,7 @@ function fmtMoney(v: unknown): string {
   if (v === null || v === undefined || v === '') return '--'
   const n = Number(v)
   if (Number.isNaN(n)) return String(v)
-  return n.toLocaleString('zh-CN', { maximumFractionDigits: 2 })
+  return n.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 }
 function moneyText(v: unknown): string {
   if (v === null || v === undefined) return '0'

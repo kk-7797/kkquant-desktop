@@ -61,17 +61,42 @@ const lastError = ref('')
 const fallbackReason = ref('')
 const updatedAt = ref('')
 
-const marketOnline = computed(() => {
+/**
+ * 服务端说 unreachable 时的本机直连复核。
+ *
+ * 事故背景（2026-11-26）：Java 网关探 127.0.0.1:18788 报 `quant-desk 不可达: null`，
+ * 但同一时刻本机 `GET /api/trade-channels`、`GET /api/health` 都是 200 —— 是服务端
+ * 探测器超时（它探的 /api/health 是慢端点，要连带探行情端与交易端）。客户端照实
+ * 转述这条结论，用户在渠道页看到红字"不可达"，而底部状态条同时显示"行情可用"，
+ * 两个自相矛盾的结论出现在一个屏幕上。
+ *
+ * 修法：服务端 unreachable 时客户端自己直连一次引擎；能通就把结论降级成
+ * "服务端探测超时、本机实际可达"，不再把误报当故障展示。
+ */
+const localCross = ref<{ ok: boolean; channels: number; error: string; rows: ChannelRow[] } | null>(null)
+
+/** 行情状态三态：ok=已连接 / degraded=服务端误报、待复核 / off=确实未连接 */
+const marketState = computed<'ok' | 'degraded' | 'off'>(() => {
   if (source.value === 'server') {
-    // 服务端模式下没有"本机行情端口"这回事：以服务端通道探测是否可达 + 是否有可用券商适配器为准
-    return Boolean(serverProbe.value && !serverProbe.value.unreachable) && availableBrokerChannels.value > 0
+    if (!serverProbe.value) return 'off'
+    if (serverProbe.value.unreachable) return localCross.value?.ok ? 'degraded' : 'off'
+    return availableBrokerChannels.value > 0 ? 'ok' : 'off'
   }
-  return Boolean(health.value?.market?.online)
+  return health.value?.market?.online ? 'ok' : 'off'
 })
+const marketOnline = computed(() => marketState.value === 'ok')
+const marketStateText = computed(() =>
+  marketState.value === 'ok' ? '行情已连接' : marketState.value === 'degraded' ? '行情待复核（服务端探测超时）' : '行情未连接'
+)
 const marketError = computed(() => {
   if (source.value === 'server') {
     if (!serverProbe.value) return '服务端未返回通道探测结果'
-    if (serverProbe.value.unreachable) return '服务端连不上量化引擎（服务端 unreachable）'
+    if (serverProbe.value.unreachable) {
+      if (localCross.value?.ok) {
+        return `服务端探不到本机引擎（unreachable），但本机直连复核通过：/api/trade-channels 返回 ${localCross.value.channels} 条通道。这条结论是服务端探测超时的误报，不代表通道不可用。`
+      }
+      return '服务端连不上量化引擎（服务端 unreachable）'
+    }
     if (!availableBrokerChannels.value) return '服务端没有任何可用券商适配器'
     return ''
   }
@@ -340,6 +365,9 @@ async function loadServer() {
     blockers: (probe?.blockers ?? []).filter((b) => !!b),
     brokerChannels: (brokerChannels ?? []).map((c) => ({ name: c.name, available: Boolean(c.available) }))
   }
+  // 服务端说不可达时，客户端自己直连复核一次，避免把服务端超时误报当故障展示
+  if (serverProbe.value.unreachable) await crossCheckLocal()
+  else localCross.value = null
   rows.value = (probe?.channels ?? []).map((c) => {
     const pre = (c.pregate ?? {}) as { status?: string; detail?: string; live_allowed?: boolean; details?: Record<string, unknown> }
     return {
@@ -355,6 +383,42 @@ async function loadServer() {
       details: pre.details ?? {}
     }
   })
+  // 服务端超时但本机可达：用本机明细兜住通道卡片，页面不再是一片空
+  if (serverProbe.value.unreachable && localCross.value?.ok) rows.value = localCross.value.rows
+}
+
+/** 直连本机引擎复核（只读 /api/trade-channels?force=true，不带任何副作用写入） */
+async function crossCheckLocal() {
+  try {
+    const t = await getLocalTradeChannels(true)
+    const list = (t?.channels ?? []) as Array<{
+      spec?: { code?: string; label?: string; desktop_supported?: boolean; notes?: string }
+      pregate?: { status?: string; live_allowed?: boolean; details?: Record<string, unknown> }
+      contract_gate_ready?: boolean
+      contract_gate_enforced?: boolean
+      enablement?: LocalChannelEnablement
+    }>
+    localCross.value = {
+      ok: true,
+      channels: list.length,
+      error: '',
+      // 服务端探测超时时，通道卡片用本机这份明细兜住，否则页面只剩"交易通道（0）"
+      rows: list.map((c) => ({
+        code: c.spec?.code || '',
+        label: c.spec?.label || c.spec?.code || '未命名通道',
+        planned: c.spec?.desktop_supported === false,
+        pregateStatus: c.pregate?.status,
+        liveAllowed: Boolean(c.pregate?.live_allowed),
+        gateReady: Boolean(c.contract_gate_ready),
+        gateEnforced: Boolean(c.contract_gate_enforced),
+        enablement: (c.enablement ?? {}) as LocalChannelEnablement,
+        notes: c.spec?.notes,
+        details: (c.pregate?.details ?? {}) as Record<string, unknown>
+      }))
+    }
+  } catch (e) {
+    localCross.value = { ok: false, channels: 0, error: (e as Error)?.message || '本机引擎未响应', rows: [] }
+  }
 }
 
 async function load(force = false) {
@@ -438,20 +502,34 @@ onUnmounted(() => {
       :title="`未与服务端同步：${fallbackReason}（当前显示本机探测结果，网页端的通道状态可能与此不同）`"
       class="note"
     />
+    <el-alert
+      v-if="source === 'server' && serverProbe?.unreachable && localCross?.ok"
+      type="warning"
+      :closable="false"
+      show-icon
+      title="服务端探测超时（误报）：本机引擎实际可达"
+      :description="`服务端探不到本机引擎，但客户端直连 /api/trade-channels 正常返回 ${localCross.channels} 条通道——多半是服务端探测超时（它探的 /api/health 要连带探行情端与交易端）。点「重新探测」可重试；持续误报需在服务端放宽探测超时或改探轻量端点。`"
+      class="note"
+    />
     <el-alert v-if="lastError" type="warning" :closable="false" show-icon :title="lastError" class="note" />
 
     <section class="panel">
       <div class="panel-head">
         <span class="panel-title">行情源</span>
-        <span class="dot" :class="marketOnline ? 'on' : 'off'" />
-        <span class="state-text">{{ marketOnline ? '行情已连接' : '行情未连接' }}</span>
+        <span class="dot" :class="marketState === 'ok' ? 'on' : marketState === 'degraded' ? 'warn' : 'off'" />
+        <span class="state-text">{{ marketStateText }}</span>
         <span v-if="updatedAt" class="panel-note">更新于 {{ updatedAt }}</span>
       </div>
 
       <div v-if="source === 'server'" class="kv-grid">
         <div class="kv"><label>探测来源</label><b>服务端 /quant/broker</b></div>
         <div class="kv"><label>券商适配器</label><b>{{ serverProbe?.adapterName || '—' }}</b></div>
-        <div class="kv"><label>引擎可达</label><b>{{ serverProbe?.unreachable ? '不可达' : serverProbe?.ok ? '可达' : '未知' }}</b></div>
+        <div class="kv">
+          <label>引擎可达</label>
+          <b v-if="!serverProbe?.unreachable">{{ serverProbe?.ok ? '可达' : '未知' }}</b>
+          <b v-else-if="localCross?.ok">服务端超时 · 本机可达</b>
+          <b v-else>不可达</b>
+        </div>
         <div class="kv">
           <label>券商通道</label>
           <b>{{ availableBrokerChannels }} / {{ serverProbe?.brokerChannels.length ?? 0 }} 可用</b>
@@ -479,7 +557,14 @@ onUnmounted(() => {
       </div>
 
       <div v-if="source === 'server' && (serverProbe?.blockers.length || serverProbe?.brokerChannels.length)" class="blockers">
-        <span v-for="(b, i) in serverProbe?.blockers ?? []" :key="'sb-' + i" class="blocker-line">· {{ b }}</span>
+        <span
+          v-for="(b, i) in serverProbe?.blockers ?? []"
+          :key="'sb-' + i"
+          class="blocker-line"
+          :class="{ muted: marketState === 'degraded' }"
+        >
+          · 服务端探测原文：{{ b }}
+        </span>
         <span
           v-for="c in serverProbe?.brokerChannels ?? []"
           :key="'bc-' + c.name"
@@ -488,15 +573,18 @@ onUnmounted(() => {
         >
           · 券商通道 {{ c.name }}：{{ c.available ? '可用' : '不可用' }}
         </span>
+        <span v-if="marketState === 'degraded' && localCross?.ok" class="hint-line">
+          本机直连复核：/api/trade-channels 正常返回 {{ localCross.channels }} 条通道（引擎在线），下面的通道卡片以本机复核为准。
+        </span>
       </div>
 
       <div v-if="source !== 'server' && marketError" class="blockers">
         <span class="blocker-line">· {{ marketError }}</span>
         <span class="hint-line">修法：点上方「启动 FQGate.exe」直接拉起（客户端不会替你启动它），再在它的窗口里登录同花顺，然后点「重新探测」</span>
       </div>
-      <div v-else-if="source === 'server' && marketError" class="blockers">
+      <div v-else-if="source === 'server' && marketError && marketState !== 'degraded'" class="blockers">
         <span class="blocker-line">· {{ marketError }}</span>
-        <span class="hint-line">修法：先确认服务端与量化引擎（quant-desk）连通、并在服务端配好券商适配器后，再点「重新探测」</span>
+        <span class="hint-line">修法：先确认服务端与量化引擎（quant-desk）连通、并在服务端配好券商适配器后，再点「重新探测」。</span>
       </div>
 
       <p v-if="noReadyChannel" class="market-note">
@@ -507,7 +595,8 @@ onUnmounted(() => {
     <section class="panel">
       <div class="panel-head">
         <span class="panel-title">交易通道（{{ rows.length }}）</span>
-        <span class="panel-note">"可启动实盘"= PreGate 就绪且启用前置全部满足</span>
+        <span v-if="marketState === 'degraded'" class="panel-note">服务端探测超时，以下通道为本机直连复核结果</span>
+        <span v-else class="panel-note">"可启动实盘"= PreGate 就绪且启用前置全部满足</span>
       </div>
       <div class="channel-list">
         <div v-for="c in rows" :key="c.code || c.label" class="channel-card">
@@ -580,7 +669,13 @@ onUnmounted(() => {
           </details>
         </div>
         <div v-if="!rows.length && !loading" class="empty">
-          {{ source === 'server' ? '服务端没有返回通道明细（浏览器端 /quant/broker/trade-channels 为空时也这样）' : '暂无通道（引擎未启动时也会为空）' }}
+          {{
+            source === 'server'
+              ? (localCross && !localCross.ok
+                  ? `服务端没有返回通道明细，直连本机引擎也失败：${localCross.error}`
+                  : '服务端没有返回通道明细（/quant/broker/trade-channels 为空时也这样）')
+              : '暂无通道（引擎未启动时也会为空）'
+          }}
         </div>
       </div>
     </section>
@@ -691,6 +786,10 @@ onUnmounted(() => {
 
   &.on {
     background: var(--el-color-success);
+  }
+
+  &.warn {
+    background: var(--el-color-warning);
   }
 
   &.off {

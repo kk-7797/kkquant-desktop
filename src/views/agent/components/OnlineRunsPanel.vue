@@ -50,23 +50,24 @@
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column label="实例" min-width="180" show-overflow-tooltip>
+      <el-table-column label="实例" :min-width="narrow ? 140 : 180" show-overflow-tooltip>
         <template #default="{ row }"><span class="mono">{{ row.instanceId || '—' }}</span></template>
       </el-table-column>
-      <el-table-column label="初始资金" width="120" align="right">
+      <el-table-column label="初始资金" :width="narrow ? 112 : 120" align="right">
         <template #default="{ row }"><span class="font-numeric">{{ money(row.capital) }}</span></template>
       </el-table-column>
-      <el-table-column label="状态" width="86">
+      <!-- 窄窗口下状态/开始时间会被固定操作列压住，先隐藏（详情弹窗里仍在） -->
+      <el-table-column v-if="!narrow" label="状态" width="86">
         <template #default="{ row }">
           <el-tag size="small" effect="plain" :type="statusTagType(row.status)">
             {{ statusLabel(row.status) }}
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column label="开始时间" width="150" show-overflow-tooltip>
+      <el-table-column v-if="!narrow" label="开始时间" width="150" show-overflow-tooltip>
         <template #default="{ row }">{{ row.startedAt?.slice(0, 19) || '—' }}</template>
       </el-table-column>
-      <el-table-column label="操作" width="188" fixed="right">
+      <el-table-column label="操作" :width="narrow ? 172 : 188" fixed="right">
         <template #default="{ row }">
           <div class="row-actions">
             <el-button
@@ -124,6 +125,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { useNarrowViewport } from '@/composables/useNarrowViewport'
 import {
   getInstanceList,
   getStrategyList,
@@ -144,6 +146,8 @@ import {
 import StateBlock from '@/components/common/StateBlock.vue'
 
 const router = useRouter()
+/** 窄窗口：列太多会把金额/状态压到固定操作列底下，按宽度收起次要列 */
+const narrow = useNarrowViewport()
 
 interface UnifiedInstance {
   key: string

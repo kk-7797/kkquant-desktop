@@ -68,6 +68,47 @@ button {
   background: transparent;
 }
 
+// ============================================================
+// `el-button link` 的可点击感（2026-11-26 用户反馈「有些页面的操作区域按钮没有样式」）
+//
+// 事故背景：表格「操作」列与卡片右上角的次级操作统一用了 `link` 变体，
+// Element Plus 对 link 的定义是「padding 2px + 无边框 + 无底色」，
+// 深色底上就只剩一行彩色文字，读起来像文本链接而不是按钮——
+// 90+ 处都是同一形态，改文件不现实，所以在全局给它们补一层「描边胶囊」外观。
+// 颜色取 currentColor（各 type 的语义色），hover 只加深底色，不动布局尺寸。
+// 真正想要"纯文字链接"的地方（.wb-link 等）用 `button` 或自带 class，不命中此规则。
+// ============================================================
+.el-button.is-link {
+  height: 22px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: color-mix(in srgb, currentColor 12%, transparent);
+  transition: background var(--kk-transition-fast), border-color var(--kk-transition-fast);
+
+  &:hover:not(.is-disabled) {
+    background: color-mix(in srgb, currentColor 20%, transparent);
+    border-color: color-mix(in srgb, currentColor 42%, transparent);
+  }
+
+  &.is-disabled {
+    background: transparent;
+  }
+}
+
+// 主色按钮的底色现在是主题强调色（黑金主题下是浅金 #D8A24A），
+// 白字在浅金上对比度只有 2.5:1 左右，看着发灰、也不符合"金底深字"的终端观感，
+// 所以实心主按钮统一用 tokens 里的 on-primary 文字色（ink 主题是深棕 #1B1405）。
+.el-button--primary:not(.is-link):not(.is-plain):not(.is-text) {
+  color: var(--kk-text-on-primary);
+
+  &:hover,
+  &:focus,
+  &:active {
+    color: var(--kk-text-on-primary);
+  }
+}
+
 // 键盘可达性：focus 环统一走当前模式强调色（鼠标点击不出现）
 button:focus-visible,
 a:focus-visible,
