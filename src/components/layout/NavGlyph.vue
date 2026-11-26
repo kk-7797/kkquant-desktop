@@ -39,6 +39,12 @@
       <circle cx="12" cy="12" r="3" />
       <path d="M12 3v3M12 18v3M3 12h3M18 12h3" />
     </g>
+    <g v-else-if="name === 'runtime'">
+      <circle cx="12" cy="12" r="9" />
+      <circle cx="12" cy="12" r="5" />
+      <circle cx="12" cy="12" r="1.4" />
+      <path d="M12 3v3M12 18v3M3 12h3M18 12h3" />
+    </g>
     <g v-else-if="name === 'donate'">
       <path d="M12 20s-7-4.5-7-9a4 4 0 017-2.4A4 4 0 0119 11c0 4.5-7 9-7 9z" />
     </g>

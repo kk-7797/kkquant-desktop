@@ -78,11 +78,14 @@ export const PERSONAL_ACTIVITY_CONFIGS: ActivityConfig[] = [
     defaultRoute: '/agent/account-hub',
     alsoRoutes: ['/agent/accounts', '/agent/channels']
   },
+  // 模型运行监控大屏：深色科技风实时态势（策略—标的关系图谱 / 链路脉冲 / 决策栈）。
+  // 放在「交易」之后：用户跑起策略后第一反应是看它现在怎么样，紧挨交易入口最顺手。
+  { id: 'runtime', label: '运行大屏', icon: 'Monitor', order: 6, shortcut: 'Alt+6', defaultRoute: '/agent/runtime-screen' },
   // 设置页含「支持作者」收款码入口（外观、模型、渠道健康等也在这里）
-  { id: 'account', label: '设置', icon: 'User', order: 6, shortcut: 'Alt+6', defaultRoute: '/agent/settings' },
+  { id: 'account', label: '设置', icon: 'User', order: 7, shortcut: 'Alt+7', defaultRoute: '/agent/settings' },
   // 打赏作者：必须保留的独立入口（用户口径 2026-11-20），放在「设置」之后、底栏「通知」与信任等级卡之前。
   // 与 FQGate 的做法一致：非业务类入口单列一项，不塞进设置里让人找不到。
-  { id: 'donate', label: '打赏作者', icon: 'Coin', order: 7, shortcut: 'Alt+7', defaultRoute: '/agent/donate' },
+  { id: 'donate', label: '打赏作者', icon: 'Coin', order: 8, shortcut: 'Alt+8', defaultRoute: '/agent/donate' },
 ]
 
 export const ACTIVITY_MAP: Record<string, ActivityConfig> = [

@@ -1,0 +1,644 @@
+<script setup lang="ts">
+/**
+ * 模型运行监控大屏（Runtime Screen）
+ *
+ * 参考用户提供的「量子交易机器人监控大屏」视觉：深空底 + 青/金/红高亮、
+ * 顶部 KPI 条、中央策略—标的关系网络、右侧持仓分布、底部事件决策栈。
+ *
+ * 数据全部来自本机引擎真实接口，不伪造收益数字：
+ *   - listLocalRuns()        运行中实例（状态 / tick / 持仓 / 标的）
+ *   - getLocalRunDetail(id)  每个实例的信号 / 订单 / 异常事件流
+ *   - getLocalPaperSummary() 本机模拟盘账本（现金 / 持仓成本）
+ * 没有数据时给出明确空态，而不是编造一个漂亮的假盘面。
+ */
+import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { useRouter } from 'vue-router'
+import '@/config/echarts'
+import VChart from 'vue-echarts'
+import {
+  getLocalPaperSummary,
+  getLocalRunDetail,
+  listLocalRuns,
+  type LocalRun,
+  type LocalRunEvent
+} from '@/api/modules/local'
+
+const router = useRouter()
+
+const REFRESH_MS = 15_000
+const CLOCK_MS = 1000
+
+const loading = ref(false)
+const lastError = ref('')
+const lastRefresh = ref('')
+const clock = ref('')
+const runs = ref<LocalRun[]>([])
+const events = ref<Array<LocalRunEvent & { runName: string }>>([])
+const cash = ref(0)
+const initialCash = ref(0)
+const positions = ref<Record<string, { qty: number; avg_cost: number; available?: number }>>({})
+
+let refreshTimer: number | undefined
+let clockTimer: number | undefined
+
+// --- 时钟 --------------------------------------------------------------------
+function tickClock() {
+  const d = new Date()
+  clock.value = [d.getHours(), d.getMinutes(), d.getSeconds()]
+    .map((n) => String(n).padStart(2, '0'))
+    .join(':')
+}
+
+// --- 数据加载 ----------------------------------------------------------------
+function num(v: unknown): number {
+  const n = Number(v)
+  return Number.isFinite(n) ? n : 0
+}
+
+async function load() {
+  loading.value = true
+  lastError.value = ''
+  try {
+    const [runsResp, paper] = await Promise.all([
+      listLocalRuns(),
+      getLocalPaperSummary().catch((): Record<string, unknown> => ({}))
+    ])
+    const items = Array.isArray(runsResp?.items) ? runsResp.items : []
+    runs.value = items
+
+    cash.value = num(paper?.cash ?? paper?.available_cash ?? 0)
+    initialCash.value = num(paper?.initial_cash ?? 0)
+    const pos = paper?.positions
+    positions.value = pos && typeof pos === 'object' ? (pos as typeof positions.value) : {}
+
+    // 并发拉每个运行中实例的事件流（最多 6 个，避免大屏首屏打太多请求）
+    const targets = items.filter((r) => r.status === 'running').slice(0, 6)
+    const details = await Promise.all(
+      targets.map((r) =>
+        getLocalRunDetail(r.id, 30).catch(() => ({ events: [] as LocalRunEvent[] }))
+      )
+    )
+    const merged: Array<LocalRunEvent & { runName: string }> = []
+    details.forEach((detail, i) => {
+      for (const ev of detail.events || []) {
+        merged.push({ ...ev, runName: targets[i]?.strategyName || '未命名策略' })
+      }
+    })
+    merged.sort((a, b) => String(b.ts).localeCompare(String(a.ts)))
+    events.value = merged.slice(0, 40)
+
+    lastRefresh.value = new Date().toLocaleTimeString('zh-CN', { hour12: false })
+  } catch (e) {
+    lastError.value = e instanceof Error ? e.message : String(e)
+  } finally {
+    loading.value = false
+  }
+}
+
+// --- KPI ---------------------------------------------------------------------
+const runningRuns = computed(() => runs.value.filter((r) => r.status === 'running'))
+const simCount = computed(() => runningRuns.value.filter((r) => r.mode === 'sim').length)
+const liveCount = computed(() => runningRuns.value.filter((r) => r.mode === 'live').length)
+const errorCount = computed(() => runs.value.filter((r) => r.status === 'error').length)
+const totalTicks = computed(() => runs.value.reduce((s, r) => s + num(r.tickCount), 0))
+const signalCount = computed(() => events.value.filter((e) => e.kind === 'signal').length)
+const orderCount = computed(() => events.value.filter((e) => e.kind === 'order').length)
+const symbolCount = computed(() => {
+  const set = new Set<string>()
+  for (const r of runningRuns.value) for (const s of r.symbols || []) if (s) set.add(s)
+  for (const s of Object.keys(positions.value)) set.add(s)
+  return set.size
+})
+const positionCost = computed(() =>
+  Object.values(positions.value).reduce((s, p) => s + num(p.qty) * num(p.avg_cost), 0)
+)
+const cashChange = computed(() => cash.value - initialCash.value)
+const cashChangePct = computed(() =>
+  initialCash.value > 0 ? (cashChange.value / initialCash.value) * 100 : 0
+)
+
+// --- 实时脉冲曲线（按 tick 计数滚动，不编造收益）-----------------------------
+const pulses = ref<number[]>(Array.from({ length: 40 }, () => 0))
+function pushPulse() {
+  pulses.value = [...pulses.value.slice(-39), totalTicks.value]
+}
+const pulseDelta = computed(() => {
+  const p = pulses.value
+  return p.slice(1).map((v, i) => Math.max(0, v - p[i]))
+})
+const peakPulse = computed(() => Math.max(1, ...pulseDelta.value))
+
+// --- 中央关系网络图 -----------------------------------------------------------
+interface GraphNode {
+  id: string
+  name: string
+  category: number
+  symbolSize?: number
+  value?: number
+  x?: number
+  y?: number
+}
+interface GraphLink {
+  source: string
+  target: string
+  value?: number
+}
+
+const networkOption = computed(() => {
+  const nodes: GraphNode[] = []
+  const links: GraphLink[] = []
+  const seen = new Set<string>()
+
+  nodes.push({ id: '__engine', name: '本机引擎', category: 0, symbolSize: 62, x: 0, y: 0 })
+  seen.add('__engine')
+
+  for (const run of runningRuns.value) {
+    const rid = `run:${run.id}`
+    if (!seen.has(rid)) {
+      nodes.push({
+        id: rid,
+        name: run.strategyName.length > 14 ? run.strategyName.slice(0, 13) + '…' : run.strategyName,
+        category: run.mode === 'live' ? 2 : 1,
+        symbolSize: 34,
+        value: num(run.tickCount)
+      })
+      seen.add(rid)
+      links.push({ source: '__engine', target: rid, value: num(run.tickCount) })
+    }
+    for (const sym of run.symbols || []) {
+      if (!sym) continue
+      const sid = `sym:${sym}`
+      if (!seen.has(sid)) {
+        nodes.push({ id: sid, name: sym.replace(/^US[A-Z]/, ''), category: 3, symbolSize: 22 })
+        seen.add(sid)
+      }
+      links.push({ source: rid, target: sid, value: 1 })
+    }
+  }
+
+  // 没有运行实例时，至少把账本持仓标的画出来，网络图不至于完全空
+  if (runningRuns.value.length === 0) {
+    for (const sym of Object.keys(positions.value)) {
+      const sid = `sym:${sym}`
+      if (!seen.has(sid)) {
+        nodes.push({ id: sid, name: sym.replace(/^US[A-Z]/, ''), category: 3, symbolSize: 24 })
+        seen.add(sid)
+        links.push({ source: '__engine', target: sid, value: 1 })
+      }
+    }
+  }
+
+  return {
+    backgroundColor: 'transparent',
+    animationDurationUpdate: 800,
+    tooltip: {
+      trigger: 'item',
+      backgroundColor: 'rgba(10,16,28,0.94)',
+      borderColor: '#2a3a5c',
+      textStyle: { color: '#cfe0f5', fontSize: 11 },
+      formatter: (p: { dataType: string; data: GraphNode | GraphLink; name?: string }) => {
+        if (p.dataType === 'edge') return '关联链路'
+        const d = p.data as GraphNode
+        return `${d.name}${d.value ? ` · tick ${d.value}` : ''}`
+      }
+    },
+    series: [
+      {
+        type: 'graph',
+        layout: 'force',
+        roam: true,
+        draggable: true,
+        force: { repulsion: 190, edgeLength: [70, 130], gravity: 0.12, friction: 0.6 },
+        label: { show: true, position: 'right', color: '#8fa6c4', fontSize: 10 },
+        edgeSymbol: ['none', 'arrow'],
+        edgeSymbolSize: 5,
+        lineStyle: { color: '#2b5f7a', width: 1.2, curveness: 0.12, opacity: 0.7 },
+        emphasis: { focus: 'adjacency', lineStyle: { width: 2.4, color: '#4fd1e8' } },
+        categories: [
+          { name: '引擎', itemStyle: { color: '#e9b872' } },
+          { name: '模拟策略', itemStyle: { color: '#3fd6c0' } },
+          { name: '实盘策略', itemStyle: { color: '#ff5c72' } },
+          { name: '标的', itemStyle: { color: '#5b8def' } }
+        ],
+        data: nodes.map((n) => ({
+          ...n,
+          itemStyle: {
+            color: undefined,
+            shadowBlur: n.category === 0 ? 24 : 12,
+            shadowColor: n.category === 0 ? '#e9b87288' : '#3fd6c066'
+          }
+        })),
+        links
+      }
+    ]
+  }
+})
+
+// --- 波形图 ------------------------------------------------------------------
+const pulseOption = computed(() => ({
+  backgroundColor: 'transparent',
+  grid: { left: 4, right: 4, top: 6, bottom: 4 },
+  xAxis: { type: 'category', show: false, data: pulseDelta.value.map((_, i) => i) },
+  yAxis: { type: 'value', show: false, min: 0, max: peakPulse.value },
+  tooltip: { show: false },
+  series: [
+    {
+      type: 'line',
+      data: pulseDelta.value,
+      smooth: true,
+      symbol: 'none',
+      lineStyle: { color: '#3fd6c0', width: 1.6, shadowBlur: 8, shadowColor: '#3fd6c088' },
+      areaStyle: {
+        color: {
+          type: 'linear', x: 0, y: 0, x2: 0, y2: 1,
+          colorStops: [
+            { offset: 0, color: 'rgba(63,214,192,0.28)' },
+            { offset: 1, color: 'rgba(63,214,192,0)' }
+          ]
+        }
+      }
+    }
+  ]
+}))
+
+// --- 持仓分布柱状 -------------------------------------------------------------
+const distributionOption = computed(() => {
+  const rows = Object.entries(positions.value)
+    .map(([sym, p]) => ({ sym: sym.replace(/^US[A-Z]/, ''), cost: num(p.qty) * num(p.avg_cost) }))
+    .sort((a, b) => b.cost - a.cost)
+    .slice(0, 8)
+  return {
+    backgroundColor: 'transparent',
+    grid: { left: 62, right: 16, top: 6, bottom: 18 },
+    tooltip: {
+      trigger: 'axis', axisPointer: { type: 'shadow' },
+      backgroundColor: 'rgba(10,16,28,0.94)', borderColor: '#2a3a5c',
+      textStyle: { color: '#cfe0f5', fontSize: 11 },
+      formatter: (ps: Array<{ name: string; value: number }>) => `${ps[0].name}<br/>成本 ¥${fmtNum(ps[0].value)}`
+    },
+    xAxis: {
+      type: 'value', splitLine: { lineStyle: { color: '#182438' } },
+      axisLabel: { color: '#5c7292', fontSize: 9, formatter: (v: number) => v >= 10000 ? `${(v / 10000).toFixed(0)}万` : String(v) }
+    },
+    yAxis: {
+      type: 'category', data: rows.map((r) => r.sym).reverse(),
+      axisLabel: { color: '#8fa6c4', fontSize: 10 }, axisLine: { show: false }, axisTick: { show: false }
+    },
+    series: [
+      {
+        type: 'bar', data: rows.map((r) => r.cost).reverse(), barWidth: '58%',
+        itemStyle: {
+          borderRadius: [0, 3, 3, 0],
+          color: {
+            type: 'linear', x: 0, y: 0, x2: 1, y2: 0,
+            colorStops: [{ offset: 0, color: '#1f6f78' }, { offset: 1, color: '#3fd6c0' }]
+          }
+        }
+      }
+    ]
+  }
+})
+
+// --- 工具 --------------------------------------------------------------------
+function fmtNum(v: number, digits = 2): string {
+  return v.toLocaleString('zh-CN', { minimumFractionDigits: digits, maximumFractionDigits: digits })
+}
+function fmtCompact(v: number): string {
+  if (Math.abs(v) >= 10000) return `${(v / 10000).toFixed(2)}万`
+  return fmtNum(v, 0)
+}
+function eventMeta(kind: string): { label: string; cls: string } {
+  if (kind === 'signal') return { label: '信号', cls: 'ev-signal' }
+  if (kind === 'order') return { label: '成交', cls: 'ev-order' }
+  if (kind === 'error') return { label: '异常', cls: 'ev-error' }
+  return { label: '信息', cls: 'ev-info' }
+}
+function eventTime(ts: string): string {
+  if (!ts) return '--:--:--'
+  const d = new Date(ts)
+  if (Number.isNaN(d.getTime())) return String(ts).slice(11, 19)
+  return d.toLocaleTimeString('zh-CN', { hour12: false })
+}
+function goRuns() {
+  router.push('/agent/trading-hub?tab=runs')
+}
+
+onMounted(() => {
+  tickClock()
+  clockTimer = window.setInterval(tickClock, CLOCK_MS)
+  void load()
+  pushPulse()
+  refreshTimer = window.setInterval(() => { void load(); pushPulse() }, REFRESH_MS)
+})
+onUnmounted(() => {
+  if (clockTimer) window.clearInterval(clockTimer)
+  if (refreshTimer) window.clearInterval(refreshTimer)
+})
+</script>
+
+<template>
+  <div class="runtime-screen">
+    <!-- 顶部标题栏 -->
+    <header class="rs-header">
+      <div class="rs-header-left">
+        <span class="rs-mark">KK</span>
+        <div class="rs-title-wrap">
+          <div class="rs-title">MODEL RUNTIME <span class="rs-slash">//</span> 模型运行监控</div>
+          <div class="rs-subtitle">LOCAL ENGINE · 本机引擎实时态势 · 数据不出网</div>
+        </div>
+      </div>
+      <div class="rs-header-right">
+        <span class="rs-live" :class="{ 'is-error': errorCount > 0 }">
+          <i class="rs-dot"></i>{{ lastError ? '引擎未连接' : errorCount > 0 ? `${errorCount} 项异常` : '运行中' }}
+        </span>
+        <span class="rs-clock">{{ clock }}</span>
+        <span class="rs-refresh">刷新 {{ lastRefresh || '--:--:--' }}</span>
+        <button class="rs-icon-btn" title="刷新" :disabled="loading" @click="load">⟳</button>
+      </div>
+    </header>
+
+    <div v-if="lastError" class="rs-error">
+      {{ lastError }}
+      <button @click="goRuns">去策略运行页排查 →</button>
+    </div>
+
+    <!-- KPI 条 -->
+    <section class="rs-kpis">
+      <div class="rs-kpi">
+        <div class="rs-kpi-label">运行中实例 <span>RUNNING</span></div>
+        <div class="rs-kpi-value">{{ runningRuns.length }}<small>个</small></div>
+        <div class="rs-kpi-foot"><b class="c-sim">模拟 {{ simCount }}</b> · <b class="c-live">实盘 {{ liveCount }}</b></div>
+      </div>
+      <div class="rs-kpi">
+        <div class="rs-kpi-label">执行链路 <span>TICKS</span></div>
+        <div class="rs-kpi-value">{{ fmtCompact(totalTicks) }}</div>
+        <div class="rs-kpi-foot">累计探测次数</div>
+      </div>
+        <div class="rs-kpi">
+        <div class="rs-kpi-label">信号 / 成交 <span>SIGNALS</span></div>
+        <div class="rs-kpi-value">{{ signalCount }}<small class="sep">/</small>{{ orderCount }}</div>
+        <div class="rs-kpi-foot">近 {{ events.length }} 条事件</div>
+      </div>
+      <div class="rs-kpi">
+        <div class="rs-kpi-label">跟踪标的 <span>SYMBOLS</span></div>
+        <div class="rs-kpi-value">{{ symbolCount }}<small>只</small></div>
+        <div class="rs-kpi-foot">{{ Object.keys(positions).length }} 只有持仓</div>
+      </div>
+      <div class="rs-kpi rs-kpi--accent">
+        <div class="rs-kpi-label">模拟盘现金 <span>CASH</span></div>
+        <div class="rs-kpi-value">¥{{ fmtCompact(cash) }}</div>
+        <div class="rs-kpi-foot" :class="cashChange >= 0 ? 'c-up' : 'c-down'">
+          {{ cashChange >= 0 ? '+' : '' }}{{ fmtCompact(cashChange) }} ({{ cashChangePct >= 0 ? '+' : '' }}{{ cashChangePct.toFixed(2) }}%)
+        </div>
+      </div>
+      <div class="rs-kpi">
+        <div class="rs-kpi-label">持仓成本 <span>POSITION</span></div>
+        <div class="rs-kpi-value">¥{{ fmtCompact(positionCost) }}</div>
+        <div class="rs-kpi-foot">按成本价 · 不含浮盈</div>
+      </div>
+    </section>
+
+    <!-- 主区 -->
+    <section class="rs-main">
+      <!-- 左：实时脉冲 -->
+      <div class="rs-panel rs-panel--pulse">
+        <div class="rs-panel-head"><span>实时脉冲</span><small>TICK PULSE</small></div>
+        <VChart class="rs-pulse-chart" :option="pulseOption" autoresize />
+        <div class="rs-pulse-stats">
+          <div><label>峰值</label><b>{{ peakPulse }}</b></div>
+          <div><label>当前</label><b>{{ pulseDelta.at(-1) || 0 }}</b></div>
+        </div>
+        <div class="rs-panel-foot">每 {{ REFRESH_MS / 1000 }} 秒采样一次链路增量</div>
+      </div>
+
+      <!-- 中：关系网络 -->
+      <div class="rs-panel rs-panel--net">
+        <div class="rs-panel-head">
+          <span>策略运行图谱</span>
+          <small>ENGINE → STRATEGY → SYMBOL</small>
+          <div class="rs-legend">
+            <i class="lg lg-engine"></i>引擎
+            <i class="lg lg-sim"></i>模拟
+            <i class="lg lg-live"></i>实盘
+            <i class="lg lg-sym"></i>标的
+          </div>
+        </div>
+        <VChart v-if="runningRuns.length || Object.keys(positions).length" class="rs-net-chart" :option="networkOption" autoresize />
+        <div v-else class="rs-empty">
+          <div class="rs-empty-icon">◎</div>
+          <div class="rs-empty-title">暂无运行中的模型</div>
+          <div class="rs-empty-desc">启动一个策略实例后，策略—标的关联图谱将在这里实时绘制</div>
+          <button @click="goRuns">去启动运行 →</button>
+        </div>
+      </div>
+
+      <!-- 右：持仓分布 -->
+      <div class="rs-panel rs-panel--dist">
+        <div class="rs-panel-head"><span>持仓分布</span><small>BY COST</small></div>
+        <VChart v-if="Object.keys(positions).length" class="rs-dist-chart" :option="distributionOption" autoresize />
+        <div v-else class="rs-empty rs-empty--sm">
+          <div class="rs-empty-icon">▤</div>
+          <div class="rs-empty-desc">暂无持仓</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 底部：事件决策栈 -->
+    <section class="rs-events">
+      <div class="rs-events-head">
+        <span>决策栈 <small>DECISION STACK</small></span>
+        <span class="rs-events-hint">信号 → 裁决 → 成交 → 复盘，全链路留痕</span>
+      </div>
+      <div class="rs-events-body">
+        <template v-if="events.length">
+          <div v-for="ev in events" :key="`${ev.id}-${ev.ts}`" class="rs-event" :class="eventMeta(ev.kind).cls">
+            <span class="rs-ev-time">{{ eventTime(ev.ts) }}</span>
+            <span class="rs-ev-kind">{{ eventMeta(ev.kind).label }}</span>
+            <span class="rs-ev-name">{{ ev.runName }}</span>
+            <span class="rs-ev-sym">{{ ev.symbol || '—' }}</span>
+            <span class="rs-ev-detail">{{ ev.side }} {{ ev.qty }} @ {{ ev.price }}</span>
+          </div>
+        </template>
+        <div v-else class="rs-events-empty">暂无事件 · 模型运行时产生的信号、成交与异常会实时出现在这里</div>
+      </div>
+    </section>
+  </div>
+</template>
+
+<style scoped lang="scss">
+.runtime-screen {
+  --rs-bg: #060a11;
+  --rs-panel: rgba(14, 21, 34, 0.82);
+  --rs-border: #1c2b42;
+  --rs-cyan: #3fd6c0;
+  --rs-gold: #e9b872;
+  --rs-red: #ff5c72;
+  --rs-text: #d6e3f5;
+  --rs-muted: #7c93b3;
+
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 16px 14px;
+  overflow: auto;
+  color: var(--rs-text);
+  background:
+    radial-gradient(ellipse at 50% 0%, rgba(45, 96, 140, 0.16), transparent 60%),
+    linear-gradient(rgba(63, 214, 192, 0.025) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(63, 214, 192, 0.025) 1px, transparent 1px),
+    var(--rs-bg);
+  background-size: 100% 100%, 32px 32px, 32px 32px, 100% 100%;
+  font-family: var(--kk-font-family-numeric), var(--kk-font-family-base);
+}
+
+.rs-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 12px;
+  border: 1px solid var(--rs-border);
+  border-radius: 10px;
+  background: linear-gradient(90deg, rgba(63, 214, 192, 0.06), transparent 40%);
+  flex: 0 0 auto;
+}
+.rs-header-left { display: flex; align-items: center; gap: 12px; }
+.rs-mark {
+  width: 34px; height: 34px; display: grid; place-items: center;
+  border: 1px solid var(--rs-gold); border-radius: 8px;
+  color: var(--rs-gold); font-weight: 700; font-size: 14px;
+  box-shadow: 0 0 14px rgba(233, 184, 114, 0.18);
+}
+.rs-title { font-size: 15px; font-weight: 700; letter-spacing: 0.4px; }
+.rs-slash { color: var(--rs-gold); margin: 0 4px; }
+.rs-subtitle { font-size: 10px; color: var(--rs-muted); margin-top: 2px; letter-spacing: 0.5px; }
+.rs-header-right { display: flex; align-items: center; gap: 14px; font-size: 12px; }
+.rs-live {
+  display: inline-flex; align-items: center; gap: 6px;
+  color: var(--rs-cyan); font-weight: 600;
+  &.is-error { color: var(--rs-red); }
+}
+.rs-dot {
+  width: 7px; height: 7px; border-radius: 50%; background: currentColor;
+  box-shadow: 0 0 10px currentColor; animation: rs-pulse 1.6s ease-in-out infinite;
+}
+@keyframes rs-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+.rs-clock { font-size: 18px; font-weight: 700; letter-spacing: 1px; color: var(--rs-text); }
+.rs-refresh { color: var(--rs-muted); font-size: 11px; }
+.rs-icon-btn {
+  border: 1px solid var(--rs-border); background: transparent; color: var(--rs-cyan);
+  width: 28px; height: 28px; border-radius: 6px; cursor: pointer; font-size: 15px;
+  &:hover { background: rgba(63, 214, 192, 0.1); }
+  &:disabled { opacity: 0.4; cursor: default; }
+}
+.rs-error {
+  padding: 8px 12px; border: 1px solid var(--rs-red); border-radius: 8px;
+  color: var(--rs-red); font-size: 12px; display: flex; justify-content: space-between;
+  background: rgba(255, 92, 114, 0.07);
+  button { background: transparent; border: 0; color: var(--rs-red); cursor: pointer; text-decoration: underline; }
+}
+
+.rs-kpis {
+  display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; flex: 0 0 auto;
+}
+.rs-kpi {
+  position: relative; overflow: hidden;
+  padding: 10px 12px; border: 1px solid var(--rs-border); border-radius: 10px;
+  background: var(--rs-panel);
+  &::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 2px; background: var(--rs-cyan); opacity: 0.6; }
+  &--accent::before { background: var(--rs-gold); }
+}
+.rs-kpi-label { font-size: 11px; color: var(--rs-muted); display: flex; justify-content: space-between; align-items: baseline; }
+.rs-kpi-label span { font-size: 9px; opacity: 0.6; letter-spacing: 0.6px; }
+.rs-kpi-value { font-size: 24px; font-weight: 700; margin: 4px 0 2px; line-height: 1.1; }
+.rs-kpi-value small { font-size: 12px; font-weight: 500; color: var(--rs-muted); margin-left: 3px; }
+.rs-kpi-value .sep { color: var(--rs-muted); margin: 0 4px; }
+.rs-kpi-foot { font-size: 10px; color: var(--rs-muted); }
+.c-sim { color: var(--rs-cyan); } .c-live { color: var(--rs-red); }
+.c-up { color: var(--rs-cyan); } .c-down { color: var(--rs-red); }
+
+.rs-main {
+  display: grid; grid-template-columns: 220px minmax(0, 1fr) 280px; gap: 10px;
+  flex: 1 1 auto; min-height: 340px;
+}
+.rs-panel {
+  position: relative; display: flex; flex-direction: column; min-height: 0;
+  border: 1px solid var(--rs-border); border-radius: 10px;
+  background: var(--rs-panel); overflow: hidden;
+}
+.rs-panel-head {
+  display: flex; align-items: center; gap: 8px; padding: 8px 12px;
+  border-bottom: 1px solid var(--rs-border); font-size: 12px; font-weight: 600;
+  flex: 0 0 auto;
+  small { color: var(--rs-muted); font-weight: 400; font-size: 9px; letter-spacing: 0.5px; }
+}
+.rs-pulse-chart { flex: 1; min-height: 120px; width: 100%; }
+.rs-pulse-stats { display: flex; gap: 16px; padding: 6px 12px; border-top: 1px solid var(--rs-border); }
+.rs-pulse-stats div { display: flex; flex-direction: column; }
+.rs-pulse-stats label { font-size: 9px; color: var(--rs-muted); }
+.rs-pulse-stats b { font-size: 16px; color: var(--rs-cyan); }
+.rs-panel-foot { padding: 6px 12px; font-size: 9px; color: var(--rs-muted); border-top: 1px solid var(--rs-border); }
+
+.rs-legend { margin-left: auto; display: flex; align-items: center; gap: 5px; font-size: 9px; color: var(--rs-muted); font-weight: 400; }
+.lg { width: 7px; height: 7px; border-radius: 50%; display: inline-block; margin-left: 6px; }
+.lg-engine { background: var(--rs-gold); } .lg-sim { background: var(--rs-cyan); }
+.lg-live { background: var(--rs-red); } .lg-sym { background: #5b8def; }
+.rs-net-chart { flex: 1; min-height: 0; width: 100%; }
+.rs-dist-chart { flex: 1; min-height: 0; width: 100%; }
+.rs-empty {
+  flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 8px; text-align: center; padding: 24px; color: var(--rs-muted);
+  &--sm { gap: 4px; }
+}
+.rs-empty-icon { font-size: 40px; color: var(--rs-cyan); opacity: 0.5; }
+.rs-empty-title { font-size: 14px; color: var(--rs-text); font-weight: 600; }
+.rs-empty-desc { font-size: 11px; max-width: 300px; line-height: 1.6; }
+.rs-empty button {
+  margin-top: 6px; padding: 6px 14px; border: 1px solid var(--rs-cyan);
+  background: rgba(63, 214, 192, 0.08); color: var(--rs-cyan);
+  border-radius: 6px; cursor: pointer; font-size: 11px;
+  &:hover { background: rgba(63, 214, 192, 0.18); }
+}
+
+.rs-events {
+  flex: 0 0 auto; border: 1px solid var(--rs-border); border-radius: 10px;
+  background: var(--rs-panel); overflow: hidden;
+}
+.rs-events-head {
+  display: flex; justify-content: space-between; align-items: center;
+  padding: 8px 12px; border-bottom: 1px solid var(--rs-border); font-size: 12px; font-weight: 600;
+  small { color: var(--rs-muted); font-weight: 400; font-size: 9px; letter-spacing: 0.5px; margin-left: 6px; }
+}
+.rs-events-hint { font-size: 10px; color: var(--rs-muted); font-weight: 400; }
+.rs-events-body {
+  max-height: 160px; overflow: auto;
+  display: grid; grid-template-columns: repeat(2, 1fr); gap: 1px 12px; padding: 6px 12px;
+}
+.rs-event {
+  display: grid; grid-template-columns: 66px 38px minmax(0, 1fr) 76px 110px;
+  gap: 8px; align-items: center; padding: 5px 6px; font-size: 10px;
+  border-bottom: 1px solid rgba(28, 43, 66, 0.6);
+  border-left: 2px solid transparent;
+  &.ev-signal { border-left-color: var(--rs-cyan); }
+  &.ev-order { border-left-color: var(--rs-gold); }
+  &.ev-error { border-left-color: var(--rs-red); }
+  &.ev-info { border-left-color: #5b8def; }
+}
+.rs-ev-time { color: var(--rs-muted); }
+.rs-ev-kind { font-weight: 600; text-align: center; border-radius: 3px; padding: 1px 0; background: rgba(255,255,255,0.05); }
+.ev-signal .rs-ev-kind { color: var(--rs-cyan); }
+.ev-order .rs-ev-kind { color: var(--rs-gold); }
+.ev-error .rs-ev-kind { color: var(--rs-red); }
+.ev-info .rs-ev-kind { color: #5b8def; }
+.rs-ev-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rs-ev-sym { color: var(--rs-text); }
+.rs-ev-detail { color: var(--rs-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rs-events-empty { grid-column: 1 / -1; padding: 20px; text-align: center; color: var(--rs-muted); font-size: 11px; }
+
+@media (max-width: 1200px) {
+  .rs-kpis { grid-template-columns: repeat(3, 1fr); }
+  .rs-main { grid-template-columns: 180px minmax(0, 1fr) 240px; }
+  .rs-events-body { grid-template-columns: 1fr; }
+}
+</style>

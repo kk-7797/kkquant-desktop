@@ -282,6 +282,14 @@ const routes: RouteRecordRaw[] = [
       },
       {
         // 个人端设置：账号 / 模型与渠道健康 / 工具模式 / 外观（收款码「支持作者」也在这一页）
+        // 模型运行监控大屏：深色科技风的实时态势页（策略—标的关系图谱 / 链路脉冲 /
+        // 决策栈），数据全部来自本机引擎运行中实例与本机账本，不伪造收益数字。
+        path: 'agent/runtime-screen',
+        name: 'AgentRuntimeScreen',
+        component: () => import('@/views/agent/RuntimeScreen.vue'),
+        meta: { title: '运行大屏', personalOnly: true }
+      },
+      {
         path: 'agent/settings',
         name: 'AgentSettings',
         component: () => import('@/views/agent/Settings.vue'),
