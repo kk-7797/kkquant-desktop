@@ -3,7 +3,7 @@
 ![KK 量化](docs/brand/repo-cover.png)
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
-[![Version](https://img.shields.io/badge/version-1.0.8-blue.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-1.0.14-blue.svg)](CHANGELOG.md)
 [![Tauri](https://img.shields.io/badge/Tauri-2.x-24C8DB.svg)](https://v2.tauri.app/)
 [![Vue](https://img.shields.io/badge/Vue-3-42B883.svg)](https://vuejs.org/)
 [![Platform](https://img.shields.io/badge/platform-Windows%20x64-lightgrey.svg)](#下载与安装)
@@ -68,14 +68,14 @@ Tauri 2 + Vue 3 + TypeScript，安装包随带 Python 运行时，双击即用�
 
 ## 下载与安装
 
-当前最新版 **v1.0.8**，安装包在本仓库 [Releases](https://gitee.com/qink3636/kkquant-desktop/releases/tag/v1.0.8) 直接下载：
+当前最新版 **v1.0.14**，安装包在本仓库 [Releases](https://gitee.com/qink3636/kkquant-desktop/releases/tag/v1.0.14) 直接下载：
 
 | 平台 | 文件 | 大小 | 说明 |
 | --- | --- | --- | --- |
-| Windows x64 | [`KK量化_1.0.8_x64-setup.exe`](https://gitee.com/qink3636/kkquant-desktop/releases/download/v1.0.8/KK%E9%87%8F%E5%8C%96_1.0.8_x64-setup.exe) | 75.1 MB | 推荐，双击安装，装到当前用户目录，无需管理员权限 |
-| Windows x64 | [`KK量化_1.0.8_x64_zh-CN.msi`](https://gitee.com/qink3636/kkquant-desktop/releases/download/v1.0.8/KK%E9%87%8F%E5%8C%96_1.0.8_x64_zh-CN.msi) | 83.3 MB | 批量分发 / 静默安装（`msiexec /i ... /qn`） |
+| Windows x64 | [`KK量化_1.0.14_x64-setup.exe`](https://gitee.com/qink3636/kkquant-desktop/releases/download/v1.0.14/KK%E9%87%8F%E5%8C%96_1.0.14_x64-setup.exe) | 76.6 MB | 推荐，双击安装，装到当前用户目录，无需管理员权限 |
+| Windows x64 | [`KK量化_1.0.14_x64_zh-CN.msi`](https://gitee.com/qink3636/kkquant-desktop/releases/download/v1.0.14/KK%E9%87%8F%E5%8C%96_1.0.14_x64_zh-CN.msi) | 85.5 MB | 批量分发 / 静默安装（`msiexec /i ... /qn`） |
 
-安装包 SHA256：exe `C0439870D337C33397844DDA49C4FDCCFF529798CACCF69CD7719E968F37B786`；msi `F40A4FAC741460B36F00253A7DA7C21945877562D912B7438259FC0D1DEF7099`。
+安装包 SHA256：exe `1C4475E4F5CF929F1B017AF0324DEC302EEA0018739F364BF6DD17A1D82FEAA3`；msi `2271723441B9507D164A05A6537167920D4BE50EBD8725495F3899EC3B9A6F0B`。
 
 **系统要求**：Windows 10 1809 及以上（x64），WebView2 运行时（Win10/11 一般已自带）。首次启动会初始化本地量化引擎运行时，需要网络可用。
 
