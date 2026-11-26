@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import time
 from dataclasses import dataclass
 from typing import Any
@@ -78,10 +79,25 @@ class ChannelRegistry:
         return tuple(e for e in self._entries.values() if e.spec.desktop_supported)
 
     async def probe_all(self, *, force: bool = False) -> list[dict[str, Any]]:
-        """探测所有通道，返回序列化结果（供 API）。"""
+        """探测所有通道，返回序列化结果（供 API）。
+
+        各通道相互独立，必须并发探测：串行时只要有一个通道在等远端超时，
+        /api/trade-channels 就整体卡住（实测手动/行情端离线时 6s+）。
+        """
+        entries = list(self._entries.values())
+        probed = await asyncio.gather(
+            *(entry.probe(force=force) for entry in entries),
+            return_exceptions=True,
+        )
         results: list[dict[str, Any]] = []
-        for entry in self._entries.values():
-            pregate_result = await entry.probe(force=force)
+        for entry, pregate_result in zip(entries, probed):
+            if isinstance(pregate_result, BaseException):
+                # 单个通道探测崩了不能拖垮整张表：按不可用上报，其余通道照常返回。
+                pregate_result = PreGateResult(
+                    status="not_available",
+                    live_allowed=False,
+                    block_reason=f"探测异常: {pregate_result}",
+                )
             results.append({
                 "spec": spec_to_dict(entry.spec),
                 "pregate": pregate_result.as_dict(),

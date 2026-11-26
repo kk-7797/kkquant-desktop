@@ -26,7 +26,7 @@ import type { ChatMessage as CoreMessage, ToolCall, MCPClient } from '@kk/agent-
 const STANDALONE_AGENT_RULES = `
 
 【当前是单机模式（不连接任何服务端）】
-1. 你只能使用上面列出的四个本机工具（local.diagnose / strategy.list_local / strategy.draft_local / backtest.run_local）。云端工具（共享策略库、下单、研报、企业通知）在本机不存在，提到它们时必须说明"需要切到在线模式"。
+1. 你只能使用上面列出的本机工具（strategy.list_local / strategy.templates_local / strategy.draft_local / backtest.run_local / local.diagnose / market.health / position.local / risk.overview / paper.summary_local 等）。云端工具（共享策略库、下单、研报、企业通知）在本机不存在，提到它们时必须说明"需要切到在线模式"。
 2. 策略只存本机文件数据库；不要承诺"存到云端"或"云端回测"。
 3. 只能跑本机已有策略的回测；共享策略要先复现成本机策略，做不到就如实说做不到。
 4. 涉及金额一律保留两位小数。`
@@ -193,7 +193,7 @@ export function useAgentChat() {
             router: new ModelRouter(models.standaloneConfigs),
             // localAgentMcp 与 MCPClient 同形状（listTools/callTool），这里按结构断言
             mcp: localAgentMcp as unknown as MCPClient,
-            systemPrompt: buildSystemPrompt('A股') + STANDALONE_AGENT_RULES,
+            systemPrompt: buildSystemPrompt('A股', { local: true }) + STANDALONE_AGENT_RULES,
             tools: LOCAL_AGENT_TOOLS,
             // 推理模型一次工具往返常跨多轮（思考 + 调用 + 汇总），3 轮会在一半就掐断，
             // 用户拿不到最终结论；单机工具都是本机只读操作，放宽到 6 轮更实用。

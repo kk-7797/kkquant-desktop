@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach } from 'vitest'
-import { AgentEngine } from '../agent/AgentEngine'
+import { AgentEngine, buildSystemPrompt } from '../agent/AgentEngine'
 import { ModelRouter } from '../llm/ModelRouter'
 import { MemoryStore } from '../mcp/store'
 import { MCPClient } from '../mcp/MCPClient'
@@ -405,5 +405,23 @@ describe('AnthropicProvider 流式 SSE', () => {
     expect(r.toolCalls[0].name).toBe('backtest.run')
     expect(r.toolCalls[0].arguments).toEqual({ a: 1 })
     expect(r.usage).toEqual({ promptTokens: 5, completionTokens: 7 })
+  })
+})
+
+describe('buildSystemPrompt', () => {
+  it('单机模式只点名本机工具，不出现云端工具名', () => {
+    // 实测：提示里点名 strategy.create_version / backtest.run 时，模型会照着调，
+    // 本机 Agent 只能一轮轮报「单机模式没有工具 X」直到迭代上限。
+    const prompt = buildSystemPrompt('A股', { local: true })
+    expect(prompt).toContain('strategy.draft_local')
+    expect(prompt).toContain('backtest.run_local')
+    expect(prompt).not.toContain('strategy.create_version')
+    expect(prompt).not.toContain('trade.place_order')
+  })
+
+  it('在线模式保持原有云端工具提示', () => {
+    const prompt = buildSystemPrompt('A股')
+    expect(prompt).toContain('strategy.create_version')
+    expect(prompt).toContain('trade.place_order')
   })
 })

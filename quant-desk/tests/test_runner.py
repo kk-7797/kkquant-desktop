@@ -251,6 +251,8 @@ async def _create_strategy(svc: StrategyService, code: str = PARITY_CODE,
                            name: str = "奇偶翻转") -> str:
     s = await svc.create(StrategyCreate(
         name=name, code=code, explanation="测试策略"))
+    # 启动闸门只放行「已发布」策略：测试策略统一先发布，再用于启动类用例。
+    await svc.transition_status(s.id, "verified")
     return s.id
 
 
@@ -360,6 +362,22 @@ async def test_start_run_rejects_unknown_strategy(manager: RunManager):
                                 symbols=["600000"])
 
 
+async def test_start_run_rejects_unpublished_draft(manager: RunManager, svc):
+    """草稿（未发布）不能启动：否则会绕过发布闸门被悄悄抬成 simulating。"""
+    s = await svc.create(StrategyCreate(
+        name="草稿策略", code=PARITY_CODE, explanation="测试"))
+    with pytest.raises(ValueError, match="草稿（未发布）"):
+        await manager.start_run(strategy_id=s.id, mode="sim", symbols=["600000"])
+
+
+async def test_start_run_rejects_stopped_strategy(manager: RunManager, svc):
+    """已停止的策略要先重新发布：不能靠启动动作自动补状态。"""
+    sid = await _create_strategy(svc)
+    await svc.transition_status(sid, "stopped")
+    with pytest.raises(ValueError, match="已停止"):
+        await manager.start_run(strategy_id=sid, mode="sim", symbols=["600000"])
+
+
 async def test_start_run_rejects_bad_mode(manager: RunManager, svc):
     sid = await _create_strategy(svc)
     with pytest.raises(ValueError, match="运行模式"):
@@ -397,6 +415,7 @@ async def test_start_run_empty_symbols_goes_auto_even_with_strategy_symbol(svc, 
     strategy = await svc.create(StrategyCreate(
         name="自带标的", code=PARITY_CODE,
         params={"assumptions": {"symbol": "600519"}}, explanation="测试"))
+    await svc.transition_status(strategy.id, "verified")
     mgr = RunManager(
         store=run_store, strategy_service=svc, market=FakeMarket(),
         paper_account=paper, fqgate_trade=FakeOrderClient(),
@@ -845,6 +864,7 @@ async def test_strategy_risk_blocks_second_signal_same_day(manager: RunManager,
     strategy = await svc.create(StrategyCreate(
         name="限额策略", code=PARITY_CODE,
         params={"risk": {"max_signals_per_day": 1}}, explanation="测试"))
+    await svc.transition_status(strategy.id, "verified")
     run = await manager.start_run(strategy_id=strategy.id, mode="sim",
                                   symbols=["600000"])
     first = await manager.manual_tick(run.id)

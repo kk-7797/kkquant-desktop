@@ -157,6 +157,40 @@ export const LOCAL_AGENT_SKILL_GROUPS: Array<{ name: string; tools: string[] }> 
 const ALLOWED = new Set(LOCAL_AGENT_TOOLS.map((t) => t.name))
 
 /**
+ * 云端工具名 → 本机等价工具的可执行建议。
+ *
+ * 模型（实测 LongCat-2.5）会凭训练记忆直接调 `strategy.create_version`；
+ * 只回一句"没有这个工具"它会原样再调六轮直到迭代上限。把"改用哪个、参数
+ * 怎么传"写进错误里，模型下一轮就能改对。这里只给建议、不做静默改名：
+ * 两者参数语义不同（create_version 传代码，draft_local 传模板），自动改写
+ * 会生成一份错的策略。
+ */
+function localToolHint(rawName: string): string {
+  switch (rawName) {
+    case 'strategy.create_version':
+    case 'strategy.create':
+    case 'strategy.save':
+      return '要生成策略请改用 strategy.draft_local（参数 name + template: sma_cross/rsi_reversal/boll_breakout/macd_cross + params）'
+    case 'strategy.list':
+    case 'strategy.get_history':
+      return '查看本机策略请改用 strategy.list_local'
+    case 'backtest.run':
+    case 'backtest.execute':
+      return '回测请改用 backtest.run_local（参数 code + strategy: sma_cross/buy_and_hold/rsi_reversal）'
+    case 'indicator.list':
+      return '查看可用指标/模板请改用 strategy.templates_local'
+    default:
+      if (rawName.startsWith('market.') || rawName.startsWith('quote.')) {
+        return '本机行情只读，请改用 market.health'
+      }
+      if (rawName.startsWith('trade.')) {
+        return '本机没有下单工具；查持仓请改用 position.local，需要实盘请提示用户切到在线模式'
+      }
+      return ''
+  }
+}
+
+/**
  * 工具名等价映射。
  * OpenAI 兼容供应商（实测 LongCat-2.5）在 tool 定义里会把「.」规范成「_」，
  * 模型照着回传 `local_diagnose`，若直接按原名查白名单会白跑一轮工具调用。
@@ -177,8 +211,11 @@ export const localAgentMcp = {
     const rawName = String(call.tool || '')
     const name = TOOL_ALIAS.get(rawName) ?? rawName
     if (!ALLOWED.has(name)) {
-      // 明确说"不存在"，而不是去试云端：模型会据此改用本机工具，而不是反复重试
-      throw new Error(`单机模式没有工具 ${rawName}：只用本机的 ${[...ALLOWED].join('、')}`)
+      // 明确说"不存在 + 该改用什么"，而不是去试云端：模型会据此改用本机工具，
+      // 而不是反复重试同一个云端工具名（实测重试 6 轮）。
+      const hint = localToolHint(rawName)
+      const tail = hint ? `${hint}。` : ''
+      throw new Error(`单机模式没有工具 ${rawName}。${tail}本机可用：${[...ALLOWED].join('、')}`)
     }
     const args = (call.arguments ?? {}) as Record<string, unknown>
     switch (name) {

@@ -67,6 +67,17 @@ describe('单机本机智能体的工具集', () => {
     expect(listLocalStrategies).not.toHaveBeenCalled()
   })
 
+  it('误调 strategy.create_version 时，报错给出可执行替代工具', async () => {
+    // 实测模型会凭记忆调云端 create_version 并连试 6 轮；错误里必须直接告诉它改用谁。
+    const { localAgentMcp } = await import('@/agent/localAgent')
+    await expect(
+      localAgentMcp.callTool({ tool: 'strategy.create_version', arguments: { code: '...' } }),
+    ).rejects.toThrow(/改用 strategy\.draft_local/)
+    await expect(
+      localAgentMcp.callTool({ tool: 'backtest.run', arguments: {} }),
+    ).rejects.toThrow(/改用 backtest\.run_local/)
+  })
+
   it('local.diagnose 打本机诊断', async () => {
     const { localAgentMcp } = await import('@/agent/localAgent')
     const r = await localAgentMcp.callTool({ tool: 'local.diagnose', arguments: {} })

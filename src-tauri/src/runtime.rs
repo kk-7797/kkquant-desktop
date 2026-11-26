@@ -415,6 +415,33 @@ fn read_lock_port(path: &Path) -> Option<u16> {
         .and_then(|v| v.trim().parse::<u16>().ok())
 }
 
+/// 锁文件里记的「拉起引擎的那个客户端进程」PID
+fn read_lock_pid(path: &Path) -> Option<u32> {
+    let text = std::fs::read_to_string(path).ok()?;
+    text.lines()
+        .find_map(|line| line.strip_prefix("pid="))
+        .and_then(|v| v.trim().parse::<u32>().ok())
+}
+
+/// 进程是否还活着。查不到就按"活着"处理：宁可多等一会儿，也不要误判而叠起第二份引擎。
+#[cfg(windows)]
+fn pid_alive(pid: u32) -> bool {
+    let out = Command::new("tasklist")
+        .args(["/FI", &format!("PID eq {pid}"), "/FO", "CSV", "/NH"])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .output();
+    match out {
+        Ok(o) => String::from_utf8_lossy(&o.stdout).contains(&pid.to_string()),
+        Err(_) => true,
+    }
+}
+
+#[cfg(not(windows))]
+fn pid_alive(_pid: u32) -> bool {
+    true
+}
+
 fn lock_port_reachable(port: u16) -> bool {
     TcpStream::connect_timeout(
         &SocketAddr::from(([127, 0, 0, 1], port)),
@@ -440,9 +467,101 @@ enum EngineLock {
 
 /// 抢引擎锁。已有锁时：等它把端口写出来并确认可连（另一个客户端首次建 venv 时
 /// 还没开始监听）；等不到就认定是崩溃残留，清掉重来。
-fn acquire_engine_lock(runtime_dir: &Path, log_path: &Path) -> Result<EngineLock, String> {
+///
+/// 复用的前提是「端口上那个引擎的代码指纹与当前客户端一致」：升级客户端后
+/// resources 里的引擎源码已经换了，旧进程还跑着上一版代码，直接复用就是
+/// 「升级了但新代码不生效」。指纹不符时先停掉旧引擎，再重新抢锁拉起。
+fn acquire_engine_lock(
+    runtime_dir: &Path,
+    log_path: &Path,
+    expected_fp: &str,
+) -> Result<EngineLock, String> {
     // 给另一个实例最多 20s 把端口写出来（首启要建 venv，慢是正常的）
-    acquire_engine_lock_with_wait(runtime_dir, log_path, Duration::from_secs(20))
+    let lock = acquire_engine_lock_with_wait(runtime_dir, log_path, Duration::from_secs(20))?;
+    if let EngineLock::Reused(port) = lock {
+        if engine_matches_with_wait(port, expected_fp, Duration::from_secs(10)) {
+            return Ok(EngineLock::Reused(port));
+        }
+        let _ = append_line(
+            log_path,
+            &format!(
+                "[runtime] 锁上的实例（port={port}）引擎指纹与当前客户端不一致，停止旧引擎后重新拉起"
+            ),
+        );
+        retire_engine(port, log_path);
+        // 旧锁的持有者多半是已退出的上一版客户端；清掉后重新抢，避免白等第二回。
+        let _ = std::fs::remove_file(engine_lock_path(runtime_dir));
+        return acquire_engine_lock_with_wait(runtime_dir, log_path, Duration::from_secs(5));
+    }
+    Ok(lock)
+}
+
+/// 端口上那个实例该怎么处理（复用 / 停掉重拉 / 直接拉起新的）
+enum ReuseDecision {
+    /// 同版本且健康：直接复用
+    Reuse,
+    /// 是 quant-desk，但指纹不符或长时间不应答：停掉再重拉
+    Retire,
+    /// 端口空着，或占着端口的不是 quant-desk：正常走 spawn
+    Spawn,
+}
+
+/// 判断端口上已有实例能否复用。
+///
+/// 只认「健康 + 引擎指纹与当前客户端一致」的实例：
+/// - 升级后引擎源码变了，旧实例指纹必然不同，复用会让新代码不生效；
+/// - 旧实例若监听但长时间不应答（卡死/还在启动），等 20s 仍拿不到指纹就按残留清理，
+///   否则前端会一直等一个永远不会应答的端口，表现为「本机引擎未连接」。
+fn wait_reusable_engine(port: u16, expected_fp: &str, log_path: &Path) -> ReuseDecision {
+    if !port_listening(port) {
+        return ReuseDecision::Spawn;
+    }
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        match probe_health(port) {
+            HealthProbe::NotFound => return ReuseDecision::Spawn,
+            HealthProbe::Ready(fp) if fp == expected_fp => return ReuseDecision::Reuse,
+            HealthProbe::Ready(fp) => {
+                let _ = append_line(
+                    log_path,
+                    &format!(
+                        "[runtime] 端口 {port} 上的引擎指纹 {fp} 与当前客户端 {expected_fp} 不一致（升级前遗留），停止后重新拉起"
+                    ),
+                );
+                return ReuseDecision::Retire;
+            }
+            HealthProbe::Foreign => return ReuseDecision::Spawn,
+            HealthProbe::Starting => {
+                if Instant::now() >= deadline {
+                    let _ = append_line(
+                        log_path,
+                        &format!(
+                            "[runtime] 端口 {port} 上的服务 20s 内没有返回可识别的健康响应，按残留实例清理"
+                        ),
+                    );
+                    return ReuseDecision::Retire;
+                }
+                std::thread::sleep(Duration::from_millis(500));
+            }
+        }
+    }
+}
+
+/// 端口上的引擎是否与当前客户端同版本（锁复用路径用）。启动中的实例给一点等待时间。
+fn engine_matches_with_wait(port: u16, expected_fp: &str, wait: Duration) -> bool {
+    let deadline = Instant::now() + wait;
+    loop {
+        match probe_health(port) {
+            HealthProbe::Ready(fp) => return fp == expected_fp,
+            HealthProbe::NotFound | HealthProbe::Foreign => return false,
+            HealthProbe::Starting => {
+                if Instant::now() >= deadline {
+                    return false;
+                }
+                std::thread::sleep(Duration::from_millis(500));
+            }
+        }
+    }
 }
 
 /// 同上，等待时长可注入（单测里不能真等 20 秒）。
@@ -461,6 +580,22 @@ fn acquire_engine_lock_with_wait(
             Ok(EngineLock::Acquired(path))
         }
         Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+            // 锁的持有进程已经退出（升级前的客户端留下的锁）：直接接管。
+            // 不先判活的话，升级后第一次启动要白等满 20 秒才清理残留。
+            if let Some(pid) = read_lock_pid(&path) {
+                if !pid_alive(pid) {
+                    let _ = append_line(
+                        log_path,
+                        &format!("[runtime] 引擎锁持有进程 pid={pid} 已退出，按残留接管"),
+                    );
+                    let _ = std::fs::remove_file(&path);
+                    let mut f = create(&path).map_err(|e| {
+                        format!("引擎锁不可用（{}）: {e}", path.display())
+                    })?;
+                    let _ = writeln!(f, "pid={}", std::process::id());
+                    return Ok(EngineLock::Acquired(path));
+                }
+            }
             let deadline = Instant::now() + wait;
             while Instant::now() < deadline {
                 if let Some(port) = read_lock_port(&path) {
@@ -509,35 +644,6 @@ pub fn start_local_runtime(
 }
 
 fn launch_inner(app: &AppHandle, state: &LocalRuntime) -> Result<String, String> {
-    // 已运行且健康则复用。这里刻意不要求 child 是自己拉起的：18788 上可能已经跑着
-    // 用户手工启动的引擎（排障时常见），或上一进程异常退出留下的实例。再起一个只会
-    // 让两份实例抢同一个 sqlite 库，前端还会因为"首选端口被占用"被换到随机端口，
-    // 表现为"引擎明明在跑，界面却说没连接"。is_healthy 已校验对端返回 "ok":true，
-    // 不会把别的 HTTP 服务当成 quant-desk。
-    {
-        let port = *state.port.lock().unwrap();
-        let addr = SocketAddr::from(([127, 0, 0, 1], port));
-        // 只要端口上确实有东西在 accept，就当成"已有实例"复用，不再往下 spawn。
-        // 单看 /api/health 不够稳：实测本机对已有引擎做裸 TCP 探测会假阴性（连换
-        // 1722 / 59099 / 58151 三个端口才放弃），结果是同一台机器上叠了多份引擎，
-        // 一起抢同一个 sqlite 库。TCP 可连 + health 通过 = 正常复用；TCP 可连但
-        // health 不通 = 也先复用，把判断留给前端（它会按真实响应报"未就绪"）。
-        let reachable = TcpStream::connect_timeout(&addr, Duration::from_millis(800)).is_ok();
-        if reachable {
-            eprintln!(
-                "[runtime] 127.0.0.1:{port} 已有实例在监听，直接复用（health={}）",
-                is_healthy(port)
-            );
-            emit_boot(app, &format!("检测到已在运行的引擎（127.0.0.1:{port}），直接复用，正在进入主界面…"));
-            return Ok(format!("already running on 127.0.0.1:{port}（复用已在运行的实例）"));
-        }
-        // 清理残留进程：端口不通但手里还攥着子进程，说明它已经僵死
-        if let Some(mut c) = state.child.lock().unwrap().take() {
-            let _ = c.kill();
-            let _ = c.wait();
-        }
-    }
-
     let token = state.token();
     let resources = app
         .path()
@@ -552,6 +658,47 @@ fn launch_inner(app: &AppHandle, state: &LocalRuntime) -> Result<String, String>
     // 与下面 Err 文案里写的路径保持一致（之前只写提示、不建文件，等于没有日志）。
     let log_path = runtime_dir.join("quant-desk.log");
     let venv_dir = runtime_dir.join("venv");
+
+    let quant_desk = resources.join("quant-desk");
+    if !quant_desk.exists() {
+        return Err("quant-desk 资源缺失（请检查 bundle.resources 配置）".into());
+    }
+    // 源码布局是 quant-desk/src/quant_desk，uvicorn 的 `quant_desk.api.app:app`
+    // 需要能 import 到包：带 PYTHONPATH 才不用先 pip install 到 site-packages。
+    let src_dir = quant_desk.join("src");
+    // 引擎代码指纹：升级客户端会替换 resources 里的引擎源码，指纹随之变化。
+    // 端口上那个实例若指纹不同，说明是升级前拉起的旧引擎——直接复用就会
+    // 「升级了但新代码不生效」。引擎启动时把它写进环境变量，由 /api/health 回报。
+    let engine_fp = engine_fingerprint(&src_dir, &quant_desk.join("pyproject.toml"));
+
+    // 已运行且同版本才复用；是旧版本 / 卡死的实例则先停掉再重拉。
+    // 这里刻意不要求 child 是自己拉起的：18788 上可能跑着上一进程留下的实例，
+    // 再起一个只会让两份实例抢同一个 sqlite 库。但不能无条件复用：升级后旧引擎
+    // 仍在跑上一版代码，会让修复/新功能全部落空（P1 实测复现）。
+    {
+        let port = *state.port.lock().unwrap();
+        match wait_reusable_engine(port, &engine_fp, &log_path) {
+            ReuseDecision::Reuse => {
+                eprintln!("[runtime] 127.0.0.1:{port} 已有同版本引擎在服务，直接复用");
+                emit_boot(
+                    app,
+                    &format!("检测到已在运行的引擎（127.0.0.1:{port}），直接复用，正在进入主界面…"),
+                );
+                return Ok(format!("already running on 127.0.0.1:{port}（复用已在运行的实例）"));
+            }
+            ReuseDecision::Retire => {
+                emit_boot(app, "检测到升级前遗留的旧引擎，正在停止并重新拉起…");
+                retire_engine(port, &log_path);
+            }
+            ReuseDecision::Spawn => {}
+        }
+        // 清理残留进程：端口不通但手里还攥着子进程，说明它已经僵死
+        if let Some(mut c) = state.child.lock().unwrap().take() {
+            let _ = c.kill();
+            let _ = c.wait();
+        }
+    }
+
     // 程序化下单通道令牌：生成一次、落盘复用（缺失会导致引擎报 token_missing，
     // 通道页把 fqgate 显示成"未就绪"——即"客户端无法识别交易功能"的根因之一）
     let channel_token = channel_token(&runtime_dir)?;
@@ -559,8 +706,8 @@ fn launch_inner(app: &AppHandle, state: &LocalRuntime) -> Result<String, String>
     // 引擎级单实例：应用层 single-instance 只挡"第二个客户端窗口"，
     // 自检脚本 / CLI / 另一份安装仍可能再起一个引擎抢同一个 sqlite 库（写锁冲突，
     // 表现为随机 "database is locked"/数据读不全）。这里用锁文件把这条也挡住；
-    // 已有可连实例直接复用，不重复 spawn、也不重复建 venv。
-    let lock_path = match acquire_engine_lock(&runtime_dir, &log_path)? {
+    // 已有可连且同版本的实例直接复用，不重复 spawn、也不重复建 venv。
+    let lock_path = match acquire_engine_lock(&runtime_dir, &log_path, &engine_fp)? {
         EngineLock::Reused(port) => {
             *state.port.lock().unwrap() = port;
             return Ok(format!("already running on 127.0.0.1:{port}（复用已在运行的实例）"));
@@ -574,14 +721,6 @@ fn launch_inner(app: &AppHandle, state: &LocalRuntime) -> Result<String, String>
     emit_boot(app, "正在检查并准备 Python 运行环境（venv / 依赖）…");
     let venv_python = ensure_venv(&resources, &venv_dir, &log_path)?;
     emit_boot(app, "运行环境已就绪，正在启动本机引擎…");
-
-    let quant_desk = resources.join("quant-desk");
-    if !quant_desk.exists() {
-        return Err("quant-desk 资源缺失（请检查 bundle.resources 配置）".into());
-    }
-    // 源码布局是 quant-desk/src/quant_desk，uvicorn 的 `quant_desk.api.app:app`
-    // 需要能 import 到包：带 PYTHONPATH 才不用先 pip install 到 site-packages。
-    let src_dir = quant_desk.join("src");
 
     let mut last_err = String::from("未知错误");
     for attempt in 1..=MAX_LAUNCH_RETRIES {
@@ -616,6 +755,9 @@ fn launch_inner(app: &AppHandle, state: &LocalRuntime) -> Result<String, String>
             .current_dir(&quant_desk)
             .env("KK_LOCAL_TOKEN", &token)
             .env("KK_LOCAL_AI_PORT", port.to_string())
+            // 引擎把自己的代码指纹回报给 /api/health：桌面壳靠它判断端口上那个
+            // 实例是不是当前客户端该复用的那个（见 wait_reusable_engine）。
+            .env("KK_ENGINE_FP", &engine_fp)
             .env("QD_CHANNEL_TOKEN", &channel_token)
             .env("QD_BIND_HOST", &bind_host)
             .env("HOST", &bind_host)
@@ -1870,40 +2012,151 @@ fn wait_for_health(port: u16, timeout: Duration, child: &mut Child) -> bool {
 /// 200 OK）也被判"未就绪"，60 秒后 kill 掉正在跑的实例再换端口重启 —— 表现为
 /// 客户端"点一下就卡死、持仓策略全丢"。
 fn is_healthy(port: u16) -> bool {
+    matches!(probe_health(port), HealthProbe::Ready(_))
+}
+
+/// `/api/health` 探测结果
+enum HealthProbe {
+    /// 端口没人监听
+    NotFound,
+    /// 连上了但还没给出可识别的健康响应（引擎可能还在启动）
+    Starting,
+    /// 是 quant-desk 且健康；附带引擎代码指纹（旧引擎没有该字段，返回空串）
+    Ready(String),
+    /// 端口被别的 HTTP 服务占用
+    Foreign,
+}
+
+/// 读一次 `/api/health`，把「没监听 / 正在启动 / 是 quant-desk / 是别的服务」区分开。
+///
+/// 只判 TCP 可连不够：升级后端口上还蹲着旧引擎，复用它会一直跑旧代码；
+/// 反过来，监听但迟迟不应答的僵尸实例又会让前端一直等。两种情况都要在
+/// 桌面壳这一层识别出来（见 `wait_reusable_engine`）。
+fn probe_health(port: u16) -> HealthProbe {
     let addr = SocketAddr::from(([127, 0, 0, 1], port));
-    if let Ok(mut stream) = TcpStream::connect(addr) {
-        let _ = stream.set_read_timeout(Some(HEALTH_READ_TIMEOUT));
-        let req = format!(
-            "GET /api/health HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n"
-        );
-        if stream.write_all(req.as_bytes()).is_ok() {
-            let mut resp = Vec::new();
-            let mut buf = [0u8; 512];
-            let start = Instant::now();
-            while start.elapsed() < HEALTH_READ_TIMEOUT {
-                match stream.read(&mut buf) {
-                    Ok(0) => break,
-                    Ok(n) => {
-                        resp.extend_from_slice(&buf[..n]);
-                        if resp.len() > 4096 {
-                            break;
-                        }
-                    }
-                    Err(_) => break,
+    let Ok(mut stream) = TcpStream::connect_timeout(&addr, Duration::from_millis(800)) else {
+        return HealthProbe::NotFound;
+    };
+    let _ = stream.set_read_timeout(Some(HEALTH_READ_TIMEOUT));
+    let req = format!(
+        "GET /api/health HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n"
+    );
+    if stream.write_all(req.as_bytes()).is_err() {
+        return HealthProbe::Starting;
+    }
+    let mut resp = Vec::new();
+    let mut buf = [0u8; 1024];
+    let start = Instant::now();
+    while start.elapsed() < HEALTH_READ_TIMEOUT {
+        match stream.read(&mut buf) {
+            Ok(0) => break,
+            Ok(n) => {
+                resp.extend_from_slice(&buf[..n]);
+                if resp.len() > 65536 {
+                    break;
                 }
             }
-            let text = String::from_utf8_lossy(&resp);
-            if !(text.starts_with("HTTP/1.1 200") || text.starts_with("HTTP/1.0 200")) {
-                return false;
-            }
-            // 只有 200 不够：端口可能被任意 HTTP 服务占用（首选端口被别的东西监听时，
-            // 我们会误判"运行时就绪"，然后在别处报无关错误）。quant-desk 的
-            // /api/health 必带 "ok": true，用它确认对端真是本机的 quant-desk。
-            let compact: String = text.chars().filter(|c| !c.is_whitespace()).collect();
-            return compact.contains("\"ok\":true");
+            Err(_) => break,
         }
     }
-    false
+    let text = String::from_utf8_lossy(&resp);
+    if text.is_empty() {
+        return HealthProbe::Starting;
+    }
+    if !(text.starts_with("HTTP/1.1 200") || text.starts_with("HTTP/1.0 200")) {
+        return HealthProbe::Foreign;
+    }
+    let body = text.split("\r\n\r\n").nth(1).unwrap_or("");
+    // 只有 200 不够：端口可能被任意 HTTP 服务占用（首选端口被别的东西监听时，
+    // 我们会误判"运行时就绪"，然后在别处报无关错误）。quant-desk 的
+    // /api/health 必带 "ok": true，用它确认对端真是本机的 quant-desk。
+    let Some(json) = json_slice(body) else {
+        return HealthProbe::Starting;
+    };
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(json) else {
+        return HealthProbe::Foreign;
+    };
+    if value.get("ok").and_then(|v| v.as_bool()) != Some(true) {
+        return HealthProbe::Foreign;
+    }
+    HealthProbe::Ready(
+        value
+            .get("engine_fp")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string(),
+    )
+}
+
+/// 从响应体里截出 JSON 对象（兼容 chunked：分块长度行会把 JSON 包在中间）。
+fn json_slice(body: &str) -> Option<&str> {
+    let start = body.find('{')?;
+    let end = body.rfind('}')?;
+    if end <= start {
+        return None;
+    }
+    Some(&body[start..=end])
+}
+
+/// 引擎代码指纹：当前客户端版本号 + 随包引擎源码（.py 内容）的哈希。
+/// 升级客户端 → 源码变化 → 指纹变化；同版本重启 → 指纹不变（可安全复用）。
+fn engine_fingerprint(src_dir: &Path, pyproject: &Path) -> String {
+    let mut hasher = Fnv64::new();
+    hasher.update(format!("kk-desktop {}", env!("CARGO_PKG_VERSION")).as_bytes());
+    let mut files = Vec::new();
+    collect_py_files(src_dir, &mut files);
+    files.sort();
+    for path in files {
+        let rel = path
+            .strip_prefix(src_dir)
+            .unwrap_or(&path)
+            .to_string_lossy()
+            .replace('\\', "/");
+        hasher.update(rel.as_bytes());
+        if let Ok(bytes) = std::fs::read(&path) {
+            hasher.update(&(bytes.len() as u64).to_le_bytes());
+            hasher.update(&bytes);
+        }
+    }
+    if let Ok(bytes) = std::fs::read(pyproject) {
+        hasher.update(b"pyproject.toml");
+        hasher.update(&bytes);
+    }
+    format!("{:016x}", hasher.finish())
+}
+
+fn collect_py_files(dir: &Path, out: &mut Vec<PathBuf>) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            collect_py_files(&path, out);
+        } else if path.extension().and_then(|e| e.to_str()) == Some("py") {
+            out.push(path);
+        }
+    }
+}
+
+/// FNV-1a：只为"内容变了就变"的稳定性，不需要密码学强度。
+struct Fnv64(u64);
+
+impl Fnv64 {
+    fn new() -> Self {
+        Self(0xcbf2_9ce4_8422_2325)
+    }
+
+    fn update(&mut self, bytes: &[u8]) {
+        for &b in bytes {
+            self.0 ^= b as u64;
+            self.0 = self.0.wrapping_mul(0x0000_0100_0000_01b3);
+        }
+    }
+
+    fn finish(&self) -> u64 {
+        self.0
+    }
 }
 
 // --- 端口占用清理（一键修复时用） -------------------------------------------
@@ -1979,6 +2232,38 @@ fn kill_python_on_pid(pid: u32, log_path: &Path) -> bool {
 #[cfg(not(windows))]
 fn kill_python_on_pid(_pid: u32, _log_path: &Path) -> bool {
     false
+}
+
+/// 停掉端口上的旧引擎（升级前遗留 / 卡死实例），并等端口真正释放。
+///
+/// 只杀 python 进程（`kill_python_on_pid` 内有校验），清不掉就返回 false，
+/// 由调用方继续 spawn 到其它端口——不能因为清理失败就放弃启动。
+fn retire_engine(port: u16, log_path: &Path) -> bool {
+    let Some(pid) = pid_on_port(port) else {
+        let _ = append_line(
+            log_path,
+            &format!("[runtime] 端口 {port} 上的旧实例查不到 PID，跳过清理"),
+        );
+        return false;
+    };
+    if kill_python_on_pid(pid, log_path) {
+        // taskkill 返回后端口还要几十毫秒才真正释放，不等的话下一轮 bind 会判占用
+        for _ in 0..15 {
+            if !port_listening(port) {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(200));
+        }
+    }
+    let freed = !port_listening(port);
+    let _ = append_line(
+        log_path,
+        &format!(
+            "[runtime] 清理端口 {port} 上的旧引擎：{}",
+            if freed { "已完成" } else { "未成功（端口仍被占用）" }
+        ),
+    );
+    freed
 }
 
 // --- 轻量 base64 / 随机，避免额外 crate 依赖 -------------------------------
@@ -2084,6 +2369,55 @@ mod tests {
         let port = listener.local_addr().expect("addr").port();
         drop(listener);
         assert!(!is_healthy(port));
+    }
+
+    #[test]
+    fn reads_engine_fingerprint_from_health() {
+        let port = serve_once(
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n{\"ok\":true,\"engine_fp\":\"abc123\"}",
+        );
+        match probe_health(port) {
+            HealthProbe::Ready(fp) => assert_eq!(fp, "abc123"),
+            _ => panic!("带 engine_fp 的健康响应应识别为 Ready"),
+        }
+    }
+
+    #[test]
+    fn legacy_health_without_fingerprint_is_ready_but_not_matching() {
+        // 旧版引擎没有 engine_fp：仍要判成 quant-desk（Ready），由调用方按
+        // "指纹不符"换掉它；不能因为缺字段就把端口当成别的服务而放弃。
+        let port = serve_once("HTTP/1.1 200 OK\r\n\r\n{\"ok\":true}");
+        match probe_health(port) {
+            HealthProbe::Ready(fp) => assert!(fp.is_empty()),
+            _ => panic!("旧引擎仍应识别为 quant-desk"),
+        }
+    }
+
+    #[test]
+    fn engine_fingerprint_tracks_source_changes() {
+        let dir = std::env::temp_dir().join(format!("kk-fp-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let src = dir.join("src");
+        std::fs::create_dir_all(src.join("quant_desk")).expect("建目录");
+        let py = dir.join("pyproject.toml");
+        std::fs::write(&py, "version = \"0.1.0\"").expect("写 pyproject");
+        let file = src.join("quant_desk").join("app.py");
+        std::fs::write(&file, "x = 1\n").expect("写源码");
+
+        let first = engine_fingerprint(&src, &py);
+        assert_eq!(
+            first,
+            engine_fingerprint(&src, &py),
+            "内容没变时指纹必须稳定，否则每次启动都会杀掉还健康的引擎"
+        );
+
+        std::fs::write(&file, "x = 2\n").expect("改源码");
+        let changed = engine_fingerprint(&src, &py);
+        assert_ne!(first, changed, "引擎源码变化必须改变指纹（升级后据此替换旧引擎）");
+
+        std::fs::write(&py, "version = \"0.2.0\"").expect("改 pyproject");
+        assert_ne!(changed, engine_fingerprint(&src, &py), "依赖配置变化也要反映到指纹");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

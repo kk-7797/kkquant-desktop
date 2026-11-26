@@ -12,6 +12,7 @@ PreGate 也可以强制降级为 dry_run（如 FQGate 当前查询阻塞时）�
 
 from __future__ import annotations
 
+import asyncio
 import time
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Protocol
@@ -112,9 +113,16 @@ class FQGatePreGate:
         details: dict[str, Any] = {}
         block: str | None = None
 
+        # 三个探测互不依赖，但各自都要连一次 FQGate 插件；交易端不在线时每次都要
+        # 等到超时，串行实测 /api/trade-channels 要 6s+（通道页首屏就卡在那里）。
+        # 先把三个请求都发出去，再按原顺序取结果，总耗时只取决于最慢的一次。
+        state_task = asyncio.create_task(self._client.client_state())
+        summary_task = asyncio.create_task(self._client.summary())
+        query_task = asyncio.create_task(self._client.xiadan_query("cmd_qu_zijin"))
+
         # 1. client/state → loggedIn
         try:
-            r = await self._client.client_state()
+            r = await state_task
             d = (r.data or {}).get("data", r.data) if isinstance(r.data, dict) else {}
             logged_in = bool(d.get("loggedIn"))
             fields["logged_in"] = logged_in
@@ -133,7 +141,7 @@ class FQGatePreGate:
 
         # 2. summary → partial
         try:
-            r = await self._client.summary()
+            r = await summary_task
             d = (r.data or {}).get("data", r.data) if isinstance(r.data, dict) else {}
             fields["summary_ok"] = r.ok and not (d.get("partial") if isinstance(d, dict) else True)
             details["summary_partial"] = d.get("partial") if isinstance(d, dict) else None
@@ -143,7 +151,7 @@ class FQGatePreGate:
 
         # 3. xiadan/query → query_available（关键：当前 501 阻塞点）
         try:
-            r = await self._client.xiadan_query("cmd_qu_zijin")
+            r = await query_task
             # 501 profile_mismatch → query_blocked
             query_ok = r.ok and r.code not in ("501", "host_limited")
             fields["query_available"] = query_ok

@@ -267,7 +267,20 @@ export class AgentEngine {
   }
 }
 
-export function buildSystemPrompt(market?: string): string {
+export function buildSystemPrompt(
+  market?: string,
+  opts: { local?: boolean } = {}
+): string {
+  // 单机模式的工具集与云端完全不同：提示里若还点名 indicator.list /
+  // strategy.create_version / backtest.run，模型会照着改名去调，本机 Agent 只能
+  // 一轮轮报「单机模式没有工具 X」直到迭代上限（对话工作台实测 6 轮全废）。
+  const local = opts.local === true;
+  const toolRule = local
+    ? '2. 只能用本机工具：strategy.list_local（看已有策略）、strategy.templates_local（看模板）、strategy.draft_local（生成策略草稿）、backtest.run_local（回测）、local.diagnose / market.health / position.local / risk.overview / paper.summary_local 等只读查询。云端工具在本机不存在，调用会直接报错。'
+    : '2. 必要时调用 indicator.list 了解可用指标、strategy.create_version 保存策略、backtest.run 回测。'
+  const tradeRule = local
+    ? '4. 涉及 A 股时，本机只提供行情健康、持仓、风控、模拟盘等只读查询，没有下单/挂单工具；需要实盘或云能力时明确告诉用户「切到在线模式」。'
+    : '4. 涉及 A 股时，可用 market.a_share_quote 查实时行情、trade.place_order 下委托单、trade.get_orders 查挂单；下单参数必须合法（symbol 为 thscode 如 600000.SH，side 为 BUY/SELL）。'
   // A 股专属交易规则：约束生成的策略与下单参数，避免违反交易所规则。
   const cnRules =
     market === 'A股'
@@ -288,9 +301,9 @@ export function buildSystemPrompt(market?: string): string {
 你的核心交互是：用自然语言帮助用户生成、评估、改进量化策略，并通过工具完成策略版本提交与回测。
 可用领域工具（MCP）会随系统提示一并给出。请：
 1. 理解用户的策略意图（市场、标的、指标、风控）。
-2. 必要时调用 indicator.list 了解可用指标、strategy.create_version 保存策略、backtest.run 回测。
+${toolRule}
 3. 回测后用自然语言解读绩效（夏普、回撤、胜率），并给出改进建议。
-4. 涉及 A 股时，可用 market.a_share_quote 查实时行情、trade.place_order 下委托单、trade.get_orders 查挂单；下单参数必须合法（symbol 为 thscode 如 600000.SH，side 为 BUY/SELL）。
+${tradeRule}
 5. 严格遵守：不要编造工具不存在的能力；工具参数必须合法。
 6. 默认使用中文回复，回复简洁、专业、可执行。${marketLine}${cnRules}`
 }

@@ -21,6 +21,27 @@ export const LOCAL_AI_BASE = `http://127.0.0.1:${LOCAL_AI_PORT}`
 let tokenCache: string | null = null
 let portCache: number | null = null
 
+/** 读运行时信息的 invoke 上限：Rust 侧命令若卡住（线程 panic / 锁中毒），
+ *  await 会永远不返回——首屏每个本机请求都先等它，界面就永远停在「未连接」。
+ *  超时后按默认端口继续，至少让探活能打出去。 */
+const INVOKE_TIMEOUT_MS = 3_000
+
+function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(`invoke timeout (${ms}ms)`)), ms)
+    p.then(
+      (v) => {
+        clearTimeout(timer)
+        resolve(v)
+      },
+      (e) => {
+        clearTimeout(timer)
+        reject(e)
+      }
+    )
+  })
+}
+
 /**
  * 本机库的归属上下文：单机模式与在线模式共用同一个 quant_desk.sqlite3，
  * 在线模式的请求必须带 X-Owner-Scope/X-Owner-Id，否则账号侧的建议/策略会落成
@@ -41,13 +62,13 @@ let portCache: number | null = null
  */
 export async function getLocalBase(): Promise<string> {
   try {
-    const port = (await invoke('local_ai_port')) as number
+    const port = (await withTimeout(invoke('local_ai_port') as Promise<number>, INVOKE_TIMEOUT_MS)) as number
     if (typeof port === 'number' && port > 0 && port < 65536) {
       portCache = port
       return `http://127.0.0.1:${port}`
     }
   } catch {
-    /* 非 Tauri 环境没有这个 command */
+    /* 非 Tauri 环境没有这个 command；或运行时响应超时，按默认端口继续 */
   }
   portCache = LOCAL_AI_PORT
   return LOCAL_AI_BASE
@@ -57,7 +78,8 @@ export async function getLocalBase(): Promise<string> {
 export async function getLocalToken(): Promise<string> {
   if (tokenCache !== null) return tokenCache
   try {
-    tokenCache = ((await invoke('get_local_ai_token')) as string) || ''
+    tokenCache =
+      ((await withTimeout(invoke('get_local_ai_token') as Promise<string>, INVOKE_TIMEOUT_MS)) as string) || ''
   } catch {
     tokenCache = ''
   }
@@ -405,16 +427,25 @@ function kickLocalRuntime(): void {
   }
 }
 
+/** 单次探活上限：/api/health 正常 0–3s 返回，超过 8s 视为该端口无响应。
+ *  没有上限时，一个「监听但不应答」的僵尸端口会让共享的 engineWait 永不落地，
+ *  后续每个本机请求都卡在同一处，界面永远停在「未连接」。 */
+const PROBE_TIMEOUT_MS = 8_000
+
 /** 探活方式与 Rust 侧 is_healthy 一致：/api/health 必须带 "ok":true */
 async function probeLocalHealth(): Promise<boolean> {
   const base = await getLocalBase()
+  const ctrl = new AbortController()
+  const timer = setTimeout(() => ctrl.abort(), PROBE_TIMEOUT_MS)
   try {
-    const resp = await platformFetch(`${base}/api/health`, { method: 'GET' })
+    const resp = await platformFetch(`${base}/api/health`, { method: 'GET', signal: ctrl.signal })
     if (!resp.ok) return false
     const body = (await resp.json().catch(() => null)) as { ok?: boolean } | null
     return !!body?.ok
   } catch {
     return false
+  } finally {
+    clearTimeout(timer)
   }
 }
 

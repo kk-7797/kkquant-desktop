@@ -174,3 +174,35 @@ async def test_memory_crud_accepts_owner_scope(memory_service: MemoryService):
 
     assert await memory_service.delete(guest.id, owner_scope="PERSON") is False
     assert await memory_service.delete(person.id, owner_scope="PERSON") is True
+
+
+# --- 运行实例 -------------------------------------------------------------
+
+def test_run_routes_reject_other_owner(tmp_path: Path):
+    """运行实例的明细/停止/删除/手动触发必须校验归属：越权一律 404，不泄露是否存在。"""
+    from fastapi import HTTPException
+
+    from quant_desk.api.app import OwnerContext, require_run_owned
+    from quant_desk.runner import RunStore
+    from quant_desk.runner.store import RunInstance
+
+    store = RunStore(tmp_path / "runs.db")
+    store.create(RunInstance(id="p1", strategy_id="s1", strategy_name="A",
+                             mode="sim", channel="paper", symbols=[],
+                             owner_scope="PERSON", owner_id="u1"))
+    store.create(RunInstance(id="g1", strategy_id="s2", strategy_name="B",
+                             mode="sim", channel="paper", symbols=[]))
+
+    guest = OwnerContext(owner_scope="GUEST", owner_id="")
+    u1 = OwnerContext(owner_scope="PERSON", owner_id="u1")
+    u2 = OwnerContext(owner_scope="PERSON", owner_id="u2")
+
+    assert require_run_owned(store, "p1", u1).id == "p1"
+    assert require_run_owned(store, "g1", guest).id == "g1"
+    for ctx, run_id in ((u2, "p1"), (guest, "p1"), (u1, "g1")):
+        with pytest.raises(HTTPException) as exc:
+            require_run_owned(store, run_id, ctx)
+        assert exc.value.status_code == 404
+    with pytest.raises(HTTPException) as exc:
+        require_run_owned(store, "nope", u1)
+    assert exc.value.status_code == 404

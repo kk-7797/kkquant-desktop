@@ -716,6 +716,21 @@ def get_owner_context(request: Request) -> OwnerContext:
     return OwnerContext()
 
 
+def require_run_owned(store: RunStore, run_id: str, owner: OwnerContext):
+    """取运行实例并校验归属（运行实例的明细/停止/删除/手动触发都走它）。
+
+    越权一律按 404 处理：既要挡住「拿别人的 run_id 停实例、看持仓」，
+    又不能通过 403/404 的差异泄露这个实例是否存在。
+    """
+    run = store.get(run_id)
+    if run is None:
+        raise HTTPException(404, f"运行实例 {run_id} 不存在")
+    if run.owner_scope != owner.owner_scope or (
+            run.owner_scope == "PERSON" and run.owner_id != owner.owner_id):
+        raise HTTPException(404, f"运行实例 {run_id} 不存在")
+    return run
+
+
 def _split_symbol(symbol: str) -> tuple[str, str] | None:
     """标的统一写法 → (market, code)。
 
@@ -1082,6 +1097,9 @@ def create_app() -> FastAPI:
             # 解释器自报家门：桌面壳靠它判断"端口上那个实例是不是我该复用的那个"，
             # 以及回测组件在不在（回退到没装依赖的解释器时，这里会明确说缺什么）
             "runtime": _runtime_info(),
+            # 引擎代码指纹（桌面壳启动时经 KK_ENGINE_FP 注入）：升级客户端后随包
+            # 源码变了，桌面壳凭它识别并替换仍在跑旧代码的实例，而不是盲目复用。
+            "engine_fp": os.environ.get("KK_ENGINE_FP", ""),
             "market": {"online": market_ok, "error": market_err,
                        "base_url": fqgate.base_url},
             "trader": {"online": hub.online, "sessions": hub.snapshot()},
@@ -3722,17 +3740,18 @@ def create_app() -> FastAPI:
                 "items": [r.to_dict() for r in runs]}
 
     @app.get("/api/runs/{run_id}")
-    async def run_detail(run_id: str, events_limit: int = 50) -> dict[str, Any]:
+    async def run_detail(run_id: str, events_limit: int = 50,
+                         owner: OwnerContext = Depends(get_owner_context)) -> dict[str, Any]:
         store: RunStore = _state(app, "run_store")
-        run = store.get(run_id)
-        if run is None:
-            raise HTTPException(404, f"运行实例 {run_id} 不存在")
+        run = require_run_owned(store, run_id, owner)
         return {**run.to_dict(),
                 "events": store.list_events(run_id, limit=min(events_limit, 200))}
 
     @app.post("/api/runs/{run_id}/stop")
-    async def run_stop(run_id: str) -> dict[str, Any]:
+    async def run_stop(run_id: str,
+                       owner: OwnerContext = Depends(get_owner_context)) -> dict[str, Any]:
         manager: RunManager = _state(app, "runs")
+        require_run_owned(_state(app, "run_store"), run_id, owner)
         try:
             run = await manager.stop_run(run_id)
         except ValueError as exc:
@@ -3743,8 +3762,10 @@ def create_app() -> FastAPI:
         return run.to_dict()
 
     @app.delete("/api/runs/{run_id}")
-    async def run_delete(run_id: str) -> dict[str, Any]:
+    async def run_delete(run_id: str,
+                         owner: OwnerContext = Depends(get_owner_context)) -> dict[str, Any]:
         manager: RunManager = _state(app, "runs")
+        require_run_owned(_state(app, "run_store"), run_id, owner)
         try:
             await manager.delete_run(run_id)
         except ValueError as exc:
@@ -3752,9 +3773,11 @@ def create_app() -> FastAPI:
         return {"deleted": run_id}
 
     @app.post("/api/runs/{run_id}/tick")
-    async def run_tick(run_id: str) -> dict[str, Any]:
+    async def run_tick(run_id: str,
+                       owner: OwnerContext = Depends(get_owner_context)) -> dict[str, Any]:
         """手动触发一次信号探测与执行（不受交易时段限制，用于验证链路）。"""
         manager: RunManager = _state(app, "runs")
+        require_run_owned(_state(app, "run_store"), run_id, owner)
         try:
             return await manager.manual_tick(run_id)
         except ValueError as exc:

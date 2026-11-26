@@ -361,6 +361,16 @@ class RunManager:
         strategy = await self.strategy_service.get(strategy_id)
         if strategy is None:
             raise ValueError(f"策略 {strategy_id} 不存在")
+        # 发布闸门：只有「已发布」的策略能启动。
+        # 草稿只做了生成、还没走校验/发布；已停止的策略要先重新发布。前端启动下拉
+        # 已按状态禁用，但 API 才是唯一可信边界——直接 POST 一个草稿 id 就能绕过
+        # 发布闸门，被 `_sync_strategy_status` 悄悄抬成 simulating/live（P2 实测）。
+        if strategy.status == "draft":
+            raise ValueError(
+                f"策略「{strategy.name}」还是草稿（未发布）：先在「策略开发」完成发布后再启动")
+        if strategy.status == "stopped":
+            raise ValueError(
+                f"策略「{strategy.name}」已停止：先在「策略开发」重新发布后再启动")
         if mode not in ("sim", "live"):
             raise ValueError("运行模式只支持 sim（模拟）或 live（实盘）")
         clean_symbols = self._normalize_symbols(symbols)
