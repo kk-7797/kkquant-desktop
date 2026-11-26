@@ -117,6 +117,17 @@ const cashChangePct = computed(() =>
   initialCash.value > 0 ? (cashChange.value / initialCash.value) * 100 : 0
 )
 
+/**
+ * 状态条三态：本机请求层在引擎冷启动时会等待最多 40 秒（见 local.ts waitLocalEngineReady），
+ * 这期间 load() 既没成功也没报错；此前一律显示"运行中"，监控页会把"引擎还没起来"
+ * 误报成"一切正常"。首屏等待中显式显示"连接中"。
+ */
+const liveStatusText = computed(() => {
+  if (lastError.value) return '引擎未连接'
+  if (errorCount.value > 0) return `${errorCount.value} 项异常`
+  return loading.value && !lastRefresh.value ? '连接中' : '运行中'
+})
+
 // --- 实时脉冲曲线（按 tick 计数滚动，不编造收益）-----------------------------
 const pulses = ref<number[]>(Array.from({ length: 40 }, () => 0))
 function pushPulse() {
@@ -126,8 +137,6 @@ const pulseDelta = computed(() => {
   const p = pulses.value
   return p.slice(1).map((v, i) => Math.max(0, v - p[i]))
 })
-const peakPulse = computed(() => Math.max(1, ...pulseDelta.value))
-
 // --- 中央关系网络图 -----------------------------------------------------------
 interface GraphNode {
   id: string
@@ -238,13 +247,14 @@ const networkOption = computed(() => {
 const pulseOption = computed(() => ({
   backgroundColor: 'transparent',
   grid: { left: 4, right: 4, top: 6, bottom: 4 },
-  xAxis: { type: 'category', show: false, data: pulseDelta.value.map((_, i) => i) },
-  yAxis: { type: 'value', show: false, min: 0, max: peakPulse.value },
+  xAxis: { type: 'category', show: false, data: pulses.value.map((_, i) => i) },
+  // 画累计 tick 而非增量：累计值单调上升，波形有起伏且不会出现"全是 0 的平线"
+  yAxis: { type: 'value', show: false, min: 0, max: Math.max(1, ...pulses.value) },
   tooltip: { show: false },
   series: [
     {
       type: 'line',
-      data: pulseDelta.value,
+      data: pulses.value,
       smooth: true,
       symbol: 'none',
       lineStyle: { color: '#3fd6c0', width: 1.6, shadowBlur: 8, shadowColor: '#3fd6c088' },
@@ -348,8 +358,14 @@ onUnmounted(() => {
         </div>
       </div>
       <div class="rs-header-right">
-        <span class="rs-live" :class="{ 'is-error': errorCount > 0 }">
-          <i class="rs-dot"></i>{{ lastError ? '引擎未连接' : errorCount > 0 ? `${errorCount} 项异常` : '运行中' }}
+        <span
+          class="rs-live"
+          :class="{
+            'is-error': !!lastError || errorCount > 0,
+            'is-waiting': !lastError && loading && !lastRefresh
+          }"
+        >
+          <i class="rs-dot"></i>{{ liveStatusText }}
         </span>
         <span class="rs-clock">{{ clock }}</span>
         <span class="rs-refresh">刷新 {{ lastRefresh || '--:--:--' }}</span>
@@ -405,10 +421,10 @@ onUnmounted(() => {
         <div class="rs-panel-head"><span>实时脉冲</span><small>TICK PULSE</small></div>
         <VChart class="rs-pulse-chart" :option="pulseOption" autoresize />
         <div class="rs-pulse-stats">
-          <div><label>峰值</label><b>{{ peakPulse }}</b></div>
-          <div><label>当前</label><b>{{ pulseDelta.at(-1) || 0 }}</b></div>
+          <div><label>累计 TICK</label><b>{{ fmtCompact(totalTicks) }}</b></div>
+          <div><label>本轮增量</label><b>{{ pulseDelta.at(-1) || 0 }}</b></div>
         </div>
-        <div class="rs-panel-foot">每 {{ REFRESH_MS / 1000 }} 秒采样一次链路增量</div>
+        <div class="rs-panel-foot">每 {{ REFRESH_MS / 1000 }} 秒采样一次执行链路</div>
       </div>
 
       <!-- 中：关系网络 -->
@@ -518,6 +534,7 @@ onUnmounted(() => {
   display: inline-flex; align-items: center; gap: 6px;
   color: var(--rs-cyan); font-weight: 600;
   &.is-error { color: var(--rs-red); }
+  &.is-waiting { color: var(--rs-gold); }
 }
 .rs-dot {
   width: 7px; height: 7px; border-radius: 50%; background: currentColor;
@@ -551,8 +568,11 @@ onUnmounted(() => {
 }
 .rs-kpi-label { font-size: 11px; color: var(--rs-muted); display: flex; justify-content: space-between; align-items: baseline; }
 .rs-kpi-label span { font-size: 9px; opacity: 0.6; letter-spacing: 0.6px; }
-.rs-kpi-value { font-size: 24px; font-weight: 700; margin: 4px 0 2px; line-height: 1.1; }
-.rs-kpi-value small { font-size: 12px; font-weight: 500; color: var(--rs-muted); margin-left: 3px; }
+.rs-kpi-value {
+  font-size: clamp(16px, 1.7vw, 24px); font-weight: 700; margin: 4px 0 2px;
+  line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.rs-kpi-value small { font-size: 0.62em; font-weight: 500; color: var(--rs-muted); margin-left: 2px; }
 .rs-kpi-value .sep { color: var(--rs-muted); margin: 0 4px; }
 .rs-kpi-foot { font-size: 10px; color: var(--rs-muted); }
 .c-sim { color: var(--rs-cyan); } .c-live { color: var(--rs-red); }
@@ -570,8 +590,9 @@ onUnmounted(() => {
 .rs-panel-head {
   display: flex; align-items: center; gap: 8px; padding: 8px 12px;
   border-bottom: 1px solid var(--rs-border); font-size: 12px; font-weight: 600;
-  flex: 0 0 auto;
-  small { color: var(--rs-muted); font-weight: 400; font-size: 9px; letter-spacing: 0.5px; }
+  flex: 0 0 auto; white-space: nowrap; overflow: hidden;
+  > span:first-child { flex: 0 0 auto; }
+  small { color: var(--rs-muted); font-weight: 400; font-size: 9px; letter-spacing: 0.5px; overflow: hidden; text-overflow: ellipsis; }
 }
 .rs-pulse-chart { flex: 1; min-height: 120px; width: 100%; }
 .rs-pulse-stats { display: flex; gap: 16px; padding: 6px 12px; border-top: 1px solid var(--rs-border); }
@@ -580,7 +601,11 @@ onUnmounted(() => {
 .rs-pulse-stats b { font-size: 16px; color: var(--rs-cyan); }
 .rs-panel-foot { padding: 6px 12px; font-size: 9px; color: var(--rs-muted); border-top: 1px solid var(--rs-border); }
 
-.rs-legend { margin-left: auto; display: flex; align-items: center; gap: 5px; font-size: 9px; color: var(--rs-muted); font-weight: 400; }
+.rs-legend {
+  margin-left: auto; display: flex; align-items: center; gap: 5px;
+  font-size: 9px; color: var(--rs-muted); font-weight: 400;
+  flex: 0 0 auto; white-space: nowrap;
+}
 .lg { width: 7px; height: 7px; border-radius: 50%; display: inline-block; margin-left: 6px; }
 .lg-engine { background: var(--rs-gold); } .lg-sim { background: var(--rs-cyan); }
 .lg-live { background: var(--rs-red); } .lg-sym { background: #5b8def; }
