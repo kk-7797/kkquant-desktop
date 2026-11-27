@@ -23,7 +23,15 @@ import {
   type LocalRunEvent
 } from '@/api/modules/local'
 
+import { useUserStore } from '@/stores/user'
+import { countExecutionEvents } from '@/utils/runtime-events'
+
 const router = useRouter()
+
+// 大屏的资金卡读的是「本机纸面账本」/ 本机引擎实例，跟网页端在线账号的云端资产
+// 是两套账。在线模式下必须显式标注来源，否则 ¥43.68万 会和云端 4,000,000.00 打架。
+const userStore = useUserStore()
+const onlineMode = computed(() => userStore.sessionMode === 'ONLINE')
 
 const REFRESH_MS = 15_000
 const CLOCK_MS = 1000
@@ -102,7 +110,12 @@ const liveCount = computed(() => runningRuns.value.filter((r) => r.mode === 'liv
 const errorCount = computed(() => runs.value.filter((r) => r.status === 'error').length)
 const totalTicks = computed(() => runs.value.reduce((s, r) => s + num(r.tickCount), 0))
 const signalCount = computed(() => events.value.filter((e) => e.kind === 'signal').length)
-const orderCount = computed(() => events.value.filter((e) => e.kind === 'order').length)
+/**
+ * 成交笔数：引擎把模拟成交的 `execution: filled|submitted` 写在 signal 事件的
+ * detail（JSON 文本）里，从不单独产出 kind='order' 事件；历史上这里数 kind='order'
+ * 恒为 0，大屏出现「信号 7 / 成交 0」的假象。判据见 utils/runtime-events。
+ */
+const orderCount = computed(() => countExecutionEvents(events.value))
 const symbolCount = computed(() => {
   const set = new Set<string>()
   for (const r of runningRuns.value) for (const s of r.symbols || []) if (s) set.add(s)
@@ -401,18 +414,22 @@ onUnmounted(() => {
         <div class="rs-kpi-foot">{{ Object.keys(positions).length }} 只有持仓</div>
       </div>
       <div class="rs-kpi rs-kpi--accent">
-        <div class="rs-kpi-label">模拟盘现金 <span>CASH</span></div>
+        <div class="rs-kpi-label">本机模拟盘现金 <span>CASH</span></div>
         <div class="rs-kpi-value">¥{{ fmtCompact(cash) }}</div>
         <div class="rs-kpi-foot" :class="cashChange >= 0 ? 'c-up' : 'c-down'">
           {{ cashChange >= 0 ? '+' : '' }}{{ fmtCompact(cashChange) }} ({{ cashChangePct >= 0 ? '+' : '' }}{{ cashChangePct.toFixed(2) }}%)
         </div>
       </div>
       <div class="rs-kpi">
-        <div class="rs-kpi-label">持仓成本 <span>POSITION</span></div>
+        <div class="rs-kpi-label">本机持仓成本 <span>POSITION</span></div>
         <div class="rs-kpi-value">¥{{ fmtCompact(positionCost) }}</div>
         <div class="rs-kpi-foot">按成本价 · 不含浮盈</div>
       </div>
     </section>
+
+    <div v-if="onlineMode" class="rs-source-note">
+      资金卡与标的数据来自本机引擎的纸面账本，且按账号隔离（当前只显示本账号名下的模拟盘持仓），与云端资产是两套账；在线资产请回工作台 / 账户台账查看。
+    </div>
 
     <!-- 主区 -->
     <section class="rs-main">
@@ -554,6 +571,17 @@ onUnmounted(() => {
   color: var(--rs-red); font-size: 12px; display: flex; justify-content: space-between;
   background: rgba(255, 92, 114, 0.07);
   button { background: transparent; border: 0; color: var(--rs-red); cursor: pointer; text-decoration: underline; }
+}
+
+.rs-source-note {
+  margin: 6px 0 2px;
+  padding: 6px 10px;
+  border: 1px solid rgba(77, 208, 225, 0.28);
+  border-radius: 8px;
+  background: rgba(77, 208, 225, 0.06);
+  color: var(--rs-dim);
+  font-size: 12px;
+  line-height: 1.6;
 }
 
 .rs-kpis {

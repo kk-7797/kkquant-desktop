@@ -17,7 +17,26 @@ from typing import Any
 
 logger = logging.getLogger(__name__)
 
-__all__ = ["PaperTradingAccount", "PaperPosition", "PaperTrade"]
+__all__ = ["PaperAccountBook", "PaperTradingAccount", "PaperPosition", "PaperTrade",
+           "owner_key_for"]
+
+
+def _today_str() -> str:
+    return datetime.now().date().isoformat()
+
+
+def owner_key_for(owner_scope: str, owner_id: str = "") -> str:
+    """归属 → 账本文件 key。
+
+    存储值沿用 GUEST / PERSON（见 ``local/scope.py``）；GUEST（含单机模式）沿用
+    历史文件 ``paper_account.json``，个人账号各用 ``paper_account_person_<id>.json``。
+    没有账号归属的请求一律落到 GUEST，不会看到别人的模拟持仓。
+    """
+    scope = (owner_scope or "").strip().upper()
+    if scope == "PERSON" and str(owner_id or "").strip():
+        safe = "".join(ch for ch in str(owner_id).strip() if ch.isalnum() or ch in "-_")
+        return f"person-{safe}"
+    return "GUEST"
 
 
 @dataclass
@@ -29,6 +48,10 @@ class PaperPosition:
     # 建仓时间与持有期最高价：系统级风控的「持仓超时 / 移动止损」要用
     opened_at: str = ""
     highest_price: float = 0.0
+    # T+1 锁定：当日买入的数量。只有交易日翻篇后 lock 才清零，
+    # 否则可用量永远停在建仓日算出来的 0（历史缺陷：settle 只在手动接口里调）。
+    locked_qty: int = 0
+    last_buy_date: str = ""
 
 
 @dataclass
@@ -66,6 +89,9 @@ class PaperTradingAccount:
         if self.storage_path is not None:
             self.storage_path = Path(self.storage_path)
             self._load()
+            # 启动即按日期滚动一次可用量：旧账本里 available=0 的跨日持仓
+            # 不必等手动 settle 就能卖（并在文件中写回正确值）。
+            self.refresh_availability()
 
     # --- 持久化 -------------------------------------------------------------
 
@@ -113,29 +139,67 @@ class PaperTradingAccount:
         except Exception as exc:
             logger.warning("模拟盘账本保存失败：%s", exc)
 
+    def refresh_availability(self) -> None:
+        """按交易日滚动 T+1 可用量（每天进入买/卖/查询前自动调用）。
+
+        历史缺陷：``settle_day()`` 只挂在手动 ``POST /api/paper-trading/settle``，
+        自动实例从不触发，导致持仓 ``available_qty`` 永久为 0，卖出/止损/强平全被
+        「T+1：可用 0」拒绝。这里用「当日买入锁定数」做判据：交易日翻篇后 lock
+        自动清零，可用量随之恢复为全额持仓。
+        """
+        today = _today_str()
+        changed = False
+        for pos in self.positions.values():
+            # 旧账本没有 last_buy_date：按建仓日推断当日锁定，避免把当天建的仓
+            # 直接放成可卖（跨天持仓则全部解锁）。推断完写回 last_buy_date，
+            # 后续走正常的「当日锁定数」逻辑。
+            if not pos.last_buy_date:
+                opened_day = (pos.opened_at or "")[:10]
+                if opened_day:
+                    pos.last_buy_date = opened_day
+                    pos.locked_qty = (int(pos.qty) if opened_day >= today else 0)
+                    changed = True
+            if pos.last_buy_date != today and pos.locked_qty:
+                pos.locked_qty = 0
+                changed = True
+            avail = max(0, int(pos.qty) - int(pos.locked_qty or 0))
+            if pos.available_qty != avail:
+                pos.available_qty = avail
+                changed = True
+        if changed:
+            self._save()
+
     def buy(self, symbol: str, qty: int, price: float) -> dict[str, Any]:
+        self.refresh_availability()
         value = qty * price
         commission = max(value * self.commission_rate, 5.0)
         total_cost = value + commission
         if total_cost > self.cash:
             return {"ok": False, "reason": f"资金不足：需要 {total_cost:.0f} > 可用 {self.cash:.0f}"}
         self.cash -= total_cost
+        today = _today_str()
         pos = self.positions.get(symbol)
         if pos:
             new_qty = pos.qty + qty
             pos.avg_cost = (pos.avg_cost * pos.qty + value) / new_qty
             pos.qty = new_qty
             pos.highest_price = max(pos.highest_price, price)
+            pos.locked_qty = (int(pos.locked_qty or 0) + qty
+                              if pos.last_buy_date == today else qty)
+            pos.last_buy_date = today
+            pos.available_qty = max(0, pos.qty - pos.locked_qty)
         else:
             self.positions[symbol] = PaperPosition(
                 symbol=symbol, qty=qty, avg_cost=price, highest_price=price,
-                opened_at=datetime.now().isoformat(timespec="seconds"))
+                opened_at=datetime.now().isoformat(timespec="seconds"),
+                locked_qty=qty, last_buy_date=today, available_qty=0)
         self.trades.append(PaperTrade(symbol, "buy", qty, price, value, commission,
                                       datetime.now().isoformat(timespec="seconds")))
         self._save()
         return {"ok": True, "value": value, "commission": commission}
 
     def sell(self, symbol: str, qty: int, price: float) -> dict[str, Any]:
+        self.refresh_availability()
         value = qty * price
         commission = max(value * self.commission_rate, 5.0)
         stamp = value * self.stamp_duty_rate
@@ -157,8 +221,13 @@ class PaperTradingAccount:
 
     def settle_day(self) -> None:
         """每日结算：T+1 可用量刷新 + 交易日+1。"""
+        today = _today_str()
         for pos in self.positions.values():
             pos.available_qty = pos.qty
+            pos.locked_qty = 0
+            # 标记「今天已完成结算、无当日锁定」，否则 refresh_availability 会
+            # 按建仓日重新推断出当天锁定，把刚解锁的仓又锁回去。
+            pos.last_buy_date = today
         self.trading_days += 1
         self._save()
 
@@ -190,6 +259,8 @@ class PaperTradingAccount:
         }
 
     def summary(self) -> dict[str, Any]:
+        # 查询前先按自然日滚动可用量：历史持仓（available=0）也能立刻卖
+        self.refresh_availability()
         return {
             "initial_cash": self.initial_cash,
             "cash": round(self.cash, 2),
@@ -202,3 +273,41 @@ class PaperTradingAccount:
             "trading_days": self.trading_days,
             "started_at": self.started_at,
         }
+
+
+class PaperAccountBook:
+    """按归属拆分的模拟盘账本集合（一个归属一本账）。
+
+    历史缺陷：整机只有一本 ``paper_account.json``，在线账号（PERSON）查模拟盘
+    会看到游客/单机账本的持仓与现金（「0 实例 0 信号 + 9 只持仓 43.68 万」）。
+    现在按 ``owner_key_for`` 分配文件：GUEST 沿用旧文件保持向后兼容，
+    个人账号各一本独立账本、互不可见。
+    """
+
+    def __init__(self, data_dir: Path | str, *,
+                 initial_cash: float = 1_000_000.0) -> None:
+        self.data_dir = Path(data_dir)
+        self.initial_cash = initial_cash
+        self._accounts: dict[str, PaperTradingAccount] = {}
+
+    def path_for(self, key: str) -> Path:
+        if key == "GUEST":
+            return self.data_dir / "paper_account.json"
+        return self.data_dir / f"paper_account_{key.lower()}.json"
+
+    def get(self, owner_scope: str = "GUEST", owner_id: str = "") -> PaperTradingAccount:
+        key = owner_key_for(owner_scope, owner_id)
+        acct = self._accounts.get(key)
+        if acct is None:
+            acct = PaperTradingAccount(
+                initial_cash=self.initial_cash, storage_path=self.path_for(key))
+            self._accounts[key] = acct
+        return acct
+
+    @property
+    def default(self) -> PaperTradingAccount:
+        """单机/游客账本（旧 ``paper_account.json``，兼容历史数据与风控）。"""
+        return self.get("GUEST", "")
+
+    def keys(self) -> list[str]:
+        return sorted(self._accounts)

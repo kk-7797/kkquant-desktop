@@ -87,7 +87,7 @@ from ..local import sync_pull
 from ..memory import MemoryCreate, MemoryService, MemoryStore, MemoryUpdate
 from ..monitor import (MonitorEngine, Rule, RuleEngine, ensure_default_rules,
                        explain_alert, sync_stop_loss_rules)
-from ..paper_trading import PaperTradingAccount
+from ..paper_trading import PaperAccountBook, PaperTradingAccount
 from ..relay import READONLY_METHODS, TraderHub, ws_router
 from ..relay import local_fqgate as lf
 from ..relay import local_trader as lt
@@ -835,8 +835,8 @@ async def lifespan(app: FastAPI):
     allocation_service = AllocationService(settings.data_dir / "allocation.json")
     emergency_service = EmergencyService()
     trading_rules = TradingRules()
-    paper_account = PaperTradingAccount(
-        storage_path=settings.data_dir / "paper_account.json")
+    paper_book = PaperAccountBook(settings.data_dir)
+    paper_account = paper_book.default
     llm_service = LlmConfigService(settings.data_dir / "llm_config.json")
     # P0：把 LLM 客户端注入 Agent。LlmClient 持有 llm_service 的同一个 config 对象引用，
     # 因此用户在 /api/llm/config 热更新 Key/模型后，无需重启即刻生效；未配置时 is_ready()=False，
@@ -936,6 +936,7 @@ async def lifespan(app: FastAPI):
     app.state.agent = agent_service
     app.state.trading_rules = trading_rules
     app.state.paper_account = paper_account
+    app.state.paper_book = paper_book
     app.state.llm = llm_service
     app.state.strategy_risk_gates = strategy_risk_gates
     app.state.rule_engine = rule_engine
@@ -972,7 +973,7 @@ async def lifespan(app: FastAPI):
         paper_account=paper_account, fqgate_trade=fqgate_trade,
         trader=trader, registry=registry, rewards=reward_store,
         trading_rules=trading_rules, risk_control=risk_control,
-        advice=advice_service)
+        advice=advice_service, paper_book=paper_book)
     app.state.runs = run_manager
     app.state.run_store = run_store
     app.state.rewards = reward_store
@@ -1304,7 +1305,8 @@ def create_app() -> FastAPI:
         }
 
     @app.get("/api/risk/overview")
-    async def risk_overview(channel: str = "guling") -> dict[str, Any]:
+    async def risk_overview(request: Request,
+                            channel: str = "guling") -> dict[str, Any]:
         """风险三指标：集中度 / 今日浮亏 / 日内额度。
 
         三项出自同一份持仓快照（按 ``channel`` 取数：默认 guling/relay，可传 fqgate），
@@ -1334,7 +1336,10 @@ def create_app() -> FastAPI:
             live_error = result.message or result.code or "受控端返回失败"
 
         if source == "none":
-            account: PaperTradingAccount = _state(app, "paper_account")
+            # 模拟盘兜底持仓也按归属取，避免在线账号看到本机游客仓位
+            owner = get_owner_context(request)
+            book: PaperAccountBook = _state(app, "paper_book")
+            account = book.get(owner.owner_scope, owner.owner_id)
             rows = [
                 PositionRow(symbol=p.symbol, qty=p.qty, avg_cost=p.avg_cost)
                 for p in account.positions.values()
@@ -3261,10 +3266,11 @@ def create_app() -> FastAPI:
                     app, req.backtest_market, req.backtest_code,
                     req.backtest_count, adjust="forward")
                 factory = make_strategy_factory(code)
+                auto_params = req.params if isinstance(req.params, dict) else {}
                 backtest_result = await asyncio.to_thread(
                     run_backtest_with_factory, klines, factory,
                     strategy_name=req.name, cash=1_000_000.0,
-                    commission=0.0003)
+                    commission=0.0003, **auto_params)
                 backtest_result = {**backtest_result, "market_source": market_source}
                 await _state(app, "strategy").save_backtest(
                     strategy.id, req.backtest_market, req.backtest_code,
@@ -3608,14 +3614,36 @@ def create_app() -> FastAPI:
             raise HTTPException(400, err)
         cash = float(body.get("cash") or 1_000_000.0)
         commission = float(body.get("commission") or 0.0003)
+        # 策略参数：历史上这里只读 market/code/count/cash/commission，
+        # 前端「参数」传了也不生效（fast/slow 一律用策略默认值）。这里原样透传给
+        # 策略工厂（`factory(bt, **params)` → 覆盖 bt.Strategy.params）。
+        raw_params = body.get("params")
+        params: dict[str, Any] = {}
+        if isinstance(raw_params, dict):
+            for key, value in raw_params.items():
+                name = str(key).strip()
+                if not name or not name.isidentifier():
+                    continue
+                if isinstance(value, str):
+                    text = value.strip()
+                    try:
+                        value = int(text)
+                    except ValueError:
+                        try:
+                            value = float(text)
+                        except ValueError:
+                            pass
+                params[name] = value
         try:
             market_source, klines = await _backtest_klines(
                 app, market, code, count, adjust="forward")
             factory = make_strategy_factory(s.code)
             report = await asyncio.to_thread(
                 run_backtest_with_factory, klines, factory,
-                strategy_name=s.name, cash=cash, commission=commission)
-            report = {**report, "market_source": market_source}
+                strategy_name=s.name, cash=cash, commission=commission,
+                **params)
+            report = {**report, "market_source": market_source,
+                      "params": params}
         except BacktestUnavailable as exc:
             await record_failure(str(exc), code)
             return {"ok": False, "backtest": None, "backtest_id": None,
@@ -3814,8 +3842,14 @@ def create_app() -> FastAPI:
             raise HTTPException(403, str(exc)) from exc
 
     @app.post("/api/risk/force-close")
-    async def risk_force_close() -> dict[str, Any]:
+    async def risk_force_close(request: Request) -> dict[str, Any]:
         service: RiskControlService = _state(app, "risk_control")
+        owner = get_owner_context(request)
+        # 系统级风控（本机单例）只盯单机/游客账本：在线账号请求强平若放行，
+        # 会去平掉别人的纸面持仓。账号态直接拒绝，避免跨归属操作。
+        if owner.owner_scope == "PERSON":
+            raise HTTPException(
+                403, "系统级风控只覆盖本机单机账本，当前账号没有可强平的模拟持仓")
         try:
             result = await service.force_close_all()
         except PermissionError as exc:
@@ -4111,32 +4145,41 @@ def create_app() -> FastAPI:
 
     # --- 模拟盘 Paper Trading（方案 4.5.6）---------------------------------
 
+    def _paper_account_for(request: Request) -> PaperTradingAccount:
+        """按归属取模拟盘账本：在线账号只看到自己那本，单机/游客沿用旧账本。"""
+        book: PaperAccountBook = _state(app, "paper_book")
+        owner = get_owner_context(request)
+        return book.get(owner.owner_scope, owner.owner_id)
+
     @app.get("/api/paper-trading/summary")
-    async def paper_summary() -> dict[str, Any]:
-        return _state(app, "paper_account").summary()
+    async def paper_summary(request: Request) -> dict[str, Any]:
+        account = _paper_account_for(request)
+        data = account.summary()
+        data["ownerScope"] = get_owner_context(request).owner_scope
+        return data
 
     @app.post("/api/paper-trading/buy")
-    async def paper_buy(body: dict[str, Any]) -> dict[str, Any]:
-        account: PaperTradingAccount = _state(app, "paper_account")
+    async def paper_buy(body: dict[str, Any], request: Request) -> dict[str, Any]:
+        account: PaperTradingAccount = _paper_account_for(request)
         return account.buy(body.get("symbol", ""), int(body.get("qty", 0)),
                            float(body.get("price", 0)))
 
     @app.post("/api/paper-trading/sell")
-    async def paper_sell(body: dict[str, Any]) -> dict[str, Any]:
-        account: PaperTradingAccount = _state(app, "paper_account")
+    async def paper_sell(body: dict[str, Any], request: Request) -> dict[str, Any]:
+        account: PaperTradingAccount = _paper_account_for(request)
         return account.sell(body.get("symbol", ""), int(body.get("qty", 0)),
                             float(body.get("price", 0)))
 
     @app.post("/api/paper-trading/settle")
-    async def paper_settle() -> dict[str, Any]:
-        account: PaperTradingAccount = _state(app, "paper_account")
+    async def paper_settle(request: Request) -> dict[str, Any]:
+        account: PaperTradingAccount = _paper_account_for(request)
         account.settle_day()
         return {"settled": True, "trading_days": account.trading_days}
 
     @app.get("/api/paper-trading/can-go-live")
-    async def paper_can_go_live(min_days: int = 20,
+    async def paper_can_go_live(request: Request, min_days: int = 20,
                                 backtest_win_rate: float = 0.0) -> dict[str, Any]:
-        account: PaperTradingAccount = _state(app, "paper_account")
+        account: PaperTradingAccount = _paper_account_for(request)
         return account.can_go_live(min_days=min_days,
                                    backtest_win_rate=backtest_win_rate)
 

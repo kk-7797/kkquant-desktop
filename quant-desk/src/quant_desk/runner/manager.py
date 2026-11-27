@@ -22,7 +22,7 @@ from ..advice import StrategySignalCreate
 from ..backtest.engine import BacktestUnavailable
 from ..clients.market import MarketService, MarketUnavailable
 from ..monitor.engine import is_trading_hours
-from ..paper_trading import PaperTradingAccount
+from ..paper_trading import PaperAccountBook, PaperTradingAccount, owner_key_for
 from ..risk.exit_rules import evaluate_rule
 from ..strategy.loader import make_strategy_factory
 from ..strategy.service import StrategyService, StrategyStateError
@@ -49,6 +49,9 @@ _AUTO_UNIVERSE_TOP_N = 50
 _AUTO_UNIVERSE_MAX_ITEMS = 6000
 _AUTO_SCAN_START = dt_time(9, 32)
 _AUTO_SCAN_RETRY_SECS = 300
+# 策略实例的最小注入现金：backtrader 用 0 现金会除零（SignalProbeError → 实例失效）。
+# 只影响实例内部记账，真实下单仍受 run 剩余本金与纸面现金双重约束。
+_MIN_RUNTIME_CASH = 1_000.0
 
 
 def _split_symbol(symbol: str) -> tuple[str, str] | None:
@@ -291,11 +294,14 @@ class RunManager:
                  rewards: Any = None,
                  trading_rules: Any = None,
                  risk_control: Any = None,
-                 advice: Any = None) -> None:
+                 advice: Any = None,
+                 paper_book: PaperAccountBook | None = None) -> None:
         self.store = store
         self.strategy_service = strategy_service
         self.market = market
         self.paper = paper_account
+        # 按归属拆账本：每个 run 只认自己那本账（GUEST 沿用旧文件）
+        self.paper_book = paper_book
         self.fqgate_trade = fqgate_trade
         self.trader = trader
         self.registry = registry
@@ -907,21 +913,29 @@ class RunManager:
     async def _exec_buy(self, run: RunInstance, symbol: str, market: str,
                         code: str, price: float, intent: TradeIntent,
                         bar: dict[str, Any]) -> dict[str, Any]:
-        budget = self._symbol_budget(run)
-        max_qty = _lot_size(min(budget, self.paper.cash), price) \
+        acct = self._paper_for(run)
+        # 预算双约束：单标的口径 + 本 run 尚未投入的本金余额（防累计超额建仓）
+        budget = min(self._symbol_budget(run), self._remaining_capital(run, acct))
+        if budget <= 0:
+            # 本金已投满：在过闸门之前就退出，避免每根 bar 都留下一条买入被拒不
+            # 清不楚的跳过记录，也避免策略风控闸门把这次失败算成一次信号
+            return {"ok": False,
+                    "reason": (f"本 run 本金已投满（上限 {float(run.capital):.2f}），"
+                               f"不再买入 {symbol}")}
+        max_qty = _lot_size(min(budget, acct.cash), price) \
             if run.mode == "sim" else _lot_size(budget, price)
         qty = _desired_qty(intent, max_qty)
         if qty <= 0:
-            return {"ok": False, "reason": f"单标的可用资金不足（{budget:.0f}）"}
+            return {"ok": False, "reason": f"单标的可用资金不足（{budget:.2f}）"}
         ok, reason = self._pre_buy(run, symbol, code, price, qty, bar)
         if not ok:
             return {"ok": False, "reason": reason}
 
         if run.mode == "sim":
-            result = self.paper.buy(symbol, qty, price)
+            result = acct.buy(symbol, qty, price)
             if not result.get("ok"):
                 return {"ok": False, "reason": f"模拟盘买入失败：{result.get('reason')}"}
-            self._sync_from_paper(run, symbol)
+            self._sync_from_paper(run, symbol, side="buy", qty=qty)
             self._after_buy(run, symbol, qty, price)
             return {"ok": True, "qty": qty,
                     "detail": f"模拟盘买入 {symbol} x{qty} @ {price:.2f}"}
@@ -953,12 +967,18 @@ class RunManager:
                          code: str, price: float, intent: TradeIntent,
                          bar: dict[str, Any]) -> dict[str, Any]:
         if run.mode == "sim":
-            pos = self.paper.positions.get(symbol)
+            acct = self._paper_for(run)
+            pos = acct.positions.get(symbol)
             if pos is None or pos.qty <= 0:
                 return {"ok": False, "reason": f"模拟盘未持有 {symbol}"}
-            run_qty = int(run.positions.get(symbol, pos.qty))
+            # 只允许卖本 run 自己的份额：GUEST 账本可能被多个 run 共用，
+            # 缺省取账本全量会把别人买的仓平掉。
+            run_qty = int(run.positions.get(symbol, 0))
+            if run_qty <= 0:
+                return {"ok": False,
+                        "reason": f"本 run 未持有 {symbol}（账本里的仓位属于其他实例）"}
             qty = min(_desired_sell_qty(intent, run_qty), run_qty)
-            qty = min(qty, pos.available_qty)
+            qty = min(qty, int(pos.available_qty))
             if qty <= 0:
                 return {"ok": False,
                         "reason": f"模拟盘无可用持仓（{symbol}，T+1 或未持仓）"}
@@ -966,10 +986,10 @@ class RunManager:
                                      available=pos.available_qty)
             if not check[0]:
                 return {"ok": False, "reason": check[1]}
-            result = self.paper.sell(symbol, qty, price)
+            result = acct.sell(symbol, qty, price)
             if not result.get("ok"):
                 return {"ok": False, "reason": f"模拟盘卖出失败：{result.get('reason')}"}
-            self._sync_from_paper(run, symbol)
+            self._sync_from_paper(run, symbol, side="sell", qty=qty)
             self._after_sell(run, symbol, intent)
             return {"ok": True, "qty": qty,
                     "detail": f"模拟盘卖出 {symbol} x{qty} @ {price:.2f}"}
@@ -1081,10 +1101,14 @@ class RunManager:
             return []
 
         if run.mode == "sim":
-            pos = self.paper.positions.get(symbol)
+            pos = self._paper_for(run).positions.get(symbol)
             if pos is None or pos.qty <= 0:
                 return []
-            qty = int(pos.qty)
+            # 只用本 run 的份额判定：账本里可能有别的实例买的同标的仓位，
+            # 拿全量去算止损会对别人的仓发卖出意图
+            qty = min(int(run.positions.get(symbol, 0)), int(pos.qty))
+            if qty <= 0:
+                return []
             avg_cost = float(pos.avg_cost or 0)
             highest = float(pos.highest_price or 0)
             opened_at = pos.opened_at
@@ -1147,6 +1171,38 @@ class RunManager:
         self._runtimes[key] = runtime
         return runtime
 
+    def _paper_for(self, run: RunInstance) -> PaperTradingAccount:
+        """本 run 归属的模拟盘账本。没有账本集合（单测/旧调用）时退回全局账本。"""
+        book = getattr(self, "paper_book", None)
+        if book is None:
+            return self.paper
+        scope = getattr(run, "owner_scope", "") or "GUEST"
+        oid = getattr(run, "owner_id", "") or ""
+        if owner_key_for(scope, oid) == "GUEST":
+            return self.paper
+        return book.get(scope, oid)
+
+    def _remaining_capital(self, run: RunInstance,
+                           acct: PaperTradingAccount | None = None) -> float:
+        """本 run 还剩多少本金没投出去（持仓成本口径）。
+
+        历史缺陷：预算恒为 ``capital / len(symbols)``，而 symbols 会随自动选股
+        逐日扩容，每加一只标的都从「同一份本金」里再切一块 → 累计建仓可到本金的
+        140%（实测 200,000 建仓 272,626）。这里按已投入成本扣减，兜住总量。
+        """
+        account = acct if acct is not None else self._paper_for(run)
+        invested = 0.0
+        for symbol, qty in (run.positions or {}).items():
+            if int(qty) <= 0:
+                continue
+            pos = account.positions.get(symbol)
+            if pos is None:
+                meta = (run.position_meta or {}).get(symbol) or {}
+                invested += float(qty) * float(meta.get("avg_cost") or 0)
+            else:
+                invested += float(min(int(qty), int(pos.qty))) * float(pos.avg_cost or 0)
+        return max(0.0, float(run.capital) - invested)
+
     def _symbol_budget(self, run: RunInstance) -> float:
         """单标的可用预算：策略实例与执行层共用同一口径，避免实例里是全仓。"""
         return max(0.0, float(run.capital) / max(len(run.symbols), 1))
@@ -1156,13 +1212,24 @@ class RunManager:
         return f"qd-{run.id}-{code}-{uuid.uuid4().hex[:10]}"
 
     def _seed_account(self, run: RunInstance, symbol: str) -> tuple[float, int, float]:
-        """把 run 的真实资金/持仓注入策略实例，避免策略从空仓、虚拟现金起步。"""
-        budget = self._symbol_budget(run)
+        """把 run 的真实资金/持仓注入策略实例，避免策略从空仓、虚拟现金起步。
+
+        预算口径与执行层一致：还要扣掉本 run 已投入的本金，否则策略按
+        ``capital/标的数`` 算仓位，执行层却按剩余本金砍单，实例内外的持仓会对不上。
+        注意 **不能给 0**：backtrader 用 0 现金跑策略会在 broker 里除零
+        （实盘复现：本金已投满的标的全部报「策略运行时异常 float division by zero」）。
+        留 1,000 元象征性现金即可，真正下单仍被 ``_exec_buy`` 的剩余本金约束拦住。
+        """
+        budget = min(self._symbol_budget(run), self._remaining_capital(run))
+        budget = max(budget, _MIN_RUNTIME_CASH)
         if run.mode == "sim":
-            pos = self.paper.positions.get(symbol)
-            return (budget,
-                    int(pos.qty) if pos else 0,
-                    float(pos.avg_cost) if pos else 0.0)
+            pos = self._paper_for(run).positions.get(symbol)
+            # 只注入本 run 自己的份额：同一本账可能被多个 run 共用（GUEST），
+            # 把账本全量持仓灌给单个 run 会让它误以为能卖别人的仓。
+            run_qty = int(run.positions.get(symbol, 0))
+            if pos is None or run_qty <= 0:
+                return (budget, 0, 0.0)
+            return (budget, min(run_qty, int(pos.qty)), float(pos.avg_cost or 0.0))
         meta = run.position_meta.get(symbol) or {}
         return (budget,
                 int(run.positions.get(symbol, 0)),
@@ -1178,17 +1245,31 @@ class RunManager:
             runtime = self._runtimes.pop(key)
             runtime.stop()
 
-    def _sync_from_paper(self, run: RunInstance, symbol: str) -> None:
-        """模拟盘成交后把账本状态同步回 run 的持仓/元数据。"""
+    def _sync_from_paper(self, run: RunInstance, symbol: str,
+                         side: str = "", qty: int = 0) -> None:
+        """模拟盘成交后把**本 run 自己的**持仓变化同步回 run。
+
+        注意不能用账本的 ``pos.qty``：GUEST 账本可能被多个 run 共用，账本里是
+        所有 run 的合计持仓，直接覆盖会把别的 run 的仓算进本 run（卖出时会越权
+        平别人的仓、还会虚增已投入本金）。
+        """
         positions = dict(run.positions)
         meta = {k: dict(v) for k, v in run.position_meta.items()}
-        pos = self.paper.positions.get(symbol)
-        if pos is not None and pos.qty > 0:
-            positions[symbol] = int(pos.qty)
+        pos = self._paper_for(run).positions.get(symbol)
+        if side and qty:
+            old = int(positions.get(symbol, 0))
+            new_qty = old + int(qty) if side == "buy" else max(0, old - int(qty))
+        else:
+            # 兼容旧调用：没有成交上下文时按「本 run 份额」与账本取小
+            new_qty = min(int(positions.get(symbol, 0)),
+                          int(pos.qty) if pos else 0)
+        if pos is not None and new_qty > 0:
+            positions[symbol] = new_qty
             meta[symbol] = {
                 "avg_cost": float(pos.avg_cost or 0),
                 "high": float(pos.highest_price or 0),
-                "opened_at": pos.opened_at or _now_iso(),
+                "opened_at": (meta.get(symbol) or {}).get("opened_at")
+                or pos.opened_at or _now_iso(),
             }
         else:
             positions.pop(symbol, None)
@@ -1363,7 +1444,7 @@ class RunManager:
     def _run_equity(self, run: RunInstance, symbol: str,
                     price: float) -> float:
         if run.mode == "sim":
-            return float(self.paper.total_asset({symbol: price}))
+            return float(self._paper_for(run).total_asset({symbol: price}))
         equity = float(run.capital)
         for held, qty in run.positions.items():
             if held == symbol:

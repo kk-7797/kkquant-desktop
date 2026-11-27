@@ -51,7 +51,8 @@ async def test_stop_loss_triggers_and_sells(tmp_path: Path) -> None:
     service.update(enabled=True)
 
     paper.buy("600000", 1000, 10.0)
-    paper.positions["600000"].available_qty = 1000
+    # T+1：跨交易日才有可用持仓（可用量现已按日期自动滚动，不能再手改）
+    paper.settle_day()
 
     events = await service.scan()
 
@@ -90,7 +91,7 @@ async def test_max_loss_amount_triggers_even_without_pct(tmp_path: Path) -> None
     ])
 
     paper.buy("600000", 3000, 10.0)
-    paper.positions["600000"].available_qty = 3000
+    paper.settle_day()
 
     events = await service.scan()
 
@@ -129,9 +130,8 @@ async def test_manual_force_close_all(tmp_path: Path) -> None:
     rewards.redeem("KK-RISK-2026")
 
     paper.buy("600000", 1000, 9.0)
-    paper.positions["600000"].available_qty = 1000
     paper.buy("000001", 500, 11.0)
-    paper.positions["000001"].available_qty = 500
+    paper.settle_day()
 
     result = await service.force_close_all()
 

@@ -200,13 +200,23 @@ def make_strategy_factory(code: str):
     """生成与 backtest 引擎 _strategy_factory 兼容的工厂函数。
 
     返回的函数签名为 factory(bt, **params) -> 策略类。
+    params 通过「派生一个带覆盖参数的子类」注入（bt 元类会自动与父类默认值合并），
+    不改父类本身，也不碰 bt 参数类的内部结构——历史上直接给 `.params` 赋 dict 会
+    在 cerebro.addstrategy 里炸 ``'dict' object has no attribute '_derive'``。
     """
     strategy_class = load_strategy_class(code)
+    cache: dict[tuple[tuple[str, Any], ...], type] = {}
 
     def factory(bt: Any, **params: Any) -> type:
-        # 把 params 注入策略类的 params
-        if params:
-            strategy_class.params = dict(**{**getattr(strategy_class, "params", {}), **params})
-        return strategy_class
+        if not params:
+            return strategy_class
+        key = tuple(sorted((str(k), v) for k, v in params.items()))
+        cached = cache.get(key)
+        if cached is not None:
+            return cached
+        derived = type(strategy_class.__name__,
+                       (strategy_class,), {"params": dict(params)})
+        cache[key] = derived
+        return derived
 
     return factory
