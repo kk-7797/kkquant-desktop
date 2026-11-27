@@ -82,10 +82,27 @@ export const useSettingsStore = defineStore('settings', () => {
   const saving = ref(false)
   /** 最近一次云端拒绝的原因（422 密钥类键/未知键时给界面看） */
   const lastError = ref('')
+  /**
+   * 云端拒绝的原因是"这个账号没有设置权限"（kk-iam 的 /user/settings 挂了
+   * `@ApiPermission("system:user:settings")`，新开的个人账号权限数为 0 时直接 400）。
+   * 这和"网关炸了/网络断了"不是一回事：重试多少次都不会成功，界面不该一直喊"云端未同步"。
+   */
+  const permissionDenied = ref(false)
 
   let hydratePromise: Promise<void> | null = null
 
   const isStandalone = () => useUserStore().isStandalone
+
+  /** 判断这次失败是不是"账号没权限"，而不是网络/网关故障 */
+  function deniedByPermission(e: unknown): boolean {
+    const err = e as {
+      response?: { status?: number; data?: { msg?: string; message?: string } }
+      status?: number
+      message?: string
+    }
+    const text = `${err?.message || ''} ${err?.response?.data?.msg || ''} ${err?.response?.data?.message || ''}`
+    return /没有权限|无权限|权限不足|forbidden|Access Denied/i.test(text)
+  }
 
   const status = computed<SettingsSyncStatus>(() => {
     if (isStandalone()) return 'local'
@@ -101,7 +118,7 @@ export const useSettingsStore = defineStore('settings', () => {
       case 'syncing':
         return '同步中…'
       case 'dirty':
-        return '云端未同步'
+        return permissionDenied.value ? '本机生效（账号无云端设置权限）' : '云端未同步'
       default:
         return '设置已同步'
     }
@@ -151,7 +168,10 @@ export const useSettingsStore = defineStore('settings', () => {
       // 关键：保存失败保留用户刚改的值（6.2.9.9 不许"改了又变回去"）
       dirty.value = true
       stale.value = true
-      lastError.value = (e as UserSettingsRejectedError)?.message || '云端保存失败'
+      permissionDenied.value = deniedByPermission(e)
+      lastError.value = permissionDenied.value
+        ? '当前账号没有云端设置权限（system:user:settings），设置只在本机生效'
+        : (e as UserSettingsRejectedError)?.message || '云端保存失败'
       // 本机缓存写失败不影响界面值；引擎冷启动时最多等 40s，不能挂在用户的点击上
       void putLocalSettingsCache(pickWhitelisted(values.value)).catch(() => {})
       return false
@@ -240,7 +260,10 @@ export const useSettingsStore = defineStore('settings', () => {
         values.value = mergeOverDefaults(localSettings)
         mergedFrom.value = localSettings ? 'local' : 'default'
         stale.value = true
-        lastError.value = (e as Error)?.message || '云端设置读取失败'
+        permissionDenied.value = deniedByPermission(e)
+        lastError.value = permissionDenied.value
+          ? '当前账号没有云端设置权限（system:user:settings），已回退本机设置'
+          : (e as Error)?.message || '云端设置读取失败'
         // 上次还有没推上去的改动：这次登录顺手重试一次（失败就继续标 dirty）
         if (dirty.value) await push()
         hydrated.value = true

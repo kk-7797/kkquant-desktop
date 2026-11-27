@@ -100,7 +100,16 @@ async function pullInner(stream: LocalSyncStream): Promise<PullResult> {
   let skipped = 0
   let conflicts = 0
   while (pages < MAX_PAGES) {
-    const page = await fetchCloudChanges({ stream, since: cursor })
+    let page: CloudChangesPage
+    try {
+      page = await fetchCloudChanges({ stream, since: cursor })
+    } catch (e) {
+      // 云端没上这条接口（本地/自建网关常见 404）时不要把异常抛给调用方：
+      // 账户页是 `void pullAllStreams().then(...)`，抛出去就是一条未处理 Promise
+      // 异常 + 控制台红字，而实际只是"这版网关还没实现增量拉取"。
+      const message = (e as Error)?.message || '拉取云端变更失败'
+      return { ok: false, stream, pages, applied, skipped, conflicts, cursor, error: message }
+    }
     pages += 1
     const result = await applyLocalSyncChanges({
       stream, items: page.items, nextSeq: page.nextSeq

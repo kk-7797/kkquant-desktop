@@ -802,7 +802,9 @@ onMounted(() => {
   void refreshOutbox()
   // 打开账户列表 = 一次显式拉取（6.2.6 的触发点之一）；冲突随之刷新
   if (syncEligible.value) {
-    void pullAllStreams().then(() => loadConflicts())
+    void pullAllStreams()
+      .catch(() => [])
+      .finally(() => loadConflicts())
   } else {
     void loadConflicts()
   }
@@ -1007,7 +1009,7 @@ onMounted(() => {
       <el-table v-if="source === 'server'" :data="rows" v-loading="loading" size="small" empty-text="服务端还没有账户">
         <!-- 窄窗口下 10 列必然溢出、把金额压到固定操作列底下：按宽度收起 ID/通道/账号/本机执行 -->
         <el-table-column v-if="!narrow" prop="id" label="ID" width="70" />
-        <el-table-column label="名称" :min-width="narrow ? 118 : 150" show-overflow-tooltip>
+        <el-table-column label="名称" :min-width="narrow ? 104 : 150" show-overflow-tooltip>
           <template #default="{ row }">
             <span class="acct-name">{{ row.name }}</span>
           </template>
@@ -1021,14 +1023,14 @@ onMounted(() => {
             <span v-else class="muted">—</span>
           </template>
         </el-table-column>
-        <el-table-column label="可用资金" :width="narrow ? 100 : 130">
+        <el-table-column label="可用资金" :width="narrow ? 112 : 130">
           <template #default="{ row }">{{ money(row.cash) }}</template>
         </el-table-column>
-        <el-table-column label="总资产" :width="narrow ? 100 : 130">
+        <el-table-column label="总资产" :width="narrow ? 112 : 130">
           <template #default="{ row }">{{ money(row.total) }}</template>
         </el-table-column>
-        <el-table-column prop="status" label="状态" :width="narrow ? 78 : 90" />
-        <el-table-column label="操作" :width="narrow ? 160 : 190" fixed="right">
+        <el-table-column prop="status" label="状态" :width="narrow ? 72 : 90" />
+        <el-table-column label="操作" :width="narrow ? 152 : 190" fixed="right">
           <template #default="{ row }">
             <div class="row-actions">
               <el-button size="small" type="primary" plain @click="openEdit(row as AcctRow)">

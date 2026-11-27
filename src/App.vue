@@ -1,8 +1,9 @@
 <template>
   <!-- 启动层：环境就绪前全屏覆盖业务界面并拦截点击，避免"界面已经出来但点一下就卡死" -->
-  <Transition name="boot-fade">
-    <BootOverlay v-if="bootShow" :status="bootStatus" :failed="bootFailed" />
-  </Transition>
+  <!-- 不用 <Transition>：Vue 的离场流程要先等一帧 rAF 再加 -leave-to，浏览器/窗口
+       一旦不给调度 rAF，节点就永久停在 leave-from 上，遮罩挡住整页点击（实测必现）。
+       启动层是"安全闸门"，撤层必须是同步的硬卸载，宁可没有淡出。 -->
+  <BootOverlay v-if="bootShow" :status="bootStatus" :failed="bootFailed" />
 
   <!-- 首启风险提示与免责声明：没同意之前不渲染任何业务页面，避免"弹窗后面还能点" -->
   <DisclaimerGate v-if="showDisclaimer" @accepted="onDisclaimerAccepted" />
@@ -80,12 +81,14 @@ function finishBoot(failed = false) {
     clearInterval(bootPollTimer)
     bootPollTimer = null
   }
-  const remain = Math.max(0, BOOT_MIN_MS - (Date.now() - bootStartedAt))
+  // 网页端没有本地引擎要等，强行 2s 最短展示只会让人每次刷新都被遮罩挡一下；
+  // 桌面端保留最短展示，避免"闪一下就进主界面"的观感。
+  const remain = isTauri() ? Math.max(0, BOOT_MIN_MS - (Date.now() - bootStartedAt)) : 0
   bootHideTimer = setTimeout(() => {
     // 撤层这一刻才是用户"第一次看到并点界面"的时刻。业务页首帧里要建表格、图表、
     // 拉接口，主线程会有几秒的重活，所以先等主线程连续几帧顺滑再撤层；
     // 否则就是用户反馈的那种"启动层一闪就没了，然后点一下卡死"。
-    waitForSmoothFrames().then(() => {
+    waitForSmoothFrames(isTauri() ? 3_000 : 1_500).then(() => {
       bootShow.value = false
     })
   }, remain)
@@ -93,20 +96,30 @@ function finishBoot(failed = false) {
 
 /**
  * 等主线程真正闲下来：连续 4 帧间隔都不超过 24ms（≈40fps 以上）说明首帧重活干完了。
- * 主线程被占死时 rAF 不会被调度，函数就一直不 resolve —— 而这恰好是"应该继续盖着启动层"的状态；
- * 主线程恢复后它会自然完成。上限 10s 只作为"页面空闲但没到阈值"的兜底。
+ * rAF 在后台标签页、窗口最小化、无头浏览器里可能一次都不调度，所以除了帧判定再挂一个
+ * setTimeout 硬兜底（3s）：到点无论帧状态如何都撤层，避免启动层永久盖住界面。
  */
-function waitForSmoothFrames(maxWait = 10_000): Promise<void> {
+function waitForSmoothFrames(maxWait = 3_000): Promise<void> {
   return new Promise((resolve) => {
     const started = performance.now()
     let good = 0
     let last = started
+    let done = false
+    const finish = () => {
+      if (done) return
+      done = true
+      resolve()
+    }
+    // 兜底：rAF 在后台标签页 / 窗口最小化 / 无头浏览器里可能一次都不回调，
+    // 只靠 `good >= 4` 会让启动层永久盖在界面上（网页端实测卡住 20 秒以上）。
+    // 定时器不受 rAF 节流影响，到点直接撤层。
+    setTimeout(finish, maxWait)
     const step = (now: number) => {
       const gap = now - last
       last = now
       good = gap <= 24 ? good + 1 : 0
       if (good >= 4 || now - started > maxWait) {
-        resolve()
+        finish()
         return
       }
       requestAnimationFrame(step)
@@ -264,12 +277,5 @@ function handleReload() {
   min-height: 60vh;
 }
 
-/* 启动层撤下时淡出，避免"啪一下"跳变 */
-.boot-fade-leave-active {
-  transition: opacity 280ms ease;
-}
-
-.boot-fade-leave-to {
-  opacity: 0;
-}
+/* 启动层直接同步卸载（见模板注释），这里不再保留 fade 过渡样式 */
 </style>

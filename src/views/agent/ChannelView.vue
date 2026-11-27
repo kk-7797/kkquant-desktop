@@ -750,7 +750,26 @@ onUnmounted(() => {
 }
 
 .note {
-  margin-bottom: 4px;
+  margin-bottom: 8px;
+  align-items: flex-start;
+}
+
+/* 长文案（"未与服务端同步：没有权限访问该资源（当前显示本机探测结果…）"）在
+   Element Plus 默认 24px 行高 + 单行盒里会被裁成半截，这里放宽行高并允许换行。 */
+.note :deep(.el-alert__title) {
+  font-size: 13px;
+  line-height: 1.6;
+  white-space: normal;
+  word-break: break-word;
+}
+
+.note :deep(.el-alert__content) {
+  padding-top: 2px;
+}
+
+.note :deep(.el-alert__description) {
+  font-size: 12px;
+  line-height: 1.6;
 }
 
 .panel {

@@ -191,21 +191,30 @@ function startReceiptSyncTimer() {
 const adoptOpen = ref(false)
 const adoptPreview = ref<GuestDataPreview | null>(null)
 
-// 「稍后」在本轮会话内全局去重：避免切路由 / watch 重算时弹层反复遮挡主界面。
-// 不按账号分 key：登录态 userId 尚未从存储恢复时也能命中，避免时序导致漏判。
-// 仅记 sessionStorage：刷新页面后重新评估一次；导入完成由后端 already_adopted 兜底不再弹。
+// 「稍后」要跨刷新记忆：只写 sessionStorage 时，用户没点按钮、只是刷新一下就又弹出来
+// （实测网页端每次 F5 都被这块弹层挡一次）。改记 localStorage，并按 userId 分 key，
+// 换账号登录时仍会各自提示一次；导入完成由后端 already_adopted 兜底不再弹。
 const ADOPT_DISMISS_KEY = 'kk.guestAdopt.dismissed'
-function adoptDismissed(): boolean {
-  try { return sessionStorage.getItem(ADOPT_DISMISS_KEY) === '1' } catch { return false }
+function adoptDismissed(uid: string): boolean {
+  const key = `${ADOPT_DISMISS_KEY}.${uid}`
+  try {
+    return localStorage.getItem(key) === '1' || sessionStorage.getItem(ADOPT_DISMISS_KEY) === '1'
+  } catch {
+    return false
+  }
 }
-function markAdoptDismissed() {
-  try { sessionStorage.setItem(ADOPT_DISMISS_KEY, '1') } catch { /* 隐私模式不可写：忽略去重 */ }
+function markAdoptDismissed(uid: string) {
+  const key = `${ADOPT_DISMISS_KEY}.${uid}`
+  try {
+    localStorage.setItem(key, '1')
+    sessionStorage.setItem(ADOPT_DISMISS_KEY, '1')
+  } catch { /* 隐私模式不可写：忽略去重 */ }
 }
 
 async function maybePromptGuestAdopt() {
   const uid = userStore.userId || ''
   // 登录态尚未就绪时不弹，等 userId 到位后 watch 再触发，避免空归属误判
-  if (!uid || adoptDismissed()) return
+  if (!uid || adoptDismissed(uid)) return
   try {
     const preview = await getGuestDataPreview()
     if (preview.total > 0 && !preview.already_adopted) {
@@ -224,7 +233,7 @@ function onGuestAdopted(count: number) {
 
 function onGuestAdoptDismissed() {
   adoptOpen.value = false
-  markAdoptDismissed()
+  markAdoptDismissed(userStore.userId || 'guest')
 }
 // Agent 形态：个人/社区空间全站常驻；企业账号在 Agent 首页与量化业务页同样挂上
 // （量化页本身就是个人交易面），只留系统管理类页面用原状态栏。

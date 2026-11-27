@@ -165,7 +165,10 @@ export const putUserSettings = async (
       message?: string
     }
     const status = err.response?.status ?? err.status
-    if (status === 404 || status === 405) {
+    // 404/405/501 是"网关没有这个方法"的常见形态；400 则是网关把未映射的 PUT 直接拒了
+    // （kk-iam 目前只有 GET /settings 与 POST /update-settings，没有 PUT /settings）。
+    // 这几种都当作"服务端未支持整体 PUT"，退回旧的 POST 形态，别让设置整块同步不上。
+    if (status === 404 || status === 405 || status === 501 || status === 400) {
       settingsPutSupported = false
       return updateUserSettings(settings)
     }
