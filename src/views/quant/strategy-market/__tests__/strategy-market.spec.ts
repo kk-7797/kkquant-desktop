@@ -79,7 +79,7 @@ const stubs = {
   DataTable: {
     name: 'DataTable',
     props: ['data', 'loading'],
-    template: '<div class="data-table">{{ data.length }}</div>',
+    template: '<div class="data-table"><slot name="toolbar" />{{ data.length }}</div>',
   },
   PaginationBar: { name: 'PaginationBar', props: ['total', 'currentPage'], template: '<div class="pagination">{{ total }}</div>' },
   StateBlock: {
@@ -279,6 +279,8 @@ describe('策略市场：列表取数与当前页筛选', () => {
     const lastParams = getMarketListingsMock.mock.calls.at(-1)?.[0] as unknown as Record<string, unknown>
     expect(lastParams && 'keyword' in lastParams).toBe(false)
     expect(wrapper.findComponent({ name: 'DataTable' }).props('data')).toHaveLength(1)
+    // 分页条总数仍是服务端总数，额外标出本页命中数，避免“总数 7、列表 1”的误读
+    expect(wrapper.text()).toContain('本页命中 1 条')
     wrapper.unmount()
   })
 
@@ -309,14 +311,19 @@ describe('策略市场：列表取数与当前页筛选', () => {
     wrapper.unmount()
   })
 
-  it('登录失效（401）：错误块给服务端原文与重试，当前不给重新登录出口', async () => {
+  it('登录失效（401）：错误块给「重新登录」出口，并记住回跳路径', async () => {
     setupStores()
     getMarketListingsMock.mockRejectedValueOnce(new Error('登录已过期，请重新登录'))
     const wrapper = pageBody()
     await flushPromises()
 
     expect(wrapper.text()).toContain('登录已过期，请重新登录')
-    expect(wrapper.findAll('button').some((b) => b.text().includes('重新登录'))).toBe(false)
+    const relogin = wrapper.findAll('button').find((b) => b.text().includes('重新登录'))!
+    expect(relogin).toBeTruthy()
+
+    await relogin.trigger('click')
+    expect(useUserStore().redirectPath).toBe('/quant/strategy-market')
+    expect(pushMock).toHaveBeenCalledWith('/login')
     wrapper.unmount()
   })
 
@@ -336,6 +343,8 @@ describe('策略市场：列表取数与当前页筛选', () => {
 
     expect(getMarketListingsMock).toHaveBeenCalledTimes(2)
     expect(wrapper.text()).not.toContain('网关 502')
+    // 普通服务端错误不该冒充登录失效，不能多给「重新登录」
+    expect(wrapper.findAll('button').some((b) => b.text().includes('重新登录'))).toBe(false)
     wrapper.unmount()
   })
 

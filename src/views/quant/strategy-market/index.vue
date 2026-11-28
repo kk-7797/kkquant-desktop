@@ -64,12 +64,17 @@
         :description="loadError"
       >
         <el-button size="small" type="primary" @click="loadData">重新加载</el-button>
+        <!-- 401/403 不是普通网络抖动：token 已失效，重试只会再失败一次，给回登录的出口 -->
+        <el-button v-if="authExpired" size="small" @click="relogin">重新登录</el-button>
       </StateBlock>
 
       <DataTable :data="filteredRows" :loading="loading" stripe @refresh="loadData">
         <template #toolbar>
           <el-tag type="info" effect="plain" size="small">
             {{ MARKET_CLIENT_SCOPE_HINT }}
+          </el-tag>
+          <el-tag v-if="query.keyword.trim()" type="info" effect="plain" size="small">
+            本页命中 {{ filteredRows.length }} 条
           </el-tag>
           <el-tag type="info" effect="plain" size="small">
             订阅 / 买断策略不提供源码，仅免费白盒策略领取后可查看源码
@@ -302,6 +307,19 @@ const loading = ref(false)
 const loadError = ref('')
 const total = ref(0)
 const rows = ref<MarketListing[]>([])
+
+/**
+ * 登录失效与普通请求失败要分开处置：401/403、token 过期这类错误重试也不会成功，
+ * 必须先把人送回登录页，否则用户会一直在错误块里点「重新加载」。
+ * 后端目前只抛消息文本，这里按状态码与常见提示词兜底识别。
+ */
+const AUTH_ERROR_PATTERN = /(^|\D)(401|403)(\D|$)|登录(已)?(过期|失效)|未登录|请重新登录|token\s*(过期|失效)/i
+const authExpired = computed(() => AUTH_ERROR_PATTERN.test(loadError.value))
+
+function relogin() {
+  userStore.setRedirectPath(router.currentRoute.value.fullPath)
+  router.push('/login').catch(() => {})
+}
 
 /** 后端没有 keyword 参数，这里只做当前页筛选，避免假装服务端搜索 */
 const filteredRows = computed(() => {
