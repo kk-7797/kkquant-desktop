@@ -1,7 +1,7 @@
 {
   "I-01": {
     "status": "通过",
-    "note": "200，字段齐全；runtime.python=D:\\IdeaProjects\\kkquant-desktop\\quant-desk\\.venv\\Scripts\\python.exe；market.online=False error=FQGate 未响应（连接 0.5s / 响应 6.0s 内超时）"
+    "note": "200，字段齐全；runtime.python=C:\\Users\\Administrator\\AppData\\Roaming\\KK\\runtime\\venv\\Scripts\\python.exe；market.online=False error=FQGate 未响应（连接 0.5s / 响应 6.0s 内超时）"
   },
   "I-02": {
     "status": "通过",
@@ -9,7 +9,7 @@
   },
   "I-03": {
     "status": "通过",
-    "note": "A 归属 4 条、B 归属 2 条，互不串数据"
+    "note": "A 归属 2 条、B 归属 1 条，互不串数据"
   },
   "I-03b": {
     "status": "通过",

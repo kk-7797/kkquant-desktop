@@ -456,8 +456,11 @@ router.beforeEach(async (to, _from, next) => {
   // 不复用 STANDALONE_LOCKED_PATHS：那张表受 DISABLE_ALL_LOCKS 控制，而这里的
   // 要求是产品硬约束，测试版也不能关掉。
   if (isOnlineOnlyPath(to.path) && userStore.isStandalone) {
+    // D-06：单机模式下点开/刷新云端深链，旧实现丢到 /login-entry，用户会以为
+    // 「模式被切走了」。模式没变，只是这个入口要在线：回单机首页 + 说明，
+    // 与下面「其余非个人端路径回单机首页」的降级保持一致。
     ElMessage.info('策略市场需要在线模式并登录账号')
-    next('/login-entry')
+    next('/standalone')
     return
   }
   if (isOnlineOnlyPath(to.path) && !userStore.isLogin) {

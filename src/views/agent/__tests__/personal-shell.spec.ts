@@ -149,7 +149,8 @@ describe('PersonalStatusBar', () => {
     // 行情和通道都落到渠道管理（两个阻断原因在同一页），信任落到工作台看缺口
     expect(pushMock).toHaveBeenCalledWith('/agent/channels')
     expect(pushMock.mock.calls.filter((c) => c[0] === '/agent/channels')).toHaveLength(2)
-    expect(pushMock).toHaveBeenCalledWith('/agent/workbench')
+    // 工作台是顶级路由 /workbench，不是 /agent/workbench（写错会被 .catch 吞掉，点了没反应）
+    expect(pushMock).toHaveBeenCalledWith('/workbench')
     wrapper.unmount()
   })
 

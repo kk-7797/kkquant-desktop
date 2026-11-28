@@ -30,7 +30,7 @@
         :class="trustInfo.tone"
         :title="`${trustInfo.tip}（点开看离下一级还差什么）`"
         aria-label="信任等级，点开工作台"
-        @click="go('/agent/workbench')"
+        @click="go('/workbench')"
       >
         <el-icon><Lock /></el-icon>
         信任 {{ trustInfo.label }}
