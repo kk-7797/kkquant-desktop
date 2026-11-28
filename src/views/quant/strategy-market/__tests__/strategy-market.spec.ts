@@ -106,7 +106,7 @@ const stubs = {
   },
   'el-radio-button': { props: ['value'], template: '<label><slot /></label>' },
   'el-input': { template: '<input class="kw" />' },
-  'el-select': { template: '<div><slot /></div>' },
+  'el-select': { name: 'ElSelect', template: '<div><slot /></div>' },
   'el-option': true,
   'el-table-column': true,
 }
@@ -300,6 +300,33 @@ describe('策略市场：列表取数与当前页筛选', () => {
     expect(wrapper.text()).not.toContain('网关 502')
     wrapper.unmount()
   })
+
+  it('翻页只改页码，分页组件变化后按新页取数', async () => {
+    setupStores()
+    const wrapper = pageBody()
+    await flushPromises()
+
+    ;(wrapper.vm as unknown as { query: { page: number } }).query.page = 2
+    wrapper.findComponent({ name: 'PaginationBar' }).vm.$emit('change')
+    await flushPromises()
+
+    expect(getMarketListingsMock).toHaveBeenLastCalledWith({ page: 2, size: 20, sortBy: 'rating' })
+    expect(getPublicMarketListingsMock).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('切排序回到第一页，排序字段随请求发出', async () => {
+    setupStores()
+    const wrapper = pageBody()
+    await flushPromises()
+
+    ;(wrapper.vm as unknown as { query: { sortBy: string; page: number } }).query.sortBy = 'sharpe'
+    wrapper.findComponent({ name: 'ElSelect' }).vm.$emit('change', 'sharpe')
+    await flushPromises()
+
+    expect(getMarketListingsMock).toHaveBeenLastCalledWith({ page: 1, size: 20, sortBy: 'sharpe' })
+    wrapper.unmount()
+  })
 })
 
 describe('策略市场：免费白盒领取与副本源码', () => {
@@ -405,6 +432,70 @@ describe('策略市场：订阅 / 买断 / 黑盒的动作收敛', () => {
     expect(wrapper.text()).toContain('买断 / 黑盒策略仅支持网页管理台办理')
     expect(wrapper.findAll('button').some((b) => b.text().includes('免费领取'))).toBe(false)
     expect(purchaseMarketListingMock).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+})
+
+describe('策略市场：异常路径不留下半截状态', () => {
+  it('详情接口失败：弹层保留列表行数据，只提示错误，不读源码', async () => {
+    setupStores()
+    getMarketListingDetailMock.mockRejectedValueOnce(new Error('详情 404'))
+
+    const wrapper = pageBody()
+    await flushPromises()
+    await (wrapper.vm as unknown as { openDetail: (r: unknown) => Promise<void> }).openDetail(freeListing)
+    await flushPromises()
+
+    expect(ElMessage.error).toHaveBeenCalledWith('详情 404')
+    // 弹层仍用列表行兜底，标题不丢
+    expect(wrapper.text()).toContain('双均线交叉')
+    expect(getStrategyMock).not.toHaveBeenCalled()
+    expect(getStrategyListMock).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('副本源码读取失败：清空源码区并提示，不残留半截代码', async () => {
+    setupStores()
+    getMyMarketPurchasesMock.mockResolvedValue({ data: { data: [] } } as never)
+    getStrategyListMock.mockResolvedValue({
+      data: { data: { records: [{ strategyId: 501, strategyCode: 'MKT11-U1001' }] } },
+    } as never)
+    getStrategyMock.mockRejectedValueOnce(new Error('源码服务 503'))
+    purchaseMarketListingMock.mockResolvedValue({ data: { data: { strategyId: 501, listingId: 11 } } } as never)
+
+    const wrapper = pageBody()
+    await flushPromises()
+    await (wrapper.vm as unknown as { openDetail: (r: unknown) => Promise<void> }).openDetail(freeListing)
+    await flushPromises()
+    const claim = wrapper.findAll('button').find((b) => b.text().includes('免费领取并读取源码'))!
+    await claim.trigger('click')
+    await flushPromises()
+
+    expect(ElMessage.error).toHaveBeenCalledWith('源码服务 503')
+    expect(wrapper.text()).not.toContain('buy()')
+    // 领取本身成功，副本 id 仍要落缓存，便于稍后重试读源码
+    const cache = secureStorage.getItem<Record<string, Record<string, number>>>('market_copy_ids')
+    expect(cache?.['1001']?.['11']).toBe(501)
+    wrapper.unmount()
+  })
+
+  it('领取失败：提示服务端原因，不写副本缓存，按钮可再试', async () => {
+    setupStores()
+    getMyMarketPurchasesMock.mockResolvedValue({ data: { data: [] } } as never)
+    purchaseMarketListingMock.mockRejectedValueOnce(new Error('该策略已下架'))
+
+    const wrapper = pageBody()
+    await flushPromises()
+    await (wrapper.vm as unknown as { openDetail: (r: unknown) => Promise<void> }).openDetail(freeListing)
+    await flushPromises()
+    const claim = wrapper.findAll('button').find((b) => b.text().includes('免费领取并读取源码'))!
+    await claim.trigger('click')
+    await flushPromises()
+
+    expect(ElMessage.error).toHaveBeenCalledWith('该策略已下架')
+    expect(secureStorage.getItem('market_copy_ids')).toBeNull()
+    expect(wrapper.findAll('button').some((b) => b.text().includes('免费领取并读取源码'))).toBe(true)
+    expect(ElMessage.success).not.toHaveBeenCalled()
     wrapper.unmount()
   })
 })
