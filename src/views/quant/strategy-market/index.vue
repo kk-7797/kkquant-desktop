@@ -21,6 +21,13 @@
       <el-button type="primary" size="small" @click="handleGateAction">
         {{ gateActionText }}
       </el-button>
+      <!-- 单机态不能只留一个「去登录」把没账号的人顶在空页上：给一条回本机继续干活的出口 -->
+      <el-button v-if="userStore.isStandalone" size="small" @click="backToLocal">
+        回本机工作台
+      </el-button>
+      <p v-if="userStore.isStandalone" class="sm-fallback-tip">
+        本机策略库、回测与模拟盘都在单机模式下可用；市场只是订阅云端策略的入口，不影响本地功能。
+      </p>
     </StateBlock>
 
     <template v-else>
@@ -269,6 +276,10 @@ const gateActionText = computed(() => {
   if (!userStore.isLogin) return '去登录'
   return '重新连接'
 })
+
+function backToLocal() {
+  router.push('/standalone').catch(() => {})
+}
 
 function handleGateAction() {
   if (userStore.isStandalone) {
@@ -579,6 +590,14 @@ onMounted(() => {
   color: var(--el-text-color-primary);
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 12px;
+  line-height: 1.6;
+}
+
+/* 单机态出口说明：弱化，只在门禁块里出现，别抢「选择在线模式」的注意力 */
+.sm-fallback-tip {
+  margin: 8px 0 0;
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
   line-height: 1.6;
 }
 </style>

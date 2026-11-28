@@ -122,6 +122,7 @@ import { login, getCaptcha, getCaptchaConfig } from '@/api/auth'
 import { useUserStore } from '@/stores/user'
 import { getApiBaseUrl, setApiBaseUrl, isTauriEnv } from '@/config/server'
 import { resolveLoginLanding } from '@/utils/loginLanding'
+import { resolveLoginError } from '@/utils/login-error'
 import { useWindow } from '@/composables/useWindow'
 
 const router = useRouter()
@@ -302,8 +303,12 @@ async function handleLogin() {
       ElMessage.warning('登录已通过，但进入主页被拦截，请把浏览器控制台的 [guard] 日志发给开发排查')
     }
   } catch (e) {
-    const msg = e instanceof Error ? e.message : '登录失败，请重试'
-    ElMessage.error(msg)
+    // 分流：连不上网关 / 地址不是登录接口 / 账号密码错 / 服务端 5xx，四种下一步动作不同
+    const view = resolveLoginError(e, getApiBaseUrl())
+    ElMessage.error(view.text)
+    if (view.hint) ElMessage.warning(view.hint)
+    // 网关类问题直接把「服务器设置」摆到面前，不让用户自己在菜单里找
+    if (view.kind === 'network' || view.kind === 'endpoint') openServerDialog()
     if (captchaEnabled.value) await loadCaptcha()
   } finally {
     loading.value = false
