@@ -106,7 +106,7 @@
       <button class="ld-btn ld-btn-ghost" @click="showMoreFilters = !showMoreFilters">
         {{ showMoreFilters ? '收起筛选' : '更多筛选' }}
       </button>
-      <button v-if="showMoreFilters" class="ld-btn ld-btn-ghost" @click="reset">清空筛选</button>
+      <button v-if="canClearFilters" class="ld-btn ld-btn-ghost" @click="reset">清空筛选</button>
     </div>
 
     <div v-if="error" class="ld-error">
@@ -117,6 +117,8 @@
 
     <div v-else-if="!loading && rows.length === 0" class="ld-empty">
       <p>{{ emptyText }}</p>
+      <button v-if="emptyAction === 'clear'" class="ld-btn" @click="reset">清空筛选，看全部记录</button>
+      <button v-else class="ld-btn" @click="goWorkbench">去工作台看看</button>
     </div>
 
     <table v-else class="ld-table">
@@ -256,6 +258,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
 import {
   getLocalAdviceDetail,
   getLocalDailyReview,
@@ -269,11 +272,13 @@ import {
 import EvidenceList from '@/views/agent/components/EvidenceList.vue'
 import ReviewCard from '@/views/agent/components/ReviewCard.vue'
 import { rejectReasonLabel } from '@/utils/personal-workbench'
+import { hasLedgerFilters, ledgerEmptyAction, ledgerEmptyText } from '@/utils/ledger-empty'
 import { useUserStore } from '@/stores/user'
 import { useTradingModeStore } from '@/stores/trading-mode'
 import StateBlock from '@/components/common/StateBlock.vue'
 
 const userStore = useUserStore()
+const router = useRouter()
 // 复盘台账记录的都是模拟建议的提出→结算链，实盘态不展示、不拉取，避免被读成实盘收益复盘
 const tradingMode = useTradingModeStore()
 
@@ -312,12 +317,14 @@ const total = computed(() => rows.value.length)
 const settledCount = computed(() => rows.value.filter((r) => r.outcome).length)
 const pendingCount = computed(() => rows.value.filter((r) => !r.outcome).length)
 
-const emptyText = computed(() => {
-  const filtered = Boolean(filters.date || filters.status || filters.symbol || filters.rejectReason)
-  return filtered
-    ? '没有符合条件的记录。换个日期、清掉筛选，或确认标的代码填的是 6 位数字。'
-    : '还没有任何建议记录。今天工作台里确认或拒绝过的建议，都会出现在这里。'
-})
+const emptyText = computed(() => ledgerEmptyText(hasLedgerFilters(filters)))
+const emptyAction = computed(() => ledgerEmptyAction(hasLedgerFilters(filters)))
+/** 只筛了日期时「更多筛选」是收起的，但清空筛选必须能找到 */
+const canClearFilters = computed(() => hasLedgerFilters(filters))
+
+function goWorkbench() {
+  router.push('/workbench').catch(() => {})
+}
 
 function clockOf(iso: string): string {
   return iso.replace('T', ' ').slice(0, 16)
