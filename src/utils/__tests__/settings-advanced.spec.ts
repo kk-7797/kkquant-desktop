@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from 'vitest'
 
-import { advancedSectionHint, describeCloudLoadError } from '@/utils/settings-advanced'
+import { advancedSectionHint, describeCloudLoadError, mcpFailureHint, mcpSuccessLabel } from '@/utils/settings-advanced'
 
 describe('高级设置副标题', () => {
   it('已登录在线模式：列出这块能配的东西', () => {
@@ -53,5 +53,26 @@ describe('云端区块失败态', () => {
     const view = describeCloudLoadError('channels', { message: '租户未开通渠道模块' }, base)
     expect(view.kind).toBe('unknown')
     expect(view.hint).toContain('租户未开通渠道模块')
+  })
+})
+
+describe('MCP 自检结论', () => {
+  it('在线模式失败：说清影响（调不了行情/回测/下单）并带网关地址', () => {
+    const hint = mcpFailureHint(true, 'http://localhost:9999')
+    expect(hint).toContain('后端网关')
+    expect(hint).toContain('http://localhost:9999')
+    expect(hint).toContain('下单')
+    expect(hint).toContain('服务器设置')
+  })
+
+  it('单机模式失败：指向本机运行环境，不提网关', () => {
+    const hint = mcpFailureHint(false, 'http://localhost:9999')
+    expect(hint).toContain('本机引擎')
+    expect(hint).toContain('本机运行环境')
+    expect(hint).not.toContain('服务器设置')
+  })
+
+  it('成功文案带工具个数', () => {
+    expect(mcpSuccessLabel(12)).toBe('12 个工具可用')
   })
 })

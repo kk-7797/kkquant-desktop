@@ -23,7 +23,7 @@ import { unwrapApi } from '@/utils/api-response'
 import { SPONSOR_CARDS } from '@/constants/sponsor'
 import { syncMcpMode, mcpClient } from '@/agent/runtime'
 import { hasRealLogin } from '@/agent/auth-bridge'
-import { advancedSectionHint, describeCloudLoadError, type CloudLoadError } from '@/utils/settings-advanced'
+import { advancedSectionHint, describeCloudLoadError, mcpFailureHint, mcpSuccessLabel, type CloudLoadError } from '@/utils/settings-advanced'
 import { getBaseURL } from '@/api/base'
 import { getLocalHealth, getLocalTrust, getPythonChoice, type LocalHealth, type PythonChoiceInfo } from '@/api/modules/local'
 import { isTauri } from '@/composables/useTauri'
@@ -227,12 +227,28 @@ async function runChannelTest(id?: string) {
   }
 }
 
+const mcpChecking = ref(false)
+/** 最近一次 MCP 自检结果：null = 还没测过 */
+const mcpResult = ref<{ ok: boolean; text: string } | null>(null)
+
 async function testMcp() {
+  mcpChecking.value = true
   try {
+    // 工具目录本身是常量（local/backend 两种模式共用），所以只读目录永远"成功"。
+    // 真正要验的是执行通道：拿一个只读工具真调一次。
     const tools = await mcpClient.listTools()
-    ElMessage.success(`工具目录已加载：${tools.length} 个（当前 ${hasRealLogin() ? '后端' : '本地'} 模式）`)
+    const probe = await mcpClient.callTool({ tool: 'deploy.get_positions', arguments: {} })
+    if (probe?.result == null) throw new Error(`探针返回空结果：${JSON.stringify(probe).slice(0, 80)}`)
+    mcpResult.value = {
+      ok: true,
+      text: `${mcpSuccessLabel(tools.length)}，执行通道已响应（${hasRealLogin() ? '后端 REST' : '本机引擎'}）`
+    }
+    ElMessage.success(`执行通道正常：${tools.length} 个工具可用`)
   } catch (e) {
+    mcpResult.value = { ok: false, text: mcpFailureHint(hasRealLogin(), getBaseURL()) }
     ElMessage.error(`连接失败：${(e as Error)?.message || e}`)
+  } finally {
+    mcpChecking.value = false
   }
 }
 
@@ -651,13 +667,28 @@ onMounted(() => {
         <div class="adv-body">
           <div class="adv-row">
             <div class="row-main">
-              <div class="row-title">工具执行模式（MCP）</div>
+              <div class="row-title">
+                工具执行模式（MCP）
+                <el-tag
+                  v-if="mcpResult"
+                  size="small"
+                  :type="mcpResult.ok ? 'success' : 'danger'"
+                  class="mcp-tag"
+                >
+                  {{ mcpResult.ok ? '正常' : '连不上' }}
+                </el-tag>
+              </div>
               <div class="row-desc">
                 当前：{{ hasRealLogin() ? '后端（直连网关 REST）' : '本地（内置工具，不出网）' }}
               </div>
+              <div v-if="mcpResult" class="row-desc mcp-result" :class="{ 'is-bad': !mcpResult.ok }">
+                {{ mcpResult.text }}
+              </div>
             </div>
             <div class="row-action">
-              <el-button size="small" plain @click="testMcp">测试连接</el-button>
+              <el-button size="small" plain :loading="mcpChecking" @click="testMcp">
+                {{ mcpResult && !mcpResult.ok ? '重试' : '测试连接' }}
+              </el-button>
             </div>
           </div>
 
@@ -1103,6 +1134,21 @@ onMounted(() => {
 .adv-empty .row-desc {
   margin-top: 2px;
   line-height: 1.5;
+}
+
+.mcp-tag {
+  margin-left: 8px;
+  font-weight: 400;
+}
+
+/* 自检结论：连不上时用警示色，正常时保持次要色 */
+.mcp-result {
+  margin-top: 2px;
+  line-height: 1.5;
+}
+
+.mcp-result.is-bad {
+  color: var(--kk-warning, #e6a23c);
 }
 
 .st-memory {

@@ -8,6 +8,22 @@ export function advancedSectionHint(hasRealLogin: boolean): string {
   return hasRealLogin ? '服务端渠道、接入令牌、工具执行模式' : '需登录在线模式后才可配置'
 }
 
+/**
+ * MCP 工具连不上时，影响的不是"这个开关"，而是 Agent 能不能调工具：
+ * 行情、回测、下单这些动作全走工具通道。所以失败要写清后果和该去检查哪儿。
+ */
+export function mcpFailureHint(hasRealLogin: boolean, apiBaseUrl = ''): string {
+  if (hasRealLogin) {
+    const base = apiBaseUrl ? `（${apiBaseUrl}）` : ''
+    return `工具走后端网关${base}：连不上时 Agent 调不了行情、回测与下单。先在登录页「服务器设置」确认地址可通，再回来重试。`
+  }
+  return '工具走本机引擎：先到上方「本机运行环境」确认引擎已响应（Python 与依赖就绪），再回来重试。'
+}
+
+export function mcpSuccessLabel(count: number): string {
+  return `${count} 个工具可用`
+}
+
 /** 云端区块（渠道健康 / 接入令牌）读不到数据时给用户看的东西 */
 export interface CloudLoadError {
   /** 一句话结论 */
