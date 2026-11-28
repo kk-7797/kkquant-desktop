@@ -1,6 +1,6 @@
 [package]
 name = "k-desktop-unified"
-version = "1.0.27"
+version = "1.0.28"
 description = "KK 量化桌面客户端（统一实现：k-desktop 业务 + apps/desktop 原生能力）"
 authors = ["KK"]
 edition = "2021"

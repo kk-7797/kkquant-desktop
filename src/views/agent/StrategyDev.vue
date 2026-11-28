@@ -44,6 +44,7 @@ import { getRunLeaseStatus } from '@/api/modules/run-lease'
 import { useUserStore } from '@/stores/user'
 import { useNarrowViewport } from '@/composables/useNarrowViewport'
 import { duplicateNameLabels, onlyDuplicated } from '@/utils/strategy-duplicates'
+import { strategyEmptyView } from '@/utils/strategy-list-empty'
 
 // --- 状态口径 ----------------------------------------------------------------
 // 引擎侧状态机：draft → verified → simulating → live；stopped 只能回 draft。
@@ -138,6 +139,32 @@ const filtered = computed(() => {
     return true
   })
 })
+
+/** 生效中的筛选条件（用中文标签，直接进空态文案） */
+const activeFilters = computed(() => {
+  const out: string[] = []
+  const kw = keyword.value.trim()
+  if (kw) out.push(`搜索「${kw}」`)
+  if (statusFilter.value !== 'all') {
+    const label = STATUS_FILTERS.find((s) => s.value === statusFilter.value)?.label
+    out.push(`状态：${label ?? statusFilter.value}`)
+  }
+  if (onlyDuplicate.value) out.push('只看重名')
+  return out
+})
+
+/** 空表分两种：本机真没有策略 vs 筛选筛空了 */
+const emptyView = computed(() => strategyEmptyView(strategies.value.length, activeFilters.value))
+
+function onEmptyAction() {
+  if (emptyView.value.action === 'create') {
+    openCreate()
+    return
+  }
+  keyword.value = ''
+  statusFilter.value = 'all'
+  onlyDuplicate.value = false
+}
 
 // 「已发布」按"已发布过"算：启动运行后状态会变成 simulating/live，仍属于已发布，
 // 否则会出现「已发布 0 份 · 运行中 1 份」这种自相矛盾的口径。
@@ -1021,11 +1048,11 @@ onMounted(load)
         <template #empty>
           <StateBlock
             type="empty"
-            title="还没有策略"
-            description="用一句话描述你的想法（例如「5 日 20 日均线金叉买入」），本机生成草稿，补齐假设后即可保存"
-            action-text="一句话生成策略"
+            :title="emptyView.title"
+            :description="emptyView.description"
+            :action-text="emptyView.actionText"
             action-type="primary"
-            @action="openCreate"
+            @action="onEmptyAction"
           />
         </template>
 
