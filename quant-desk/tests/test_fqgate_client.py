@@ -438,3 +438,18 @@ def test_parse_hxfile_bare_scalar_values():
         "11": 9.53, "13": 75592632.0, "19": 726344400.0,
     }
     assert _parse_hxfile_klines({"records": [[bare]]}) == [_EXPECTED_OHLCV[1]]
+
+
+# --- 连接预算（2026-11-28 实测：FQGate 没起时不能每次等满 2 秒） ----------------
+
+@pytest.mark.asyncio
+async def test_client_connect_budget_is_tight():
+    """connect 预算必须收紧到 1s 以内：本机防火墙丢 SYN 时默认预算会真的等满 2s。"""
+    from quant_desk.clients.fqgate import _CONNECT_TIMEOUT_SECS
+
+    assert _CONNECT_TIMEOUT_SECS <= 1.0
+    client = FQGateClient()
+    http = await client._get_client()
+    assert http.timeout.connect == pytest.approx(_CONNECT_TIMEOUT_SECS)
+    assert http.trust_env is False  # 回环请求不跟系统代理走
+    await client.aclose()

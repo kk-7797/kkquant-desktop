@@ -20,6 +20,12 @@ import {
   type LocalStrategy
 } from '@/api/modules/local'
 import { resolveLiveGate, strategyStatusText, type PaperGateLike } from '@/utils/live-gate'
+import {
+  BOARD_SNAPSHOT_KEY,
+  parseBoardSnapshot,
+  serializeBoardSnapshot,
+  snapshotClock
+} from '@/utils/board-snapshot'
 import { useEngineStatus } from '@/composables/useEngineStatus'
 
 const router = useRouter()
@@ -40,29 +46,27 @@ const engineOk = ref<boolean | null>(null)
 const engineReady = computed(() => engineOk.value === true)
 /** 冷启动宽限期：引擎还在拉起时，「未连接」应显示为「启动中」，别当故障 */
 const engineWarming = engine.warming
-/** 上一次成功读到的看板快照：先出数再校准，不让整页空转「连接中…」 */
+/** 上一次成功读到的看板快照：先出数再校准，不让整页空转「读取中…」 */
 const snapshotAt = ref<number | null>(null)
 const calibrating = ref(false)
 /** 有快照就能直接渲染数字（引擎状态只决定「要不要提示重连」，不该拦住旧数据） */
 const dataReady = computed(() => engineReady.value || snapshotAt.value !== null)
 
-const SNAPSHOT_KEY = 'kk-board-snapshot-v1'
-/** 快照有效期 5 分钟：更旧的数不要拿来充数，宁可空着 */
-const SNAPSHOT_TTL_MS = 5 * 60 * 1000
+interface BoardData {
+  paper: LocalPaperSummary | null
+  strategies: LocalStrategy[]
+  advices: LocalAdvice[]
+  paperGate: PaperGateLike | null
+}
 
 function readSnapshot(): boolean {
   try {
-    const raw = sessionStorage.getItem(SNAPSHOT_KEY)
-    if (!raw) return false
-    const snap = JSON.parse(raw) as {
-      at?: number; paper?: LocalPaperSummary | null; strategies?: LocalStrategy[]
-      advices?: LocalAdvice[]; paperGate?: PaperGateLike | null
-    }
-    if (!snap?.at || Date.now() - snap.at > SNAPSHOT_TTL_MS) return false
-    paper.value = snap.paper ?? null
-    strategies.value = snap.strategies ?? []
-    advices.value = snap.advices ?? []
-    paperGate.value = snap.paperGate ?? null
+    const snap = parseBoardSnapshot<BoardData>(sessionStorage.getItem(BOARD_SNAPSHOT_KEY))
+    if (!snap?.data) return false
+    paper.value = snap.data.paper ?? null
+    strategies.value = snap.data.strategies ?? []
+    advices.value = snap.data.advices ?? []
+    paperGate.value = snap.data.paperGate ?? null
     snapshotAt.value = snap.at
     return true
   } catch {
@@ -72,24 +76,18 @@ function readSnapshot(): boolean {
 
 function writeSnapshot(): void {
   try {
-    const at = Date.now()
-    sessionStorage.setItem(SNAPSHOT_KEY, JSON.stringify({
-      at, paper: paper.value, strategies: strategies.value,
+    const data: BoardData = {
+      paper: paper.value, strategies: strategies.value,
       advices: advices.value, paperGate: paperGate.value
-    }))
-    snapshotAt.value = at
+    }
+    sessionStorage.setItem(BOARD_SNAPSHOT_KEY, serializeBoardSnapshot(data))
+    snapshotAt.value = Date.now()
   } catch {
     /* 隐私模式 / 配额满：拿不到快照就退回原来的等待态 */
   }
 }
 
-function snapshotTime(ms: number | null): string {
-  if (!ms) return ''
-  const d = new Date(ms)
-  const hh = String(d.getHours()).padStart(2, '0')
-  const mm = String(d.getMinutes()).padStart(2, '0')
-  return `${hh}:${mm}`
-}
+const snapshotTime = snapshotClock
 /** hero 卡被「稍后再说」收起来的本地状态（不落盘，刷新即回到默认） */
 const heroHidden = ref(false)
 

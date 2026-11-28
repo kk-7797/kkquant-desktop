@@ -129,6 +129,12 @@ class FQGateUnavailable(RuntimeError):
     """FQGate 未启动、拒绝连接或返回非 JSON。"""
 
 
+# 连接预算（2026-11-28 实测）：FQGate 是本机回环服务，真起来时握手是毫秒级；没启动时
+# 本机防火墙会对回环未监听端口丢 SYN，原始 socket 也要 2030ms 才 refused，默认 6s 预算
+# 会真的把风控接口拖到 2 秒。这里单独把 connect 收紧到 0.5s。
+_CONNECT_TIMEOUT_SECS = 0.5
+
+
 class FQGateClient:
     """轻量异步行情客户端。所有方法在失败时抛 ``FQGateUnavailable``。"""
 
@@ -141,7 +147,10 @@ class FQGateClient:
         if self._client is None or self._client.is_closed:
             self._client = httpx.AsyncClient(
                 base_url=self.base_url,
-                timeout=self.timeout_secs,
+                # connect 单独收紧，理由见 _CONNECT_TIMEOUT_SECS
+                timeout=httpx.Timeout(self.timeout_secs, connect=_CONNECT_TIMEOUT_SECS),
+                # 回环请求不跟着系统代理走（企业代理环境里回环请求也不该被代理接管）
+                trust_env=False,
                 headers={"Accept": "application/json",
                          "User-Agent": "quant-desk/0.1"},
             )
@@ -162,7 +171,9 @@ class FQGateClient:
         except httpx.ConnectError as exc:
             raise FQGateUnavailable(_HTTP_ERROR_HINT) from exc
         except httpx.TimeoutException as exc:
-            raise FQGateUnavailable(f"FQGate 响应超时（{self.timeout_secs}s）") from exc
+            raise FQGateUnavailable(
+                f"FQGate 未响应（连接 {_CONNECT_TIMEOUT_SECS}s / 响应 {self.timeout_secs}s 内超时）"
+            ) from exc
         except httpx.HTTPError as exc:
             raise FQGateUnavailable(f"FQGate 网络异常：{exc}") from exc
 

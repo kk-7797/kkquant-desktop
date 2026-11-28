@@ -792,7 +792,6 @@ def _save_rules(engine: RuleEngine, path) -> None:
     p.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
-@asynccontextmanager
 async def _warm_market_route(market: MarketService) -> None:
     """启动时后台撞一次行情，把「当前不可用」的结论写进行情层的短期缓存。
 
@@ -806,6 +805,7 @@ async def _warm_market_route(market: MarketService) -> None:
         return
 
 
+@asynccontextmanager
 async def lifespan(app: FastAPI):
     settings = get_settings()
     hub = TraderHub(
@@ -1003,6 +1003,7 @@ async def lifespan(app: FastAPI):
     logger.info("QuantDesk 已启动：relay=ws://%s:%s/api/trader-tunnel，API=: %s，dry_run=%s",
                 settings.relay.host, settings.relay.port,
                 settings.api.port, settings.risk.dry_run)
+    market_warm_task: asyncio.Task | None = None
     try:
         await monitor.start()
         # 恢复上次运行中的策略运行实例（引擎重启不丢运行状态）
@@ -1012,9 +1013,10 @@ async def lifespan(app: FastAPI):
         market_warm_task = asyncio.create_task(_warm_market_route(market))
         yield
     finally:
-        market_warm_task.cancel()
-        await asyncio.gather(market_warm_task, return_exceptions=True)
-    finally:
+        # 启动中途失败时 warm task 可能还没建，不能假设它存在
+        if market_warm_task is not None:
+            market_warm_task.cancel()
+            await asyncio.gather(market_warm_task, return_exceptions=True)
         await risk_control.stop()
         run_manager.shutdown()
         lt_task.cancel()

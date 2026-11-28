@@ -28,8 +28,11 @@ __all__ = ["MarketService", "MarketUnavailable"]
 # 行情不可用的短期记忆（2026-11-28 深度测试实测）：FQGate 没启动时，一次行情调用
 # 要先撞一次连接失败，再等受控端回一个「方法 'market.quote' 不支持」——两个风控接口
 # （/api/risk/overview、/api/risk/control）因此各自稳定 2 秒，每刷一次页面都重付一次。
-# 失败点记进来，TTL 内直接判不可用；TTL 取短值，用户刚启动 FQGate 也不会等太久。
-_FQGATE_DOWN_TTL = 8.0
+# 失败点记进来，TTL 内直接判不可用。
+# 2026-11-28 追加定位：那 2 秒其实全花在「连 17281」上（本机防火墙对回环未监听端口丢 SYN，
+# 原始 socket 也要 2030ms 才 refused）。FQGate 客户端已把 connect 预算压到 0.5s，这里再把
+# 记忆期拉长到 60s：没装 FQGate 时最多每分钟左右付 0.5s，不再每刷一次页面付 2s。
+_FQGATE_DOWN_TTL = 60.0
 _TRADER_DOWN_TTL = 30.0
 
 

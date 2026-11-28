@@ -243,3 +243,13 @@ async def test_klines_fallback_list_data():
                                          "data": [{"date": "x"}]}})
     _, rows = await task
     assert rows == [{"date": "x"}]
+
+
+# --- 失败记忆期（2026-11-28 实测：TTL 太短会让每次刷新都重付 2 秒） ----------
+
+def test_fqgate_down_ttl_covers_a_few_ui_polls():
+    """前端 10s 一轮询，TTL 太短等于每刷一次页面又撞一次连接失败。"""
+    from quant_desk.clients.market import _FQGATE_DOWN_TTL, _TRADER_DOWN_TTL
+
+    assert _FQGATE_DOWN_TTL >= 60.0
+    assert _TRADER_DOWN_TTL >= 30.0
