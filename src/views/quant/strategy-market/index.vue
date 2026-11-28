@@ -68,6 +68,19 @@
         <el-button v-if="authExpired" size="small" @click="relogin">重新登录</el-button>
       </StateBlock>
 
+      <!-- 领取记录没拉通时明说，避免已购策略继续显示「免费领取」 -->
+      <el-alert
+        v-if="purchasesError && !loadError"
+        class="purchase-warning"
+        type="warning"
+        :closable="false"
+        show-icon
+        title="领取记录未同步"
+      >
+        <span>已购策略可能仍显示「免费领取」，重复领取由服务端兜底判定。</span>
+        <el-button size="small" text type="primary" @click="retryPurchases">重试查询</el-button>
+      </el-alert>
+
       <DataTable :data="filteredRows" :loading="loading" stripe @refresh="loadData">
         <template #toolbar>
           <el-tag type="info" effect="plain" size="small">
@@ -372,6 +385,7 @@ const purchasing = ref(false)
 /** 已领取的上架 ID（来自 /my-purchases），避免重复点击「免费领取」 */
 const acquiredIds = reactive(new Set<string>())
 const purchasesLoaded = ref(false)
+const purchasesError = ref('')
 /** 当前运行里解析出的买家副本 id */
 const copyIds = reactive<Record<string, number>>({})
 
@@ -420,11 +434,19 @@ async function loadMyPurchases() {
         acquiredIds.add(String(purchase.listingId))
       }
     })
-  } catch {
-    // 购买记录只用于跳过重复领取，失败时仍可正常浏览市场
-  } finally {
+    purchasesError.value = ''
     purchasesLoaded.value = true
+  } catch (error: unknown) {
+    // 购买记录只用于跳过重复领取，失败不阻塞浏览；但不能装作已同步——
+    // 否则已购条目仍显示「免费领取」，用户点进去才发现领不了。
+    purchasesLoaded.value = false
+    purchasesError.value = error instanceof Error ? error.message : '领取记录查询失败'
   }
+}
+
+function retryPurchases() {
+  purchasesError.value = ''
+  void loadMyPurchases()
 }
 
 /**

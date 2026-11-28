@@ -96,7 +96,7 @@ const stubs = {
   'el-descriptions-item': { template: '<div><slot /></div>' },
   'el-alert': {
     props: ['title', 'description'],
-    template: '<div class="alert">{{ title }}|{{ description }}</div>',
+    template: '<div class="alert">{{ title }}|{{ description }}<slot /></div>',
   },
   'el-form-item': { template: '<div><slot /></div>' },
   'el-radio-group': {
@@ -411,19 +411,30 @@ describe('策略市场：免费白盒领取与副本源码', () => {
     wrapper.unmount()
   })
 
-  it('购买记录接口失败：仍能浏览市场，但已购条目会退回「可领取」外观', async () => {
+  it('购买记录接口失败：仍能浏览市场，并提示领取记录未同步、可重试查询', async () => {
     setupStores()
     getMyMarketPurchasesMock.mockRejectedValueOnce(new Error('购买记录 500'))
+    getMyMarketPurchasesMock.mockResolvedValue({ data: { data: [] } } as never)
 
     const wrapper = pageBody()
     await flushPromises()
 
     expect(getMarketListingsMock).toHaveBeenCalledTimes(1)
     expect(wrapper.text()).not.toContain('策略市场加载失败')
+    // 不能装作已同步：列表可用，但要明说领取记录没拉通（O-02 修复）
+    expect(wrapper.text()).toContain('领取记录未同步')
+    expect(wrapper.text()).toContain('已购策略可能仍显示「免费领取」')
+
+    const retry = wrapper.findAll('button').find((b) => b.text().includes('重试查询'))!
+    expect(retry).toBeTruthy()
+    await retry.trigger('click')
+    await flushPromises()
+    expect(getMyMarketPurchasesMock).toHaveBeenCalledTimes(2)
+    expect(wrapper.text()).not.toContain('领取记录未同步')
 
     await (wrapper.vm as unknown as { openDetail: (r: unknown) => Promise<void> }).openDetail(freeListing)
     await flushPromises()
-    // 现状：拿不到购买记录时无法判定已领取，按钮仍会出现（观察项 O-02）
+    // 记录拿不到时确实判定不了已领取，按钮给出，重复领取由服务端兜底
     expect(wrapper.findAll('button').some((b) => b.text().includes('免费领取并读取源码'))).toBe(true)
     expect(purchaseMarketListingMock).not.toHaveBeenCalled()
     wrapper.unmount()
