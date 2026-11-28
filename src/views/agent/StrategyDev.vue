@@ -45,6 +45,7 @@ import { useUserStore } from '@/stores/user'
 import { useNarrowViewport } from '@/composables/useNarrowViewport'
 import { duplicateNameLabels, onlyDuplicated } from '@/utils/strategy-duplicates'
 import { strategyEmptyView } from '@/utils/strategy-list-empty'
+import { ONLINE_STRATEGY_NOTE, onlineHeaderSummary } from '@/utils/strategy-page-copy'
 
 // --- 状态口径 ----------------------------------------------------------------
 // 引擎侧状态机：draft → verified → simulating → live；stopped 只能回 draft。
@@ -968,7 +969,7 @@ onMounted(load)
         <h2>策略开发</h2>
         <p class="sd-sub">
           <template v-if="userStore.isOnline">
-            云端 {{ sharedStrategies.length }} 份（只读，与网页端「策略管理」同一份数据）；编辑、发布、删除请到网页端。
+            {{ onlineHeaderSummary(strategies.length, linkedCount, sharedStrategies.length) }}
           </template>
           <template v-else>
             本机 {{ strategies.length }} 份 · 已发布 {{ publishedCount }} 份（含运行中） · 运行中
@@ -992,7 +993,7 @@ onMounted(load)
       :closable="false"
       show-icon
       class="sd-name-alert"
-      title="在线模式只展示云端策略：这里与网页端「策略管理」同源；本机草稿请切到单机模式查看。新增策略保存时可勾选同步到云端。"
+      :title="ONLINE_STRATEGY_NOTE"
     />
 
     <el-alert v-if="lastError && !userStore.isOnline" type="warning" :closable="false" show-icon :title="lastError" />
