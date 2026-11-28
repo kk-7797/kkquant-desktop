@@ -23,6 +23,7 @@ import { unwrapApi } from '@/utils/api-response'
 import { SPONSOR_CARDS } from '@/constants/sponsor'
 import { syncMcpMode, mcpClient } from '@/agent/runtime'
 import { hasRealLogin } from '@/agent/auth-bridge'
+import { advancedSectionHint } from '@/utils/settings-advanced'
 import { getLocalHealth, getLocalTrust, getPythonChoice, type LocalHealth, type PythonChoiceInfo } from '@/api/modules/local'
 import { isTauri } from '@/composables/useTauri'
 import { engineContractState } from '@/utils/engine-contract'
@@ -640,7 +641,7 @@ onMounted(() => {
       <el-collapse-item name="advanced">
         <template #title>
           <span class="adv-title">高级设置</span>
-          <span class="adv-hint">服务端渠道、接入令牌、工具执行模式</span>
+          <span class="adv-hint">{{ advancedSectionHint(hasRealLogin()) }}</span>
         </template>
 
         <div class="adv-body">
@@ -757,7 +758,19 @@ onMounted(() => {
             </div>
           </template>
 
-          <p v-else class="muted adv-login-tip">服务端 AI 渠道与接入令牌属于在线能力，登录后可在此配置。</p>
+          <div v-else class="adv-login-tip">
+            <div class="row-main">
+              <div class="row-title">服务端 AI 渠道与接入令牌</div>
+              <div class="row-desc">
+                这两项属于在线能力：渠道健康、渠道测试、Agent 令牌签发都要连服务端。单机模式下本机的模型与工具照常可以用。
+              </div>
+            </div>
+            <div class="row-action">
+              <el-button size="small" type="primary" plain @click="router.push('/login-entry')">
+                去登录
+              </el-button>
+            </div>
+          </div>
         </div>
       </el-collapse-item>
     </el-collapse>
@@ -1043,7 +1056,12 @@ onMounted(() => {
 }
 
 .adv-login-tip {
-  margin: 10px 0 0;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid rgba(255, 255, 255, 0.045);
 }
 
 .st-memory {

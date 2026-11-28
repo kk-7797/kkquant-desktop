@@ -282,6 +282,44 @@ describe('策略市场：列表取数与当前页筛选', () => {
     wrapper.unmount()
   })
 
+  it('市场为空时给空列表，不当成加载失败', async () => {
+    setupStores()
+    getMarketListingsMock.mockResolvedValue({
+      data: { data: { total: 0, page: 1, size: 20, records: [] } },
+    } as never)
+    const wrapper = pageBody()
+    await flushPromises()
+
+    expect(wrapper.findComponent({ name: 'DataTable' }).props('data')).toHaveLength(0)
+    expect(wrapper.findComponent({ name: 'PaginationBar' }).props('total')).toBe(0)
+    expect(wrapper.text()).not.toContain('策略市场加载失败')
+    wrapper.unmount()
+  })
+
+  it('每页条数切换后按新 size 取数', async () => {
+    setupStores()
+    const wrapper = pageBody()
+    await flushPromises()
+
+    ;(wrapper.vm as unknown as { query: { size: number } }).query.size = 50
+    wrapper.findComponent({ name: 'PaginationBar' }).vm.$emit('change')
+    await flushPromises()
+
+    expect(getMarketListingsMock).toHaveBeenLastCalledWith({ page: 1, size: 50, sortBy: 'rating' })
+    wrapper.unmount()
+  })
+
+  it('登录失效（401）：错误块给服务端原文与重试，当前不给重新登录出口', async () => {
+    setupStores()
+    getMarketListingsMock.mockRejectedValueOnce(new Error('登录已过期，请重新登录'))
+    const wrapper = pageBody()
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('登录已过期，请重新登录')
+    expect(wrapper.findAll('button').some((b) => b.text().includes('重新登录'))).toBe(false)
+    wrapper.unmount()
+  })
+
   it('加载失败给错误块与重试，不把失败渲染成空列表', async () => {
     setupStores()
     getMarketListingsMock.mockRejectedValueOnce(new Error('网关 502'))
@@ -361,6 +399,24 @@ describe('策略市场：免费白盒领取与副本源码', () => {
     expect(cache?.['1001']?.['11']).toBe(501)
     // 领取成功后销量就地加一
     expect((wrapper.vm as unknown as { detail: { salesCount?: number } }).detail.salesCount).toBe(4)
+    wrapper.unmount()
+  })
+
+  it('购买记录接口失败：仍能浏览市场，但已购条目会退回「可领取」外观', async () => {
+    setupStores()
+    getMyMarketPurchasesMock.mockRejectedValueOnce(new Error('购买记录 500'))
+
+    const wrapper = pageBody()
+    await flushPromises()
+
+    expect(getMarketListingsMock).toHaveBeenCalledTimes(1)
+    expect(wrapper.text()).not.toContain('策略市场加载失败')
+
+    await (wrapper.vm as unknown as { openDetail: (r: unknown) => Promise<void> }).openDetail(freeListing)
+    await flushPromises()
+    // 现状：拿不到购买记录时无法判定已领取，按钮仍会出现（观察项 O-02）
+    expect(wrapper.findAll('button').some((b) => b.text().includes('免费领取并读取源码'))).toBe(true)
+    expect(purchaseMarketListingMock).not.toHaveBeenCalled()
     wrapper.unmount()
   })
 
