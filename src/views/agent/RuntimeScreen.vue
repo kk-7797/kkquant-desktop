@@ -125,10 +125,13 @@ const symbolCount = computed(() => {
 const positionCost = computed(() =>
   Object.values(positions.value).reduce((s, p) => s + num(p.qty) * num(p.avg_cost), 0)
 )
-const cashChange = computed(() => cash.value - initialCash.value)
-const cashChangePct = computed(() =>
-  initialCash.value > 0 ? (cashChange.value / initialCash.value) * 100 : 0
-)
+/**
+ * 现金比初始资金少的部分 = 已经买成持仓的钱，不是亏掉的钱。
+ * 之前这里直接显示「-17.01万 (-17.01%)」并染成下跌色，被读成浮亏；现在按「买入占用」口径出数，
+ * 浮盈浮亏只在「持仓成本」那张卡里按成本价说明。
+ */
+const cashDeployed = computed(() => (initialCash.value > 0 ? Math.max(0, initialCash.value - cash.value) : 0))
+const cashDeployedPct = computed(() => (initialCash.value > 0 ? (cashDeployed.value / initialCash.value) * 100 : 0))
 
 /**
  * 状态条三态：本机请求层在引擎冷启动时会等待最多 40 秒（见 local.ts waitLocalEngineReady），
@@ -416,9 +419,10 @@ onUnmounted(() => {
       <div class="rs-kpi rs-kpi--accent">
         <div class="rs-kpi-label">本机模拟盘现金 <span>CASH</span></div>
         <div class="rs-kpi-value">¥{{ fmtCompact(cash) }}</div>
-        <div class="rs-kpi-foot" :class="cashChange >= 0 ? 'c-up' : 'c-down'">
-          {{ cashChange >= 0 ? '+' : '' }}{{ fmtCompact(cashChange) }} ({{ cashChangePct >= 0 ? '+' : '' }}{{ cashChangePct.toFixed(2) }}%)
+        <div class="rs-kpi-foot">
+          已买入占用 {{ fmtCompact(cashDeployed) }} ({{ cashDeployedPct.toFixed(2) }}%)
         </div>
+        <div class="rs-kpi-note">买入占用的钱变成持仓，不是浮亏</div>
       </div>
       <div class="rs-kpi">
         <div class="rs-kpi-label">本机持仓成本 <span>POSITION</span></div>
@@ -603,6 +607,8 @@ onUnmounted(() => {
 .rs-kpi-value small { font-size: 0.62em; font-weight: 500; color: var(--rs-muted); margin-left: 2px; }
 .rs-kpi-value .sep { color: var(--rs-muted); margin: 0 4px; }
 .rs-kpi-foot { font-size: 10px; color: var(--rs-muted); }
+/* 「买入占用」不是涨跌，别用红绿色；再补一行小字说清含义 */
+.rs-kpi-note { font-size: 9px; color: var(--rs-muted); opacity: 0.7; }
 .c-sim { color: var(--rs-cyan); } .c-live { color: var(--rs-red); }
 .c-up { color: var(--rs-cyan); } .c-down { color: var(--rs-red); }
 

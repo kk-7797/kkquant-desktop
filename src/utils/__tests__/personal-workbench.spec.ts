@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   adviceCardView,
+  advicePeriodText,
   adviceStatsLine,
   channelStatusText,
   clockText,
@@ -131,7 +132,17 @@ describe('adviceStatsLine', () => {
   }
 
   it('没有建议时不说"胜率 0%"', () => {
-    expect(adviceStatsLine(stats)).toBe('本周期还没有建议记录')
+    expect(adviceStatsLine(stats)).toBe('近 7 天还没有建议记录')
+  })
+
+  it('统计口径写在文案里，不与台账「全部日期」混淆', () => {
+    expect(advicePeriodText('7d')).toBe('近 7 天')
+    expect(advicePeriodText('30d')).toBe('近 30 天')
+    expect(advicePeriodText('all')).toBe('全部日期')
+    expect(advicePeriodText('')).toBe('最近一段时间')
+    const line = adviceStatsLine({ ...stats, total: 3, accepted: 1, accept_rate: 33.3 })
+    expect(line.startsWith('近 7 天 3 条建议')).toBe(true)
+    expect(adviceStatsLine({ ...stats, period: 'all', total: 12 })).toContain('全部日期 12 条建议')
   })
 
   it('有建议但无结算样本时明确说明，而不是给 0%', () => {

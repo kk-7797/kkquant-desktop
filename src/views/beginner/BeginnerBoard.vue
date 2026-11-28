@@ -185,6 +185,25 @@ const pendingCount = computed(() => advices.value.length)
 /** 占比最高的一只（hero 优先讲它） */
 const topHolding = computed(() => holdings.value[0] ?? null)
 
+/**
+ * 术语解释：只解释首屏真会出现的 4 个词，长句放 title（鼠标悬停/读屏都能拿到），
+ * 不在卡片里再堆一段说明。拿不到解释的标签返回空串，模板据此不画问号。
+ */
+const TERM_TIPS: Record<string, string> = {
+  '单只占比（参考上限 30.00%）':
+    '30% 是给新手的经验参考线，不是引擎的硬限制：超过只会被标成「单只偏重」并提醒你，不会拦住交易。',
+  信任等级:
+    'L0→L3 是逐步放开权限的阶梯：按运行天数、建议样本、胜率三项达标后，才能申请更高等级与实盘。',
+  当前持仓只数: '按持仓成本口径统计，同一标的多笔买入合并成一只。',
+  已有策略: '本机策略库里的份数；重命名或复制算新的一份。',
+  当前待确认: '策略给出、但还没被你同意或拒绝的建议；放着不管不会自动执行。',
+  建议数量: '策略这次算出的股数，按整数股提交，不一定全部成交。',
+  参考价: '策略算这只票时的参考价格；真正成交价以当时行情为准。'
+}
+function termTip(label: string): string {
+  return TERM_TIPS[label] ?? ''
+}
+
 const focusAdvice = computed(() => {
   if (!advices.value.length) return null
   // 有持仓提醒（单只偏重）先讲持仓；否则讲最新一条建议
@@ -272,6 +291,16 @@ const hero = computed<HeroView>(() => {
     primary: '让 AI 帮我写第一个策略',
     secondary: '稍后再说'
   }
+})
+
+/** hero 里的「白话解释」默认只露首句，想看整段自己展开：首屏不再一次压四五行字 */
+const heroExplainOpen = ref(false)
+watch(hero, () => { heroExplainOpen.value = false })
+const heroExplainParts = computed(() => {
+  const body = (hero.value.explain || '').replace(/^白话解释：/, '').trim()
+  const idx = body.indexOf('。')
+  if (idx < 0) return { lead: body, rest: '' }
+  return { lead: body.slice(0, idx + 1), rest: body.slice(idx + 1).trim() }
 })
 
 const phaseText2 = computed(() => {
@@ -391,10 +420,22 @@ defineExpose({ load })
         <div class="hc-metrics">
           <div v-for="m in hero.metrics" :key="m.l" class="hc-metric">
             <div class="v" :class="m.tone">{{ m.v }}</div>
-            <div class="l">{{ m.l }}</div>
+            <div class="l" :title="termTip(m.l)">
+              {{ m.l }}<span v-if="termTip(m.l)" class="term-mark" aria-hidden="true">?</span>
+            </div>
           </div>
         </div>
-        <p class="hc-explain">{{ hero.explain }}</p>
+        <p class="hc-explain">
+          <span>白话解释：{{ heroExplainParts.lead }}</span><span v-if="heroExplainOpen && heroExplainParts.rest">{{ heroExplainParts.rest }}</span>
+          <button
+            v-if="heroExplainParts.rest"
+            class="text-link hc-explain-more"
+            type="button"
+            @click="heroExplainOpen = !heroExplainOpen"
+          >
+            {{ heroExplainOpen ? '收起' : '展开整段' }}
+          </button>
+        </p>
         <div class="hc-how">
           <div class="how-t">接下来可以怎么办</div>
           <p v-for="line in hero.how" :key="line">{{ line }}</p>
@@ -722,12 +763,33 @@ defineExpose({ load })
   font-size: 11.5px;
   color: var(--bk-faint);
   margin-top: 3px;
+  cursor: help;
+}
+/* 术语问号：小号、不抢色，悬停出解释（title），键盘用户也能靠 title 拿到 */
+.term-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 13px;
+  height: 13px;
+  margin-left: 4px;
+  border: 1px solid var(--bk-line);
+  border-radius: 50%;
+  font-size: 9px;
+  font-style: normal;
+  color: var(--bk-faint);
+  vertical-align: 1px;
 }
 .hc-explain {
   margin: 0;
   font-size: 13px;
   color: var(--bk-muted);
   line-height: 1.65;
+}
+.hc-explain-more {
+  margin-left: 8px;
+  font-size: 12px;
+  white-space: nowrap;
 }
 .hc-how {
   background: var(--bk-ink-3);

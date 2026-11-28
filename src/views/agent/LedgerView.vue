@@ -41,11 +41,15 @@
         <p class="ld-sub">
           每条建议从提出到结算都留档。点任意一行看证据链与后来走势。
         </p>
+        <p class="ld-sub ld-scope-note">
+          上方日/周复盘按自然日、自然周（周一至周日）汇总，下方表格按「日期」筛选且默认全部日期——两处数字不同是统计窗口不同，不是漏记。
+        </p>
       </div>
       <div class="ld-sum" v-if="!error">
         <span>共 <b>{{ total }}</b> 条</span>
         <span>已结算 <b>{{ settledCount }}</b></span>
         <span>待结算 <b>{{ pendingCount }}</b></span>
+        <span class="ld-scope-chip">{{ filters.date ? filters.date : '全部日期' }}</span>
       </div>
     </header>
 
@@ -473,6 +477,7 @@ onMounted(() => {
 
 .ld-sum {
   display: flex;
+  flex-wrap: wrap;
   gap: 14px;
   font-size: 12px;
   color: var(--kk-text-secondary);
@@ -481,6 +486,21 @@ onMounted(() => {
     color: var(--kk-text-primary);
     font-family: var(--kk-font-mono, ui-monospace, monospace);
   }
+}
+
+/* 口径提示：日/周复盘与下方表格窗口不同，用弱化的第三行说清，别让人以为数字算错 */
+.ld-scope-note {
+  font-size: 12px;
+  color: var(--kk-text-tertiary, var(--kk-text-secondary));
+  opacity: 0.85;
+}
+
+/* 当前表格的筛选窗口：一眼看出「共 N 条」是全量还是某一天 */
+.ld-scope-chip {
+  padding: 2px 9px;
+  border: 1px solid var(--kk-border-highlight);
+  border-radius: 999px;
+  color: var(--kk-text-primary);
 }
 
 .ld-filters {

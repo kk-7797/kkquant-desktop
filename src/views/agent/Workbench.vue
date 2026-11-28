@@ -788,6 +788,9 @@
           <p class="wb-stats-line">
             {{ adviceStatsLine(stats) }}
           </p>
+          <p class="wb-note">
+            台账页按「全部日期」列出记录，这张卡只统计上面的时间窗；两边数字不一样是口径不同，不是算错。
+          </p>
           <div
             v-if="trust"
             class="wb-trust"

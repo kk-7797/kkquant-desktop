@@ -122,11 +122,28 @@ export function trustStatusText(trust?: LocalTrust | null): StatusText {
   }
 }
 
+/** 统计口径：把接口的 period 翻成人话，避免「本周期」与台账「全部日期」被当成同一份数 */
+export function advicePeriodText(period?: string | null): string {
+  switch ((period || '').trim().toLowerCase()) {
+    case '1d':
+      return '今天'
+    case '7d':
+      return '近 7 天'
+    case '30d':
+      return '近 30 天'
+    case 'all':
+      return '全部日期'
+    default:
+      return period ? String(period) : '最近一段时间'
+  }
+}
+
 /** 结算样本不足时不给胜率，避免"0.0%"被读成"胜率为零" */
 export function adviceStatsLine(stats?: LocalAdviceStats | null): string {
   if (!stats) return '统计数据不可用'
-  if (stats.total === 0) return '本周期还没有建议记录'
-  const parts = [`${stats.total} 条建议`, `接受率 ${formatPct(stats.accept_rate)}`]
+  const span = advicePeriodText(stats.period)
+  if (stats.total === 0) return `${span}还没有建议记录`
+  const parts = [`${span} ${stats.total} 条建议`, `接受率 ${formatPct(stats.accept_rate)}`]
   if (stats.settled > 0) {
     parts.push(`胜率 ${formatPct(stats.win_rate)}（${stats.settled} 条已结算）`)
   } else {
