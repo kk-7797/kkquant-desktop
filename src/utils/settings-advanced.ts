@@ -7,3 +7,83 @@
 export function advancedSectionHint(hasRealLogin: boolean): string {
   return hasRealLogin ? '服务端渠道、接入令牌、工具执行模式' : '需登录在线模式后才可配置'
 }
+
+/** 云端区块（渠道健康 / 接入令牌）读不到数据时给用户看的东西 */
+export interface CloudLoadError {
+  /** 一句话结论 */
+  title: string
+  /** 下一步该做什么 */
+  hint: string
+  kind: 'network' | 'endpoint' | 'auth' | 'server' | 'unknown'
+}
+
+interface AxiosLikeError {
+  message?: string
+  code?: string
+  response?: { status?: number; data?: { message?: string; msg?: string; error?: string } }
+}
+
+const NOUN = { channels: '渠道健康', tokens: '接入令牌' } as const
+
+function rawMessage(e: AxiosLikeError): string {
+  const data = e.response?.data
+  return String(data?.message || data?.msg || data?.error || e.message || '').trim()
+}
+
+/**
+ * 渠道健康表 / 令牌表的失败态：以前渠道表失败会静默变成「暂无渠道」，
+ * 令牌表只糊一条 "读取失败：网络连接失败" —— 都看不出是"没数据"还是"连不上"，
+ * 也不知道该改哪儿。这里统一翻成「结论 + 地址 + 下一步」。
+ */
+export function describeCloudLoadError(
+  what: keyof typeof NOUN,
+  err: unknown,
+  apiBaseUrl = ''
+): CloudLoadError {
+  const e = (err ?? {}) as AxiosLikeError
+  const noun = NOUN[what]
+  const base = apiBaseUrl ? `（${apiBaseUrl}）` : ''
+  const status = e.response?.status
+
+  if (status == null) {
+    const code = String(e.code || '').toUpperCase()
+    const msg = String(e.message || '')
+    const networkish =
+      ['ECONNABORTED', 'ETIMEDOUT', 'ERR_NETWORK', 'ECONNREFUSED', 'ENOTFOUND', 'ERR_CONNECTION_REFUSED'].includes(code) ||
+      /timeout|network error|connection|refused|failed to fetch/i.test(msg)
+    if (networkish) {
+      return {
+        kind: 'network',
+        title: `连不上服务端${base}`,
+        hint: `${noun}要请求服务端才能读到。确认服务端已启动、地址与端口正确（可在登录页「服务器设置」里改），再点重试。`
+      }
+    }
+    return { kind: 'unknown', title: `读取${noun}失败`, hint: rawMessage(e) || '接口异常，稍后重试。' }
+  }
+
+  if (status === 404 || status === 405) {
+    return {
+      kind: 'endpoint',
+      title: `这个地址没有${noun}接口${base}`,
+      hint: '多半是网关指向了别的服务；改成 KK 服务端地址后重试。'
+    }
+  }
+
+  if (status === 401 || status === 403) {
+    return {
+      kind: 'auth',
+      title: `登录态已失效${base}`,
+      hint: '重新登录再刷新；令牌与渠道管理需要在线账号权限。'
+    }
+  }
+
+  if (status >= 500) {
+    return {
+      kind: 'server',
+      title: `服务端出错（HTTP ${status}）`,
+      hint: '跟账号无关：稍后重试，或把这条提示发给服务端维护者。'
+    }
+  }
+
+  return { kind: 'unknown', title: `读取${noun}失败（HTTP ${status}）`, hint: rawMessage(e) || '稍后重试。' }
+}

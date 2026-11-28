@@ -23,7 +23,8 @@ import { unwrapApi } from '@/utils/api-response'
 import { SPONSOR_CARDS } from '@/constants/sponsor'
 import { syncMcpMode, mcpClient } from '@/agent/runtime'
 import { hasRealLogin } from '@/agent/auth-bridge'
-import { advancedSectionHint } from '@/utils/settings-advanced'
+import { advancedSectionHint, describeCloudLoadError, type CloudLoadError } from '@/utils/settings-advanced'
+import { getBaseURL } from '@/api/base'
 import { getLocalHealth, getLocalTrust, getPythonChoice, type LocalHealth, type PythonChoiceInfo } from '@/api/modules/local'
 import { isTauri } from '@/composables/useTauri'
 import { engineContractState } from '@/utils/engine-contract'
@@ -193,6 +194,7 @@ const advancedOpen = ref<string[]>([])
 
 const testing = ref('')
 const channels = ref<ChannelVO[]>([])
+const channelsErr = ref<CloudLoadError | null>(null)
 const healthLoading = ref(false)
 
 async function loadChannels() {
@@ -200,8 +202,10 @@ async function loadChannels() {
   try {
     const raw = unwrapApi<ChannelVO[]>(await getAiChannels())
     channels.value = Array.isArray(raw) ? raw : []
-  } catch {
+    channelsErr.value = null
+  } catch (e) {
     channels.value = []
+    channelsErr.value = describeCloudLoadError('channels', e, getBaseURL())
   } finally {
     healthLoading.value = false
   }
@@ -251,7 +255,7 @@ function logout() {
 
 const tokens = ref<AgentTokenRow[]>([])
 const tokensLoading = ref(false)
-const tokenErr = ref('')
+const tokenErr = ref<CloudLoadError | null>(null)
 const tokenForm = ref<{ name: string; scopes: string[]; days: number }>({ name: '', scopes: ['R'], days: 90 })
 const creating = ref(false)
 const created = ref<CreatedAgentToken | null>(null)
@@ -259,17 +263,17 @@ const createdVisible = ref(false)
 
 async function loadTokens() {
   if (!hasRealLogin()) {
-    tokenErr.value = '未登录，无法管理接入令牌（本地模式不可用）'
+    tokenErr.value = { kind: 'auth', title: '需要在线账号', hint: '接入令牌要在登录在线模式后管理。' }
     tokens.value = []
     return
   }
   tokensLoading.value = true
-  tokenErr.value = ''
+  tokenErr.value = null
   try {
     const raw = unwrapApi<{ items?: AgentTokenRow[] }>(await listAgentTokens({ limit: 50, offset: 0 }))
     tokens.value = Array.isArray(raw?.items) ? raw.items : []
   } catch (e) {
-    tokenErr.value = `读取失败：${(e as Error)?.message || '接口异常'}`
+    tokenErr.value = describeCloudLoadError('tokens', e, getBaseURL())
     tokens.value = []
   } finally {
     tokensLoading.value = false
@@ -663,7 +667,16 @@ onMounted(() => {
                 <span>服务端 AI 渠道健康</span>
                 <el-button size="small" plain :loading="healthLoading" @click="loadChannels">刷新</el-button>
               </div>
-              <el-table :data="channels" size="small" empty-text="暂无渠道">
+              <div v-if="channelsErr" class="adv-empty">
+                <div class="row-main">
+                  <div class="row-title">{{ channelsErr.title }}</div>
+                  <div class="row-desc">{{ channelsErr.hint }}</div>
+                </div>
+                <div class="row-action">
+                  <el-button size="small" plain :loading="healthLoading" @click="loadChannels">重试</el-button>
+                </div>
+              </div>
+              <el-table v-else :data="channels" size="small" empty-text="暂无渠道">
                 <el-table-column label="渠道" min-width="150">
                   <template #default="{ row }">
                     <div class="ch-name">{{ row.channelName || row.channelId }}</div>
@@ -715,8 +728,16 @@ onMounted(() => {
               <p class="muted">
                 供外部 Agent / 脚本调用量化工具的 Bearer 令牌，明文只在签发时显示一次。
               </p>
-              <el-alert v-if="tokenErr" :title="tokenErr" type="warning" :closable="false" show-icon class="token-alert" />
-              <el-table :data="tokens" size="small" empty-text="还没有令牌" class="token-table">
+              <div v-if="tokenErr" class="adv-empty">
+                <div class="row-main">
+                  <div class="row-title">{{ tokenErr.title }}</div>
+                  <div class="row-desc">{{ tokenErr.hint }}</div>
+                </div>
+                <div class="row-action">
+                  <el-button size="small" plain :loading="tokensLoading" @click="loadTokens">重试</el-button>
+                </div>
+              </div>
+              <el-table v-if="!tokenErr" :data="tokens" size="small" empty-text="还没有令牌" class="token-table">
                 <el-table-column prop="name" label="名称" min-width="120" />
                 <el-table-column prop="tokenPrefix" label="前缀" min-width="130" />
                 <el-table-column label="权限" min-width="110">
@@ -741,7 +762,7 @@ onMounted(() => {
                 </el-table-column>
               </el-table>
 
-              <div class="token-create">
+              <div v-if="!tokenErr" class="token-create">
                 <el-input v-model="tokenForm.name" size="small" placeholder="令牌名称，如：桌面客户端" class="tok-name" />
                 <el-checkbox-group v-model="tokenForm.scopes" size="small">
                   <el-checkbox value="R">只读 R</el-checkbox>
@@ -1064,6 +1085,26 @@ onMounted(() => {
   border-top: 1px solid rgba(255, 255, 255, 0.045);
 }
 
+/* 云端区块读不到数据时的空态：结论 + 地址 + 重试，别只甩一行接口原文 */
+.adv-empty {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 12px 14px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+.adv-empty .row-title {
+  font-size: 13px;
+}
+
+.adv-empty .row-desc {
+  margin-top: 2px;
+  line-height: 1.5;
+}
+
 .st-memory {
   margin-top: 22px;
 }
@@ -1164,10 +1205,6 @@ onMounted(() => {
   margin: 0;
   font-size: 12px;
   color: var(--kk-text-muted);
-}
-
-.token-alert {
-  margin: 8px 0;
 }
 
 .token-table {

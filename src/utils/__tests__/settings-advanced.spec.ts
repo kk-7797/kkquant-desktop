@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from 'vitest'
 
-import { advancedSectionHint } from '@/utils/settings-advanced'
+import { advancedSectionHint, describeCloudLoadError } from '@/utils/settings-advanced'
 
 describe('高级设置副标题', () => {
   it('已登录在线模式：列出这块能配的东西', () => {
@@ -16,5 +16,42 @@ describe('高级设置副标题', () => {
     expect(hint).toContain('登录')
     expect(hint).toContain('在线模式')
     expect(hint).not.toContain('工具执行模式')
+  })
+})
+
+describe('云端区块失败态', () => {
+  const base = 'http://localhost:9999'
+
+  it('网络不通：说清连不上，并把地址带上', () => {
+    const view = describeCloudLoadError('channels', { code: 'ERR_NETWORK', message: 'Network Error' }, base)
+    expect(view.kind).toBe('network')
+    expect(view.title).toContain('连不上服务端')
+    expect(view.title).toContain(base)
+    expect(view.hint).toContain('服务器设置')
+  })
+
+  it('404：判定成地址指错了，不是没数据', () => {
+    const view = describeCloudLoadError('tokens', { response: { status: 404 } }, base)
+    expect(view.kind).toBe('endpoint')
+    expect(view.title).toContain('接入令牌')
+    expect(view.hint).toContain('KK 服务端地址')
+  })
+
+  it('401：判定成登录态失效，让人重新登录', () => {
+    const view = describeCloudLoadError('tokens', { response: { status: 401 } }, base)
+    expect(view.kind).toBe('auth')
+    expect(view.hint).toContain('重新登录')
+  })
+
+  it('5xx：归服务端自己出问题，不误导用户改配置', () => {
+    const view = describeCloudLoadError('channels', { response: { status: 503 } }, '')
+    expect(view.kind).toBe('server')
+    expect(view.hint).toContain('跟账号无关')
+  })
+
+  it('业务异常原样带出，不被误分类为网络问题', () => {
+    const view = describeCloudLoadError('channels', { message: '租户未开通渠道模块' }, base)
+    expect(view.kind).toBe('unknown')
+    expect(view.hint).toContain('租户未开通渠道模块')
   })
 })
