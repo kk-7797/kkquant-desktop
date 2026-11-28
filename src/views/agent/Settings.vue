@@ -836,7 +836,12 @@ onMounted(() => {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 0 18px;
-    align-items: start;
+    /*
+     * 同行两卡拉成等高（而不是各自按内容高度顶到上沿）：
+     * 左列「外观」只有一行、右列「同步与提醒」内容更多，等高后左列那块空白被卡片
+     * 边框圈在里面，页面上不再是一块“漏掉的白板”，滚动到底也不会错位。
+     */
+    align-items: stretch;
   }
 
   .st-body > * {
@@ -856,6 +861,14 @@ onMounted(() => {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     column-gap: 18px;
+  }
+
+  /*
+   * 第五行「补传周期」只有一行输入框，落在左半格会让右下角空着一格。
+   * 让它跨两列，和其它四行（左标题右开关）保持同一套读法。
+   */
+  .sync-rows > .st-row:nth-child(5) {
+    grid-column: 1 / -1;
   }
 }
 
