@@ -1110,6 +1110,11 @@ export interface LocalMarketHealth {
 
 export interface LocalHealth {
   ok: boolean
+  /**
+   * 引擎能力契约版本（quant_desk/api/app.py 的 API_CONTRACT）。
+   * 打包运行时包比源码旧一代时这里会缺字段或小于 2，客户端据此提示「引擎需更新」。
+   */
+  api_contract?: number
   market: LocalMarketHealth
   trader: { online: boolean; sessions: unknown[] }
   risk?: Record<string, unknown>

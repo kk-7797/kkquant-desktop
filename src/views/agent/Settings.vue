@@ -25,6 +25,7 @@ import { syncMcpMode, mcpClient } from '@/agent/runtime'
 import { hasRealLogin } from '@/agent/auth-bridge'
 import { getLocalHealth, getLocalTrust, getPythonChoice, type LocalHealth, type PythonChoiceInfo } from '@/api/modules/local'
 import { isTauri } from '@/composables/useTauri'
+import { engineContractState } from '@/utils/engine-contract'
 import { marketStatusText } from '@/utils/personal-workbench'
 import AiModelDialog from '@/components/ai-gen/AiModelDialog.vue'
 import MemoryPanel from '@/views/agent/components/MemoryPanel.vue'
@@ -107,6 +108,9 @@ async function loadPythonChoice() {
 /** 在线模式本机引擎按需启动：没响应不是故障，别在这一页判成红色「未连接」 */
 const engineIdle = computed(() => user.isOnline && !health.value && !runtimeLoading.value)
 
+/** 引擎能力契约对照：旧运行时包（缺二期冲突拦截）要在这里显式提示，见 D-03 */
+const contract = computed(() => engineContractState(health.value))
+
 const runtimeTone = computed(() => {
   if (!health.value) {
     // 检测还没出结论时不能先给红：这一栏之前就是这么误报成「未连接」的
@@ -114,6 +118,8 @@ const runtimeTone = computed(() => {
     if (engineIdle.value) return 'muted'
     return healthReachable.value ? 'warn' : 'error'
   }
+  // 引擎能应答但能力落后：这不是「就绪」，必须给 warn 让用户去更新
+  if (contract.value.stale) return 'warn'
   // 引擎应答了、但 Python/依赖还没探测回来：这一栏还不能盖章「就绪」
   if (!choice.value) {
     // D-05：网页端没有 Tauri 命令，getPythonChoice 永远返回 null。
@@ -129,6 +135,7 @@ const runtimeLabel = computed(() => {
     if (runtimeTone.value === 'muted') return '按需启动'
     return healthReachable.value ? '健康检查超时' : '未连接'
   }
+  if (contract.value.stale) return contract.value.label
   if (!choice.value && desktopShell) return '检测中…'
   if (runtimeTone.value === 'muted') return '检测中…'
   return runtimeTone.value === 'ok' ? '就绪' : '待处理'
@@ -144,6 +151,8 @@ const runtimeDetail = computed(() => {
       ? '引擎在响应（本机数据接口可用），健康检查这次没返回，稍后会自动重试'
       : runtimeError.value || '本机引擎未响应'
   }
+  // 能力落后优先说：这比「Python 检测到哪一步」重要，用户要先更新再谈别的
+  if (contract.value.stale) return contract.value.detail
   // Python 信息是异步补的：还没回来时只说「在查什么」，不提前报「依赖待安装」，
   // 也不能让左边写着「就绪」、右边写着「正在检测」（2026-11-28 走查发现的矛盾文案）
   if (!choice.value) {
@@ -538,6 +547,7 @@ onMounted(() => {
           {{ settingsStore.statusText }}
         </span>
       </header>
+      <div class="sync-rows">
       <div class="st-row">
         <div class="row-main">
           <div class="row-title">建议与预警提醒</div>
@@ -603,6 +613,7 @@ onMounted(() => {
           />
         </div>
       </div>
+      </div><!-- /sync-rows -->
       <div class="sync-foot">
         <span class="sync-dot" :class="`sync-dot--${settingsStore.status}`" />
         <span class="sync-state">{{ settingsStore.statusText }}</span>
@@ -834,6 +845,17 @@ onMounted(() => {
 
   .st-body > .span-2 {
     grid-column: 1 / -1;
+  }
+
+  /*
+   * 同步与提醒这张卡五行开关，撑得比左列「外观」高出一大截，
+   * 两列并排时左列下面就空出一块。宽屏把这五行摊成两小列，卡高直接砍半，
+   * 左列空白基本消失；窄屏（默认单列）仍按行堆，一行一句读着更顺。
+   */
+  .sync-rows {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 18px;
   }
 }
 

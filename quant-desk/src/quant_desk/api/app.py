@@ -1074,6 +1074,13 @@ class OpsPurgeReq(BaseModel):
     keep_latest: int = Field(default=2000, ge=0, le=100_000)
 
 
+# 引擎能力契约版本：客户端拿 /api/health 的这个值判断「运行时包是不是旧版本」。
+# 1 = 一期单机/在线数据域（storage_state / run_target / outbox local_only）；
+# 2 = 二期：cloud-link 的 409 SYNC_CONFLICT（known_cloud_rev）与 outbox 策略白名单。
+# 只增不减：新增能力时抬这个数，并在这里写清「第几版包含什么」。
+API_CONTRACT = 2
+
+
 def create_app() -> FastAPI:
     settings = get_settings()
     app = FastAPI(title="QuantDesk", version="0.1.0", lifespan=lifespan)
@@ -1115,6 +1122,9 @@ def create_app() -> FastAPI:
         lf_status.process_running = await asyncio.to_thread(lf.is_fqgate_process_running)
         payload = {
             "ok": True,
+            # 能力契约版本：打包运行时包与源码不一致时（D-03），客户端据此提示
+            # 「引擎需更新」，而不是等人上传到云端才发现冲突没被拦。
+            "api_contract": API_CONTRACT,
             # 解释器自报家门：桌面壳靠它判断"端口上那个实例是不是我该复用的那个"，
             # 以及回测组件在不在（回退到没装依赖的解释器时，这里会明确说缺什么）
             "runtime": _runtime_info(),
