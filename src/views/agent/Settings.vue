@@ -407,8 +407,10 @@ onMounted(() => {
       </el-tag>
     </header>
 
+    <!-- 宽屏两列：模式/账号、AI 模型、高级设置、打赏这类跨列，短卡两列并排 -->
+    <div class="st-body">
     <!-- 模式 / 账号 -->
-    <section class="st-card">
+    <section class="st-card span-2">
       <div class="st-row">
         <div class="row-main">
           <div class="row-title">
@@ -610,7 +612,7 @@ onMounted(() => {
     </section>
 
     <!-- 高级设置（默认折叠） -->
-    <el-collapse v-model="advancedOpen" class="st-advanced">
+    <el-collapse v-model="advancedOpen" class="st-advanced span-2">
       <el-collapse-item name="advanced">
         <template #title>
           <span class="adv-title">高级设置</span>
@@ -737,7 +739,7 @@ onMounted(() => {
     </el-collapse>
 
     <!-- 支持作者（打赏） -->
-    <section class="st-card sponsor-card">
+    <section class="st-card sponsor-card span-2">
       <div class="st-row">
         <div class="row-main">
           <div class="row-title">支持作者</div>
@@ -751,9 +753,10 @@ onMounted(() => {
       </div>
     </section>
 
-    <div class="st-memory">
+    <div class="st-memory span-2">
       <MemoryPanel />
     </div>
+    </div><!-- /st-body -->
 
     <el-dialog v-model="sponsorOpen" title="支持作者" width="420px" align-center>
       <p class="sponsor-note">
@@ -793,6 +796,32 @@ onMounted(() => {
 .st-page {
   max-width: 760px;
   padding: 20px 24px 40px;
+}
+
+/*
+ * 宽屏两列：默认单列（窄窗口/小屏靠一列读着舒服），≥1200px 时把「本机运行环境」「外观」
+ * 「同步与提醒」这类短卡并排，模式/账号、AI 模型、高级设置、打赏保持通栏——否则窗口
+ * 1280 宽时右边会空掉半屏。
+ */
+@media (min-width: 1200px) {
+  .st-page {
+    max-width: 1180px;
+  }
+
+  .st-body {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0 18px;
+    align-items: start;
+  }
+
+  .st-body > * {
+    min-width: 0;
+  }
+
+  .st-body > .span-2 {
+    grid-column: 1 / -1;
+  }
 }
 
 .st-head {
