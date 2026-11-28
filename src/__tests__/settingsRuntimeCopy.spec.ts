@@ -15,13 +15,20 @@ const source = readFileSync(
 )
 
 describe('设置页运行环境文案', () => {
-  it('Python 未探测回来时不盖章「就绪」', () => {
+  it('Python 未探测回来时桌面端不盖章「就绪」，网页端不卡在「检测中…」', () => {
     const tone = source.slice(source.indexOf('const runtimeTone'), source.indexOf('const runtimeLabel'))
-    expect(tone).toContain("if (!choice.value) return 'muted'")
+    // 桌面端：探测没结论 → muted（「检测中…」）
+    expect(tone).toContain("return 'muted'")
+    // 网页端（D-05）：没有 Tauri 命令，探测永远返回 null，不能一直显示「检测中…」
+    expect(tone).toContain("if (!desktopShell) return health.value.ok ? 'ok' : 'warn'")
   })
 
   it('详情说明「引擎已响应」而不是只写「正在检测」', () => {
     expect(source).toContain("'引擎已响应 · 正在检测 Python 与依赖…'")
     expect(source).not.toContain("return '正在检测 Python 与依赖…'")
+  })
+
+  it('网页端把「读不到解释器信息」说清楚，不让人干等', () => {
+    expect(source).toContain('网页端读不到 Python / venv 信息')
   })
 })

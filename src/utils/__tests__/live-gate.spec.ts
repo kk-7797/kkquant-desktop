@@ -14,7 +14,8 @@ describe('信任/模拟/实盘统一语义（B3）', () => {
     samples: 0,
     samples_needed: 20,
     win_rate: 0,
-    win_rate_needed: 0.6,
+    // 引擎口径：与 /api/trust 一致，都是 0–100 的百分数（实测 win_rate_needed=55.0）
+    win_rate_needed: 55,
     can_upgrade: false
   }
   const okTrust = { ...lockedTrust, can_upgrade: true, days_elapsed: 14, samples: 20 }
@@ -60,6 +61,12 @@ describe('信任/模拟/实盘统一语义（B3）', () => {
     expect(paperProgressText(lockedPaper)).toContain('模拟运行 0 天')
     expect(paperProgressText(okPaper)).not.toContain('undefined')
     expect(trustProgressText(lockedTrust)).toContain('目标')
+  })
+
+  it('胜率门槛按百分数口径展示，不把 55% 放大成 5500%', () => {
+    const line = trustProgressText(lockedTrust)
+    expect(line).toContain('目标 55%')
+    expect(line).not.toContain('5500')
   })
 })
 

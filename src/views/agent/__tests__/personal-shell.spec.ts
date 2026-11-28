@@ -122,6 +122,55 @@ describe('PersonalStatusBar', () => {
     expect(wrapper.text()).not.toContain('状态刷新失败')
     wrapper.unmount()
   })
+
+  it('状态项不是死文字：行情/通道去渠道管理，信任去工作台', async () => {
+    getLocalHealth.mockResolvedValue({
+      ok: true,
+      market: { online: false, error: 'FQGate 不可达' },
+      trader: { online: false, sessions: [] },
+    })
+    getLocalTrust.mockResolvedValue({ current_level: 'L2', target_level: 'L3', blockers: [] })
+
+    const wrapper = mount(PersonalStatusBar, { global: { stubs } })
+    await flushPromises()
+
+    const buttons = wrapper.findAll('button.as-link')
+    expect(buttons.length).toBeGreaterThanOrEqual(3)
+
+    const marketBtn = buttons.find((b) => b.text().includes('行情不可用'))
+    const channelBtn = buttons.find((b) => b.text().includes('执行通道'))
+    const trustBtn = buttons.find((b) => b.text().includes('信任'))
+    expect(marketBtn && channelBtn && trustBtn).toBeTruthy()
+
+    await marketBtn!.trigger('click')
+    await channelBtn!.trigger('click')
+    await trustBtn!.trigger('click')
+
+    // 行情和通道都落到渠道管理（两个阻断原因在同一页），信任落到工作台看缺口
+    expect(pushMock).toHaveBeenCalledWith('/agent/channels')
+    expect(pushMock.mock.calls.filter((c) => c[0] === '/agent/channels')).toHaveLength(2)
+    expect(pushMock).toHaveBeenCalledWith('/agent/workbench')
+    wrapper.unmount()
+  })
+
+  it('「状态刷新失败」点一下会重新检测，不是死按钮', async () => {
+    getLocalHealth.mockRejectedValue(new Error('ECONNREFUSED'))
+    getLocalTrust.mockRejectedValue(new Error('offline'))
+
+    const wrapper = mount(PersonalStatusBar, { global: { stubs } })
+    // 越过 30s 冷启动宽限期：宽限期后才会把 "未连接" 当故障并给出重试入口
+    vi.advanceTimersByTime(31_000)
+    await flushPromises()
+
+    const retryBtn = wrapper.findAll('button.as-link').find((b) => b.text().includes('状态刷新失败'))
+    expect(retryBtn).toBeTruthy()
+
+    const before = getLocalHealth.mock.calls.length
+    await retryBtn!.trigger('click')
+    await flushPromises()
+    expect(getLocalHealth.mock.calls.length).toBeGreaterThan(before)
+    wrapper.unmount()
+  })
 })
 
 describe('PersonalNav', () => {

@@ -24,6 +24,7 @@ import { SPONSOR_CARDS } from '@/constants/sponsor'
 import { syncMcpMode, mcpClient } from '@/agent/runtime'
 import { hasRealLogin } from '@/agent/auth-bridge'
 import { getLocalHealth, getLocalTrust, getPythonChoice, type LocalHealth, type PythonChoiceInfo } from '@/api/modules/local'
+import { isTauri } from '@/composables/useTauri'
 import { marketStatusText } from '@/utils/personal-workbench'
 import AiModelDialog from '@/components/ai-gen/AiModelDialog.vue'
 import MemoryPanel from '@/views/agent/components/MemoryPanel.vue'
@@ -71,6 +72,8 @@ const runtimeLoading = ref(false)
 const runtimeError = ref('')
 /** 健康端点失败、但轻量数据接口能通：引擎活着，只是 /api/health 这次没回来 */
 const healthReachable = ref(false)
+/** 是否桌面客户端：网页端拿不到 Tauri 命令，Python/venv 探测永远不会有结果 */
+const desktopShell = isTauri()
 
 async function loadRuntime() {
   runtimeLoading.value = true
@@ -112,7 +115,12 @@ const runtimeTone = computed(() => {
     return healthReachable.value ? 'warn' : 'error'
   }
   // 引擎应答了、但 Python/依赖还没探测回来：这一栏还不能盖章「就绪」
-  if (!choice.value) return 'muted'
+  if (!choice.value) {
+    // D-05：网页端没有 Tauri 命令，getPythonChoice 永远返回 null。
+    // 桌面端是「还在探测」，网页端是「探测不了」，不能都停在「检测中…」。
+    if (!desktopShell) return health.value.ok ? 'ok' : 'warn'
+    return 'muted'
+  }
   return health.value.ok && choice.value.venv_ready !== false ? 'ok' : 'warn'
 })
 const runtimeLabel = computed(() => {
@@ -121,6 +129,7 @@ const runtimeLabel = computed(() => {
     if (runtimeTone.value === 'muted') return '按需启动'
     return healthReachable.value ? '健康检查超时' : '未连接'
   }
+  if (!choice.value && desktopShell) return '检测中…'
   if (runtimeTone.value === 'muted') return '检测中…'
   return runtimeTone.value === 'ok' ? '就绪' : '待处理'
 })
@@ -137,7 +146,11 @@ const runtimeDetail = computed(() => {
   }
   // Python 信息是异步补的：还没回来时只说「在查什么」，不提前报「依赖待安装」，
   // 也不能让左边写着「就绪」、右边写着「正在检测」（2026-11-28 走查发现的矛盾文案）
-  if (!choice.value) return '引擎已响应 · 正在检测 Python 与依赖…'
+  if (!choice.value) {
+    if (desktopShell) return '引擎已响应 · 正在检测 Python 与依赖…'
+    // 网页端没有 Tauri 命令，探测拿不到结果：把限制说清，别让人等「检测中」
+    return '网页端读不到 Python / venv 信息，请用桌面客户端查看本机运行环境'
+  }
   const py = choice.value.current_version || 'Python 未检测'
   const deps = choice.value.venv_ready ? '依赖已就绪' : '依赖待安装'
   return `${py} · ${deps}`

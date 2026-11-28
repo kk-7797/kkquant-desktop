@@ -57,8 +57,13 @@ function num(v: number | null | undefined, fallback = 0): number {
   return typeof v === 'number' && Number.isFinite(v) ? v : fallback
 }
 
+/**
+ * 口径：引擎 /api/trust 的 win_rate 与 win_rate_needed 已经是 0–100 的百分数
+ * （实测 win_rate=0.0、win_rate_needed=55.0），这里不再乘 100。
+ * 历史缺陷：乘 100 后把「目标 55%」显示成「目标 5500%」，与引擎 blockers 文案自相矛盾。
+ */
 function pct(v: number | null | undefined): string {
-  return `${(num(v) * 100).toFixed(0)}%`
+  return `${Number(num(v).toFixed(1))}%`
 }
 
 /** 信任门槛进度：运行时长 / 样本 / 胜率，三项都带口径 */

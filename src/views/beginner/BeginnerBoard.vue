@@ -541,7 +541,8 @@ defineExpose({ load })
             </div>
             <b>{{ trust?.samples ?? 0 }}/{{ trust?.samples_needed ?? 20 }}</b>
           </div>
-          <div class="set-row"><span>胜率</span><b>{{ trust ? `${(trust.win_rate * 100).toFixed(1)}% / 目标 ${(trust.win_rate_needed * 100).toFixed(0)}%` : '—' }}</b></div>
+          <!-- 口径：引擎返回的 win_rate / win_rate_needed 已是 0–100 百分数，不再乘 100 -->
+          <div class="set-row"><span>胜率</span><b>{{ trust ? `${Number(trust.win_rate.toFixed(1))}% / 目标 ${Number(trust.win_rate_needed.toFixed(1))}%` : '—' }}</b></div>
           <p class="fold-note">
             白话解释：系统正在记录你每次判断的表现；样本足够、表现稳定后，才会逐步放开更大的操作权限。这一步是保护你，不是限制你。
           </p>

@@ -24,7 +24,7 @@ import {
 } from '@/api/modules/local'
 
 import { useUserStore } from '@/stores/user'
-import { countExecutionEvents } from '@/utils/runtime-events'
+import { countExecutionEvents, eventDetailText } from '@/utils/runtime-events'
 
 const router = useRouter()
 
@@ -493,7 +493,7 @@ onUnmounted(() => {
             <span class="rs-ev-kind">{{ eventMeta(ev.kind).label }}</span>
             <span class="rs-ev-name">{{ ev.runName }}</span>
             <span class="rs-ev-sym">{{ ev.symbol || '—' }}</span>
-            <span class="rs-ev-detail">{{ ev.side }} {{ ev.qty }} @ {{ ev.price }}</span>
+            <span class="rs-ev-detail">{{ eventDetailText(ev) }}</span>
           </div>
         </template>
         <div v-else class="rs-events-empty">暂无事件 · 模型运行时产生的信号、成交与异常会实时出现在这里</div>

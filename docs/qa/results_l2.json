@@ -1,0 +1,110 @@
+{
+  "I-01": {
+    "status": "通过",
+    "note": "200，字段齐全；runtime.python=D:\\IdeaProjects\\kkquant-desktop\\quant-desk\\.venv\\Scripts\\python.exe；market.online=False error=FQGate 未响应（连接 0.5s / 响应 6.0s 内超时）"
+  },
+  "I-02": {
+    "status": "通过",
+    "note": "无 token → 401，错误 token → 401（均被本机令牌校验拦下）"
+  },
+  "I-03": {
+    "status": "通过",
+    "note": "A 归属 4 条、B 归属 2 条，互不串数据"
+  },
+  "I-03b": {
+    "status": "通过",
+    "note": "以 A 身份读 B 的策略 → 404（不返回内容）"
+  },
+  "I-06": {
+    "status": "通过",
+    "note": "storage_state=cloud_linked cloud_id=QA-CLOUD-001 rev=1"
+  },
+  "I-06b": {
+    "status": "通过",
+    "note": "重复登记同一 cloud_id 幂等，rev 仍为 1"
+  },
+  "I-06c": {
+    "status": "通过",
+    "note": "重复登记同一 cloud_id 不刷版本号，rev 仍为 1（用户连点两次转存不会把版本顶上去）"
+  },
+  "I-06d": {
+    "status": "通过",
+    "note": "云端 rev 已到 7、本次基于 rev 3 → 409 SYNC_CONFLICT（不静默覆盖云端）"
+  },
+  "I-06e": {
+    "status": "通过",
+    "note": "缺 cloud_id → 400（cloud_id 必填：没有云端记录就不算转存）"
+  },
+  "I-06f": {
+    "status": "通过",
+    "note": "rev 非整数 → 400（入参校验）"
+  },
+  "I-04a": {
+    "status": "通过",
+    "note": "不带 linked_strategy_ids：pending=4 local_only=0（口径不变）"
+  },
+  "I-04b": {
+    "status": "通过",
+    "note": "白名单只含策略一：pending=4，local_only=2（策略二 1 + 无归属 1）"
+  },
+  "I-04c": {
+    "status": "通过",
+    "note": "白名单为空串：pending=4，local_only=4（全部仅本机）"
+  },
+  "I-05a": {
+    "status": "通过",
+    "note": "pending?strategy_ids=（空串）→ 0 条（硬边界生效）"
+  },
+  "I-05b": {
+    "status": "通过",
+    "note": "只带策略一 → 2 条，且全部归属策略一"
+  },
+  "I-05c": {
+    "status": "通过",
+    "note": "带两个策略 → 3 条（不含无归属那条）"
+  },
+  "I-10a": {
+    "status": "通过",
+    "note": "首次失败标记 1 条，attempts 递增"
+  },
+  "I-10b": {
+    "status": "通过",
+    "note": "三次失败后 attempts=3，next_retry 推后约 120 分钟（retry_after=7200s 取较大者）"
+  },
+  "I-10c": {
+    "status": "通过",
+    "note": "ready=1 批次不再带出退避中的条目（1 条可推）"
+  },
+  "I-11a": {
+    "status": "通过",
+    "note": "403 置 blocked=1，attempts 仍为 0、不进退避（原因：归属错配）"
+  },
+  "I-11b": {
+    "status": "通过",
+    "note": "统计：pending=3 blocked=1（阻塞项仍计入 pending，另单列）"
+  },
+  "I-11c": {
+    "status": "通过",
+    "note": "unblock 解除 1 条，回到正常待补传"
+  },
+  "I-12": {
+    "status": "通过",
+    "note": "skip×2 + unskip×2 全部成功，行数仍为 1（幂等，无重复行）"
+  },
+  "I-07": {
+    "status": "通过",
+    "note": "取消转存落库：storage_state=local_only cloud_id=None rev=0 run_target=local"
+  },
+  "I-07b": {
+    "status": "通过",
+    "note": "第二次取消转存仍成功（幂等），状态不变"
+  },
+  "I-08": {
+    "status": "通过",
+    "note": "以 A 身份取消 B 的转存 → 403（无权取消该策略的云端转存状态）"
+  },
+  "I-09": {
+    "status": "通过",
+    "note": "user_version=14，sync_outbox 含 strategy_id 列与 idx_outbox_strategy 索引"
+  }
+}
