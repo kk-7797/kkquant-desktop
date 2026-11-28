@@ -88,6 +88,20 @@ export const STANDALONE_LOCKED_PATHS: Array<{ prefix: string; capKey: string }> 
 ]
 
 /**
+ * 在线登录硬门槛（与 DISABLE_ALL_LOCKS 无关）：这些页面依赖账号身份 + 云端授权，
+ * 单机模式 / token 失效时连页面都不能进。与"收费灰显"是两回事，不受测试版关锁影响。
+ */
+export const ONLINE_ONLY_PATH_PREFIXES = ['/quant/strategy-market'] as const
+
+export function isOnlineOnlyPath(path: string): boolean {
+  if (!path) return false
+  const pure = path.split('?')[0].split('#')[0]
+  return ONLINE_ONLY_PATH_PREFIXES.some(
+    (prefix) => pure === prefix || pure.startsWith(`${prefix}/`)
+  )
+}
+
+/**
  * 导航灰显清单（PersonalNav 读这个，别直接读常量）：
  * `DISABLE_ALL_LOCKS` 打开时返回空表 —— 入口全部可点、不再画「需在线」角标。
  */

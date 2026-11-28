@@ -282,3 +282,31 @@ def test_adopt_writes_audit_on_success(db):
     conn.close()
     assert rows and rows[0][0] == "PERSON:u-1"
     assert "strategies=1" in rows[0][2]
+
+
+def test_memory_already_in_person_space_is_not_copied_again(db):
+    """2026-11-28 深度测试：同一条记忆在 PERSON 里已有一份时不要再追加。
+
+    memory 表没有 owner_id，PERSON 空间全局一份；GUEST 行按口径必须保留。
+    两边叠加 ⇒ 界面按 all_owners=true 取数时同一条显示两行（实测 4 条实为 2 条）。
+    """
+    _seed_guest(db)
+    conn = sqlite3.connect(str(db))
+    row = conn.execute(
+        "SELECT category, key, value, source, source_type, created_at, updated_at"
+        " FROM memory WHERE owner_scope='GUEST'").fetchone()
+    conn.execute(
+        "INSERT INTO memory (id, category, key, value, source, source_type, created_at,"
+        " updated_at, expired, owner_scope) VALUES ('m-person',?,?,?,?,?,?,?,0,'PERSON')",
+        row,
+    )
+    conn.commit()
+    conn.close()
+
+    result = adopt_guest_data(db, "u-1", confirm=True)
+    assert result["copied"]["memories"] == 0
+    assert result["copied"]["memories_skipped"] == 1
+
+    c = _counts(db)
+    assert c["memory_GUEST"] == 1, "游客行依旧保留"
+    assert c["memory_PERSON"] == 1, "个人空间不因导入凭空多一份"

@@ -17,7 +17,8 @@ export const PERSONAL_ROUTE_PREFIXES = [
   '/guest', // 旧地址（重定向到 /standalone，D5 保留一版）
   '/notice', // 通知中心
   '/account', // 账户设置
-  '/quant/backtest' // 回测（V1 明列能力，个人页会深链到这里）
+  '/quant/backtest', // 回测（V1 明列能力，个人页会深链到这里）
+  '/quant/strategy-market' // 策略市场（个人端「策略」汇总页页签 + 直达深链）
 ] as const
 
 /** 去掉 query / hash 后按前缀边界判断，避免 /agentx 被误判为 /agent */

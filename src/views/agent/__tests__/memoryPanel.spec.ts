@@ -100,4 +100,29 @@ describe('MemoryPanel 长期记忆', () => {
     // 失败时不能把条目从列表里抹掉
     expect(w.text()).toContain('不追涨停')
   })
+
+  it('同一条记忆的游客行与个人空间副本合并成一行，删除时一起删掉', async () => {
+    // 采纳（adopt）后 all_owners=true 会同时返回游客行和个人空间副本，内容/来源/时间完全一致
+    const guestRow = mem({ id: 'mem-07c2f003c6a5' })
+    const personCopy = mem({ id: '5b9a018c-d081-455a-ba58-36747cfb3f3a' })
+    listLocalMemory.mockResolvedValue({ count: 2, items: [guestRow, personCopy] })
+
+    const w = mount(MemoryPanel)
+    await flushPromises()
+
+    // 只能出现一行，否则用户会以为记忆写重了
+    expect(w.findAll('.mm-key')).toHaveLength(1)
+    expect(w.text()).toContain('已合并 2 条重复记录')
+
+    await w.find('.mm-delete').trigger('click')
+    await w.find('.mm-danger').trigger('click')
+    await flushPromises()
+
+    // 只删一行，刷新后另一行还会回来——所以两份物理行都要删
+    expect(deleteLocalMemory).toHaveBeenCalledTimes(2)
+    expect(deleteLocalMemory).toHaveBeenNthCalledWith(1, 'mem-07c2f003c6a5')
+    expect(deleteLocalMemory).toHaveBeenNthCalledWith(2, '5b9a018c-d081-455a-ba58-36747cfb3f3a')
+    expect(w.findAll('.mm-key')).toHaveLength(0)
+    expect(w.text()).toContain('及另外 1 条重复记录')
+  })
 })

@@ -1,10 +1,12 @@
 <!--
   长期记忆可视化（W3-4）：偏好 / 教训 / 事故教训。
 
-  三条规则：
+  四条规则：
   1. 每条记忆必须把来源（source + source_type）和时间露出来——看不到来源的记忆不该被相信；
   2. 删除是两步：先点"删除"变成"确认删除？"，不弹模态框，误点也不会真删；
-  3. 事故教训（incident）不可删除，按钮禁用并写明"永久留痕"，不能假装能删。
+  3. 事故教训（incident）不可删除，按钮禁用并写明"永久留痕"，不能假装能删；
+  4. 同一条记忆的"游客行 + 个人空间副本"（采纳后 all_owners 会同时返回）必须合并成一行显示，
+     删除时按同一份签名把重复行一起删掉——否则删一次下一次刷新又冒出来，用户会以为没删掉。
 -->
 <template>
   <section class="mm">
@@ -39,6 +41,9 @@
             <span class="mm-key mono">{{ item.key }}</span>
             <span class="mm-value">{{ item.value }}</span>
             <span v-if="item.expired" class="mm-tag">已过期</span>
+            <span v-if="dupCount(item) > 1" class="mm-tag mm-dup">
+              已合并 {{ dupCount(item) }} 条重复记录
+            </span>
           </div>
           <div class="mm-item-meta">
             <span class="mm-src">{{ sourceText(item) }}</span>
@@ -79,6 +84,34 @@ const loading = ref(false)
 const error = ref('')
 const status = ref('')
 const pending = ref('')
+/** 签名 → 该逻辑记忆的全部物理行 id（游客行 + 个人空间副本） */
+const idsBySignature = ref<Record<string, string[]>>({})
+
+/**
+ * 一条逻辑记忆的签名：内容 + 来源 + 时间都相同才算同一条。
+ * 采纳（adopt）会把游客记忆复制进个人空间，但游客行还在；`all_owners=true`
+ * 取数时两行都会回来，界面上就是同一条记忆重复两遍。
+ */
+function signature(m: LocalMemory): string {
+  return [m.category, m.key, m.value, m.source, m.source_type, m.created_at, m.updated_at].join('|')
+}
+
+function dupCount(m: LocalMemory): number {
+  return (idsBySignature.value[signature(m)] || []).length
+}
+
+/** 按签名去重：同一条记忆只留一行，同时记下需要一起删掉的物理行 id */
+function dedupe(list: LocalMemory[]): LocalMemory[] {
+  const seen = new Map<string, LocalMemory>()
+  const index: Record<string, string[]> = {}
+  for (const m of list) {
+    const sig = signature(m)
+    if (!seen.has(sig)) seen.set(sig, m)
+    ;(index[sig] ||= []).push(m.id)
+  }
+  idsBySignature.value = index
+  return [...seen.values()]
+}
 
 const SOURCE_LABELS: Record<string, string> = {
   advice: '来自建议',
@@ -122,9 +155,10 @@ async function load() {
   error.value = ''
   try {
     const res = await listLocalMemory()
-    items.value = res.items
+    items.value = dedupe(res.items)
   } catch (exc) {
     items.value = []
+    idsBySignature.value = {}
     error.value = exc instanceof Error ? exc.message : String(exc)
   } finally {
     loading.value = false
@@ -134,10 +168,15 @@ async function load() {
 async function confirmDelete(item: LocalMemory) {
   pending.value = ''
   status.value = ''
+  const ids = idsBySignature.value[signature(item)] || [item.id]
   try {
-    await deleteLocalMemory(item.id)
-    items.value = items.value.filter((m) => m.id !== item.id)
-    status.value = `已删除「${item.key}」。Agent 下一次查询记忆不会再返回这条。`
+    // 同一份逻辑记忆的重复物理行必须一起删：只删一行，刷新后另一行还会出现
+    for (const id of ids) await deleteLocalMemory(id)
+    const sig = signature(item)
+    items.value = items.value.filter((m) => signature(m) !== sig)
+    status.value = ids.length > 1
+      ? `已删除「${item.key}」及另外 ${ids.length - 1} 条重复记录。Agent 下一次查询记忆不会再返回这条。`
+      : `已删除「${item.key}」。Agent 下一次查询记忆不会再返回这条。`
   } catch (exc) {
     // 409 = incident 不可删除；404 = 已被别处删掉。两者都要如实显示
     error.value = `删除「${item.key}」失败：${exc instanceof Error ? exc.message : String(exc)}`
@@ -277,6 +316,10 @@ onMounted(() => {
   border: 1px solid currentColor;
   border-radius: 8px;
   padding: 0 6px;
+}
+
+.mm-dup {
+  color: var(--kk-text-secondary);
 }
 
 .mm-item-meta {

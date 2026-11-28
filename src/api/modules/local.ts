@@ -1845,6 +1845,9 @@ async function syncLocalOrderReceiptsToCloudInner(force: boolean): Promise<Local
         accountSlot: slot,
         adviceId: payload.advice_id || '',
         placedAt: payload.placed_at,
+        // truth_as_of 是客户端查券商成交/委托后的真实成交查询时间；隔夜单今天成交时必须用它，
+        // 不能拿 placed_at（下单时间）冒充成交时间，否则云端 T+1 和当日盈亏会按昨天算。
+        filledAt: payload.truth_as_of || undefined,
         fillPrice: payload.fill_price == null ? undefined : Number(payload.fill_price),
         fillQuantity: payload.fill_qty == null ? undefined : Number(payload.fill_qty)
       }

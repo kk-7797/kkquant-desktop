@@ -103,6 +103,59 @@ async def test_quote_fqgate_down_trader_returns_failure():
         await task
 
 
+# --- 失败缓存：不可用时不要每次都重付 2 秒 ---------------------------------
+
+@pytest.mark.asyncio
+async def test_unsupported_fallback_is_remembered():
+    """受控端回「不支持行情」后，短期内的第二次调用应立刻判不可用、不再等回执。
+
+    2026-11-28 实测：FQGate 没启动时 /api/risk/overview 与 /api/risk/control 各自
+    稳定 2 秒（撞一次连接失败 + 等受控端回「方法 'market.quote' 不支持」），
+    每次刷新页面都重付一遍。
+    """
+    fqgate = FakeFQGate(error=FQGateUnavailable("down"))
+    trader, ws = _trader_with_session()
+    market = MarketService(fqgate, trader)
+
+    task = asyncio.create_task(market.quote(["USHA600000"]))
+    await asyncio.sleep(0.01)
+    call = json.loads(ws.sent[0])
+    trader.hub.resolve_reply({"type": "reply", "id": call["id"], "ok": False,
+                              "result": {"status": "failed", "code": "error",
+                                         "error": {"message": "方法 'market.quote' 不支持"}}})
+    with pytest.raises(MarketUnavailable, match="不支持"):
+        await task
+
+    sent_before = len(ws.sent)
+    with pytest.raises(MarketUnavailable, match="不支持"):
+        await market.quote(["USHA600000"])
+    assert len(ws.sent) == sent_before, "缓存期内不该再发一轮 RPC 等 2 秒"
+
+
+@pytest.mark.asyncio
+async def test_generic_failure_is_not_cached():
+    """普通失败（不是「不支持」）不能进缓存，否则受控端偶发失败会连带封掉后续调用。"""
+    fqgate = FakeFQGate(error=FQGateUnavailable("down"))
+    trader, ws = _trader_with_session()
+    market = MarketService(fqgate, trader)
+
+    task = asyncio.create_task(market.quote(["USHA600000"]))
+    await asyncio.sleep(0.01)
+    call = json.loads(ws.sent[0])
+    trader.hub.resolve_reply({"type": "reply", "id": call["id"], "ok": False,
+                              "result": {"status": "failed", "code": "error",
+                                         "error": {"message": "受控端行情挂了"}}})
+    with pytest.raises(MarketUnavailable, match="受控端行情失败"):
+        await task
+
+    task2 = asyncio.create_task(market.quote(["USHA600000"]))
+    await asyncio.sleep(0.01)
+    assert len(ws.sent) == 2, "普通失败后仍要重新尝试"
+    task2.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task2
+
+
 # --- klines: FQGate 直连 --------------------------------------------------
 
 @pytest.mark.asyncio

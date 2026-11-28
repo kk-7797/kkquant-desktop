@@ -160,16 +160,39 @@ def _copy_strategy_children(conn: sqlite3.Connection, mapping: dict[str, str]) -
     return {"versions": versions, "backtests": backtests}
 
 
-def _copy_memories(conn: sqlite3.Connection) -> int:
+def _copy_memories(conn: sqlite3.Connection) -> tuple[int, int]:
+    """复制游客记忆；**个人空间里已有同一条就不再复制**，返回 (新增, 跳过)。
+
+    ``memory`` 表没有 owner_id，PERSON 空间是全局一份，而 GUEST 行按口径必须保留
+    （退出登录后数据还在）。两边叠加的直接后果是界面按 ``all_owners=true`` 取数时
+    同一条记忆出现两行（2026-11-28 深度测试实测 4 条实为 2 条），删一行刷新又出来。
+    这里按「分类 + 键 + 值 + 来源 + 创建/更新时间 + 过期位」判重，不重复追加；
+    第二个账号再导入同一批游客记忆时也不会凭空多一份。
+    """
     rows = conn.execute("SELECT * FROM memory WHERE owner_scope='GUEST'").fetchall()
+    copied = 0
+    skipped = 0
     for row in rows:
+        exists = conn.execute(
+            "SELECT 1 FROM memory WHERE owner_scope='PERSON' AND category = ? AND key = ?"
+            " AND value = ? AND IFNULL(source,'') = IFNULL(?, '')"
+            " AND IFNULL(source_type,'') = IFNULL(?, '')"
+            " AND created_at = ? AND updated_at = ? AND IFNULL(expired,0) = IFNULL(?, 0)"
+            " LIMIT 1",
+            (row["category"], row["key"], row["value"], row["source"], row["source_type"],
+             row["created_at"], row["updated_at"], row["expired"]),
+        ).fetchone()
+        if exists:
+            skipped += 1
+            continue
         conn.execute(
             "INSERT INTO memory (id, category, key, value, source, source_type, created_at,"
             " updated_at, expired, owner_scope) VALUES (?,?,?,?,?,?,?,?,?, 'PERSON')",
             (str(uuid.uuid4()), row["category"], row["key"], row["value"], row["source"],
              row["source_type"], row["created_at"], row["updated_at"], row["expired"]),
         )
-    return len(rows)
+        copied += 1
+    return copied, skipped
 
 
 def _copy_advices(conn: sqlite3.Connection) -> tuple[dict[str, str], int]:
@@ -265,7 +288,7 @@ def adopt_guest_data(db_path: Path, person_id: str, *, confirm: bool) -> dict[st
         conn.execute("BEGIN")
         strategy_map, strategies = _copy_strategies(conn, person_id)
         children = _copy_strategy_children(conn, strategy_map)
-        memories = _copy_memories(conn)
+        memories, memories_skipped = _copy_memories(conn)
         advice_map, advices = _copy_advices(conn)
         outcomes = _copy_outcomes(conn, advice_map)
         signals = _copy_signals(conn, strategy_map, advice_map)
@@ -275,6 +298,7 @@ def adopt_guest_data(db_path: Path, person_id: str, *, confirm: bool) -> dict[st
             "versions": children["versions"],
             "backtests": children["backtests"],
             "memories": memories,
+            "memories_skipped": memories_skipped,
             "advices": advices,
             "outcomes": outcomes,
             "signals": signals,

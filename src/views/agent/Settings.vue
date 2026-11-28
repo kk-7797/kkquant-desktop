@@ -111,7 +111,9 @@ const runtimeTone = computed(() => {
     if (engineIdle.value) return 'muted'
     return healthReachable.value ? 'warn' : 'error'
   }
-  return health.value.ok && choice.value?.venv_ready !== false ? 'ok' : 'warn'
+  // 引擎应答了、但 Python/依赖还没探测回来：这一栏还不能盖章「就绪」
+  if (!choice.value) return 'muted'
+  return health.value.ok && choice.value.venv_ready !== false ? 'ok' : 'warn'
 })
 const runtimeLabel = computed(() => {
   if (!health.value) {
@@ -119,6 +121,7 @@ const runtimeLabel = computed(() => {
     if (runtimeTone.value === 'muted') return '按需启动'
     return healthReachable.value ? '健康检查超时' : '未连接'
   }
+  if (runtimeTone.value === 'muted') return '检测中…'
   return runtimeTone.value === 'ok' ? '就绪' : '待处理'
 })
 const runtimeDetail = computed(() => {
@@ -132,8 +135,9 @@ const runtimeDetail = computed(() => {
       ? '引擎在响应（本机数据接口可用），健康检查这次没返回，稍后会自动重试'
       : runtimeError.value || '本机引擎未响应'
   }
-  // Python 信息是异步补的：还没回来时说「检测中」，不能提前报「依赖待安装」
-  if (!choice.value) return '正在检测 Python 与依赖…'
+  // Python 信息是异步补的：还没回来时只说「在查什么」，不提前报「依赖待安装」，
+  // 也不能让左边写着「就绪」、右边写着「正在检测」（2026-11-28 走查发现的矛盾文案）
+  if (!choice.value) return '引擎已响应 · 正在检测 Python 与依赖…'
   const py = choice.value.current_version || 'Python 未检测'
   const deps = choice.value.venv_ready ? '依赖已就绪' : '依赖待安装'
   return `${py} · ${deps}`

@@ -40,6 +40,12 @@ describe('登录页不是墙：单机模式出口', () => {
     expect(login).toContain('返回模式选择')
     expect(login).toContain("router.replace('/login-entry')")
   })
+
+  it('"服务器设置"是可聚焦的按钮，不是 div（否则 Tab 走不到、网关地址改不了）', () => {
+    // 真机实测：div 版本在登录页按 Tab 会被跳过，键盘用户永远打不开网关设置
+    expect(login).toMatch(/<button[^>]*class="server-config-link"/)
+    expect(login).not.toMatch(/<div[^>]*class="server-config-link"/)
+  })
 })
 
 describe('进入页两种模式都可选，并把差别摆出来', () => {

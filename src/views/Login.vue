@@ -80,7 +80,8 @@
           <el-checkbox v-model="form.rememberMe">记住我</el-checkbox>
         </el-form-item>
         <el-button type="primary" :loading="loading" @click="handleLogin" style="width:100%">登录</el-button>
-        <div v-if="isTauri" class="server-config-link" @click="openServerDialog">服务器设置</div>
+        <!-- div 不能键盘聚焦：Tab 走不到、回车打不开，这里必须是真按钮 -->
+        <button v-if="isTauri" type="button" class="server-config-link" @click="openServerDialog">服务器设置</button>
       </el-form>
 
       <!-- 单机模式出口：登录页不是墙。上一版没有这个入口，会话失效后停在登录页就无路可退，
@@ -312,8 +313,14 @@ async function handleLogin() {
 
 <style scoped lang="scss">
 .server-config-link {
+  display: block;
+  width: 100%;
   margin-top: 12px;
+  padding: 4px 0;
+  border: 0;
+  background: transparent;
   text-align: center;
+  font: inherit;
   font-size: 12px;
   color: var(--el-text-color-secondary);
   cursor: pointer;
@@ -321,6 +328,12 @@ async function handleLogin() {
 
   &:hover {
     color: var(--el-color-primary);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--el-color-primary);
+    outline-offset: 2px;
+    border-radius: 6px;
   }
 }
 

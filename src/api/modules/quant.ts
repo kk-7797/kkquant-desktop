@@ -89,6 +89,8 @@ export interface LocalOrderReceipt {
   accountSlot?: number
   adviceId?: string
   placedAt?: string
+  /** 真实成交/成交查询时间（truth_as_of）；缺省才退回 placedAt */
+  filledAt?: string
   fillPrice?: number
   fillQuantity?: number
 }

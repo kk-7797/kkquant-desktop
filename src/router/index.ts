@@ -3,7 +3,11 @@ import { ElMessage } from 'element-plus'
 import { useUserStore } from '@/stores/user'
 import { generateRoutes } from './dynamic'
 import { isPersonalRoute } from '@/config/menuScope'
-import { STANDALONE_LOCKED_ACTIVITIES, STANDALONE_LOCKED_PATHS } from '@/config/capabilities'
+import {
+  STANDALONE_LOCKED_ACTIVITIES,
+  STANDALONE_LOCKED_PATHS,
+  isOnlineOnlyPath
+} from '@/config/capabilities'
 import { DISABLE_ALL_LOCKS } from '@/config/locks'
 import { isTauri } from '@/composables/useTauri'
 
@@ -58,6 +62,7 @@ const QUANT_PAGE_TITLES: Record<string, string> = {
   'quant/sim-trading/position': '模拟盘持仓',
   'quant/sim-trading/performance': '模拟盘业绩',
   'quant/sim-trading/trade-record': '模拟盘成交',
+  'quant/strategy-market': '策略市场',
 }
 
 /** 已经有手写静态路由的路径，兜底注册时跳过，避免同一 path 注册两遍 */
@@ -265,6 +270,7 @@ const routes: RouteRecordRaw[] = [
             { key: 'dev', label: '策略开发', load: () => import('@/views/agent/StrategyDev.vue') },
             { key: 'backtest', label: '回测', load: () => import('@/views/agent/BacktestView.vue') },
             { key: 'monitor', label: '策略监控', load: () => import('@/views/agent/StrategyMonitor.vue') },
+            { key: 'market', label: '策略市场', load: () => import('@/views/quant/strategy-market/index.vue') },
             { key: 'analysis', label: '深度分析', load: () => import('@/views/agent/AnalysisView.vue') }
           ]
         }
@@ -444,6 +450,19 @@ router.beforeEach(async (to, _from, next) => {
   }
   if (to.meta.noAuth) {
     next()
+    return
+  }
+  // 在线登录硬门槛：策略市场领取/授权依赖账号身份，单机或未登录一律不放行。
+  // 不复用 STANDALONE_LOCKED_PATHS：那张表受 DISABLE_ALL_LOCKS 控制，而这里的
+  // 要求是产品硬约束，测试版也不能关掉。
+  if (isOnlineOnlyPath(to.path) && userStore.isStandalone) {
+    ElMessage.info('策略市场需要在线模式并登录账号')
+    next('/login-entry')
+    return
+  }
+  if (isOnlineOnlyPath(to.path) && !userStore.isLogin) {
+    userStore.setRedirectPath(to.fullPath)
+    next('/login')
     return
   }
   // 单机模式（2026-11-16 真机反馈）：不绑账号，所以 `!isLogin` 那条"统一送进入页"不能
