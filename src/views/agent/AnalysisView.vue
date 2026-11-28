@@ -2,6 +2,7 @@
 // 个人端「深度分析」：调用 kk-ai Agent Team（多角色辩论），输出可导出的决策报告。
 // 与 apps/Agent 的 AnalysisView 同源，接口换成 kk-desktop 的 http 适配层。
 import { computed, ref, onMounted, watch } from 'vue'
+import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { listAiTeams, runAiTeamByCode } from '@/api/modules/ai'
 import { unwrapApi } from '@/utils/api-response'
@@ -25,6 +26,7 @@ interface TeamExecutionResult {
 }
 
 const market = useMarketStore()
+const router = useRouter()
 const teamCode = ref('')
 const teams = ref<TeamItem[]>([])
 const query = ref(market.meta.analysisQuery)
@@ -166,7 +168,18 @@ ul{margin:6px 0;padding-left:20px}</style></head><body>
         >运行多角色辩论</el-button>
         <el-button v-if="result" @click="exportReport">导出 HTML 报告</el-button>
       </el-form-item>
-      <p v-if="runDisabledReason" class="an-tip">{{ runDisabledReason }}</p>
+      <p v-if="runDisabledReason" class="an-tip">
+        {{ runDisabledReason }}
+        <!-- 单机模式没有 Agent Team 时，光说明"去设置"等于让用户自己找；这里直接给两个出口 -->
+        <span v-if="!teams.length" class="an-tip-actions">
+          <el-button link type="primary" size="small" @click="router.push('/agent/settings').catch(() => {})">
+            去设置 · AI 模型
+          </el-button>
+          <el-button link size="small" @click="router.push('/login').catch(() => {})">
+            切换在线模式
+          </el-button>
+        </span>
+      </p>
     </el-form>
 
     <div v-if="result" class="an-result">
@@ -227,6 +240,12 @@ ul{margin:6px 0;padding-left:20px}</style></head><body>
   font-size: 12px;
   line-height: 1.5;
   color: var(--el-color-warning);
+}
+
+.an-tip-actions {
+  display: inline-flex;
+  gap: 4px;
+  margin-left: 8px;
 }
 
 .an-result .card {

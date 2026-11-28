@@ -43,6 +43,7 @@ import { cloudLeaseBlockReason } from '@/config/cloudRunGate'
 import { getRunLeaseStatus } from '@/api/modules/run-lease'
 import { useUserStore } from '@/stores/user'
 import { useNarrowViewport } from '@/composables/useNarrowViewport'
+import { duplicateNameLabels, onlyDuplicated } from '@/utils/strategy-duplicates'
 
 // --- 状态口径 ----------------------------------------------------------------
 // 引擎侧状态机：draft → verified → simulating → live；stopped 只能回 draft。
@@ -93,6 +94,8 @@ const loading = ref(false)
 const strategies = ref<LocalStrategy[]>([])
 const keyword = ref('')
 const statusFilter = ref('all')
+/** 「只看重名」：重名策略散在列表里要靠肉眼找，勾上后只剩有同名的那几份 */
+const onlyDuplicate = ref(false)
 const lastError = ref('')
 const busyId = ref('')
 /**
@@ -128,7 +131,8 @@ function onMoreCommand(payload: MorePayload) {
 
 const filtered = computed(() => {
   const kw = keyword.value.trim()
-  return strategies.value.filter((s) => {
+  const pool = onlyDuplicate.value ? onlyDuplicated(strategies.value) : strategies.value
+  return pool.filter((s) => {
     if (statusFilter.value !== 'all' && s.status !== statusFilter.value) return false
     if (kw && !s.name.includes(kw)) return false
     return true
@@ -151,11 +155,7 @@ const DEMO_NAME_RE = /(测试|test|demo|示例|sma|双均线.*导入)/i
 function isDemo(row: LocalStrategy): boolean {
   return DEMO_NAME_RE.test(row.name || '') || /demo|test/i.test(row.source || '')
 }
-const duplicateNames = computed(() => {
-  const counts = new Map<string, number>()
-  for (const s of strategies.value) counts.set(s.name, (counts.get(s.name) ?? 0) + 1)
-  return [...counts.entries()].filter(([, n]) => n > 1).map(([name, n]) => `${name} ×${n}`)
-})
+const duplicateNames = computed(() => duplicateNameLabels(strategies.value))
 const demoCount = computed(() => strategies.value.filter(isDemo).length)
 
 function asStrategy(row: unknown): LocalStrategy {
@@ -1005,6 +1005,14 @@ onMounted(load)
       <el-select v-model="statusFilter" size="small" style="width: 160px" aria-label="状态筛选">
         <el-option v-for="s in STATUS_FILTERS" :key="s.value" :label="s.label" :value="s.value" />
       </el-select>
+      <el-checkbox
+        v-if="duplicateNames.length"
+        v-model="onlyDuplicate"
+        size="small"
+        class="sd-only-dup"
+      >
+        只看重名（{{ duplicateNames.length }} 组）
+      </el-checkbox>
       <span class="sd-count">显示 {{ filtered.length }} / {{ strategies.length }}</span>
     </div>
 
@@ -1556,6 +1564,14 @@ onMounted(load)
 .sd-count {
   font-size: 12px;
   color: var(--kk-text-muted);
+}
+
+.sd-only-dup {
+  height: 24px;
+}
+
+.sd-only-dup :deep(.el-checkbox__label) {
+  font-size: 12px;
 }
 
 .sd-table {
