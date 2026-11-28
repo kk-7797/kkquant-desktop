@@ -110,6 +110,14 @@
 .bk-chip.off i {
   background: var(--bk-faint);
 }
+/* 「上次 14:32 · 正在校准」这类说明位：不占注意力，但要让用户知道数不是刚读的 */
+.bk-chip.muted {
+  opacity: 0.72;
+  font-variant-numeric: tabular-nums;
+}
+.bk-chip.muted i {
+  background: var(--bk-faint);
+}
 
 /* 卡片 */
 .bk-card {

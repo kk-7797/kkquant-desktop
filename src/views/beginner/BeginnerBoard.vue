@@ -40,12 +40,63 @@ const engineOk = ref<boolean | null>(null)
 const engineReady = computed(() => engineOk.value === true)
 /** 冷启动宽限期：引擎还在拉起时，「未连接」应显示为「启动中」，别当故障 */
 const engineWarming = engine.warming
+/** 上一次成功读到的看板快照：先出数再校准，不让整页空转「连接中…」 */
+const snapshotAt = ref<number | null>(null)
+const calibrating = ref(false)
+/** 有快照就能直接渲染数字（引擎状态只决定「要不要提示重连」，不该拦住旧数据） */
+const dataReady = computed(() => engineReady.value || snapshotAt.value !== null)
+
+const SNAPSHOT_KEY = 'kk-board-snapshot-v1'
+/** 快照有效期 5 分钟：更旧的数不要拿来充数，宁可空着 */
+const SNAPSHOT_TTL_MS = 5 * 60 * 1000
+
+function readSnapshot(): boolean {
+  try {
+    const raw = sessionStorage.getItem(SNAPSHOT_KEY)
+    if (!raw) return false
+    const snap = JSON.parse(raw) as {
+      at?: number; paper?: LocalPaperSummary | null; strategies?: LocalStrategy[]
+      advices?: LocalAdvice[]; paperGate?: PaperGateLike | null
+    }
+    if (!snap?.at || Date.now() - snap.at > SNAPSHOT_TTL_MS) return false
+    paper.value = snap.paper ?? null
+    strategies.value = snap.strategies ?? []
+    advices.value = snap.advices ?? []
+    paperGate.value = snap.paperGate ?? null
+    snapshotAt.value = snap.at
+    return true
+  } catch {
+    return false
+  }
+}
+
+function writeSnapshot(): void {
+  try {
+    const at = Date.now()
+    sessionStorage.setItem(SNAPSHOT_KEY, JSON.stringify({
+      at, paper: paper.value, strategies: strategies.value,
+      advices: advices.value, paperGate: paperGate.value
+    }))
+    snapshotAt.value = at
+  } catch {
+    /* 隐私模式 / 配额满：拿不到快照就退回原来的等待态 */
+  }
+}
+
+function snapshotTime(ms: number | null): string {
+  if (!ms) return ''
+  const d = new Date(ms)
+  const hh = String(d.getHours()).padStart(2, '0')
+  const mm = String(d.getMinutes()).padStart(2, '0')
+  return `${hh}:${mm}`
+}
 /** hero 卡被「稍后再说」收起来的本地状态（不落盘，刷新即回到默认） */
 const heroHidden = ref(false)
 
 /* —————————————— 数据 —————————————— */
 async function load() {
   // B5：health/trust 已从单例读取，这里只拉本页独有的建议/策略/模拟盘/门槛数据
+  calibrating.value = snapshotAt.value !== null
   const [g, a, s, p] = await Promise.allSettled([
     getLocalPaperCanGoLive({ min_days: 20 }),
     listLocalAdvice({ status: 'proposed' }),
@@ -59,7 +110,10 @@ async function load() {
   if (s.status === 'fulfilled') strategies.value = s.value.items ?? []
   if (p.status === 'fulfilled') paper.value = p.value
 
+  // 至少有两项读回来才写快照：全挂时不把空数据存成「上次的样子」
+  if ([g, a, s, p].filter((r) => r.status === 'fulfilled').length >= 2) writeSnapshot()
   loading.value = false
+  calibrating.value = false
 }
 
 // B5：单例每次刷新后跟随引擎状态；冷启动「还没起来」由单例的指数退避接管，
@@ -82,6 +136,9 @@ onMounted(() => {
   } catch {
     /* localStorage 不可用（隐私模式）：直接进看板 */
   }
+  // 先出上次的快照（5 分钟内有效），再让 load() 后台校准：
+  // 切模式 / 冷启后不必整页空转「连接中…」
+  if (readSnapshot()) loading.value = false
   void load()
 })
 onUnmounted(() => engine.dispose())
@@ -203,8 +260,8 @@ const hero = computed<HeroView>(() => {
     tag: '入门引导',
     title: holdingCount.value ? '今天没有需要你拍板的事' : '还没有开始第一次练习',
     metrics: [
-      { v: engineReady.value ? `${holdingCount.value} 只` : '连接中…', l: '当前持仓只数' },
-      { v: engineReady.value ? `${strategies.value.length} 个` : '连接中…', l: '已有策略' },
+      { v: dataReady.value ? `${holdingCount.value} 只` : '读取中…', l: '当前持仓只数' },
+      { v: dataReady.value ? `${strategies.value.length} 个` : '读取中…', l: '已有策略' },
       { v: trust.value?.current_level ?? 'L0', l: '信任等级' }
     ],
     explain: holdingCount.value
@@ -301,8 +358,11 @@ defineExpose({ load })
             <i />
             {{ engineOk === null ? '正在连接引擎…' : engineOk === false ? (engineWarming ? '引擎启动中…' : '本机引擎未连接') : marketOnline ? '行情已连接（模拟盘）' : '行情未连接（仅本机数据）' }}
           </span>
-          <span class="bk-chip" :class="{ warn: !engineReady }">
-            <i />模拟盘现金 {{ engineReady ? money(paper?.cash) + ' 元' : '连接中…' }}
+          <span class="bk-chip" :class="{ warn: !dataReady }">
+            <i />模拟盘现金 {{ dataReady ? money(paper?.cash) + ' 元' : '读取中…' }}
+          </span>
+          <span v-if="calibrating && snapshotAt" class="bk-chip muted">
+            <i />上次 {{ snapshotTime(snapshotAt) }} · 正在校准
           </span>
           <span class="bk-chip" :class="{ warn: pendingCount > 0 }">
             <i />{{ pendingCount > 0 ? `${pendingCount} 条待确认` : '暂无待确认' }}
@@ -354,7 +414,7 @@ defineExpose({ load })
       <!-- 折叠区：持仓 -->
       <details class="bk-fold">
         <summary>
-          <span class="acc-t"><b>持仓一览</b><span>{{ engineReady ? `${holdingCount} 只 · 按持仓成本估算占比` : '连接中…' }}</span></span>
+          <span class="acc-t"><b>持仓一览</b><span>{{ dataReady ? `${holdingCount} 只 · 按持仓成本估算占比` : '读取中…' }}</span></span>
           <span class="bk-chev">▾</span>
         </summary>
         <div class="bk-fold-body">
@@ -378,11 +438,11 @@ defineExpose({ load })
       <!-- 折叠区：策略 -->
       <details class="bk-fold">
         <summary>
-          <span class="acc-t"><b>策略库</b><span>{{ engineReady ? strategies.length + ' 个' : '连接中…' }}</span></span>
+          <span class="acc-t"><b>策略库</b><span>{{ dataReady ? strategies.length + ' 个' : '读取中…' }}</span></span>
           <span class="bk-chev">▾</span>
         </summary>
         <div class="bk-fold-body">
-          <div v-if="!engineReady" class="empty">策略库正在连接本机引擎，读完后自动显示。</div>
+          <div v-if="!dataReady" class="empty">策略库正在连接本机引擎，读完后自动显示。</div>
           <div v-else-if="!strategies.length" class="empty">
             还没有策略。让 AI 按你的想法写一个示例，再用历史行情跑回测看看效果。
             <button class="bk-btn ghost sm" @click="go('/standalone/chat-desk')">让 AI 帮我写策略</button>
@@ -456,9 +516,9 @@ defineExpose({ load })
           <span class="bk-chev">▾</span>
         </summary>
         <div class="bk-fold-body">
-          <div class="set-row"><span>初始模拟资金</span><b>{{ engineReady ? money(paper?.initial_cash) + ' 元' : '连接中…' }}</b></div>
-          <div class="set-row"><span>当前模拟盘现金</span><b>{{ engineReady ? money(paper?.cash) + ' 元' : '连接中…' }}</b></div>
-          <div class="set-row"><span>成交笔数 / 交易天数</span><b>{{ engineReady ? `${paper?.trades ?? 0} 笔 / ${paper?.trading_days ?? 0} 天` : '连接中…' }}</b></div>
+          <div class="set-row"><span>初始模拟资金</span><b>{{ dataReady ? money(paper?.initial_cash) + ' 元' : '读取中…' }}</b></div>
+          <div class="set-row"><span>当前模拟盘现金</span><b>{{ dataReady ? money(paper?.cash) + ' 元' : '读取中…' }}</b></div>
+          <div class="set-row"><span>成交笔数 / 交易天数</span><b>{{ dataReady ? `${paper?.trades ?? 0} 笔 / ${paper?.trading_days ?? 0} 天` : '读取中…' }}</b></div>
           <button class="bk-btn ghost sm" @click="go('/agent/settings')">打开设置</button>
         </div>
       </details>

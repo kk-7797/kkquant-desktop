@@ -793,6 +793,19 @@ def _save_rules(engine: RuleEngine, path) -> None:
 
 
 @asynccontextmanager
+async def _warm_market_route(market: MarketService) -> None:
+    """启动时后台撞一次行情，把「当前不可用」的结论写进行情层的短期缓存。
+
+    风控两个接口（overview/control）都要读行情：FQGate 没启动时一次调用要等受控端
+    回「方法不支持」约 2 秒。预热一次后用户第一次刷新就走缓存，不再先空等。
+    失败一律吞掉——预热不许影响启动。
+    """
+    try:
+        await asyncio.wait_for(market.klines("USHA", "600519", count=1), timeout=15)
+    except Exception:   # noqa: BLE001
+        return
+
+
 async def lifespan(app: FastAPI):
     settings = get_settings()
     hub = TraderHub(
@@ -995,7 +1008,12 @@ async def lifespan(app: FastAPI):
         # 恢复上次运行中的策略运行实例（引擎重启不丢运行状态）
         await run_manager.recover()
         await risk_control.start()
+        # 行情可用性预热：让首屏第一次风控请求直接命中「不可用」缓存，而不是等 2 秒
+        market_warm_task = asyncio.create_task(_warm_market_route(market))
         yield
+    finally:
+        market_warm_task.cancel()
+        await asyncio.gather(market_warm_task, return_exceptions=True)
     finally:
         await risk_control.stop()
         run_manager.shutdown()
