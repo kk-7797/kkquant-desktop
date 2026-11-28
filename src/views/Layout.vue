@@ -92,6 +92,7 @@ import ActivityBar from '@/components/layout/ActivityBar.vue'
 import TabsView from '@/components/layout/TabsView.vue'
 import { useGlobalShortcut } from '@/composables/useGlobalShortcut'
 import { useOffline } from '@/composables/useOffline'
+import { useGuestDataAdopt } from '@/composables/useGuestDataAdopt'
 import { useUpdate } from '@/composables/useUpdate'
 import { useActivityNav } from '@/composables/useActivityNav'
 import { useTabs } from '@/composables/useTabs'
@@ -108,7 +109,7 @@ import LinkStepper from '@/components/agent/LinkStepper.vue'
 import AgentDataPanel from '@/views/agent/components/AgentDataPanel.vue'
 import AgentStatusBar from '@/views/agent/components/AgentStatusBar.vue'
 import PersonalStatusBar from '@/views/agent/components/PersonalStatusBar.vue'
-import { getGuestDataPreview, bootstrapLocalRuntime, syncLocalOrderReceiptsToCloud, type GuestDataPreview } from '@/api/modules/local'
+import { bootstrapLocalRuntime, syncLocalOrderReceiptsToCloud } from '@/api/modules/local'
 import { pushLocalBusinessChanges } from '@/api/modules/business-sync'
 import { useUserStore } from '@/stores/user'
 import { useSettingsStore } from '@/stores/settings'
@@ -188,8 +189,14 @@ function startReceiptSyncTimer() {
 }
 
 // T22：进入登录态只查数量并提示，绝不自动导入（导入必须用户点确认）
-const adoptOpen = ref(false)
-const adoptPreview = ref<GuestDataPreview | null>(null)
+// 弹窗状态放在 composable 里，设置页的手动入口复用同一份（见 useGuestDataAdopt）
+const {
+  open: adoptOpen,
+  preview: adoptPreview,
+  probeGuestData,
+  dismissGuestAdopt,
+  finishGuestAdopt
+} = useGuestDataAdopt()
 
 // 「稍后」要跨刷新记忆：只写 sessionStorage 时，用户没点按钮、只是刷新一下就又弹出来
 // （实测网页端每次 F5 都被这块弹层挡一次）。改记 localStorage，并按 userId 分 key，
@@ -215,24 +222,16 @@ async function maybePromptGuestAdopt() {
   const uid = userStore.userId || ''
   // 登录态尚未就绪时不弹，等 userId 到位后 watch 再触发，避免空归属误判
   if (!uid || adoptDismissed(uid)) return
-  try {
-    const preview = await getGuestDataPreview()
-    if (preview.total > 0 && !preview.already_adopted) {
-      adoptPreview.value = preview
-      adoptOpen.value = true
-    }
-  } catch {
-    // 本机服务没起时不提示：这条提示不能反过来挡住主界面
-  }
+  // 失败（本机服务没起）时静默：这条提示不能反过来挡住主界面
+  await probeGuestData()
 }
 
 function onGuestAdopted(count: number) {
-  adoptPreview.value = null
-  ElMessage.success(`已导入 ${count} 条单机模式数据；单机模式的数据仍保留`)
+  finishGuestAdopt(count)
 }
 
 function onGuestAdoptDismissed() {
-  adoptOpen.value = false
+  dismissGuestAdopt()
   markAdoptDismissed(userStore.userId || 'guest')
 }
 // Agent 形态：个人/社区空间全站常驻；企业账号在 Agent 首页与量化业务页同样挂上

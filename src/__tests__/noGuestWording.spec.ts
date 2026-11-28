@@ -58,8 +58,12 @@ describe('用户可见文案不再出现"游客"', () => {
   })
 
   it('Toast / 弹窗标题这类拼接字符串用"单机模式"表述', () => {
+    // 这条 toast 在 1.0.30 从 Layout 搬进了 composable（设置页复用同一个导入流程），
+    // 断言跟着文案的实际归属走，而不是盯死某个文件。
     const layout = stripComments(readFileSync(join(ROOT, 'views', 'Layout.vue'), 'utf8'))
-    expect(layout).toContain('单机模式数据')
     expect(layout).not.toContain('游客')
+    const adopt = stripComments(readFileSync(join(ROOT, 'composables', 'useGuestDataAdopt.ts'), 'utf8'))
+    expect(adopt).toContain('单机模式数据')
+    expect(adopt).not.toContain('游客')
   })
 })

@@ -30,6 +30,9 @@ import { isTauri } from '@/composables/useTauri'
 import { engineContractState } from '@/utils/engine-contract'
 import { marketStatusText } from '@/utils/personal-workbench'
 import AiModelDialog from '@/components/ai-gen/AiModelDialog.vue'
+import GuestDataAdoptDialog from '@/components/business/GuestDataAdoptDialog.vue'
+import { useGuestDataAdopt } from '@/composables/useGuestDataAdopt'
+import { adoptEntryDesc, adoptProbeFeedback } from '@/utils/standalone-adopt'
 import MemoryPanel from '@/views/agent/components/MemoryPanel.vue'
 import EnvironmentSetupDialog from '@/components/business/EnvironmentSetupDialog.vue'
 
@@ -56,6 +59,27 @@ const modelDialogRef = ref<{ open: () => void } | null>(null)
 
 function openModelDialog() {
   modelDialogRef.value?.open()
+}
+
+// 单机模式数据：登录后弹过一次「稍后」就再不出现的那个弹窗，这里给常驻入口
+const {
+  open: adoptOpen,
+  preview: adoptPreview,
+  checking: adoptChecking,
+  probeGuestData,
+  dismissGuestAdopt,
+  finishGuestAdopt
+} = useGuestDataAdopt()
+
+async function openStandaloneAdopt() {
+  const result = await probeGuestData()
+  const fb = adoptProbeFeedback(result)
+  if (fb) ElMessage({ type: fb.type, message: fb.text, duration: 4000 })
+}
+
+function onAdoptDismissed() {
+  // 设置页是手动入口，不写「以后不再提示」的标记；只是关掉这次的窗
+  dismissGuestAdopt()
 }
 
 // 本机运行环境（Python / 依赖 / 引擎）
@@ -827,6 +851,30 @@ onMounted(() => {
       </el-collapse-item>
     </el-collapse>
 
+    <!-- 本机数据（导入到账号）：入口常驻，不再只在登录后弹一次 -->
+    <section class="st-card span-2">
+      <header class="st-card-head">
+        <span>本机数据</span>
+        <span class="st-pill">只在本机</span>
+      </header>
+      <div class="st-row">
+        <div class="row-main">
+          <div class="row-title">单机模式数据</div>
+          <div class="row-desc">{{ adoptEntryDesc(!user.isStandalone) }}</div>
+        </div>
+        <div class="row-action">
+          <el-button
+            size="small"
+            :loading="adoptChecking"
+            :disabled="user.isStandalone"
+            @click="openStandaloneAdopt"
+          >
+            查看并导入
+          </el-button>
+        </div>
+      </div>
+    </section>
+
     <!-- 支持作者（打赏） -->
     <section class="st-card sponsor-card span-2">
       <div class="st-row">
@@ -846,6 +894,13 @@ onMounted(() => {
       <MemoryPanel />
     </div>
     </div><!-- /st-body -->
+
+    <GuestDataAdoptDialog
+      v-model:open="adoptOpen"
+      :preview="adoptPreview"
+      @done="finishGuestAdopt"
+      @dismiss="onAdoptDismissed"
+    />
 
     <el-dialog v-model="sponsorOpen" title="支持作者" width="420px" align-center>
       <p class="sponsor-note">
