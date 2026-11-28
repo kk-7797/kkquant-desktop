@@ -58,6 +58,7 @@ import {
   purchaseMarketListing,
 } from '@/api/modules/strategy-market'
 import { getStrategy, getStrategyList } from '@/api/modules/quant'
+import { secureStorage } from '@/utils/storage'
 import { ElMessage } from 'element-plus'
 
 const getMarketListingsMock = vi.mocked(getMarketListings)
@@ -156,6 +157,8 @@ function pageBody() {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  // 副本缓存按账号分桶存在 localStorage，跨用例会串味，先清干净
+  localStorage.clear()
   getMarketListingsMock.mockResolvedValue({
     data: { data: { total: 7, page: 1, size: 20, records: [freeListing, monthlyListing] } },
   } as never)
@@ -217,6 +220,14 @@ describe('策略市场：在线登录硬门禁', () => {
     expect(wrapper.text()).toContain('服务端暂时不可达')
     expect(wrapper.text()).toContain('已切换到离线状态')
     expect(getMarketListingsMock).not.toHaveBeenCalled()
+
+    const reconnect = wrapper.findAll('button').find((b) => b.text().includes('重新连接'))!
+    expect(reconnect).toBeTruthy()
+    await reconnect.trigger('click')
+    await flushPromises()
+
+    expect(useDesktopStore().offline).toBe(false)
+    expect(getMarketListingsMock).toHaveBeenCalledTimes(1)
     wrapper.unmount()
   })
 })
@@ -279,7 +290,14 @@ describe('策略市场：列表取数与当前页筛选', () => {
 
     expect(wrapper.text()).toContain('策略市场加载失败')
     expect(wrapper.text()).toContain('网关 502')
-    expect(wrapper.findAll('button').some((b) => b.text().includes('重新加载'))).toBe(true)
+    const retry = wrapper.findAll('button').find((b) => b.text().includes('重新加载'))!
+    expect(retry).toBeTruthy()
+
+    await retry.trigger('click')
+    await flushPromises()
+
+    expect(getMarketListingsMock).toHaveBeenCalledTimes(2)
+    expect(wrapper.text()).not.toContain('网关 502')
     wrapper.unmount()
   })
 })
@@ -311,6 +329,11 @@ describe('策略市场：免费白盒领取与副本源码', () => {
     expect(getStrategyMock).toHaveBeenCalledWith(501)
     expect(wrapper.text()).toContain('buy()')
     expect(ElMessage.success).toHaveBeenCalled()
+    // 副本 id 必须按账号落缓存，下次打开详情不再重复领取
+    const cache = secureStorage.getItem<Record<string, Record<string, number>>>('market_copy_ids')
+    expect(cache?.['1001']?.['11']).toBe(501)
+    // 领取成功后销量就地加一
+    expect((wrapper.vm as unknown as { detail: { salesCount?: number } }).detail.salesCount).toBe(4)
     wrapper.unmount()
   })
 
@@ -331,6 +354,10 @@ describe('策略市场：免费白盒领取与副本源码', () => {
 
     expect(wrapper.text()).toContain('已领取 · 源码自动读取')
     expect(wrapper.findAll('button').some((b) => b.text().includes('免费领取并读取源码'))).toBe(false)
+    // 按 MKT{listingId}-U{userId} 编码反查副本，并把结果写回缓存
+    expect(getStrategyListMock).toHaveBeenCalled()
+    const cache = secureStorage.getItem<Record<string, Record<string, number>>>('market_copy_ids')
+    expect(cache?.['1001']?.['11']).toBe(501)
     expect(getStrategyMock).toHaveBeenCalledWith(501)
     expect(purchaseMarketListingMock).not.toHaveBeenCalled()
     wrapper.unmount()
