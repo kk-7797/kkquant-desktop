@@ -103,8 +103,12 @@
         </label>
       </template>
       <button class="ld-btn" @click="reload">查询</button>
-      <button class="ld-btn ld-btn-ghost" @click="showMoreFilters = !showMoreFilters">
-        {{ showMoreFilters ? '收起筛选' : '更多筛选' }}
+      <button
+        class="ld-btn ld-btn-ghost"
+        :title="moreToggleTitle"
+        @click="showMoreFilters = !showMoreFilters"
+      >
+        {{ moreToggleLabel }}
       </button>
       <button v-if="canClearFilters" class="ld-btn ld-btn-ghost" @click="reset">清空筛选</button>
     </div>
@@ -272,7 +276,14 @@ import {
 import EvidenceList from '@/views/agent/components/EvidenceList.vue'
 import ReviewCard from '@/views/agent/components/ReviewCard.vue'
 import { rejectReasonLabel } from '@/utils/personal-workbench'
-import { hasLedgerFilters, ledgerEmptyAction, ledgerEmptyText } from '@/utils/ledger-empty'
+import {
+  clearedLedgerFilters,
+  extraFilterCount,
+  hasLedgerFilters,
+  ledgerEmptyAction,
+  ledgerEmptyText,
+  moreFiltersToggleLabel,
+} from '@/utils/ledger-empty'
 import { useUserStore } from '@/stores/user'
 import { useTradingModeStore } from '@/stores/trading-mode'
 import StateBlock from '@/components/common/StateBlock.vue'
@@ -321,6 +332,16 @@ const emptyText = computed(() => ledgerEmptyText(hasLedgerFilters(filters)))
 const emptyAction = computed(() => ledgerEmptyAction(hasLedgerFilters(filters)))
 /** 只筛了日期时「更多筛选」是收起的，但清空筛选必须能找到 */
 const canClearFilters = computed(() => hasLedgerFilters(filters))
+/** 面板收起后仍在生效的额外条件数 */
+const hiddenExtraCount = computed(() => extraFilterCount(filters))
+const moreToggleLabel = computed(() =>
+  moreFiltersToggleLabel(showMoreFilters.value, hiddenExtraCount.value),
+)
+const moreToggleTitle = computed(() =>
+  !showMoreFilters.value && hiddenExtraCount.value > 0
+    ? `还有 ${hiddenExtraCount.value} 个条件在生效：展开可以看到并改成「全部」`
+    : '',
+)
 
 function goWorkbench() {
   router.push('/workbench').catch(() => {})
@@ -391,10 +412,9 @@ async function loadReviews() {
 }
 
 function reset() {
-  filters.date = ''
-  filters.status = ''
-  filters.symbol = ''
-  filters.rejectReason = ''
+  // 清空 = 回到初始那一栏：值归零，展开着的「更多筛选」也收起
+  Object.assign(filters, clearedLedgerFilters())
+  showMoreFilters.value = false
   void reload()
 }
 

@@ -26,3 +26,32 @@ export function ledgerEmptyText(filtered: boolean): string {
 export function ledgerEmptyAction(filtered: boolean): 'clear' | 'workbench' {
   return filtered ? 'clear' : 'workbench'
 }
+
+/**
+ * 清空筛选后的筛选栏状态：四类条件归零，同时收起「更多筛选」。
+ *
+ * 之前只把值清空了，展开的面板还留在页面上——面板里三个控件都是空的，
+ * 看着像「还有筛选没清掉」，还得再点一次「收起筛选」才回到默认那一栏。
+ * 清空本身就是回到初始态，初始态只有日期一行。
+ */
+export function clearedLedgerFilters(): LedgerFilterState {
+  return { date: '', status: '', symbol: '', rejectReason: '' }
+}
+
+/** 面板收起后仍在生效的额外条件数（状态 / 标的 / 拒绝原因），掉了就查不到，得让按钮说出来 */
+export function extraFilterCount(f: LedgerFilterState): number {
+  let count = 0
+  if (f.status) count += 1
+  if (f.symbol.trim()) count += 1
+  if (f.rejectReason) count += 1
+  return count
+}
+
+/**
+ * 「更多筛选 / 收起筛选」按钮文案。
+ * 收起状态下还有条件生效时带上数量，否则用户会以为筛选已经全部清掉了。
+ */
+export function moreFiltersToggleLabel(open: boolean, extraCount: number): string {
+  if (open) return '收起筛选'
+  return extraCount > 0 ? `更多筛选（${extraCount}）` : '更多筛选'
+}
