@@ -89,15 +89,18 @@ export function trustProgressText(t: TrustProgressLike | null): string {
  * 引擎的 blockers 里那句「模拟运行 N 天，需 ≥ M 天」与前面的「模拟 N / M 天」
  * 说的是同一件事，拼在一起就是「模拟 0 / 20 天 · 模拟运行 0 天，需 ≥ 20 天」。
  * 这里把重复的那句滤掉，只留真正额外的原因（例如回溯胜率不达标）。
+ *
+ * 返回值**不带「模拟」二字**：调用方的标签已经是「模拟：」，再带一遍就成了
+ * 「模拟：模拟 0 / 20 天」（1.0.38 真机）。
  */
 export function paperProgressText(g: PaperGateLike | null): string {
-  if (!g) return '模拟天数 —'
+  if (!g) return '—'
   const days = `${num(g.trading_days)} / ${num(g.min_days, 20)} 天`
   const blockers = (Array.isArray(g.blockers) ? g.blockers : [])
     .filter(Boolean)
     .filter((b) => !/^模拟运行\s*\d+\s*天/.test(b))
-  if (blockers.length) return `模拟 ${days} · ${blockers.join('；')}`
-  return g.can_go_live === true ? `模拟 ${days} · 已达标` : `模拟 ${days}`
+  if (blockers.length) return `${days} · ${blockers.join('；')}`
+  return g.can_go_live === true ? `${days} · 已达标` : days
 }
 
 /**

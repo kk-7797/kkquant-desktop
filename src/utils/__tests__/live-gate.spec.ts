@@ -57,7 +57,9 @@ describe('信任/模拟/实盘统一语义（B3）', () => {
   it('进度文案带口径，不裸露英文', () => {
     const v = resolveLiveGate({ trust: null, paperGate: null })
     expect(v.trustProgress).toContain('运行时长')
-    expect(v.paperProgress).toContain('模拟')
+    expect(v.paperProgress).toBe('—')
+    // 标签已经是「模拟：」，值里不能再带「模拟」
+    expect(v.paperProgress).not.toContain('模拟')
     expect(paperProgressText(okPaper)).toContain('已达标')
     expect(paperProgressText(okPaper)).not.toContain('undefined')
     expect(trustProgressText(lockedTrust)).toContain('目标')
@@ -84,8 +86,9 @@ describe('信任/模拟/实盘统一语义（B3）', () => {
       min_days: 20,
       blockers: ['模拟运行 0 天，需 ≥ 20 天']
     })
-    expect(line).toBe('模拟 0 / 20 天')
+    expect(line).toBe('0 / 20 天')
     expect(line.match(/0 天/g)?.length).toBe(1)
+    expect(line).not.toContain('模拟')
   })
 
   it('模拟门槛保留胜率这类额外原因（不因去掉重复句而丢信息）', () => {
@@ -95,7 +98,7 @@ describe('信任/模拟/实盘统一语义（B3）', () => {
       min_days: 20,
       blockers: ['模拟运行 5 天，需 ≥ 20 天', '回测胜率 30.0%，需 ≥ 55%']
     })
-    expect(line).toContain('模拟 5 / 20 天')
+    expect(line).toContain('5 / 20 天')
     expect(line).toContain('回测胜率 30.0%，需 ≥ 55%')
     expect(line).not.toContain('模拟运行 5 天')
   })
