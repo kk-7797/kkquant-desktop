@@ -834,6 +834,7 @@ pub fn run() {
             clipboard::read_clipboard,
             update::check_update,
             update::download_and_install,
+            update::open_release_page,
             system::get_app_version,
             system::get_system_info,
             runtime::get_local_ai_token,

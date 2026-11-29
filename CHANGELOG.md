@@ -3,6 +3,15 @@
 本文件记录本仓库的重要变更，格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [1.0.42] - 2026-11-29
+
+### 修复
+
+- **「检查更新」在谎报**：对话框在没有新版本时统一写「当前已是最新版本」，但自动更新链路其实没部署——`tauri.conf.json` 的 endpoints 指向 `releases/download/latest/desktop-latest.json`，仓库里没有这个文件；单机模式下 `useUpdate.checkUpdate()` 更是直接短路返回「无更新」，根本没发过请求。两种情况都被读成「你已是最新」，用户点完就放心了。
+- 现在按真实情况分区：单机模式说「单机模式不自动检查更新」，请求失败说「检查更新失败（自动更新服务未部署）」，只有在线模式真的连上并比对过，才允许说「当前已是最新版本」。文案抽到 `utils/update-status.ts` 的纯函数 `updateStatusText()`，单测 6 条覆盖四种组合与优先级（失败 > 单机 > 有更新 > 已最新）。
+- 对话框底部常驻「打开发布页」入口：新增 Rust 命令 `update::open_release_page`，地址在 Rust 侧写死为发布页常量、命令不接受任何参数，渲染层即便被注入也只是一个「打开发布页」按钮，不会变成任意 URL 打开器；Windows 走 `explorer.exe`，不经 cmd 解析。这样自动更新不可用时，用户至少有一条真能拿到新包的路径。
+- 工具链：`vue-tsc` 0 错误、全量 vitest 844 条（838 + 6）、F 仓 `cargo check --release` 通过。
+
 ## [1.0.41] - 2026-11-29
 
 ### 修复

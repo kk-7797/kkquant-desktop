@@ -72,8 +72,7 @@ pub async fn check_update(app: AppHandle) -> Result<UpdateInfo, String> {
 
 #[tauri::command]
 #[allow(unreachable_code)]
-pub async fn download_and_install(app: AppHandle) -> Result<(), String> {
-    let update = if let Some(cache) = app.try_state::<UpdateCache>() {
+pub async fn download_and_install(app: AppHandle) -> Result<(), String> {    let update = if let Some(cache) = app.try_state::<UpdateCache>() {
         cache.take()?.or_else(|| None)
     } else {
         None
@@ -116,4 +115,35 @@ pub async fn download_and_install(app: AppHandle) -> Result<(), String> {
         .map_err(|e| e.to_string())?;
     app.restart();
     Ok(())
+}
+
+/// 手动下载入口：自动更新服务没部署时，至少让用户能真的拿到新包。
+///
+/// 地址写死、命令不接受参数——渲染层即便被注入，也只可能打开发布页，
+/// 不会被当成"任意 URL 打开器"滥用。
+const RELEASE_PAGE: &str = "https://gitee.com/qink3636/kkquant-desktop/releases";
+
+#[tauri::command]
+pub async fn open_release_page() -> Result<(), String> {
+    open_in_system_browser(RELEASE_PAGE)
+}
+
+#[cfg(windows)]
+fn open_in_system_browser(url: &str) -> Result<(), String> {
+    // 走 explorer.exe：不经过 cmd 的引号与元字符解析，参数不会被二次解释
+    std::process::Command::new("explorer.exe")
+        .arg(url)
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+}
+
+#[cfg(not(windows))]
+fn open_in_system_browser(url: &str) -> Result<(), String> {
+    let opener = if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
+    std::process::Command::new(opener)
+        .arg(url)
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| e.to_string())
 }
