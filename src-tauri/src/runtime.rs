@@ -59,6 +59,17 @@ const HEALTH_READ_TIMEOUT: Duration = Duration::from_secs(6);
 /// 启动失败重试次数
 const MAX_LAUNCH_RETRIES: u32 = 3;
 
+/// 取锁时容忍中毒：持有锁的线程 panic 过一次，Mutex 会进入 poisoned 状态，
+/// 继续 `lock().unwrap()` 会让后续每一次取锁都连锁 panic、整个客户端退出。
+/// 交易状态可能已经不一致，但"带着可能过期的状态继续跑、由 /api/health 兜底报异常"，
+/// 比"客户端直接消失"更可控。
+fn lock_or_recover<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    match m.lock() {
+        Ok(guard) => guard,
+        Err(poisoned) => poisoned.into_inner(),
+    }
+}
+
 /// 运行时托管状态（由 lib.rs 在 setup 阶段 manage）
 pub struct LocalRuntime {
     pub child: Mutex<Option<Child>>,
@@ -108,7 +119,7 @@ impl LocalRuntime {
 impl LocalRuntime {
     /// 返回（并在首次时生成）本机 token
     fn token(&self) -> String {
-        let mut g = self.token.lock().unwrap();
+        let mut g = lock_or_recover(&self.token);
         if g.is_empty() {
             *g = gen_token();
         }
@@ -327,12 +338,12 @@ pub fn get_local_ai_token(state: State<'_, LocalRuntime>) -> String {
 
 #[tauri::command]
 pub fn local_ai_port(state: State<'_, LocalRuntime>) -> u16 {
-    *state.port.lock().unwrap()
+    *lock_or_recover(&state.port)
 }
 
 #[tauri::command]
 pub fn stop_local_runtime(state: State<'_, LocalRuntime>) -> String {
-    if let Some(mut c) = state.child.lock().unwrap().take() {
+    if let Some(mut c) = lock_or_recover(&state.child).take() {
         let _ = c.kill();
         remove_engine_lock();
         "stopped".into()
@@ -676,7 +687,7 @@ fn launch_inner(app: &AppHandle, state: &LocalRuntime) -> Result<String, String>
     // 再起一个只会让两份实例抢同一个 sqlite 库。但不能无条件复用：升级后旧引擎
     // 仍在跑上一版代码，会让修复/新功能全部落空（P1 实测复现）。
     {
-        let port = *state.port.lock().unwrap();
+        let port = *lock_or_recover(&state.port);
         match wait_reusable_engine(port, &engine_fp, &log_path) {
             ReuseDecision::Reuse => {
                 eprintln!("[runtime] 127.0.0.1:{port} 已有同版本引擎在服务，直接复用");
@@ -693,7 +704,7 @@ fn launch_inner(app: &AppHandle, state: &LocalRuntime) -> Result<String, String>
             ReuseDecision::Spawn => {}
         }
         // 清理残留进程：端口不通但手里还攥着子进程，说明它已经僵死
-        if let Some(mut c) = state.child.lock().unwrap().take() {
+        if let Some(mut c) = lock_or_recover(&state.child).take() {
             let _ = c.kill();
             let _ = c.wait();
         }
@@ -709,7 +720,7 @@ fn launch_inner(app: &AppHandle, state: &LocalRuntime) -> Result<String, String>
     // 已有可连且同版本的实例直接复用，不重复 spawn、也不重复建 venv。
     let lock_path = match acquire_engine_lock(&runtime_dir, &log_path, &engine_fp)? {
         EngineLock::Reused(port) => {
-            *state.port.lock().unwrap() = port;
+            *lock_or_recover(&state.port) = port;
             return Ok(format!("already running on 127.0.0.1:{port}（复用已在运行的实例）"));
         }
         EngineLock::Acquired(path) => path,
@@ -795,8 +806,8 @@ fn launch_inner(app: &AppHandle, state: &LocalRuntime) -> Result<String, String>
             Ok(mut child) => {
                 let healthy = wait_for_health(port, HEALTH_TIMEOUT, &mut child);
                 if healthy {
-                    *state.child.lock().unwrap() = Some(child);
-                    *state.port.lock().unwrap() = port;
+                    *lock_or_recover(&state.child) = Some(child);
+                    *lock_or_recover(&state.port) = port;
                     write_lock_port(&lock_path, port);
                     let _ = append_line(
                         &log_path,
@@ -814,8 +825,8 @@ fn launch_inner(app: &AppHandle, state: &LocalRuntime) -> Result<String, String>
                 )
                 .is_ok();
                 if alive && reachable {
-                    *state.child.lock().unwrap() = Some(child);
-                    *state.port.lock().unwrap() = port;
+                    *lock_or_recover(&state.child) = Some(child);
+                    *lock_or_recover(&state.port) = port;
                     write_lock_port(&lock_path, port);
                     let msg = format!(
                         "引擎已在 127.0.0.1:{port} 服务，但 /api/health 未在 {}s 内确认（就绪较慢，继续使用）",
@@ -1448,7 +1459,7 @@ fn diagnose_text(app: &AppHandle, state: &LocalRuntime) -> String {
         resources.join("quant-desk").display(),
         if resources.join("quant-desk").exists() { "存在" } else { "缺失" }
     ));
-    let port = *state.port.lock().unwrap();
+    let port = *lock_or_recover(&state.port);
     lines.push(format!(
         "当前端口：{port}（{}）",
         if is_healthy(port) { "健康" } else { "未就绪" }
@@ -1530,7 +1541,7 @@ fn repair_inner(app: &AppHandle, state: &LocalRuntime) -> Result<String, String>
 
     // 端口上可能还蹲着"不是这次启动的"旧引擎：换过解释器、或上一版客户端遗留的实例。
     // state.child 里没有它，不杀掉的话——重建完 venv，launch 又会复用它，等于白修一场。
-    let stale_port = *state.port.lock().unwrap();
+    let stale_port = *lock_or_recover(&state.port);
     if port_listening(stale_port) {
         emit_repair(app, "stopping", "正在停止端口上残留的旧引擎…");
         if let Some(pid) = pid_on_port(stale_port) {
@@ -1576,7 +1587,7 @@ fn repair_inner(app: &AppHandle, state: &LocalRuntime) -> Result<String, String>
 
     // 删完 venv 后必须清掉端口"已就绪"的旧状态，否则 launch_inner 开头会
     // 误判"已有实例在监听"而直接复用——此时 python 刚被杀，端口还没释放。
-    *state.port.lock().unwrap() = PREFERRED_PORT;
+    *lock_or_recover(&state.port) = PREFERRED_PORT;
 
     state.set_status("修复中：重建环境并安装依赖（首次可能几分钟）…");
     emit_repair(
@@ -1612,7 +1623,7 @@ pub fn local_runtime_status(state: State<'_, LocalRuntime>) -> String {
         Ok(g) => g.clone(),
         Err(e) => e.into_inner().clone(),
     };
-    let port = *state.port.lock().unwrap();
+    let port = *lock_or_recover(&state.port);
     format!(
         "{status}｜端口 {port}：{}",
         if is_healthy(port) { "健康" } else { "未就绪" }
@@ -1750,7 +1761,7 @@ pub fn set_python_choice(mode: String, custom_path: Option<String>) -> Result<St
 #[tauri::command]
 pub fn install_local_runtime(app: AppHandle, state: State<'_, LocalRuntime>) -> Result<String, String> {
     let _ = app.emit("runtime:setup-progress", "正在停止现有引擎…");
-    if let Some(mut c) = state.child.lock().unwrap().take() {
+    if let Some(mut c) = lock_or_recover(&state.child).take() {
         let _ = c.kill();
         let _ = c.wait();
     }
@@ -1878,7 +1889,7 @@ pub fn pip_install_packages(
         return Err("本机运行环境尚未创建，请先在环境设置里点「一键安装」".into());
     }
     // 装包前先停引擎：避免 Windows 上占用 .pyd/.dll 导致安装失败，也让新包能被加载
-    if let Some(mut c) = state.child.lock().unwrap().take() {
+    if let Some(mut c) = lock_or_recover(&state.child).take() {
         let _ = c.kill();
         let _ = c.wait();
     }
@@ -1964,7 +1975,7 @@ pub fn pip_uninstall_package(app: AppHandle, state: State<'_, LocalRuntime>, nam
     if !py.exists() {
         return Err("本机运行环境尚未创建".into());
     }
-    if let Some(mut c) = state.child.lock().unwrap().take() {
+    if let Some(mut c) = lock_or_recover(&state.child).take() {
         let _ = c.kill();
         let _ = c.wait();
     }
@@ -2327,6 +2338,28 @@ fn fill_random(buf: &mut [u8]) {
 mod tests {
     use super::*;
     use std::net::TcpListener;
+
+    /// 锁中毒后仍必须能取到锁：否则一次持锁线程 panic 会让后续每次取锁都链式 panic，
+    /// 客户端整体退出（这正是 lock_or_recover 存在的理由）。
+    #[test]
+    fn lock_or_recover_survives_poisoned_mutex() {
+        let shared = std::sync::Arc::new(Mutex::new(1u16));
+        let worker = shared.clone();
+        let handle = std::thread::spawn(move || {
+            let _guard = worker.lock().expect("首次取锁");
+            panic!("故意 panic，制造锁中毒");
+        });
+        assert!(handle.join().is_err());
+        assert!(shared.is_poisoned());
+        {
+            let mut guard = lock_or_recover(&shared);
+            *guard += 1;
+            assert_eq!(*guard, 2);
+        }
+        // 恢复后可继续正常使用，不再连锁 panic
+        *lock_or_recover(&shared) = 7;
+        assert_eq!(*lock_or_recover(&shared), 7);
+    }
 
     /// 起一个只应答一次的假 HTTP 服务，用来验证健康判定
     fn serve_once(resp: &'static str) -> u16 {
