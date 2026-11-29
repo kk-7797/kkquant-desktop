@@ -19,6 +19,11 @@ import {
 import { brokerApi } from '@/api/modules/broker'
 import { useUserStore } from '@/stores/user'
 import { useEngineStatus } from '@/composables/useEngineStatus'
+import {
+  channelPregateLabel,
+  channelReadyLabel,
+  channelReadyTone,
+} from '@/utils/channel-labels'
 
 const userStore = useUserStore()
 
@@ -112,14 +117,6 @@ const localTraderConnected = computed(() => Boolean(health.value?.local_trader?.
 const localTraderProcess = computed(() => Boolean(health.value?.local_trader?.process_running))
 const availableBrokerChannels = computed(() => (serverProbe.value?.brokerChannels ?? []).filter((c) => c.available).length)
 
-const PREGATE_TEXT: Record<string, string> = {
-  ready: '就绪',
-  login_required: '需登录交易端',
-  not_available: '未实现 / 不可用',
-  blocked: '被阻断',
-  ok: '就绪'
-}
-
 const BLOCKER_HINTS: Record<string, string> = {
   token_missing:
     '程序化下单入口需要 QD_CHANNEL_TOKEN；没配时 /api/order/channel 一律 503（人工下单不受影响）。本客户端会自动生成令牌，出现此提示说明引擎未经桌面壳启动',
@@ -127,9 +124,12 @@ const BLOCKER_HINTS: Record<string, string> = {
   pregate_blocked: '先把交易客户端登录好并确认它能查询；PreGate 查不到委托/持仓时通道不会放行'
 }
 
-function pregateText(status: string | undefined): string {
-  if (!status) return '未知'
-  return PREGATE_TEXT[status] || status
+/**
+ * 三个标签统一走 utils/channel-labels：桌面端没接的通道（qmt / paper）
+ * 以前同时出现「规划中」「不可用」「PreGate：未实现 / 不可用」，同一件事说三遍。
+ */
+function channelLabelInput(c: ChannelRow) {
+  return { planned: c.planned, pregateStatus: c.pregateStatus, ready: c.enablement?.ready, liveAllowed: c.liveAllowed }
 }
 
 /** 引擎探测到的"同花顺当前选中账户"（client/state 的 selectedAccountName） */
@@ -154,15 +154,16 @@ function warnings(c: ChannelRow): string[] {
   return (c.enablement?.warnings ?? []).filter((x) => !!x)
 }
 
-function readyText(c: ChannelRow): string {  if (c.enablement?.ready) return '可启动实盘'
-  if (c.liveAllowed) return '可预演'
-  return '不可用'
+function readyText(c: ChannelRow): string {
+  return channelReadyLabel(channelLabelInput(c))
 }
 
-function readyType(c: ChannelRow): 'success' | 'warning' | 'danger' {
-  if (c.enablement?.ready) return 'success'
-  if (c.liveAllowed) return 'warning'
-  return 'danger'
+function readyType(c: ChannelRow): 'success' | 'warning' | 'danger' | 'info' {
+  return channelReadyTone(channelLabelInput(c))
+}
+
+function pregateText(c: ChannelRow): string {
+  return channelPregateLabel(channelLabelInput(c))
 }
 
 /**
@@ -174,7 +175,11 @@ function readyType(c: ChannelRow): 'success' | 'warning' | 'danger' {
  */
 function channelConclusion(c: ChannelRow): { tone: 'ok' | 'warn' | 'bad'; title: string; action: string } {
   if (c.planned) {
-    return { tone: 'warn', title: '桌面端暂未接入', action: '这个通道还在规划中，先继续用 FQGate 插件或 guling-trader' }
+    return {
+      tone: 'warn',
+      title: '桌面端还没接入这个通道',
+      action: '现在能用的是 FQGate 插件交易和 guling-trader 主通道；这个通道接入后才会出现在可选列表里',
+    }
   }
   if (c.enablement?.ready) {
     return { tone: 'ok', title: '已就绪，可以启动实盘', action: '到「策略运行」页启动；实盘会用真实资金下单' }
@@ -604,13 +609,12 @@ onUnmounted(() => {
             <div class="channel-name">
               <b>{{ c.label }}</b>
               <span class="code">{{ c.code }}</span>
-              <el-tag v-if="c.planned" size="small" type="info" effect="plain">规划中</el-tag>
             </div>
             <el-tag size="small" :type="readyType(c)" effect="light">{{ readyText(c) }}</el-tag>
           </div>
 
           <div class="channel-meta">
-            <span>PreGate：{{ pregateText(c.pregateStatus) }}</span>
+            <span>PreGate：{{ pregateText(c) }}</span>
             <span>实盘放行：{{ c.liveAllowed ? '是' : '否' }}</span>
             <span>契约闸门：{{ c.gateEnforced ? '强校验' : '待启用' }}</span>
           </div>

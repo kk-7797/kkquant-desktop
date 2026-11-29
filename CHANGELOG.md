@@ -3,6 +3,14 @@
 本文件记录本仓库的重要变更，格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [1.0.35] - 2026-11-29
+
+### 修复
+
+- **渠道卡片对「桌面端没接入」说了三遍，而且用了开发词**：引擎把 miniQMT（qmt）和纸面模拟（paper）标成 `desktop_supported: false`，卡片上于是同时出现顶部「规划中」、右上「不可用」、PreGate 行「未实现 / 不可用」——同一件事三种说法，「未实现」还是只有开发者看得懂的词。现在三处统一说「桌面端未接入」，配色也从红色失败态改成中性信息态，因为这不是坏了，是本来就没接。
+- **结论卡补齐"那我能用哪个"**：点开这类通道原来只写"这个通道还在规划中，先继续用 FQGate 插件或 guling-trader"，现在明说「现在能用的是 FQGate 插件交易和 guling-trader 主通道；这个通道接入后才会出现在可选列表里」。
+- 口径抽到 `utils/channel-labels.ts`（`channelReadyLabel()` / `channelReadyTone()` / `channelPregateLabel()`），单测 5 条覆盖「三处说同一句」「不再出现『不可用』『未实现』」「接入了的通道三档照旧」「没见过的状态码原样显示不吞信息」。
+
 ## [1.0.34] - 2026-11-29
 
 ### 修复
