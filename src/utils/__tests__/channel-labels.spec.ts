@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import {
   DESKTOP_UNSUPPORTED_TEXT,
   allowLiveSwitchText,
+  channelGateLabel,
   channelLiveAllowedText,
   channelPregateLabel,
   channelReadyLabel,
@@ -81,5 +82,17 @@ describe('「实盘发包 已开启」与「实盘放行：否」不能并排打
     const text = allowLiveSwitchText({ planned: true, enabled: true })
     expect(text).toContain('桌面端未接入')
     expect(text).not.toContain('会提交真实委托')
+  })
+})
+
+describe('「契约闸门」这一格不能给没接入的通道画饼', () => {
+  it('桌面端未接入的通道没有闸门，这一格留空', () => {
+    expect(channelGateLabel({ planned: true, gateEnforced: false })).toBe('')
+    expect(channelGateLabel({ planned: true, gateEnforced: true })).toBe('')
+  })
+
+  it('已接入的通道照旧：开了强校验说强校验，没开说待启用', () => {
+    expect(channelGateLabel({ planned: false, gateEnforced: true })).toBe('强校验')
+    expect(channelGateLabel({ planned: false, gateEnforced: false })).toBe('待启用')
   })
 })

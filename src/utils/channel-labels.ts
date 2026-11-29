@@ -16,6 +16,8 @@ export interface ChannelLabelInput {
   pregateStatus?: string
   ready?: boolean
   liveAllowed?: boolean
+  /** 引擎是否强制契约校验（gate_enforced） */
+  gateEnforced?: boolean
 }
 
 /** 桌面端没接入时，三个位置统一用这一句，别再各写一份 */
@@ -74,4 +76,16 @@ export function allowLiveSwitchText(ch: ChannelLabelInput & { enabled: boolean }
   if (ch.liveAllowed) return '已开启：下单请求会提交真实委托'
   if (ch.planned) return `已开启，但${DESKTOP_UNSUPPORTED_TEXT}，不会发真实委托`
   return `已开启，但 PreGate 还没就绪（${channelPregateLabel(ch)}），现在仍不会发真实委托`
+}
+
+/**
+ * 「契约闸门」这一格：返回空串表示这一格不显示。
+ *
+ * 桌面端没接入的通道本身就没有闸门可言，写「待启用」会让人以为"点一下就能启用"——
+ * 跟卡上另有「桌面端未接入」相冲突。已接入但没开强校验的通道照旧写「待启用」，
+ * 那是真信息（guling 就是这样：能用，但契约校验还没强制）。
+ */
+export function channelGateLabel(ch: ChannelLabelInput): string {
+  if (ch.planned) return ''
+  return ch.gateEnforced ? '强校验' : '待启用'
 }

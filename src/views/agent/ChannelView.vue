@@ -21,6 +21,7 @@ import { useUserStore } from '@/stores/user'
 import { useEngineStatus } from '@/composables/useEngineStatus'
 import {
   allowLiveSwitchText,
+  channelGateLabel,
   channelLiveAllowedText,
   channelPregateLabel,
   channelReadyLabel,
@@ -131,7 +132,13 @@ const BLOCKER_HINTS: Record<string, string> = {
  * 以前同时出现「规划中」「不可用」「PreGate：未实现 / 不可用」，同一件事说三遍。
  */
 function channelLabelInput(c: ChannelRow) {
-  return { planned: c.planned, pregateStatus: c.pregateStatus, ready: c.enablement?.ready, liveAllowed: c.liveAllowed }
+  return {
+    planned: c.planned,
+    pregateStatus: c.pregateStatus,
+    ready: c.enablement?.ready,
+    liveAllowed: c.liveAllowed,
+    gateEnforced: c.gateEnforced,
+  }
 }
 
 /** 引擎探测到的"同花顺当前选中账户"（client/state 的 selectedAccountName） */
@@ -176,6 +183,11 @@ function liveAllowedText(c: ChannelRow): string {
 /** FQGate 发包开关的状态说明：开启 ≠ 会下单，PreGate 没就绪时引擎照样拦 */
 function allowLiveText(c: ChannelRow): string {
   return allowLiveSwitchText({ ...channelLabelInput(c), enabled: allowLive.value })
+}
+
+/** 「契约闸门」一格：桌面端没接入的通道没有闸门，这一格留空不显示 */
+function gateText(c: ChannelRow): string {
+  return channelGateLabel(channelLabelInput(c))
 }
 
 /**
@@ -613,7 +625,7 @@ onUnmounted(() => {
       <div class="panel-head">
         <span class="panel-title">交易通道（{{ rows.length }}）</span>
         <span v-if="marketState === 'degraded'" class="panel-note">服务端探测超时，以下通道为本机直连复核结果</span>
-        <span v-else class="panel-note">"可启动实盘"= PreGate 就绪且启用前置全部满足</span>
+        <span v-else class="panel-note">「可启动实盘」= PreGate 就绪且启用前置全部满足</span>
       </div>
       <div class="channel-list">
         <div v-for="c in rows" :key="c.code || c.label" class="channel-card">
@@ -628,7 +640,7 @@ onUnmounted(() => {
           <div class="channel-meta">
             <span>PreGate：{{ pregateText(c) }}</span>
             <span>实盘放行：{{ liveAllowedText(c) }}</span>
-            <span>契约闸门：{{ c.gateEnforced ? '强校验' : '待启用' }}</span>
+            <span v-if="gateText(c)">契约闸门：{{ gateText(c) }}</span>
           </div>
 
           <div v-if="traderAccount(c)" class="channel-meta" :class="{ warn: !traderLoggedIn(c) }">
