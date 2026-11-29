@@ -3,6 +3,16 @@
 本文件记录本仓库的重要变更，格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [1.0.43] - 2026-11-29
+
+### 重构
+
+- **`api/base.ts` 把路由实例拖进了每个单测**：它过去在模块顶层 `import router`，于是所有 `api/*` 的消费者在测试里都间接加载真实路由，四个 spec 各写过一段"为什么要 mock createRouter"。同时 `base.ts` 本身零单测——401 去重、单机拦截、`skipAuthRedirect`、离线态同步这些分支只有"看代码"的保证。
+- 决策抽成纯函数 `src/api/interceptor-rules.ts`：`decideAuthFailure()`（致命故障 / 调用方自处理 / 1 秒去重 / 正常失效 / 单机模式只清凭证不跳转 / 已在登录页不记回跳）、`isAuthEndpointUrl()`、`shouldBlockInStandalone()`、`authHeaderPatch()`、`classifyTransportFailure()`（只有真连不上网关才置离线态，主动取消与单机拦截都不算）。
+- `base.ts` 只负责接线：路由依赖改由 `main.ts` 通过 `configureAuthNavigation()` 注入，没注入时只是不跳转，不会因为拿不到路由而崩；行为与改造前逐条对齐（单机模式仍然只清凭证、不送登录页）。
+- 新增 23 条单测，其中一条是**结构断言**：读 `base.ts` 源码确认它不再 `import '@/router'`，避免哪天又被加回来。全量 vitest 112 文件 → 113 文件 / 844 → 867 用例。
+- 本批未改界面、未改 Rust，因此没有行为可见变化，也不出真机截图以外的证据。
+
 ## [1.0.42] - 2026-11-29
 
 ### 修复

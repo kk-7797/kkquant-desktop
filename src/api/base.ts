@@ -1,10 +1,21 @@
 import axios, { type AxiosInstance, type AxiosRequestConfig, type InternalAxiosRequestConfig, type AxiosResponse, type AxiosError } from 'axios'
 import { useUserStore } from '@/stores/user'
 import { useDesktopStore } from '@/stores/desktop'
-import router from '@/router'
 import { getApiBaseUrl, isTauriEnv } from '@/config/server'
 import { tauriAdapter } from './tauri-adapter'
 import { ElMessage } from 'element-plus'
+import {
+  STANDALONE_BLOCK_MESSAGE,
+  authHeaderPatch,
+  classifyTransportFailure,
+  decideAuthFailure,
+  extractServerMessage,
+  isAuthEndpointUrl,
+  shouldBlockInStandalone,
+  type RouteSnapshot
+} from './interceptor-rules'
+
+export { STANDALONE_BLOCK_MESSAGE }
 
 interface BackendResponseBody {
   code?: number | string
@@ -18,9 +29,23 @@ interface BusinessError extends Error {
   data?: unknown
 }
 
-/** 单机模式（零出网）的拒绝文案：拦截器抛、响应拦截器都要认这一句，别改字面 */
-export const STANDALONE_BLOCK_MESSAGE =
-  '单机模式不连接服务端：该功能需要切到在线模式并登录后使用'
+/**
+ * 导航依赖由 `main.ts` 在路由就绪后注入（P3-3）。
+ *
+ * 过去这里是模块顶层 `import router`，于是每个 `api/*` 的消费者在单测里都
+ * 间接加载真实路由，四个 spec 各写过一段"为什么要 mock createRouter"。
+ * 现在 base.ts 不 import router：没注入就只是不跳转，不会因为拿不到路由而崩。
+ */
+interface AuthNavigation {
+  currentRoute(): RouteSnapshot | null
+  navigate(path: string): void
+}
+
+let authNavigation: AuthNavigation | null = null
+
+export function configureAuthNavigation(nav: AuthNavigation): void {
+  authNavigation = nav
+}
 
 /**
  * 用真实请求结果维护"离线模式"状态（在线模式专用）。
@@ -40,53 +65,39 @@ function syncOfflineStateFromNetwork(reachable: boolean): void {
   }
 }
 
-/**
- * 401 认证失败处理（P0-1 加固，与 kk-vue config.ts 同步）
- * 区分基础设施故障（"认证服务暂不可用"）与真正登录失效，避免单点故障踢全局。
- */
+/** 401 认证失败处理（P0-1 加固，与 kk-vue config.ts 同步） */
 let lastLogoutAt = 0
-const LOGOUT_DEDUP_MS = 1000
-const AUTH_SERVICE_UNAVAILABLE_KEYWORDS = ['认证服务暂不可用']
-
-function isAuthServiceUnavailable(data: unknown): boolean {
-  if (!data || typeof data !== 'object') return false
-  const msg = (data as BackendResponseBody)?.msg || (data as BackendResponseBody)?.message
-  if (typeof msg !== 'string') return false
-  return AUTH_SERVICE_UNAVAILABLE_KEYWORDS.some(kw => msg.includes(kw))
-}
 
 function handleAuthFailure(data?: unknown, requestConfig?: AxiosRequestConfig): void {
-  const serverMessage = (data as BackendResponseBody)?.msg || (data as BackendResponseBody)?.message || '登录已过期，请重新登录'
-
-  if (isAuthServiceUnavailable(data)) {
-    ElMessage.error(serverMessage)
-    return
-  }
-
-  if (requestConfig && (requestConfig as Record<string, unknown>).skipAuthRedirect) {
-    ElMessage.error(serverMessage)
-    return
-  }
-
-  const now = Date.now()
-  if (now - lastLogoutAt < LOGOUT_DEDUP_MS) {
-    return
-  }
-  lastLogoutAt = now
-
   const userStore = useUserStore()
+  const skipAuthRedirect = Boolean(requestConfig && (requestConfig as Record<string, unknown>).skipAuthRedirect)
+
+  const decision = decideAuthFailure({
+    data,
+    skipAuthRedirect,
+    standalone: userStore.isStandalone,
+    lastLogoutAt,
+    now: Date.now(),
+    current: authNavigation?.currentRoute() ?? null
+  })
+
+  if (decision.kind === 'notice') {
+    ElMessage.error(decision.message)
+    return
+  }
+  if (decision.kind === 'ignore') return
+
+  lastLogoutAt = decision.now
   // 只清凭证，不把模式切成单机：401 是"要重新登录"，不是"用户改用单机模式"
   userStore.expireLogin()
-  // 单机模式没有账号，绝不能被任意一次云侧 401 送到登录页：单机下所有云端能力都该
-  // 在能力矩阵里就拦住（到这里的请求本身是缺陷），把人踢去 /login 只会让用户看到
-  // "单机模式却在要登录"的错乱界面。
-  if (userStore.isStandalone) return
-  // 记下当前页面：重新登录后回跳原位，别让人从"策略运行详情"被踢回工作台首页
-  const current = router.currentRoute.value
-  if (current && current.path !== '/login' && current.path !== '/login-entry' && current.name) {
-    userStore.setRedirectPath(current.fullPath)
+  if (decision.rememberPath && authNavigation) {
+    // 记下当前页面：重新登录后回跳原位，别让人从"策略运行详情"被踢回工作台首页
+    const current = authNavigation.currentRoute()
+    if (current) userStore.setRedirectPath(current.fullPath)
   }
-  router.push('/login')
+  if (decision.navigateTo && authNavigation) {
+    authNavigation.navigate(decision.navigateTo)
+  }
 }
 
 const http: AxiosInstance = axios.create({
@@ -104,22 +115,21 @@ http.interceptors.request.use((config: InternalAxiosRequestConfig) => {
   // 登录/验证码等公开接口不带 Authorization/X-Tenant-Id，避免残留 token 触发 TenantPropagationFilter 403。
   // 注意**不包含 logout**：退出登录必须带 token 去服务端销毁会话，否则本地清了、服务端
   // 会话还活着（共享设备/抓包场景下等于假退出），见 2026-11-21 代码审查。
-  const isAuthEndpoint = typeof config.url === 'string' && /\/auth\/(login|captcha|refresh)/.test(config.url)
-  // 单机模式零出网（硬约束，2026-11-16）：这个 axios 实例只会打云端网关，单机模式下
-  // 任何一次走它都说明调用的功能本该被能力矩阵挡住。与其让它打到网关拿 401、再触发
-  // "登录态失效"的连锁反应，不如在发出前就拒掉，并把原因说清楚。登录等公开接口放行。
-  if (userStore.isStandalone && !isAuthEndpoint) {
+  const isAuthEndpoint = isAuthEndpointUrl(config.url)
+  // 单机模式零出网（硬约束，2026-11-16）：与其让它打到网关拿 401、再触发
+  // "登录态失效"的连锁反应，不如在发出前就拒掉，并把原因说清楚。
+  if (shouldBlockInStandalone(userStore.isStandalone, config.url)) {
     return Promise.reject(
       new Error(STANDALONE_BLOCK_MESSAGE)
     ) as unknown as InternalAxiosRequestConfig
   }
-  if (!isAuthEndpoint && userStore.token && config.headers) {
-    config.headers.Authorization = `Bearer ${userStore.token}`
-    if (userStore.tenantId) {
-      config.headers['X-Tenant-Id'] = userStore.tenantId
-    }
-  }
   if (config.headers) {
+    const patch = authHeaderPatch({
+      isAuthEndpoint,
+      token: userStore.token,
+      tenantId: userStore.tenantId
+    })
+    Object.assign(config.headers, patch)
     // 无条件携带：登录等未携带 token 的请求同样需要网关识别客户端类型
     config.headers['X-Client-Type'] = 'desktop'
     if (config.method === 'get' && config.params) {
@@ -165,20 +175,17 @@ http.interceptors.response.use(
       return Promise.reject(error)
     }
     if (status) {
-      const data = error.response?.data as BackendResponseBody | undefined
-      const serverMessage = data?.msg || data?.message
-      if (typeof serverMessage === 'string' && serverMessage.trim()) {
-        error.message = serverMessage.trim()
-      }
-    } else if (
-      error.code !== 'ERR_CANCELED' &&
-      // 单机模式在请求拦截器里主动拒掉的那条，别被下面这句通用文案盖掉——
-      // "网络连接失败"会让人去查网线，实际是模式边界
-      !String(error.message || '').startsWith(STANDALONE_BLOCK_MESSAGE)
-    ) {
-      // 连响应都没有：网关不可达（掉线 / 网关没起 / 地址填错），离线态由这里置上
-      syncOfflineStateFromNetwork(false)
-      error.message = '网络连接失败，请检查网络设置'
+      // 有响应就说明网关可达：用服务端文案覆盖 axios 默认的 "Request failed with status code 500"
+      const serverMessage = extractServerMessage(error.response?.data, '')
+      if (serverMessage) error.message = serverMessage
+    } else {
+      const decision = classifyTransportFailure({
+        hasResponse: false,
+        canceled: error.code === 'ERR_CANCELED',
+        message: error.message
+      })
+      if (decision.setOffline) syncOfflineStateFromNetwork(false)
+      if (decision.message) error.message = decision.message
     }
     return Promise.reject(error)
   }

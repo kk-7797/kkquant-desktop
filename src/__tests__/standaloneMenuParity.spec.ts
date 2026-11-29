@@ -69,8 +69,12 @@ describe('单机模式与在线模式共用一个壳', () => {
   it('设置页在单机下不发云侧请求，也不把 401 变成"去登录"', () => {
     const settings = readCode('views/agent/Settings.vue')
     expect(settings).toMatch(/if \(!hasRealLogin\(\)\) \{/)
+    // 1.0.43 起 401 决策抽到了 interceptor-rules：这里断言"单机快照被传进去"，
+    // 以及规则本身在单机分支返回不跳转（不再锁 base.ts 里的字面 if）
     const base = readCode('api/base.ts')
-    expect(base).toContain('if (userStore.isStandalone) return')
+    expect(base).toContain('standalone: userStore.isStandalone')
+    const rules = readCode('api/interceptor-rules.ts')
+    expect(rules).toContain('if (input.standalone) return { kind: \'expire\', now: input.now, rememberPath: false, navigateTo: null }')
   })
 
   it('「已选模式」标记在页面重载后仍有效，但启动仍然是先选', () => {

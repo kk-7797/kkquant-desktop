@@ -153,6 +153,16 @@ if (windowLabel === 'tray-popover') {
     const app = createApp(App)
     app.use(createPinia())
     app.use(router)
+    // 401 跳转依赖在这里注入：api/base.ts 不直接 import router（P3-3），
+    // 否则每个 api/* 的消费者在单测里都会间接加载真实路由。
+    const { configureAuthNavigation } = await import('./api/base')
+    configureAuthNavigation({
+      currentRoute: () => {
+        const r = router.currentRoute.value
+        return { path: r.path, fullPath: r.fullPath, name: r.name != null ? String(r.name) : null }
+      },
+      navigate: (path: string) => { void router.push(path) }
+    })
     setupI18n(app)
     app.directive('permission', vPermission)
     app.directive('hasPermi', vHasPermi)
