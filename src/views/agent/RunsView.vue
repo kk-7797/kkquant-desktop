@@ -41,6 +41,7 @@ import {
 import StateBlock from '@/components/common/StateBlock.vue'
 import OnlineRunsPanel from './components/OnlineRunsPanel.vue'
 import { channelLabelText } from '@/utils/channel-label'
+import { strategyDisplayName, rememberStrategyNames } from '@/utils/strategy-name'
 import { checkRunTarget } from '@/config/runTarget'
 import {
   getInstanceList,
@@ -359,7 +360,6 @@ async function load() {
       // 共享库只读：在线模式才取；单机/云端不可达时不影响本机列表
       listLibraryStrategies().catch(() => null),
     ])
-    runs.value = r.items
     if (lib) {
       strategies.value = lib.items.filter((i) => i.origin === 'local' && i.local).map((i) => i.local as LocalStrategy)
       sharedStrategies.value = lib.items.filter((i) => i.origin === 'shared')
@@ -373,6 +373,12 @@ async function load() {
       sharedStrategies.value = []
       sharedError.value = '共享策略库读取失败：在线模式下再试'
     }
+    // 老运行记录可能只存 strategyId：按本机策略库换名称，缺名称时显示「策略 #id」
+    const nameById = new Map(strategies.value.map((s) => [String(s.id), s.name || '']))
+    runs.value = r.items.map((run) => ({
+      ...run,
+      strategyName: strategyDisplayName(run.strategyId, run.strategyName || nameById.get(String(run.strategyId)), '不在策略库'),
+    }))
   } catch (e) {
     lastError.value = (e as Error)?.message || '读取运行实例失败'
   } finally {
@@ -590,6 +596,8 @@ async function submitStart() {
         throw new Error('云端没有返回 instanceId：实例可能未真正启动，请到网页端核对')
       }
       const name = selectedStrategy.value?.name || '策略'
+      // 实例接口只回 strategyId，名字在本机记一份，后续列表/重启后仍能显示
+      rememberStrategyNames([{ strategyId: sid, strategyName: name }])
       cloudInstances.value.unshift({ instanceId, strategyName: name, at: new Date().toISOString() })
       dialogVisible.value = false
       ElMessage.success(`云端实例已提交（${instanceId}）：关机也会继续跑，停止在下方「云端实例」里操作`)

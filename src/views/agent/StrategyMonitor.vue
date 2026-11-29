@@ -9,6 +9,7 @@ import {
   deleteLocalRun,
   getLocalRunDetail,
   listLocalRuns,
+  listLocalStrategies,
   stopLocalRun,
   tickLocalRun,
   type LocalRun,
@@ -16,6 +17,7 @@ import {
 } from '@/api/modules/local'
 import StateBlock from '@/components/common/StateBlock.vue'
 import { channelLabelText } from '@/utils/channel-label'
+import { strategyDisplayName } from '@/utils/strategy-name'
 import { useNarrowViewport } from '@/composables/useNarrowViewport'
 import { untrackRunLease } from '@/utils/run-lease-keeper'
 import { useTradingModeStore } from '@/stores/trading-mode'
@@ -176,12 +178,31 @@ const EVENT_TAG: Record<string, 'success' | 'warning' | 'danger' | 'info'> = {
 
 // --- 读取 / 刷新 --------------------------------------------------------------
 
+let strategyNameById: Map<string, string> | null = null
+
+/** 运行实例只存策略 id 时（老记录/手工改库），回策略库按 id 换名称 */
+async function resolveRunNames(items: LocalRun[]): Promise<LocalRun[]> {
+  if (!items.some((r) => !r.strategyName)) return items
+  if (!strategyNameById) {
+    try {
+      const res = await listLocalStrategies()
+      strategyNameById = new Map((res.items || []).map((s) => [String(s.id), s.name || '']))
+    } catch {
+      strategyNameById = new Map()
+    }
+  }
+  return items.map((r) => ({
+    ...r,
+    strategyName: strategyDisplayName(r.strategyId, r.strategyName || strategyNameById?.get(String(r.strategyId)), '不在策略库'),
+  }))
+}
+
 async function load(silent = false) {
   if (!silent) loading.value = true
   lastError.value = ''
   try {
     const res = await listLocalRuns()
-    runs.value = res.items || []
+    runs.value = await resolveRunNames(res.items || [])
     lastRefresh.value = clockNow()
   } catch (e) {
     if (!silent) {
@@ -272,7 +293,7 @@ async function openDetail(run: LocalRun) {
   detailLoading.value = true
   try {
     const d = await getLocalRunDetail(run.id)
-    detailRun.value = d
+    detailRun.value = { ...d, strategyName: strategyDisplayName(d.strategyId, d.strategyName) }
     detailEvents.value = d.events || []
   } catch (e) {
     detailRun.value = run

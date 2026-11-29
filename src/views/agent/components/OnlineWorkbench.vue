@@ -198,6 +198,7 @@ import {
   type SimInstanceVO,
 } from '@/api/modules/quant-sim-trading'
 import { getTape, type TapeItem } from '@/api/modules/workbench'
+import { rememberStrategyNames, strategyDisplayName } from '@/utils/strategy-name'
 import LivePulsePanel from './LivePulsePanel.vue'
 
 const router = useRouter()
@@ -396,22 +397,31 @@ const errorHint = computed(() => {
 function mapInstances(): void {
   const nameById = new Map<number, string>()
   for (const s of strategies.value) {
-    if (s.strategyId != null) nameById.set(Number(s.strategyId), s.strategyName || `策略 ${s.strategyId}`)
+    if (s.strategyId != null) nameById.set(Number(s.strategyId), s.strategyName || '')
   }
 
   liveInstances.value = liveInstances.value.map((it) => ({
     ...it,
-    strategyName: nameById.get(Number(it.strategyId)) || it.strategyName || (it.strategyId ? `策略 ${it.strategyId}` : '—'),
+    strategyName: strategyDisplayName(
+      it.strategyId,
+      it.strategyId == null ? it.strategyName : (nameById.get(Number(it.strategyId)) || it.strategyName),
+      '不在策略库',
+    ),
   }))
   simInstances.value = simInstances.value.map((it) => ({
     ...it,
-    strategyName: nameById.get(Number(it.strategyId)) || it.strategyName || (it.strategyId ? `策略 ${it.strategyId}` : '—'),
+    strategyName: strategyDisplayName(
+      it.strategyId,
+      it.strategyId == null ? it.strategyName : (nameById.get(Number(it.strategyId)) || it.strategyName),
+      '不在策略库',
+    ),
   }))
 }
 
 async function loadStrategies(): Promise<void> {
   try {
     strategies.value = listOf(await getStrategyList({ pageNum: 1, pageSize: 100 })) as QuantStrategy[]
+    rememberStrategyNames(strategies.value)
     mapInstances()
   } catch (e) {
     errors.value.push(`策略读取失败：${String((e as Error)?.message || e)}`)
@@ -445,7 +455,7 @@ async function load(): Promise<void> {
       key: `live:${it.instanceId || it.strategyId}`,
       instanceId: it.instanceId || '',
       strategyId: it.strategyId ?? null,
-      strategyName: it.strategyName || '',
+      strategyName: strategyDisplayName(it.strategyId, it.strategyName, '不在策略库'),
       mode: 'live' as const,
       status: normStatus(it.status),
       capital: num(it.initialCapital),
@@ -463,7 +473,7 @@ async function load(): Promise<void> {
       key: `sim:${it.instanceId || it.strategyId}`,
       instanceId: it.instanceId || '',
       strategyId: it.strategyId ?? null,
-      strategyName: '',
+      strategyName: strategyDisplayName(it.strategyId, null, '不在策略库'),
       mode: 'sim' as const,
       status: normStatus(it.status),
       capital: num(it.initialCapital),

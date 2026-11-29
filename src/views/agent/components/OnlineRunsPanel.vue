@@ -144,6 +144,7 @@ import {
   type SimInstanceVO,
 } from '@/api/modules/quant-sim-trading'
 import StateBlock from '@/components/common/StateBlock.vue'
+import { rememberStrategyNames, strategyDisplayName } from '@/utils/strategy-name'
 
 const router = useRouter()
 /** 窄窗口：列太多会把金额/状态压到固定操作列底下，按宽度收起次要列 */
@@ -227,11 +228,12 @@ const simCount = computed(() => sim.value.length)
 function mapNames(): void {
   const nameById = new Map<number, string>()
   for (const s of strategies.value) {
-    if (s.strategyId != null) nameById.set(Number(s.strategyId), s.strategyName || `策略 ${s.strategyId}`)
+    if (s.strategyId != null) nameById.set(Number(s.strategyId), s.strategyName || '')
   }
   for (const list of [live.value, sim.value]) {
     for (const r of list) {
-      r.strategyName = nameById.get(Number(r.strategyId)) || r.strategyName || (r.strategyId ? `策略 ${r.strategyId}` : '—')
+      const fromList = r.strategyId == null ? '' : nameById.get(Number(r.strategyId)) || ''
+      r.strategyName = strategyDisplayName(r.strategyId, fromList || r.strategyName, '不在策略库')
     }
   }
 }
@@ -239,6 +241,7 @@ function mapNames(): void {
 async function loadStrategies(): Promise<void> {
   try {
     strategies.value = listOf(await getStrategyList({ pageNum: 1, pageSize: 100 })) as QuantStrategy[]
+    rememberStrategyNames(strategies.value)
     mapNames()
   } catch (e) {
     errors.value.push(`策略读取失败：${String((e as Error)?.message || e)}`)
@@ -260,7 +263,7 @@ async function load(): Promise<void> {
       key: `live:${it.instanceId || it.strategyId}`,
       instanceId: it.instanceId || '',
       strategyId: it.strategyId ?? null,
-      strategyName: it.strategyName || '',
+      strategyName: strategyDisplayName(it.strategyId, it.strategyName, '不在策略库'),
       mode: 'live' as const,
       status: norm(it.status),
       capital: num(it.initialCapital),
@@ -277,7 +280,7 @@ async function load(): Promise<void> {
       key: `sim:${it.instanceId || it.strategyId}`,
       instanceId: it.instanceId || '',
       strategyId: it.strategyId ?? null,
-      strategyName: '',
+      strategyName: strategyDisplayName(it.strategyId, null, '不在策略库'),
       mode: 'sim' as const,
       status: norm(it.status),
       capital: num(it.initialCapital),
