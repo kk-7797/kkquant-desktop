@@ -177,6 +177,7 @@ import {
   type EquityCurveMetrics,
   type OrderDist,
 } from '@/api/modules/workbench'
+import { describeApiError } from '@/utils/api-error'
 
 const props = withDefaults(defineProps<{ mode?: 'SIM' | 'LIVE' }>(), { mode: 'SIM' })
 
@@ -249,7 +250,8 @@ function onMove(e: MouseEvent) {
 
 const sourceNote = computed(() => {
   if (userStore.isStandalone) return '单机模式不连接服务端，净值曲线需在线模式'
-  if (curveError.value) return curveError.value
+  // 错误正文只出现在中间的空态里，页脚不重复一遍，避免同一句话占两行
+  if (curveError.value) return '服务未就绪 · 每 60 秒自动重试'
   const s = curve.value?.source
   if (s === 'live') return '来源：实盘成交流水按日聚合'
   if (s === 'sim') return '来源：模拟盘成交/已实现盈亏按日聚合'
@@ -317,13 +319,13 @@ async function reload() {
     curve.value = c.value
   } else {
     curve.value = null
-    curveError.value = '净值曲线读取失败：' + ((c.reason as Error)?.message || '服务不可达')
+    curveError.value = describeApiError(c.reason, '净值曲线')
   }
   if (d.status === 'fulfilled') {
     dist.value = d.value
   } else {
     dist.value = null
-    distError.value = '委托分布读取失败：' + ((d.reason as Error)?.message || '服务不可达')
+    distError.value = describeApiError(d.reason, '委托分布')
   }
   busy.value = false
 }
