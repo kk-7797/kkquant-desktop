@@ -1,0 +1,44 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "main",
+  "description": "主窗口权限（唯一一份）。历史上有 default.json 与 main-capability.json 同时挂 main，Tauri 对同一窗口的多份 capability 取并集，于是 main-capability.json 里「最小权限」的表述并不成立、排障时也容易误判。这里把两份合并为一处，权限集合与合并前**完全一致**（只做合并、不做收窄）。真正收窄（CSP / http 白名单）要先确定网关允许哪几种形态，见 docs/code-review/2026-11-29-代码走查.md 的 P1-2。",
+  "windows": ["main"],
+  "permissions": [
+    "core:default",
+    "core:window:default",
+    "core:window:allow-minimize",
+    "core:window:allow-toggle-maximize",
+    "core:window:allow-close",
+    "core:window:allow-start-dragging",
+    "core:window:allow-set-size",
+    "core:window:allow-set-position",
+    "core:window:allow-is-maximized",
+    "core:window:allow-create",
+    "core:webview:default",
+    "core:webview:allow-create-webview-window",
+    "core:app:default",
+    "core:event:default",
+    "core:image:default",
+    "core:resources:default",
+    "core:menu:default",
+    "core:tray:default",
+    "updater:default",
+    "dialog:default",
+    "log:default",
+    "store:default",
+    "global-shortcut:default",
+    "notification:default",
+    "notification:allow-notify",
+    "clipboard-manager:default",
+    "process:default",
+    "process:allow-exit",
+    "process:allow-restart",
+    {
+      "identifier": "http:default",
+      "allow": [
+        { "url": "http://*:*" },
+        { "url": "https://*:*" }
+      ]
+    }
+  ]
+}

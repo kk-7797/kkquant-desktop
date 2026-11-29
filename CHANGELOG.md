@@ -3,6 +3,15 @@
 本文件记录本仓库的重要变更，格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [1.0.44] - 2026-11-29
+
+### 重构
+
+- **同一窗口挂了两份 capability，权限取并集，"最小权限"名不副实**：`capabilities/default.json` 与 `main-capability.json` 的 `windows` 都是 `["main"]`，后者注释写着"最小权限原则"。Tauri 对同一窗口的多份 capability 取并集，所以渲染层实际拿到的是两份之和（含 `process:allow-exit`、`process:allow-restart`），排障时按"最小权限"去推断必然误判。
+- 合并为唯一一份 `capabilities/main.json`，删除另外两份。**只合并不收窄**：脚本比对确认合并前后的权限并集完全一致（旧两份并集 30 条 = 新一份 30 条，无缺失、无多余）。
+- 描述改成诚实说法：明确当前仍是历史并集，真正收窄（CSP / `http` 白名单）要先定网关允许哪几种形态。
+- 真机验证（1.0.44）：应用启动、引擎托管、云端策略与账户数据加载正常（说明 `http` / `store` / `log` 权限都在）；点标题栏最小化按钮，窗口真实被图标化，说明 `core:window:allow-minimize` 仍在。
+
 ## [1.0.43] - 2026-11-29
 
 ### 重构
