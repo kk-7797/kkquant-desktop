@@ -66,21 +66,38 @@ function pct(v: number | null | undefined): string {
   return `${Number(num(v).toFixed(1))}%`
 }
 
-/** 信任门槛进度：运行时长 / 样本 / 胜率，三项都带口径 */
+/**
+ * 信任门槛进度：运行时长 / 样本 / 胜率，三项都带口径。
+ *
+ * 胜率在**一条结算样本都没有**时必须写「判不了」，不能拿引擎的 `win_rate: 0.0`
+ * 直接显示成「胜率 0.0%」——那会被读成"跑出来的胜率是零"，而事实是"还没跑过"。
+ * （与本项目一贯口径一致：算不出来的指标不补 0。）
+ */
 export function trustProgressText(t: TrustProgressLike | null): string {
   if (!t) return '运行时长 — · 样本 — · 胜率 —'
   const days = `${num(t.days_elapsed)} / ${num(t.days_needed)} 天`
   const samples = `${num(t.samples)} / ${num(t.samples_needed)}`
-  const win = `${pct(t.win_rate)} / 目标 ${pct(t.win_rate_needed)}`
+  const win = num(t.samples) > 0
+    ? `${pct(t.win_rate)} / 目标 ${pct(t.win_rate_needed)}`
+    : `判不了 / 目标 ${pct(t.win_rate_needed)}`
   return `运行时长 ${days} · 样本 ${samples} · 胜率 ${win}`
 }
 
-/** 模拟门槛进度：模拟天数 + 引擎给出的未达标原因 */
+/**
+ * 模拟门槛进度：模拟天数 + 引擎给出的未达标原因。
+ *
+ * 引擎的 blockers 里那句「模拟运行 N 天，需 ≥ M 天」与前面的「模拟 N / M 天」
+ * 说的是同一件事，拼在一起就是「模拟 0 / 20 天 · 模拟运行 0 天，需 ≥ 20 天」。
+ * 这里把重复的那句滤掉，只留真正额外的原因（例如回溯胜率不达标）。
+ */
 export function paperProgressText(g: PaperGateLike | null): string {
   if (!g) return '模拟天数 —'
   const days = `${num(g.trading_days)} / ${num(g.min_days, 20)} 天`
-  const blockers = Array.isArray(g.blockers) ? g.blockers.filter(Boolean) : []
-  return blockers.length ? `模拟 ${days} · ${blockers.join('；')}` : `模拟 ${days}`
+  const blockers = (Array.isArray(g.blockers) ? g.blockers : [])
+    .filter(Boolean)
+    .filter((b) => !/^模拟运行\s*\d+\s*天/.test(b))
+  if (blockers.length) return `模拟 ${days} · ${blockers.join('；')}`
+  return g.can_go_live === true ? `模拟 ${days} · 已达标` : `模拟 ${days}`
 }
 
 /**

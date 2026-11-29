@@ -58,9 +58,46 @@ describe('信任/模拟/实盘统一语义（B3）', () => {
     const v = resolveLiveGate({ trust: null, paperGate: null })
     expect(v.trustProgress).toContain('运行时长')
     expect(v.paperProgress).toContain('模拟')
-    expect(paperProgressText(lockedPaper)).toContain('模拟运行 0 天')
+    expect(paperProgressText(okPaper)).toContain('已达标')
     expect(paperProgressText(okPaper)).not.toContain('undefined')
     expect(trustProgressText(lockedTrust)).toContain('目标')
+  })
+
+  it('一条结算样本都没有时胜率写「判不了」，不写 0%', () => {
+    const line = trustProgressText(lockedTrust)
+    expect(line).toContain('样本 0 / 20')
+    expect(line).toContain('胜率 判不了')
+    expect(line).not.toContain('0%')
+  })
+
+  it('有样本后照常给胜率百分数', () => {
+    const line = trustProgressText({ ...lockedTrust, samples: 4, win_rate: 33.3 })
+    expect(line).toContain('样本 4 / 20')
+    expect(line).toContain('33.3%')
+    expect(line).not.toContain('判不了')
+  })
+
+  it('模拟门槛不把「模拟运行 N 天」重复说一遍', () => {
+    const line = paperProgressText({
+      can_go_live: false,
+      trading_days: 0,
+      min_days: 20,
+      blockers: ['模拟运行 0 天，需 ≥ 20 天']
+    })
+    expect(line).toBe('模拟 0 / 20 天')
+    expect(line.match(/0 天/g)?.length).toBe(1)
+  })
+
+  it('模拟门槛保留胜率这类额外原因（不因去掉重复句而丢信息）', () => {
+    const line = paperProgressText({
+      can_go_live: false,
+      trading_days: 5,
+      min_days: 20,
+      blockers: ['模拟运行 5 天，需 ≥ 20 天', '回测胜率 30.0%，需 ≥ 55%']
+    })
+    expect(line).toContain('模拟 5 / 20 天')
+    expect(line).toContain('回测胜率 30.0%，需 ≥ 55%')
+    expect(line).not.toContain('模拟运行 5 天')
   })
 
   it('胜率门槛按百分数口径展示，不把 55% 放大成 5500%', () => {
