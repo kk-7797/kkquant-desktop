@@ -25,6 +25,9 @@ import {
 
 import { useUserStore } from '@/stores/user'
 import { countExecutionEvents, eventDetailText } from '@/utils/runtime-events'
+import { getInstanceList, getStrategyList, type QuantInstance } from '@/api/modules/quant'
+import { listInstances, type SimInstanceVO } from '@/api/modules/quant-sim-trading'
+import { rememberStrategyNames, strategyDisplayName } from '@/utils/strategy-name'
 
 const router = useRouter()
 
@@ -46,6 +49,24 @@ const cash = ref(0)
 const initialCash = ref(0)
 const positions = ref<Record<string, { qty: number; avg_cost: number; available?: number }>>({})
 
+/**
+ * 云端运行实例（在线模式）。
+ * 2026-11-29 反馈「明明有运行中的策略，大屏却一个都不显示」：大屏原来只读本机引擎，
+ * 在线模式下在云端启动的实例完全不可见。这里把云端实例并进来，只展示状态/标的/资金，
+ * 事件流仍以云端台账为准（客户端拿不到云端的逐笔事件）。
+ */
+interface CloudRun {
+  id: string
+  name: string
+  mode: 'sim' | 'live'
+  status: string
+  symbols: string[]
+  capital: number
+  message: string
+}
+const cloudRuns = ref<CloudRun[]>([])
+const cloudError = ref('')
+
 let refreshTimer: number | undefined
 let clockTimer: number | undefined
 
@@ -63,9 +84,101 @@ function num(v: unknown): number {
   return Number.isFinite(n) ? n : 0
 }
 
+let cloudNameLoaded = false
+
+/** 兼容裸数组 / records / data / data.records 四种返回形态 */
+function rowsOf(v: unknown): Array<Record<string, unknown>> {
+  if (Array.isArray(v)) return v as Array<Record<string, unknown>>
+  const x = v as { records?: unknown; data?: unknown } | null
+  if (Array.isArray(x?.records)) return x.records as Array<Record<string, unknown>>
+  const d = x?.data as { records?: unknown; list?: unknown } | unknown[] | undefined
+  if (Array.isArray(d)) return d as Array<Record<string, unknown>>
+  if (Array.isArray((d as { records?: unknown })?.records)) return (d as { records: Array<Record<string, unknown>> }).records
+  if (Array.isArray((d as { list?: unknown })?.list)) return (d as { list: Array<Record<string, unknown>> }).list
+  return []
+}
+
+/** 云端实例接口不带 strategyName：按策略列表补名称，补不到就写「策略 #id（不在策略库）」 */
+async function loadCloudNames(ids: number[]): Promise<Map<number, string>> {
+  const map = new Map<number, string>()
+  if (!ids.length) return map
+  if (!cloudNameLoaded) {
+    try {
+      const list = (await getStrategyList({ pageNum: 1, pageSize: 100 })) as unknown
+      const rows = rowsOf(list)
+      rememberStrategyNames(rows as Array<{ strategyId?: number | string | null; strategyName?: string | null }>)
+      cloudNameLoaded = true
+    } catch {
+      // 名称不是主数据，失败就先用缓存/兜底
+    }
+  }
+  for (const id of ids) {
+    map.set(id, strategyDisplayName(id, null, '不在策略库'))
+  }
+  return map
+}
+
+function parseSymbols(raw?: string): string[] {
+  if (!raw) return []
+  try {
+    const rows = JSON.parse(raw) as Array<{ symbol?: string; qty?: number }>
+    return rows.filter((r) => r?.symbol).map((r) => String(r.symbol).replace(/\.(SH|SZ|BJ)$/, ''))
+  } catch {
+    return []
+  }
+}
+
+async function loadCloudRuns(): Promise<void> {
+  if (!userStore.isOnline) {
+    cloudRuns.value = []
+    cloudError.value = ''
+    return
+  }
+  try {
+    const [liveRes, simRes] = await Promise.allSettled([
+      getInstanceList({ pageSize: 100 }),
+      listInstances({ pageNum: 1, pageSize: 100 }),
+    ])
+    const live = liveRes.status === 'fulfilled' ? rowsOf(liveRes.value) as unknown as QuantInstance[] : []
+    const sim = simRes.status === 'fulfilled' ? rowsOf(simRes.value) as unknown as SimInstanceVO[] : []
+    const ids = Array.from(new Set([...live, ...sim]
+      .map((it) => Number(it.strategyId))
+      .filter((n) => Number.isFinite(n) && n > 0)))
+    const names = await loadCloudNames(ids)
+    cloudRuns.value = [
+      ...live.map((it) => ({
+        id: String(it.instanceId || it.id || ''),
+        name: names.get(Number(it.strategyId)) || strategyDisplayName(it.strategyId, it.strategyName, '不在策略库'),
+        mode: 'live' as const,
+        status: String(it.status || '').toUpperCase(),
+        symbols: parseSymbols(it.positionsSnapshot),
+        capital: num(it.initialCapital),
+        message: String(it.message || ''),
+      })),
+      ...sim.map((it) => ({
+        id: it.instanceId,
+        name: names.get(Number(it.strategyId)) || strategyDisplayName(it.strategyId, null, '不在策略库'),
+        mode: 'sim' as const,
+        status: String(it.status || '').toUpperCase(),
+        symbols: [],
+        capital: num(it.initialCapital),
+        message: String(it.lastErrorMessage || ''),
+      })),
+    ]
+    cloudError.value = liveRes.status === 'rejected' && simRes.status === 'rejected'
+      ? '云端实例接口不可用（在线服务未就绪）'
+      : ''
+  } catch (e) {
+    cloudRuns.value = []
+    cloudError.value = e instanceof Error ? e.message : String(e)
+  }
+}
+
 async function load() {
   loading.value = true
   lastError.value = ''
+  // 云端实例独立拉：慢/挂了不能拖住本机大屏
+  void loadCloudRuns()
   try {
     const [runsResp, paper] = await Promise.all([
       listLocalRuns(),
@@ -105,8 +218,15 @@ async function load() {
 
 // --- KPI ---------------------------------------------------------------------
 const runningRuns = computed(() => runs.value.filter((r) => r.status === 'running'))
+const cloudRunning = computed(() => cloudRuns.value.filter((c) => c.status === 'RUNNING'))
+/** 大屏要显示所有在跑的实例：本机引擎 + 在线模式下的云端实例 */
+const allRunning = computed(() => [...runningRuns.value, ...cloudRunning.value])
 const simCount = computed(() => runningRuns.value.filter((r) => r.mode === 'sim').length)
 const liveCount = computed(() => runningRuns.value.filter((r) => r.mode === 'live').length)
+const cloudRunningCount = computed(() => cloudRunning.value.length)
+/** 有实例但都没在跑：告诉用户是异常/已停止，而不是"一条都没有" */
+const idleRuns = computed(() => runs.value.filter((r) => r.status !== 'running'))
+const idleCloud = computed(() => cloudRuns.value.filter((c) => c.status !== 'RUNNING'))
 const errorCount = computed(() => runs.value.filter((r) => r.status === 'error').length)
 const totalTicks = computed(() => runs.value.reduce((s, r) => s + num(r.tickCount), 0))
 const signalCount = computed(() => events.value.filter((e) => e.kind === 'signal').length)
@@ -177,18 +297,32 @@ const networkOption = computed(() => {
   nodes.push({ id: '__engine', name: '本机引擎', category: 0, symbolSize: 62, x: 0, y: 0 })
   seen.add('__engine')
 
-  for (const run of runningRuns.value) {
-    const rid = `run:${run.id}`
+  interface ActiveRun { id: string; name: string; mode: 'sim' | 'live' | 'cloud'; symbols: string[]; ticks: number }
+  const active: ActiveRun[] = [
+    ...runningRuns.value.map((r) => ({
+      id: `run:${r.id}`,
+      name: r.strategyName,
+      mode: r.mode === 'live' ? 'live' as const : 'sim' as const,
+      symbols: r.symbols || [],
+      ticks: num(r.tickCount),
+    })),
+    ...cloudRuns.value
+      .filter((c) => c.status === 'RUNNING')
+      .map((c) => ({ id: `cloud:${c.id}`, name: c.name, mode: 'cloud' as const, symbols: c.symbols, ticks: 0 })),
+  ]
+
+  for (const run of active) {
+    const rid = run.id
     if (!seen.has(rid)) {
       nodes.push({
         id: rid,
-        name: run.strategyName.length > 14 ? run.strategyName.slice(0, 13) + '…' : run.strategyName,
-        category: run.mode === 'live' ? 2 : 1,
+        name: run.name.length > 14 ? run.name.slice(0, 13) + '…' : run.name,
+        category: run.mode === 'cloud' ? 4 : (run.mode === 'live' ? 2 : 1),
         symbolSize: 34,
-        value: num(run.tickCount)
+        value: run.ticks
       })
       seen.add(rid)
-      links.push({ source: '__engine', target: rid, value: num(run.tickCount) })
+      links.push({ source: '__engine', target: rid, value: Math.max(1, run.ticks) })
     }
     for (const sym of run.symbols || []) {
       if (!sym) continue
@@ -202,7 +336,7 @@ const networkOption = computed(() => {
   }
 
   // 没有运行实例时，至少把账本持仓标的画出来，网络图不至于完全空
-  if (runningRuns.value.length === 0) {
+  if (active.length === 0) {
     for (const sym of Object.keys(positions.value)) {
       const sid = `sym:${sym}`
       if (!seen.has(sid)) {
@@ -243,7 +377,8 @@ const networkOption = computed(() => {
           { name: '引擎', itemStyle: { color: '#e9b872' } },
           { name: '模拟策略', itemStyle: { color: '#3fd6c0' } },
           { name: '实盘策略', itemStyle: { color: '#ff5c72' } },
-          { name: '标的', itemStyle: { color: '#5b8def' } }
+          { name: '标的', itemStyle: { color: '#5b8def' } },
+          { name: '云端实例', itemStyle: { color: '#b98cf0' } }
         ],
         data: nodes.map((n) => ({
           ...n,
@@ -398,8 +533,11 @@ onUnmounted(() => {
     <section class="rs-kpis">
       <div class="rs-kpi">
         <div class="rs-kpi-label">运行中实例 <span>RUNNING</span></div>
-        <div class="rs-kpi-value">{{ runningRuns.length }}<small>个</small></div>
-        <div class="rs-kpi-foot"><b class="c-sim">模拟 {{ simCount }}</b> · <b class="c-live">实盘 {{ liveCount }}</b></div>
+        <div class="rs-kpi-value">{{ allRunning.length }}<small>个</small></div>
+        <div class="rs-kpi-foot">
+          <b class="c-sim">模拟 {{ simCount }}</b> · <b class="c-live">实盘 {{ liveCount }}</b>
+          <template v-if="cloudRunningCount"> · <b class="c-cloud">云端 {{ cloudRunningCount }}</b></template>
+        </div>
       </div>
       <div class="rs-kpi">
         <div class="rs-kpi-label">执行链路 <span>TICKS</span></div>
@@ -433,6 +571,10 @@ onUnmounted(() => {
 
     <div v-if="onlineMode" class="rs-source-note">
       资金卡与标的数据来自本机引擎的纸面账本，且按账号隔离（当前只显示本账号名下的模拟盘持仓），与云端资产是两套账；在线资产请回工作台 / 账户台账查看。
+      <template v-if="cloudRunningCount">云端实例 {{ cloudRunningCount }} 个只展示状态与标的，逐笔事件以云端台账为准。</template>
+    </div>
+    <div v-if="cloudError" class="rs-source-note rs-source-note--warn">
+      云端实例读取失败：{{ cloudError }}。当前只显示本机引擎实例。
     </div>
 
     <!-- 主区 -->
@@ -457,14 +599,21 @@ onUnmounted(() => {
             <i class="lg lg-engine"></i>引擎
             <i class="lg lg-sim"></i>模拟
             <i class="lg lg-live"></i>实盘
+            <i class="lg lg-cloud"></i>云端
             <i class="lg lg-sym"></i>标的
           </div>
         </div>
-        <VChart v-if="runningRuns.length || Object.keys(positions).length" class="rs-net-chart" :option="networkOption" autoresize />
+        <VChart v-if="allRunning.length || Object.keys(positions).length" class="rs-net-chart" :option="networkOption" autoresize />
         <div v-else class="rs-empty">
           <div class="rs-empty-icon">◎</div>
           <div class="rs-empty-title">暂无运行中的模型</div>
-          <div class="rs-empty-desc">启动一个策略实例后，策略—标的关联图谱将在这里实时绘制</div>
+          <div v-if="idleRuns.length || idleCloud.length" class="rs-empty-desc">
+            已有 {{ idleRuns.length + idleCloud.length }} 个实例但都不在运行：异常
+            {{ [...idleRuns, ...idleCloud].filter((r) => String(r.status).toUpperCase() === 'ERROR').length }} 个，
+            已停止
+            {{ [...idleRuns, ...idleCloud].filter((r) => String(r.status).toUpperCase() !== 'ERROR').length }} 个。去实例列表看原因或重新启动。
+          </div>
+          <div v-else class="rs-empty-desc">启动一个策略实例后，策略—标的关联图谱将在这里实时绘制</div>
           <button @click="goRuns">去启动运行 →</button>
         </div>
       </div>
@@ -585,6 +734,7 @@ onUnmounted(() => {
   background: rgba(77, 208, 225, 0.06);
   color: var(--rs-dim);
   font-size: 12px;
+  &--warn { border-color: rgba(233, 184, 114, 0.35); background: rgba(233, 184, 114, 0.07); color: var(--rs-gold); }
   line-height: 1.6;
 }
 
@@ -609,7 +759,7 @@ onUnmounted(() => {
 .rs-kpi-foot { font-size: 10px; color: var(--rs-muted); }
 /* 「买入占用」不是涨跌，别用红绿色；再补一行小字说清含义 */
 .rs-kpi-note { font-size: 9px; color: var(--rs-muted); opacity: 0.7; }
-.c-sim { color: var(--rs-cyan); } .c-live { color: var(--rs-red); }
+.c-sim { color: var(--rs-cyan); } .c-live { color: var(--rs-red); } .c-cloud { color: #b98cf0; }
 .c-up { color: var(--rs-cyan); } .c-down { color: var(--rs-red); }
 
 .rs-main {
@@ -642,7 +792,7 @@ onUnmounted(() => {
 }
 .lg { width: 7px; height: 7px; border-radius: 50%; display: inline-block; margin-left: 6px; }
 .lg-engine { background: var(--rs-gold); } .lg-sim { background: var(--rs-cyan); }
-.lg-live { background: var(--rs-red); } .lg-sym { background: #5b8def; }
+.lg-live { background: var(--rs-red); } .lg-sym { background: #5b8def; } .lg-cloud { background: #b98cf0; }
 .rs-net-chart { flex: 1; min-height: 0; width: 100%; }
 .rs-dist-chart { flex: 1; min-height: 0; width: 100%; }
 .rs-empty {
@@ -699,5 +849,20 @@ onUnmounted(() => {
   .rs-kpis { grid-template-columns: repeat(3, 1fr); }
   .rs-main { grid-template-columns: 180px minmax(0, 1fr) 240px; }
   .rs-events-body { grid-template-columns: 1fr; }
+}
+
+/* 980 以下三栏已经压成竖排字（浏览器/窄窗演示），改成两段式：上下文单独一行，图谱+持仓并排 */
+@media (max-width: 980px) {
+  .rs-header { flex-wrap: wrap; gap: 8px; }
+  .rs-header-right { gap: 8px; flex-wrap: wrap; }
+  .rs-kpis { grid-template-columns: repeat(2, 1fr); }
+  .rs-main { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-areas: 'net dist' 'pulse dist'; }
+  .rs-panel--net { grid-area: net; min-height: 300px; }
+  .rs-panel--dist { grid-area: dist; min-height: 300px; }
+  .rs-panel--pulse { grid-area: pulse; min-height: 150px; }
+  .rs-pulse-chart { min-height: 90px; }
+  .rs-events-body { grid-template-columns: 1fr; }
+  .rs-event { grid-template-columns: 56px 34px minmax(0, 1fr); }
+  .rs-ev-sym, .rs-ev-detail { display: none; }
 }
 </style>
