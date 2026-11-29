@@ -4,6 +4,7 @@ import { secureStorage } from '@/utils/storage'
 import { setOwnerContext } from '@/config/ownerContext'
 import { invoke, isTauri } from '@/composables/useTauri'
 import type { SysMenu } from '@/router/dynamic'
+import { clearStrategyNameCache } from '@/utils/strategy-name'
 
 /**
  * 会话模式（会话级属性，两态）：
@@ -216,6 +217,8 @@ export const useUserStore = defineStore('user', {
         secureStorage.remove('nickname')
         secureStorage.remove('space_type')
         secureStorage.remove('tenant_id')
+        // 策略名称缓存按账号共享同一份 localStorage：退出登录必须清，避免把上一个账号的名称带过来
+        clearStrategyNameCache()
       }
       this.sessionMode = next
       secureStorage.set('session_mode', next)
