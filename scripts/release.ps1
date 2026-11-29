@@ -1,113 +1,337 @@
-﻿# 一键发版：前端构建 → Tauri 打包 → 替换 Gitee 发行版附件 → 校验字节数
-#
-# 用法：
-#   powershell -ExecutionPolicy Bypass -File scripts\release.ps1
-#   powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -Tag v1.0.2 -NotesFile notes.md -SkipBuild
-#
-# Token 解析顺序：$env:GITEE_TOKEN → %USERPROFILE%\.git-credentials 里 gitee.com 那条的密码段。
-# 需要 Gitee 的 releases / 附件读写权限。
+﻿<#
+.SYNOPSIS
+  KK Quant desktop: one-command build + publish to Gitee (Windows).
 
+.DESCRIPTION
+  1. bump version in package.json / tauri.conf.json / Cargo.toml / Cargo.lock
+  2. quality gates: pytest, vitest, vue-tsc
+  3. sync working tree to a build copy that already has compiled cargo deps
+  4. npx vite build + npx tauri build (msi + nsis)
+  5. copy bundles back into the repo, commit + annotated tag, push
+  6. create / reuse the Gitee release, upload assets, verify download size
+
+  Why a build copy: a release cargo build inside the normal repo runs out of
+  memory on this machine (rustc-LLVM OOM). F:\kkbuild keeps the compiled
+  dependencies, so only the changed crate is rebuilt.
+
+.PARAMETER Version
+  Release version without the leading v, e.g. 1.0.45.
+
+.PARAMETER SkipTests
+  Skip pytest / vitest / vue-tsc (not recommended for a real release).
+
+.PARAMETER SkipBuild
+  Reuse the bundles already under the build dir.
+
+.PARAMETER NoPush
+  Stop after the local commit + tag (no git push, no Gitee release).
+
+.PARAMETER DryRun
+  Print the plan and exit without touching anything.
+
+.PARAMETER BuildDir
+  Build copy with warm cargo target dir. Defaults to F:\kkbuild.
+
+.EXAMPLE
+  scripts\release.bat 1.0.45
+
+.EXAMPLE
+  pwsh scripts\release.ps1 -Version 1.0.45 -SkipTests -SkipBuild
+#>
+[CmdletBinding()]
 param(
-  [string]$Owner = 'qink3636',
-  [string]$Repo = 'kkquant-desktop',
-  [string]$Tag = 'v1.0.2',
-  [string]$Name = 'KK 量化 v1.0.2（Windows 安装包）',
-  [string]$NotesFile = '',
+  [Parameter(Position = 0)][string]$Version = '',
+  [switch]$SkipTests,
   [switch]$SkipBuild,
-  [switch]$KeepOldAssets
+  [switch]$NoPush,
+  [switch]$DryRun,
+  [string]$BuildDir = 'F:\kkbuild',
+  [string]$Owner = 'qink3636',
+  [string]$Repo = 'kkquant-desktop'
 )
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
-$target = 'C:\kk-build-target'
-$nsis = Join-Path $target 'release\bundle\nsis\KK量化_1.0.2_x64-setup.exe'
-$msi = Join-Path $target 'release\bundle\msi\KK量化_1.0.2_x64_zh-CN.msi'
-$override = Join-Path $target 'tauri-override-skip-frontend.json'
+$utf8 = New-Object System.Text.UTF8Encoding($false)
+
+function Step([string]$text) { Write-Host ''; Write-Host "== $text" -ForegroundColor Cyan }
+function Ok([string]$text) { Write-Host "   $text" -ForegroundColor Green }
+function Fail([string]$text) { Write-Host "ERROR: $text" -ForegroundColor Red; exit 1 }
+
+if (-not $Version) {
+  Fail 'usage: release.ps1 -Version 1.0.45 [-SkipTests] [-SkipBuild] [-NoPush] [-DryRun]'
+}
+if ($Version -notmatch '^\d+\.\d+\.\d+$') { Fail "bad version '$Version' (expected like 1.0.45)" }
+$tag = "v$Version"
+
+function Update-Version([string]$ver) {
+  $pkg = Join-Path $root 'package.json'
+  $conf = Join-Path $root 'src-tauri\tauri.conf.json'
+  $toml = Join-Path $root 'src-tauri\Cargo.toml'
+  $lock = Join-Path $root 'src-tauri\Cargo.lock'
+
+  $text = [IO.File]::ReadAllText($pkg, [Text.Encoding]::UTF8)
+  $text = [regex]::Replace($text, '("version"\s*:\s*")[^"]+(")', {
+      param($m) $m.Groups[1].Value + $ver + $m.Groups[2].Value }, 1)
+  [IO.File]::WriteAllText($pkg, $text, $utf8)
+
+  $text = [IO.File]::ReadAllText($conf, [Text.Encoding]::UTF8)
+  $text = [regex]::Replace($text, '("version"\s*:\s*")[^"]+(")', {
+      param($m) $m.Groups[1].Value + $ver + $m.Groups[2].Value }, 1)
+  [IO.File]::WriteAllText($conf, $text, $utf8)
+
+  $text = [IO.File]::ReadAllText($toml, [Text.Encoding]::UTF8)
+  $text = [regex]::Replace($text, '(?m)^version\s*=\s*"[^"]+"',
+                            'version = "' + $ver + '"', 1)
+  [IO.File]::WriteAllText($toml, $text, $utf8)
+
+  $text = [IO.File]::ReadAllText($lock, [Text.Encoding]::UTF8)
+  $anchor = 'name = "k-desktop-unified"'
+  $pos = $text.IndexOf($anchor)
+  if ($pos -lt 0) { Fail 'Cargo.lock: package k-desktop-unified not found' }
+  $head = $text.Substring(0, $pos)
+  $tail = [regex]::Replace($text.Substring($pos), '(?m)^version = "[^"]+"',
+                           'version = "' + $ver + '"', 1)
+  [IO.File]::WriteAllText($lock, $head + $tail, $utf8)
+}
 
 function Get-GiteeToken {
   if ($env:GITEE_TOKEN) { return $env:GITEE_TOKEN }
   $f = Join-Path $env:USERPROFILE '.git-credentials'
-  if (-not (Test-Path $f)) { throw '找不到 Gitee token：设置 $env:GITEE_TOKEN，或在 .git-credentials 里存 gitee.com 凭据' }
+  if (-not (Test-Path $f)) { Fail 'no Gitee token: set $env:GITEE_TOKEN or save gitee.com credentials' }
   $line = Get-Content $f | Where-Object { $_ -match 'gitee\.com' } | Select-Object -First 1
-  if (-not $line) { throw '.git-credentials 里没有 gitee.com 条目' }
+  if (-not $line) { Fail '.git-credentials has no gitee.com entry' }
   return [regex]::Match($line, 'https://([^:]+):([^@]+)@').Groups[2].Value
 }
 
-$token = Get-GiteeToken
-$auth = @{ Authorization = "token $token" }
-$api = "https://gitee.com/api/v5/repos/$Owner/$Repo"
+function Get-ReleaseNotes([string]$ver) {
+  $md = Join-Path $root "docs\release-notes\$tag.md"
+  if (Test-Path $md) { return [IO.File]::ReadAllText($md, [Text.Encoding]::UTF8) }
+  $commits = git log --pretty=format:'- %s' -n 15
+  return @"
+## KK Quant $ver
 
-# 1) 构建
-if (-not $SkipBuild) {
-  Write-Host '[1/5] 前端构建…'
+Windows x64 installer (msi / exe), built $(Get-Date -Format 'yyyy-MM-dd').
+
+### Changes
+$commits
+
+> Auto-update service is not deployed; download the installer manually.
+"@
+}
+
+# ---------------------------------------------------------------- 0. preflight
+Step "release $tag"
+Write-Host "   repo      : $root"
+Write-Host "   build dir : $BuildDir"
+Write-Host "   skip tests: $($SkipTests.IsPresent)  skip build: $($SkipBuild.IsPresent)  push: $(-not $NoPush)"
+
+Step '0/8 preflight'
+Set-Location $root
+$dirty = git status --porcelain
+if ($dirty) { Fail "working tree is not clean, commit or stash first:`n$dirty" }
+Ok 'working tree clean'
+$current = (git describe --tags --abbrev=0 2>$null)
+Ok "current tag: $(if ($current) { $current } else { '(none)' })"
+if ($DryRun) {
+  Ok "dry-run: would bump to $Version, build in $BuildDir, tag $tag and publish"
+  Write-Host '   note: --dry-run stops here, nothing was changed'
+  exit 0
+}
+
+# ---------------------------------------------------------------- 1. version
+Step "1/8 bump version -> $Version"
+Update-Version $Version
+Ok 'package.json / tauri.conf.json / Cargo.toml / Cargo.lock updated'
+
+# ---------------------------------------------------------------- 2. gates
+Step '2/8 quality gates'
+if ($SkipTests) {
+  Ok 'skipped by -SkipTests'
+} else {
+  $py = Join-Path $root 'quant-desk\.venv\Scripts\python.exe'
+  Push-Location (Join-Path $root 'quant-desk')
+  try {
+    & $py -m pytest -q
+    if ($LASTEXITCODE -ne 0) { Fail 'pytest failed' }
+    Ok 'pytest ok'
+  } finally { Pop-Location }
+
   Push-Location $root
   try {
-    npx vite build
-    if ($LASTEXITCODE -ne 0) { throw "vite build 失败（exit $LASTEXITCODE）" }
-    Write-Host '[2/5] Tauri 打包…'
-    $env:CARGO_TARGET_DIR = $target
-    npx tauri build --ignore-version-mismatches --config $override
-    if ($LASTEXITCODE -ne 0) { throw "tauri build 失败（exit $LASTEXITCODE）" }
+    $env:NODE_OPTIONS = '--max-old-space-size=3072'
+    npx vue-tsc --noEmit
+    if ($LASTEXITCODE -ne 0) { Fail 'vue-tsc failed' }
+    Ok 'vue-tsc ok'
+    npx vitest run
+    if ($LASTEXITCODE -ne 0) { Fail 'vitest failed' }
+    Ok 'vitest ok'
   } finally { Pop-Location }
-} else { Write-Host '[1-2/5] 跳过构建，直接用现有产物' }
-
-foreach ($f in $nsis, $msi) {
-  if (-not (Test-Path $f)) { throw "产物缺失：$f" }
 }
 
-# 2) 找/建发行版
-Write-Host '[3/5] 定位发行版…'
-$releases = Invoke-RestMethod "$api/releases?per_page=100" -Headers $auth -TimeoutSec 30
-$rel = $releases | Where-Object { $_.tag_name -eq $Tag } | Select-Object -First 1
-$body = if ($NotesFile -and (Test-Path $NotesFile)) { Get-Content $NotesFile -Raw } else { $null }
-if (-not $rel) {
-  Write-Host "发行版 $Tag 不存在，创建中…"
-  if (-not $body) { throw "新建发行版需要 -NotesFile 提供说明正文" }
-  $payload = @{ tag_name = $Tag; name = $Name; body = $body; target_commitish = 'master' } | ConvertTo-Json
-  $rel = Invoke-RestMethod -Method Post -Uri "$api/releases" -Headers $auth `
-    -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($payload)) -TimeoutSec 60
+# ---------------------------------------------------------------- 3. sync
+Step "3/8 sync source -> $BuildDir"
+if ($SkipBuild) {
+  Ok 'skipped by -SkipBuild'
+} else {
+  if (-not (Test-Path $BuildDir)) { Fail "build dir not found: $BuildDir" }
+  $ex = @(
+    (Join-Path $root '.git'),
+    (Join-Path $root 'node_modules'),
+    (Join-Path $root 'dist'),
+    (Join-Path $root 'src-tauri\target'),
+    (Join-Path $root 'quant-desk\.venv'),
+    (Join-Path $root 'quant-desk\web\node_modules'),
+    (Join-Path $root '.idea'),
+    (Join-Path $root '.workbuddy')
+  )
+  $rc = @($root, $BuildDir, '/E', '/NFL', '/NDL', '/NJH', '/NJS', '/NP', '/R:1', '/W:1', '/XD') + $ex
+  & robocopy @rc | Out-Null
+  if ($LASTEXITCODE -ge 8) { Fail "robocopy failed (exit $LASTEXITCODE)" }
+  Ok 'source synced'
 }
-$releaseId = $rel.id
 
-# 3) 删旧附件（保留源码压缩包，那两条不在 attach_files 里）
-if (-not $KeepOldAssets) {
-  Write-Host '[4/5] 清理旧附件…'
-  $files = Invoke-RestMethod "$api/releases/$releaseId/attach_files" -Headers $auth -TimeoutSec 30
-  foreach ($f in $files) {
-    try {
-      Invoke-RestMethod -Method Delete -Uri "$api/releases/$releaseId/attach_files/$($f.id)" -Headers $auth -TimeoutSec 60 | Out-Null
-      Write-Host "  删除旧附件 $($f.name) (#$($f.id))"
-    } catch { Write-Warning "  删除 $($f.name) 失败：$($_.Exception.Message)" }
+# ---------------------------------------------------------------- 4. build
+$buildLog = Join-Path $BuildDir "build-$tag.log"
+$confPath = Join-Path $BuildDir 'src-tauri\tauri.conf.json'
+Step '4/8 frontend + tauri bundle'
+if ($SkipBuild) {
+  Ok "reusing existing bundles, log: $buildLog"
+} else {
+  Get-Process k-desktop-unified -ErrorAction SilentlyContinue | Stop-Process -Force
+  Push-Location $BuildDir
+  try {
+    $env:NODE_OPTIONS = '--max-old-space-size=3072'
+    Write-Host '   vite build...'
+    npx vite build
+    if ($LASTEXITCODE -ne 0) { Fail 'vite build failed' }
+
+    # tauri would rerun "npm run build" (vue-tsc + vite) which we just did;
+    # blank it out in the build copy only, the repo keeps the real command.
+    $text = [IO.File]::ReadAllText($confPath, [Text.Encoding]::UTF8)
+    $text = [regex]::Replace($text, '("beforeBuildCommand"\s*:\s*")[^"]*(")', {
+        param($m) $m.Groups[1].Value + $m.Groups[2].Value }, 1)
+    [IO.File]::WriteAllText($confPath, $text, $utf8)
+
+    $env:CARGO_BUILD_JOBS = '2'
+    Write-Host "   tauri build (log: $buildLog), this takes a while..."
+    npx tauri build *> $buildLog
+    if ($LASTEXITCODE -ne 0) { Fail "tauri build failed (exit $LASTEXITCODE), see $buildLog" }
+  } finally { Pop-Location }
+  Ok 'bundles built'
+}
+
+# ---------------------------------------------------------------- 5. collect
+Step '5/8 collect bundles'
+$bBundle = Join-Path $BuildDir 'src-tauri\target\release\bundle'
+$msi = @(Get-ChildItem (Join-Path $bBundle 'msi') -Filter '*.msi' -ErrorAction SilentlyContinue |
+         Sort-Object LastWriteTime -Descending)
+$exe = @(Get-ChildItem (Join-Path $bBundle 'nsis') -Filter '*.exe' -ErrorAction SilentlyContinue |
+         Sort-Object LastWriteTime -Descending)
+if (-not $msi) { Fail "no msi under $bBundle\msi" }
+if (-not $exe) { Fail "no exe under $bBundle\nsis" }
+$msiPath = $msi[0].FullName
+$exePath = $exe[0].FullName
+
+foreach ($pair in @(@{ src = $msiPath; dst = 'msi' }, @{ src = $exePath; dst = 'nsis' })) {
+  $dir = Join-Path $root "src-tauri\target\release\bundle\$($pair.dst)"
+  New-Item -ItemType Directory -Force -Path $dir | Out-Null
+  Copy-Item -LiteralPath $pair.src -Destination $dir -Force
+}
+Ok ("msi {0:N0} bytes" -f (Get-Item $msiPath).Length)
+Ok ("exe {0:N0} bytes" -f (Get-Item $exePath).Length)
+
+# ---------------------------------------------------------------- 6. git
+Step '6/8 commit + tag'
+git add -A
+$staged = git diff --cached --name-only
+if ($staged) {
+  git commit -m "chore(release): $tag" | Out-Null
+  Ok "committed: chore(release): $tag"
+} else {
+  Ok 'nothing to commit'
+}
+$existingTag = git tag -l $tag
+if ($existingTag) {
+  Ok "tag $tag already exists, kept as is"
+} else {
+  git tag -a $tag -m "KK Quant $tag"
+  Ok "tagged $tag"
+}
+if ($NoPush) {
+  Ok 'git push skipped by -NoPush'
+} else {
+  git push origin master
+  if ($LASTEXITCODE -ne 0) { Fail 'git push master failed' }
+  if (-not $existingTag) {
+    git push origin $tag
+    if ($LASTEXITCODE -ne 0) { Fail 'git push tag failed' }
   }
+  Ok 'pushed master + tag'
 }
 
-# 4) 上传（用 curl 显式传 Unicode 文件名；Invoke-RestMethod -Form 会把中文名编坏）
-Write-Host '[5/5] 上传新包…'
-foreach ($pair in @(@{ path = $nsis; name = 'KK量化_1.0.2_x64-setup.exe' }, @{ path = $msi; name = 'KK量化_1.0.2_x64_zh-CN.msi' })) {
-  $u = "$api/releases/$releaseId/attach_files?access_token=$token"
-  $out = curl.exe -sS -X POST $u -F "file=@$($pair.path);filename=$($pair.name)" -w "HTTP=%{http_code}"
-  if ($out -notmatch 'HTTP=201') { throw "上传 $($pair.name) 失败：$out" }
-  Write-Host "  上传 $($pair.name) 完成"
+if ($NoPush) {
+  Step '7-8/8 skipped (-NoPush)'
+  Write-Host "done: local only, tag $tag"
+  exit 0
 }
 
-# 5) 校验：下载链接的 Content-Length 必须和本地一致
-Write-Host '校验下载链接…'
-$rel2 = Invoke-RestMethod "$api/releases/$releaseId" -Headers $auth -TimeoutSec 30
+# ---------------------------------------------------------------- 7. release
+Step '7/8 Gitee release'
+$token = Get-GiteeToken
+$headers = @{ Authorization = "token $token" }
+$api = "https://gitee.com/api/v5/repos/$Owner/$Repo"
+
+$rels = Invoke-RestMethod "$api/releases?per_page=100" -Headers $headers -TimeoutSec 30
+$rel = $rels | Where-Object { $_.tag_name -eq $tag } | Select-Object -First 1
+if ($rel) {
+  Ok "release exists (#$($rel.id)), assets will be appended"
+} else {
+  $body = Get-ReleaseNotes $Version
+  $payload = @{
+    tag_name         = $tag
+    name             = "KK Quant $tag (Windows x64)"
+    body             = $body
+    target_commitish = 'master'
+  } | ConvertTo-Json
+  $rel = Invoke-RestMethod -Method Post -Uri "$api/releases" -Headers $headers `
+    -ContentType 'application/json; charset=utf-8' `
+    -Body ([Text.Encoding]::UTF8.GetBytes($payload)) -TimeoutSec 60
+  Ok "release created (#$($rel.id))"
+}
+
+Write-Host '   uploading assets...'
+$assets = @(
+  @{ path = $msiPath; name = "KKQuant_${Version}_x64_zh-CN.msi" },
+  @{ path = $exePath; name = "KKQuant_${Version}_x64-setup.exe" }
+)
+foreach ($p in $assets) {
+  $u = "$api/releases/$($rel.id)/attach_files?access_token=$token"
+  $out = curl.exe -sS -X POST $u -F "file=@$($p.path);filename=$($p.name)" -w 'HTTP=%{http_code}'
+  if ($out -notmatch 'HTTP=201') { Fail "upload $($p.name) failed: $out" }
+  Ok "uploaded $($p.name)"
+}
+
+# ---------------------------------------------------------------- 8. verify
+Step '8/8 verify downloads'
+$rel2 = Invoke-RestMethod "$api/releases/$($rel.id)" -Headers $headers -TimeoutSec 30
+$expect = @{
+  "KKQuant_${Version}_x64_zh-CN.msi"  = (Get-Item $msiPath).Length
+  "KKQuant_${Version}_x64-setup.exe"  = (Get-Item $exePath).Length
+}
+$checked = 0
 foreach ($a in $rel2.assets) {
-  $local = @{ 'KK量化_1.0.2_x64-setup.exe' = $nsis; 'KK量化_1.0.2_x64_zh-CN.msi' = $msi }[$a.name]
-  if (-not $local) { continue }
-  $len = [int64](curl.exe -sS -I -L $a.browser_download_url | Select-String -Pattern 'Content-Length:\s*(\d+)' | ForEach-Object { $_.Matches[0].Groups[1].Value } | Select-Object -Last 1)
-  $want = (Get-Item $local).Length
-  if ($len -ne $want) { throw "附件 $($a.name) 大小不一致：远端 $len / 本地 $want" }
-  Write-Host "  $($a.name) OK ($len bytes)"
+  if (-not $expect.ContainsKey($a.name)) { continue }
+  $head = curl.exe -sS -I -L $a.browser_download_url
+  $len = [regex]::Match($head, 'Content-Length:\s*(\d+)').Groups[1].Value
+  $want = $expect[$a.name]
+  if ([int64]$len -ne [int64]$want) {
+    Fail "asset $($a.name) size mismatch: remote $len / local $want"
+  }
+  Ok "$($a.name) OK ($len bytes)"
+  $checked++
 }
+if ($checked -lt 2) { Write-Warning 'only some assets could be verified' }
 
-# 6) 同步一份到会话目录，方便本地留档
-$chatDir = 'C:\Users\Administrator\DoubaoWork\chats\2026-11-21\new-chat'
-if (Test-Path $chatDir) {
-  Copy-Item -LiteralPath $nsis -Destination (Join-Path $chatDir 'KK量化_1.0.2_x64-setup.exe') -Force
-  Copy-Item -LiteralPath $msi -Destination (Join-Path $chatDir 'KK量化_1.0.2_x64_zh-CN.msi') -Force
-  Write-Host '  已同步到会话目录'
-}
-
-Write-Host "完成：https://gitee.com/$Owner/$Repo/releases/tag/$Tag"
+Write-Host ''
+Write-Host "done: https://gitee.com/$Owner/$Repo/releases/tag/$tag" -ForegroundColor Green
