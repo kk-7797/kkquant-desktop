@@ -86,8 +86,8 @@ describe('受控 pip：供应链入口禁命令行', () => {
 })
 
 describe('前端入口与 API', () => {
-  it('local.ts 暴露全部环境/依赖 API', () => {
-    const api = read('src/api/modules/local.ts')
+  it('local.ts 暴露全部环境/依赖 API（实现在 local/runtime.ts，经 re-export 暴露）', () => {
+    const api = read('src/api/modules/local/runtime.ts')
     for (const fn of [
       'getPythonChoice', 'probePythonInterpreter', 'setPythonChoice',
       'installLocalRuntime', 'listInstalledPackages', 'listBundledWheels', 'pipInstallPackages', 'pipUninstallPackage'
@@ -109,7 +109,7 @@ describe('前端入口与 API', () => {
   })
 
   it('前后端命令参数名匹配（Tauri 2 默认 camelCase：Rust custom_path ↔ JS customPath）', () => {
-    const api = read('src/api/modules/local.ts')
+    const api = read('src/api/modules/local/runtime.ts')
     const rs = runtimeRs()
     expect(api).toContain("invoke('set_python_choice', { mode, customPath")
     expect(rs).toContain('custom_path: Option<String>')
