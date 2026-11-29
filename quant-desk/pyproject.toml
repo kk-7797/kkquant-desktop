@@ -25,7 +25,11 @@ dependencies = [
 
 [project.optional-dependencies]
 backtest = ["backtrader>=1.8.12", "pandas>=2.0", "numpy>=1.26"]
-dev = ["pytest>=8.0", "ruff>=0.6"]
+# pytest 9 + pytest-asyncio 1.x 在 Windows 的 Proactor 事件循环下创建 fixture loop 会
+# 因 socketpair 失败报 [WinError 10051]，导致全部 async 用例在 setup 阶段 error（业务断言
+# 一条都跑不到）。这里锁在 pytest 8 / pytest-asyncio 0.2x，并在 tests/conftest.py 兜底切
+# 到 Selector 事件循环，二者共同保证引擎单测可稳定运行。
+dev = ["pytest>=8.0,<9", "pytest-asyncio>=0.23,<1", "ruff>=0.6"]
 # AI 训练 + 蒸馏：离线脚本使用，不在主进程加载
 # torch>=2.2 的 torch.onnx.export 会无条件 import onnxscript，必须随 ai extra 一并安装，
 # 否则 `python -m quant_desk.ai.train` 在导出 ONNX 阶段报 ModuleNotFoundError。

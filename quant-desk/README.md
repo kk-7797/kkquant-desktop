@@ -26,7 +26,7 @@ Layer 3  数据    FQGate（:17281）        Layer 3  执行   guling-trader（�
 ## 1. 安装
 
 ```bash
-cd apps/python-services/quant-desk
+cd quant-desk
 
 python -m pip install -e .            # 核心：行情 + 交易 + MCP
 python -m pip install -e ".[backtest]" # 可选：回测（backtrader + pandas）
@@ -156,7 +156,7 @@ UUIDv7 合规性、握手序列、RPC 往返、信封字段无损、dry_run 拦�
 
 ```bash
 pip install -e ".[dev]"
-pytest tests/                     # 107 个断言，1-2 秒跑完
+pytest tests/                     # 870 passed / 5 skipped，约 1 分钟
 ```
 
 覆盖 UUIDv7 格式/唯一性/版本位、风控四道闸门全分支、TraderHub 握手/RPC/超时/离线/白名单、
@@ -178,7 +178,7 @@ src/quant_desk/
 ├── api/        app.py（工作台 REST/WS）
 ├── mcp_server.py（Octop 用的 MCP 工具）
 └── cli.py
-tests/          pytest 单元测试（170 个断言）
+tests/          pytest 单元测试（870 passed / 5 skipped）
 web/            Vue3 + Element Plus + ECharts 工作台
 scripts/        e2e_check.py · install_mcp.py · install_octop.py
 ```
@@ -267,4 +267,4 @@ quant-desk mcp
   本质脆弱；XTP / QMT / 长城 / 通达信后端在其源码中标注为「模板或占位、未经验证」。
 - FQGate 主程序闭源、正式版安装包自生成日起 **30 天有效期**，到期需更新。
 - 回测的净值曲线按逐 bar `broker.getvalue()` 记录，未接入分红送股事件。
-- 目前是单标的回测，组合级回测与多标的调度尚未实现。
+- 组合级回测已提供（`POST /api/backtest/portfolio`）；多标的调度与批量任务编排尚未实现。

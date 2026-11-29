@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "main",
-  "description": "主窗口权限（唯一一份）。历史上有 default.json 与 main-capability.json 同时挂 main，Tauri 对同一窗口的多份 capability 取并集，于是 main-capability.json 里「最小权限」的表述并不成立、排障时也容易误判。这里把两份合并为一处，权限集合与合并前**完全一致**（只做合并、不做收窄）。真正收窄（CSP / http 白名单）要先确定网关允许哪几种形态，见 docs/code-review/2026-11-29-代码走查.md 的 P1-2。",
+  "description": "主窗口权限（唯一一份）。历史上有 default.json 与 main-capability.json 同时挂 main，Tauri 对同一窗口的多份 capability 取并集，于是 main-capability.json 里「最小权限」的表述并不成立、排障时也容易误判。这里把两份合并为一处。http 白名单已在 M2 收窄：只放行本机 http（127.0.0.1 / localhost）与 https/wss 远端，不再允许任意明文 http 出网；内网 192.168/100.x 的明文 http 网关需改走 https 或本机反代。",
   "windows": ["main"],
   "permissions": [
     "core:default",
@@ -36,8 +36,10 @@
     {
       "identifier": "http:default",
       "allow": [
-        { "url": "http://*:*" },
-        { "url": "https://*:*" }
+        { "url": "http://127.0.0.1:*" },
+        { "url": "http://localhost:*" },
+        { "url": "https://*:*" },
+        { "url": "wss://*:*" }
       ]
     }
   ]
