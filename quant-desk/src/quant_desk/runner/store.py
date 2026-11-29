@@ -328,6 +328,27 @@ class RunStore:
                    ORDER BY created_at""", (run_id,)).fetchall()
         return [_row_to_order(r) for r in rows]
 
+    def list_orders(self, run_ids: list[str], *,
+                    since: str = "") -> list[dict]:
+        """按运行实例批量取委托（跨 run 汇总用；净值/委托分布都走这里）。
+
+        ``since`` 是 ``YYYY-MM-DD`` 或完整时间戳，按 ``created_at`` 前缀比较，
+        调用方自己决定窗口（成交/废单都在内，是否过滤由调用方判 ``filled_qty``）。
+        """
+        ids = [str(r) for r in run_ids if str(r)]
+        if not ids:
+            return []
+        placeholders = ",".join("?" for _ in ids)
+        sql = f"SELECT * FROM run_order WHERE run_id IN ({placeholders})"
+        params: list = list(ids)
+        if since:
+            sql += " AND created_at >= ?"
+            params.append(since)
+        sql += " ORDER BY created_at"
+        with self._conn() as conn:
+            rows = conn.execute(sql, params).fetchall()
+        return [_row_to_order(r) for r in rows]
+
     def update_order(self, client_order_id: str, *, status: str | None = None,
                      filled_qty: int | None = None,
                      applied_qty: int | None = None,

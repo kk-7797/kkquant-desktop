@@ -11,6 +11,7 @@ from pathlib import Path
 import hmac
 import json
 import logging
+import math
 import os
 import re
 import time
@@ -4356,6 +4357,265 @@ def create_app() -> FastAPI:
         account.refresh_availability()
         return account.can_go_live(min_days=min_days,
                                    backtest_win_rate=backtest_win_rate)
+
+    # --- 本机脉搏：本机账本 / 本机实盘结算，不经过云端 ------------------------
+    #
+    # 单机模式只看本机，在线模式看「本机 + 云端」。云端面板（/quant/monitor/*）
+    # 只认云端成交流水，本机模拟盘与 guling 实盘运行不在云端台账里，所以这里
+    # 用本机数据按同一口径重放一份，供前端拆成两个区域展示。
+
+    def _local_curve_metrics(points: list[dict[str, Any]]) -> dict[str, Any]:
+        """净值点 → 与云端同构的指标；算不出来的一律 null，不拿 0 顶替。"""
+        navs = [float(p["nav"]) for p in points if p.get("nav") is not None]
+        metrics: dict[str, Any] = {
+            "cumReturn": None, "maxDrawdown": None,
+            "pointCount": len(points), "volatility": None, "sharpe": None}
+        if not navs:
+            return metrics
+        metrics["cumReturn"] = round((navs[-1] - 1.0) * 100, 4)
+        peak = navs[0]
+        drawdown = 0.0
+        for nav in navs:
+            peak = max(peak, nav)
+            if peak > 0:
+                drawdown = max(drawdown, (peak - nav) / peak)
+        metrics["maxDrawdown"] = round(drawdown * 100, 4)
+        if len(navs) >= 2:
+            returns = [navs[i] / navs[i - 1] - 1.0
+                       for i in range(1, len(navs)) if navs[i - 1]]
+            if returns:
+                mean = sum(returns) / len(returns)
+                var = sum((r - mean) ** 2 for r in returns) / len(returns)
+                std = math.sqrt(var)
+                metrics["volatility"] = round(std * math.sqrt(252) * 100, 4)
+                if std > 1e-12:
+                    metrics["sharpe"] = round(mean / std * math.sqrt(252), 4)
+        return metrics
+
+    def _replay_equity(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """按日重放「现金 + 持仓成本」得到净值曲线（成本法，不含浮动盈亏）。
+
+        事件 kind：deposit / withdraw / buy / sell。现金与本金基数同步变动，
+        入金/出金当天 nav 不会凭空跳一下；买入只扣费用、卖出只加成交净额。
+        首个事件日补一个 nav=1.0 的起点，只有一天成交时也能画出线。
+        """
+        dated = [e for e in events if (e.get("ts") or "")[:10]]
+        if not dated:
+            return []
+        dated.sort(key=lambda e: str(e.get("ts")))
+        by_day: dict[str, list[dict[str, Any]]] = {}
+        for e in dated:
+            by_day.setdefault(str(e["ts"])[:10], []).append(e)
+
+        cash = 0.0
+        base = 0.0
+        positions: dict[str, list[float]] = {}
+        points: list[dict[str, Any]] = [
+            {"date": str(dated[0]["ts"])[:10], "nav": 1.0}]
+        for day in sorted(by_day):
+            for e in by_day[day]:
+                kind = e.get("kind")
+                amount = float(e.get("amount") or 0.0)
+                if kind == "deposit":
+                    cash += amount
+                    base += amount
+                elif kind == "withdraw":
+                    cash -= amount
+                    base = max(0.0, base - amount)
+                elif kind in ("buy", "sell"):
+                    qty = float(e.get("qty") or 0)
+                    value = float(e.get("value") or 0.0)
+                    fee = float(e.get("fee") or 0.0)
+                    symbol = str(e.get("symbol") or "")
+                    if kind == "buy":
+                        cash -= value + fee
+                        held, avg = positions.get(symbol, [0.0, 0.0])
+                        total = held + qty
+                        positions[symbol] = [
+                            total, (avg * held + value) / total if total else 0.0]
+                    else:
+                        cash += value - fee
+                        held, avg = positions.get(symbol, [0.0, 0.0])
+                        left = max(0.0, held - qty)
+                        if left <= 1e-9:
+                            positions.pop(symbol, None)
+                        else:
+                            positions[symbol] = [left, avg]
+            equity = cash + sum(q * a for q, a in positions.values())
+            nav = equity / base if base > 1e-9 else 1.0
+            points.append({"date": day, "nav": round(nav, 6)})
+        return points
+
+    def _empty_curve(mode: str, base_capital: float,
+                     note: str) -> dict[str, Any]:
+        return {
+            "hasData": False,
+            "source": mode.lower(),
+            "baseCapital": round(float(base_capital or 0.0), 2),
+            "tradeCount": 0,
+            "startDate": "",
+            "endDate": "",
+            "points": [],
+            "metrics": _local_curve_metrics([]),
+            "note": note,
+        }
+
+    def _curve_payload(points: list[dict[str, Any]], base_capital: float,
+                       trade_count: int, source: str,
+                       note: str) -> dict[str, Any]:
+        if not points:
+            return _empty_curve(source, base_capital, note)
+        return {
+            "hasData": True,
+            "source": source,
+            "baseCapital": round(float(base_capital or 0.0), 2),
+            "tradeCount": trade_count,
+            "startDate": points[0]["date"],
+            "endDate": points[-1]["date"],
+            "points": points,
+            "metrics": _local_curve_metrics(points),
+            "note": note,
+        }
+
+    def _sim_curve(account: PaperTradingAccount) -> dict[str, Any]:
+        trades = list(account.trades)
+        flows = list(account.cash_flows)
+        note = "本机模拟账本按成交日重放，持仓按成本价计（不含浮动盈亏）"
+        if not trades:
+            return _empty_curve("SIM", account.initial_cash, note)
+        events: list[dict[str, Any]] = []
+        reset_idx = next((i for i, f in enumerate(flows) if f.kind == "reset"),
+                         None)
+        if reset_idx is None:
+            # 当前本金 = 期初本金 + 入金 - 出金，反推期初本金，避免入金被算两遍
+            deposits = sum(float(f.amount) for f in flows if f.kind == "deposit")
+            withdraws = sum(float(f.amount) for f in flows if f.kind == "withdraw")
+            principal = account.initial_cash - deposits + withdraws
+            events.append({"ts": account.started_at, "kind": "deposit",
+                           "amount": max(0.0, principal)})
+        else:
+            reset = flows[reset_idx]
+            events.append({"ts": reset.timestamp, "kind": "deposit",
+                           "amount": float(reset.amount)})
+            flows = flows[reset_idx + 1:]
+        for f in flows:
+            if f.kind in ("deposit", "withdraw"):
+                events.append({"ts": f.timestamp, "kind": f.kind,
+                               "amount": float(f.amount)})
+        for t in trades:
+            events.append({"ts": t.timestamp, "kind": t.side,
+                           "symbol": t.symbol, "qty": t.qty,
+                           "value": t.value, "fee": t.cost})
+        return _curve_payload(_replay_equity(events), account.initial_cash,
+                              len(trades), "sim", note)
+
+    def _live_runs(owner: OwnerContext) -> list:
+        store: RunStore = _state(app, "run_store")
+        return [r for r in store.list(owner_scope=owner.owner_scope,
+                                      owner_id=owner.owner_id)
+                if r.mode == "live"]
+
+    def _live_filled_orders(runs: list) -> list[dict]:
+        if not runs:
+            return []
+        store: RunStore = _state(app, "run_store")
+        return [o for o in store.list_orders([r.id for r in runs])
+                if int(o.get("filled_qty") or 0) > 0]
+
+    def _live_curve(owner: OwnerContext) -> dict[str, Any]:
+        runs = _live_runs(owner)
+        base_capital = sum(float(r.capital or 0.0) for r in runs)
+        note = "本机实盘运行按成交日重放，持仓按成本价计（不含手续费与浮动盈亏）"
+        filled = _live_filled_orders(runs)
+        if not filled:
+            return _empty_curve("LIVE", base_capital, note)
+        # 每个实盘实例的初始资金按创建日入账：实例上线当天 nav 不会被本金抬高
+        events: list[dict[str, Any]] = [
+            {"ts": r.created_at, "kind": "deposit",
+             "amount": float(r.capital or 0.0)} for r in runs]
+        for o in filled:
+            qty = int(o.get("filled_qty") or 0)
+            events.append({
+                "ts": o.get("created_at") or "",
+                "kind": "buy" if o.get("side") == "buy" else "sell",
+                "symbol": o.get("symbol") or "",
+                "qty": qty,
+                "value": qty * float(o.get("price") or 0.0),
+                "fee": 0.0,
+            })
+        return _curve_payload(_replay_equity(events), base_capital,
+                              len(filled), "live", note)
+
+    def _pulse_order_dist(entries: list[dict[str, Any]],
+                          days: int) -> dict[str, Any]:
+        """按标的聚合买/卖笔数与成交额；窗口按自然日（含今天）。"""
+        days = max(1, int(days or 1))
+        today = datetime.now().strftime("%Y-%m-%d")
+        start = (datetime.now() - timedelta(days=days - 1)).strftime("%Y-%m-%d")
+        buckets: dict[str, dict[str, Any]] = {}
+        buy_count = sell_count = 0
+        buy_amount = sell_amount = 0.0
+        for e in entries:
+            ts = str(e.get("ts") or "")
+            if ts[:10] < start:
+                continue
+            qty = float(e.get("qty") or 0)
+            if qty <= 0:
+                continue
+            amount = qty * float(e.get("price") or 0.0)
+            symbol = str(e.get("symbol") or "—")
+            bucket = buckets.setdefault(symbol, {
+                "symbol": symbol, "count": 0, "buyCount": 0, "sellCount": 0,
+                "amount": 0.0, "buyAmount": 0.0, "sellAmount": 0.0})
+            bucket["count"] += 1
+            bucket["amount"] += amount
+            if str(e.get("side")) == "buy":
+                buy_count += 1
+                buy_amount += amount
+                bucket["buyCount"] += 1
+                bucket["buyAmount"] += amount
+            else:
+                sell_count += 1
+                sell_amount += amount
+                bucket["sellCount"] += 1
+                bucket["sellAmount"] += amount
+        rows = sorted(buckets.values(), key=lambda r: r["amount"], reverse=True)
+        for row in rows:
+            for key in ("amount", "buyAmount", "sellAmount"):
+                row[key] = round(row[key], 2)
+        return {
+            "days": days,
+            "fromDate": start,
+            "toDate": today,
+            "total": buy_count + sell_count,
+            "buyCount": buy_count,
+            "sellCount": sell_count,
+            "buyAmount": round(buy_amount, 2),
+            "sellAmount": round(sell_amount, 2),
+            "bySymbol": rows,
+            "updatedAt": datetime.now().isoformat(timespec="seconds"),
+        }
+
+    @app.get("/api/local-pulse/equity-curve")
+    async def local_pulse_equity_curve(request: Request,
+                                       mode: str = "SIM") -> dict[str, Any]:
+        if mode.upper() == "LIVE":
+            return _live_curve(get_owner_context(request))
+        return _sim_curve(_paper_account_for(request))
+
+    @app.get("/api/local-pulse/order-dist")
+    async def local_pulse_order_dist(request: Request, mode: str = "SIM",
+                                     days: int = 1) -> dict[str, Any]:
+        if mode.upper() == "LIVE":
+            orders = _live_filled_orders(_live_runs(get_owner_context(request)))
+            entries = [{"ts": o.get("created_at"), "symbol": o.get("symbol"),
+                        "side": o.get("side"), "qty": o.get("filled_qty"),
+                        "price": o.get("price")} for o in orders]
+            return _pulse_order_dist(entries, days)
+        account = _paper_account_for(request)
+        entries = [{"ts": t.timestamp, "symbol": t.symbol, "side": t.side,
+                    "qty": t.qty, "price": t.price} for t in account.trades]
+        return _pulse_order_dist(entries, days)
 
     # --- LLM 配置（个人中心 → LLM 模型） ------------------------------------
 

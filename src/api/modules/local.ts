@@ -13,6 +13,8 @@ import { linkOfSlot } from '@/utils/account-claim'
 import { toCloudStrategyCode } from '@/utils/cloudStrategyCode'
 // 数据域判定（纯函数，无出网依赖）：补传白名单的唯一来源
 import { linkedStrategyIds } from '@/config/dataDomain'
+// 净值/委托分布与云端同构的类型（仅类型引用，运行时仍走本机 fetch）
+import type { EquityCurve, OrderDist } from './workbench'
 
 /** 本机 quant-desk 默认端口（F4：仅绑 127.0.0.1）。运行时优先端口被占用时会换随机端口，故实际地址按下方解析 */
 export const LOCAL_AI_PORT = 18788
@@ -2407,6 +2409,30 @@ export function resetLocalPaper(initial_cash: number, note = '') {
     method: 'POST',
     body: JSON.stringify({ initial_cash, note, confirm: true })
   })
+}
+
+/**
+ * 本机净值曲线：模拟盘取 paper_account.json 成交，实盘取本机 live 运行委托成交。
+ * 与云端 /quant/monitor/equity-curve 返回同构，前端可共用一套渲染。
+ */
+export function getLocalPulseEquityCurve(mode: 'SIM' | 'LIVE' = 'SIM') {
+  return localJson<EquityCurve>(
+    `/api/local-pulse/equity-curve?mode=${encodeURIComponent(mode)}`
+  )
+}
+
+/** 本机委托分布：最近 N 日按标的聚合买/卖笔数与成交额（不经过云端台账） */
+export function getLocalPulseOrderDist(params?: {
+  days?: number
+  limit?: number
+  mode?: 'SIM' | 'LIVE'
+}) {
+  const qs = new URLSearchParams({
+    mode: params?.mode ?? 'SIM',
+    days: String(params?.days ?? 1),
+    limit: String(params?.limit ?? 8)
+  })
+  return localJson<OrderDist>(`/api/local-pulse/order-dist?${qs.toString()}`)
 }
 
 /** 可转实盘判定：模拟天数与回测胜率双门槛 */

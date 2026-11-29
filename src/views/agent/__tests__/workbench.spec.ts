@@ -96,6 +96,11 @@ vi.mock('@/api/modules/local', () => ({
   ackLocalAlert: (...a: unknown[]) => ackLocalAlert(...a),
   listLocalRuns: (...a: unknown[]) => listLocalRuns(...a),
   listLocalStrategyBacktests: (...a: unknown[]) => listLocalStrategyBacktests(...a),
+  // 本机脉搏面板（Workbench 本地分支）在单机模式下会读这两个本机接口
+  getLocalPulseEquityCurve: () =>
+    Promise.resolve({ hasData: false, points: [], metrics: {} }),
+  getLocalPulseOrderDist: () =>
+    Promise.resolve({ days: 1, total: 0, bySymbol: [] }),
 }))
 
 import Workbench from '@/views/agent/Workbench.vue'

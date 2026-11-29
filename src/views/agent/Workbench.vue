@@ -93,8 +93,14 @@
       有 {{ p0Alerts.length }} 条行情告警已恢复（行情现在可用），已从首屏收起；记录保留在告警中心。
     </p>
 
-    <!-- 实时脉搏：真实成交流水聚合的净值 + 今天的委托分布（严格跟随当前模拟/实盘口径） -->
-    <LivePulsePanel :mode="isLive ? 'LIVE' : 'SIM'" />
+    <!-- 本机脉搏：本机账本聚合的净值 + 今天的委托分布（单机模式只读本机，不连云端） -->
+    <div class="wb-pulse">
+      <div class="wb-pulse-head">
+        <span class="wb-pulse-title">本机账本</span>
+        <span class="wb-pulse-hint">本机引擎 · 不经过云端</span>
+      </div>
+      <LivePulsePanel source="local" :mode="isLive ? 'LIVE' : 'SIM'" />
+    </div>
 
     <!-- 实盘视图：只展示券商只读快照与 mode=live 的运行，不加载模拟账本/建议/回测 -->
     <template v-if="isLive">
@@ -2726,6 +2732,27 @@ onUnmounted(() => {
   font-size: 12px;
   line-height: 1.6;
   color: var(--kk-text-muted);
+}
+
+.wb-pulse {
+  margin: 12px 0 16px;
+}
+
+.wb-pulse-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.wb-pulse-title {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.wb-pulse-hint {
+  font-size: 11px;
+  color: var(--kk-text-tertiary);
 }
 
 .wb-note--hints {

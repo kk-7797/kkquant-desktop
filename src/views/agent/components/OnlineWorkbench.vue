@@ -64,15 +64,25 @@
       </details>
     </div>
 
+    <!-- 在线模式 = 本机 + 云端：本机账本读本机引擎，云端台账读服务端，两块分开不混口径 -->
     <div class="ow-pulse">
       <div class="ow-pulse-head">
-        <span class="ow-section-title">实时净值与委托</span>
+        <span class="ow-section-title">本机账本</span>
+        <span class="ow-pulse-hint">本机引擎 · 模拟账本与本机实盘运行</span>
         <el-radio-group v-model="pulseMode" size="small">
           <el-radio-button value="LIVE">实盘</el-radio-button>
           <el-radio-button value="SIM">模拟盘</el-radio-button>
         </el-radio-group>
       </div>
-      <LivePulsePanel :mode="pulseMode" />
+      <LivePulsePanel source="local" :mode="pulseMode" />
+    </div>
+
+    <div class="ow-pulse">
+      <div class="ow-pulse-head">
+        <span class="ow-section-title">云端台账</span>
+        <span class="ow-pulse-hint">服务端台账 · 与网页端同源</span>
+      </div>
+      <LivePulsePanel source="cloud" :mode="pulseMode" />
     </div>
 
     <section class="wb-card ow-card">
@@ -178,7 +188,7 @@
       </section>
     </div>
 
-    <p class="ow-foot">页面数据来自服务端 `/quant` 接口，与网页端同一账号、同一套台账；单机模式的数据不在这里混入。</p>
+    <p class="ow-foot">「本机账本」来自本机引擎，不写入云端台账；其余数据来自服务端 `/quant` 接口，与网页端同一账号、同一套台账。</p>
   </div>
 </template>
 
@@ -792,9 +802,11 @@ onMounted(() => { void load() })
 .ow-pulse-head {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  gap: 10px;
   margin-bottom: 8px;
 }
+.ow-pulse-head .el-radio-group { margin-left: auto; }
+.ow-pulse-hint { font-size: 11px; color: var(--kk-text-tertiary); }
 .ow-section-title { font-size: 15px; font-weight: 600; }
 .ow-grid {
   display: grid;

@@ -4,6 +4,7 @@
     <section class="lp-card">
       <header class="lp-head">
         <span class="lp-title">实时净值曲线</span>
+        <span class="lp-scope">{{ isLocal ? '本机' : '云端' }}</span>
         <span class="lp-sub">{{ modeLabel }} · 按成交日聚合</span>
         <span
           v-if="curve && curve.hasData && metrics.cumReturn != null"
@@ -106,6 +107,7 @@
     <section class="lp-card">
       <header class="lp-head">
         <span class="lp-title">委托分布</span>
+        <span class="lp-scope">{{ isLocal ? '本机' : '云端' }}</span>
         <span class="lp-sub">最近 {{ dist?.days ?? 1 }} 日 · {{ modeLabel }}</span>
         <span class="lp-counter font-numeric">
           {{ dist?.total ?? 0 }} 笔
@@ -177,11 +179,20 @@ import {
   type EquityCurveMetrics,
   type OrderDist,
 } from '@/api/modules/workbench'
+import {
+  getLocalPulseEquityCurve,
+  getLocalPulseOrderDist,
+} from '@/api/modules/local'
 import { describeApiError } from '@/utils/api-error'
 
-const props = withDefaults(defineProps<{ mode?: 'SIM' | 'LIVE' }>(), { mode: 'SIM' })
+const props = withDefaults(defineProps<{
+  mode?: 'SIM' | 'LIVE'
+  /** local=本机引擎账本；cloud=服务端台账（只有在线模式才有数据） */
+  source?: 'local' | 'cloud'
+}>(), { mode: 'SIM', source: 'cloud' })
 
 const userStore = useUserStore()
+const isLocal = computed(() => props.source === 'local')
 const busy = ref(false)
 const curve = ref<EquityCurve | null>(null)
 const dist = ref<OrderDist | null>(null)
@@ -249,6 +260,11 @@ function onMove(e: MouseEvent) {
 }
 
 const sourceNote = computed(() => {
+  if (isLocal.value) {
+    if (curveError.value) return '本机引擎暂不可用 · 每 60 秒自动重试'
+    if (props.mode === 'LIVE') return '来源：本机实盘委托成交按日重放（成本法）'
+    return '来源：本机模拟账本按成交日重放（成本法）'
+  }
   if (userStore.isStandalone) return '单机模式不连接服务端，净值曲线需在线模式'
   // 错误正文只出现在中间的空态里，页脚不重复一遍，避免同一句话占两行
   if (curveError.value) return '服务未就绪 · 每 60 秒自动重试'
@@ -260,6 +276,12 @@ const sourceNote = computed(() => {
 })
 
 const emptyText = computed(() => {
+  if (isLocal.value) {
+    if (curveError.value) return curveError.value
+    return props.mode === 'LIVE'
+      ? '本机还没有实盘成交，净值要等第一笔成交后才开始画'
+      : '本机模拟盘还没有成交，买卖一笔后这里就有曲线'
+  }
   if (userStore.isStandalone) return '单机模式暂不加载云端净值'
   if (curveError.value) return curveError.value
   if (props.mode === 'LIVE') return '今天还没有实盘成交，净值要等第一笔成交后才开始画'
@@ -285,6 +307,10 @@ const symbolBars = computed(() => {
 })
 
 const distEmptyText = computed(() => {
+  if (isLocal.value) {
+    if (distError.value) return distError.value
+    return props.mode === 'LIVE' ? '最近没有本机实盘成交' : '最近没有本机模拟成交'
+  }
   if (userStore.isStandalone) return '单机模式暂不加载云端委托'
   if (distError.value) return distError.value
   return props.mode === 'LIVE' ? '最近没有实盘委托' : '最近没有模拟委托'
@@ -305,16 +331,24 @@ async function reload() {
   busy.value = true
   curveError.value = ''
   distError.value = ''
-  if (userStore.isStandalone) {
+  // 本地面板只读本机引擎；云端面板在单机模式下没有服务端可读
+  if (!isLocal.value && userStore.isStandalone) {
     curve.value = null
     dist.value = null
     busy.value = false
     return
   }
-  const [c, d] = await Promise.allSettled([
-    getEquityCurve(props.mode),
-    getOrderDist({ days: 1, limit: 8, mode: props.mode }),
-  ])
+  const [c, d] = await Promise.allSettled(
+    isLocal.value
+      ? [
+          getLocalPulseEquityCurve(props.mode),
+          getLocalPulseOrderDist({ days: 1, limit: 8, mode: props.mode }),
+        ]
+      : [
+          getEquityCurve(props.mode),
+          getOrderDist({ days: 1, limit: 8, mode: props.mode }),
+        ]
+  )
   if (c.status === 'fulfilled') {
     curve.value = c.value
   } else {
@@ -385,6 +419,15 @@ onUnmounted(() => {
 .lp-sub {
   font-size: 11px;
   color: var(--kk-text-tertiary);
+}
+
+.lp-scope {
+  padding: 1px 7px;
+  font-size: 10px;
+  border-radius: 999px;
+  border: 1px solid var(--kk-border-highlight, rgba(216, 162, 74, 0.18));
+  color: var(--kk-text-secondary);
+  background: var(--kk-bg-card-hover, rgba(255, 255, 255, 0.03));
 }
 
 .lp-badge,

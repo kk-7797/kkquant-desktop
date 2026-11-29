@@ -153,4 +153,15 @@ describe('在线工作台 · 首屏', () => {
     expect(tapeValue.classes()).not.toContain('is-zero')
     wrapper.unmount()
   })
+
+  it('拆成本机账本 + 云端台账两个区域，单机/云端各自取数', async () => {
+    const wrapper = mountPage()
+    await flushPromises()
+
+    const panels = wrapper.findAll('live-pulse-panel-stub')
+    expect(panels.map((p) => p.attributes('source'))).toEqual(['local', 'cloud'])
+    expect(wrapper.text()).toContain('本机账本')
+    expect(wrapper.text()).toContain('云端台账')
+    wrapper.unmount()
+  })
 })
