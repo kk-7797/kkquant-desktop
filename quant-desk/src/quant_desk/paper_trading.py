@@ -10,7 +10,8 @@ from __future__ import annotations
 
 import json
 import logging
-from dataclasses import asdict, dataclass, field
+import os
+from dataclasses import asdict, dataclass, field, fields
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any, Iterable
@@ -39,6 +40,17 @@ def _parse_amount(value: Any) -> float | None:
     if amount != amount or amount in (float("inf"), float("-inf")):
         return None
     return amount
+
+
+def _positive_price(value: Any) -> float | None:
+    """下单价格解析：非数字、NaN、inf、0 与负数一律视为非法。"""
+    try:
+        price = float(value)
+    except (TypeError, ValueError):
+        return None
+    if price != price or price in (float("inf"), float("-inf")) or price <= 0:
+        return None
+    return price
 
 
 def _trading_days_since(start_iso: str, today: date | None = None,
@@ -126,6 +138,31 @@ class PaperCashFlow:
     note: str = ""
 
 
+_POSITION_FIELDS = {f.name for f in fields(PaperPosition)}
+_TRADE_FIELDS = {f.name for f in fields(PaperTrade)}
+_FLOW_FIELDS = {f.name for f in fields(PaperCashFlow)}
+
+
+def _restore_rows(cls: type, rows: Any, allowed: set[str]) -> list[Any]:
+    """逐条还原账本行：只取当前 dataclass 认识的字段，坏行跳过而不是整本失败。
+
+    账本会在版本之间增删字段：旧账本少字段用默认值，未知字段直接忽略；某一行
+    类型不对只丢那一行，不会因为一条脏数据把全部持仓/成交按空仓重置。
+    """
+    out: list[Any] = []
+    if not isinstance(rows, list):
+        return out
+    for raw in rows:
+        if not isinstance(raw, dict):
+            continue
+        kwargs = {k: v for k, v in raw.items() if k in allowed}
+        try:
+            out.append(cls(**kwargs))
+        except (TypeError, ValueError):
+            continue
+    return out
+
+
 @dataclass
 class PaperTradingAccount:
     """模拟盘账户。独立资金池，模拟成交撮合。"""
@@ -168,30 +205,53 @@ class PaperTradingAccount:
             return
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
+            if not isinstance(data, dict):
+                raise ValueError("账本根节点不是 JSON 对象")
             self.cash = float(data.get("cash", self.initial_cash))
             self.initial_cash = float(data.get("initial_cash", self.initial_cash))
             self.trading_days = int(data.get("trading_days", 0))
             self.started_at = data.get("started_at") or self.started_at
-            self.positions = {
-                sym: PaperPosition(**pos)
-                for sym, pos in data.get("positions", {}).items()
-            }
-            self.trades = [PaperTrade(**t) for t in data.get("trades", [])]
-            self.cash_flows = [PaperCashFlow(**f)
-                               for f in data.get("cash_flows", [])]
+            self.positions = {}
+            for sym, raw in (data.get("positions") or {}).items():
+                if not isinstance(raw, dict):
+                    continue
+                kwargs = {k: v for k, v in raw.items() if k in _POSITION_FIELDS}
+                kwargs.setdefault("symbol", str(sym))
+                try:
+                    self.positions[str(sym)] = PaperPosition(**kwargs)
+                except (TypeError, ValueError):
+                    continue
+            self.trades = _restore_rows(PaperTrade, data.get("trades"), _TRADE_FIELDS)
+            self.cash_flows = _restore_rows(
+                PaperCashFlow, data.get("cash_flows"), _FLOW_FIELDS)
             # 日志里的资金只给量级（P8：金额脱敏）：精确值留在账本与对账里
             from .local.redact import mask_amount
 
             logger.info("模拟盘账户已从 %s 恢复：现金 %s，持仓 %d，成交 %d 笔",
                         path, mask_amount(self.cash), len(self.positions), len(self.trades))
         except Exception as exc:  # 账本损坏不能拖垮引擎启动
-            logger.warning("模拟盘账本加载失败，按空仓初始化：%s", exc)
+            # 读不懂的账本先改名留档再按空仓初始化：否则紧接着的 _save 会把
+            # 原文件覆盖成空账本，用户的历史模拟记录连查都没法查。
+            backup = path.with_name(
+                f"{path.name}.broken-{datetime.now().strftime('%Y%m%d%H%M%S')}")
+            try:
+                path.replace(backup)
+                logger.warning("模拟盘账本加载失败（%s），原文件已留档为 %s",
+                               exc, backup.name)
+            except OSError as move_err:
+                logger.warning("模拟盘账本加载失败（%s），留档也失败（%s）",
+                               exc, move_err)
 
     def _save(self) -> None:
-        """把当前账户状态写回 JSON；写失败只记日志，不阻断下单流程。"""
+        """把当前账户状态写回 JSON；写失败只记日志，不阻断下单流程。
+
+        先写临时文件再 ``os.replace`` 原子替换：直接覆盖时进程在写入中途被杀会
+        留下半截 JSON，下次启动按损坏处理，整本模拟持仓与成交就没了。
+        """
         path = self.storage_path
         if path is None:
             return
+        tmp: Path | None = None
         try:
             path.parent.mkdir(parents=True, exist_ok=True)
             data = {
@@ -203,10 +263,17 @@ class PaperTradingAccount:
                 "trades": [asdict(t) for t in self.trades],
                 "cash_flows": [asdict(f) for f in self.cash_flows],
             }
-            path.write_text(
+            tmp = path.with_name(f"{path.name}.tmp")
+            tmp.write_text(
                 json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+            os.replace(tmp, path)
         except Exception as exc:
             logger.warning("模拟盘账本保存失败：%s", exc)
+            if tmp is not None:
+                try:
+                    tmp.unlink(missing_ok=True)
+                except OSError:
+                    pass
 
     def refresh_availability(self) -> None:
         """按交易日滚动 T+1 可用量（每天进入买/卖/查询前自动调用）。
@@ -244,6 +311,17 @@ class PaperTradingAccount:
             self._save()
 
     def buy(self, symbol: str, qty: int, price: float) -> dict[str, Any]:
+        # 数量/价格必须为正：负数会让 total_cost 变负，绕过「资金不足」检查
+        # 反而给账户加钱，并在账本里留下负持仓（实测 -100 股 → 现金 +995）。
+        try:
+            qty = int(qty)
+        except (TypeError, ValueError):
+            return {"ok": False, "reason": "买入数量必须是正整数"}
+        if qty <= 0:
+            return {"ok": False, "reason": "买入数量必须大于 0"}
+        price = _positive_price(price)
+        if price is None:
+            return {"ok": False, "reason": "买入价格必须是大于 0 的有效数字"}
         self.refresh_availability()
         value = qty * price
         commission = max(value * self.commission_rate, 5.0)
@@ -275,6 +353,17 @@ class PaperTradingAccount:
         return {"ok": True, "value": value, "commission": commission}
 
     def sell(self, symbol: str, qty: int, price: float) -> dict[str, Any]:
+        # 与 buy 同理：sell(-50) 会走「可用量 0 < -50 为假」的检查，凭空加仓、
+        # 并把现金扣掉一笔根本不存在的成交。
+        try:
+            qty = int(qty)
+        except (TypeError, ValueError):
+            return {"ok": False, "reason": "卖出数量必须是正整数"}
+        if qty <= 0:
+            return {"ok": False, "reason": "卖出数量必须大于 0"}
+        price = _positive_price(price)
+        if price is None:
+            return {"ok": False, "reason": "卖出价格必须是大于 0 的有效数字"}
         self.refresh_availability()
         value = qty * price
         commission = max(value * self.commission_rate, 5.0)

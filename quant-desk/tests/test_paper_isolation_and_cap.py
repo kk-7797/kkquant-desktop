@@ -247,3 +247,73 @@ def test_paper_endpoints_reject_overdraft_and_require_confirm(tmp_path: Path) ->
     # 「立即补结算」只刷新，不再推进天数：连点两次仍是 0 天
     for _ in range(2):
         assert client.post("/api/paper-trading/settle").json()["trading_days"] == 0
+
+
+def test_paper_order_rejects_nonpositive_qty_and_price(tmp_path: Path) -> None:
+    """数量/价格必须为正：负数量曾能绕过资金检查反向加钱、凭空加仓。"""
+    acct = PaperTradingAccount(initial_cash=100_000,
+                               storage_path=tmp_path / "p.json")
+    for bad_qty in (0, -100):
+        assert acct.buy("600000", bad_qty, 10.0)["ok"] is False
+    for bad_price in (0, -1.0, None, float("inf"), float("nan")):
+        assert acct.buy("600000", 100, bad_price)["ok"] is False
+    assert acct.cash == pytest.approx(100_000)
+    assert acct.positions == {}
+
+    acct.buy("600000", 100, 10.0)
+    cash_after_buy = acct.cash
+    for bad_qty in (0, -50):
+        assert acct.sell("600000", bad_qty, 10.0)["ok"] is False
+    for bad_price in (0, -1.0, float("nan")):
+        assert acct.sell("600000", 100, bad_price)["ok"] is False
+    assert acct.cash == pytest.approx(cash_after_buy)
+    assert acct.positions["600000"].qty == 100
+
+
+def test_paper_ledger_restores_known_fields_and_skips_bad_rows(tmp_path: Path) -> None:
+    """账本跨版本增删字段：未知字段忽略、坏行只丢那一行，不整本按空仓重置。"""
+    import json
+
+    path = tmp_path / "p.json"
+    path.write_text(json.dumps({
+        "initial_cash": 100_000, "cash": 90_000,
+        "trading_days": 3, "started_at": "2026-11-01T09:30:00",
+        "positions": {
+            "600000": {"symbol": "600000", "qty": 100, "avg_cost": 10.0,
+                       "available_qty": 100, "legacy_note": "旧字段"},
+            "REMOVED": "不是字典的行",
+        },
+        "trades": [
+            {"symbol": "600000", "side": "buy", "qty": 100, "price": 10.0,
+             "value": 1_000.0, "cost": 5.0, "timestamp": "2026-11-01T09:30:00"},
+            {"symbol": "600000", "side": "buy"},
+        ],
+        "cash_flows": [
+            {"timestamp": "2026-11-01T09:30:00", "kind": "deposit",
+             "amount": 100_000.0, "cash_after": 100_000.0, "unknown": 1},
+            {"kind": "deposit"},
+        ],
+    }, ensure_ascii=False), encoding="utf-8")
+
+    acct = PaperTradingAccount(storage_path=path)
+    assert acct.cash == pytest.approx(90_000)
+    assert acct.positions["600000"].qty == 100
+    assert "REMOVED" not in acct.positions
+    assert len(acct.trades) == 1
+    assert len(acct.cash_flows) == 1
+
+
+def test_paper_corrupt_ledger_is_backed_up_before_reset(tmp_path: Path) -> None:
+    """读不懂的账本先留档再按空仓初始化：不能被随后的 _save 悄悄覆盖。"""
+    path = tmp_path / "p.json"
+    path.write_text('{"cash": 90000, "positions": ', encoding="utf-8")
+
+    acct = PaperTradingAccount(storage_path=path)
+    assert acct.cash == pytest.approx(1_000_000)
+
+    backups = list(tmp_path.glob("p.json.broken-*"))
+    assert len(backups) == 1
+    assert backups[0].read_text(encoding="utf-8").startswith('{"cash": 90000')
+    # 新账本可以正常落盘（不是把坏文件留着继续踩）
+    acct._save()
+    assert path.exists()
