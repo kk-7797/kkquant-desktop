@@ -375,7 +375,9 @@ defineExpose({ load })
             <div class="ps-no">阶段 3 · {{ liveGate.label }}</div>
             <b>谨慎实盘</b>
             <span>{{ liveGate.detail }}</span>
-            <span class="ps-gate-line">信任：{{ liveGate.trustProgress }}</span>
+            <span class="ps-gate-line">信任：{{ liveGate.trustLines.days }}</span>
+            <span class="ps-gate-line ps-gate-sub">{{ liveGate.trustLines.samples }}</span>
+            <span class="ps-gate-line ps-gate-sub">{{ liveGate.trustLines.win }}</span>
             <span class="ps-gate-line">模拟：{{ liveGate.paperProgress }}</span>
           </div>
         </div>
@@ -662,6 +664,10 @@ defineExpose({ load })
   color: var(--bk-faint) !important;
   line-height: 1.5;
   overflow-wrap: anywhere;
+}
+/* 续行跟「运行时长」左对齐：跳过「信任：」三个字宽，别让三项挤成一句被拦腰截断 */
+.ps-gate-sub {
+  padding-left: 3em;
 }
 .ps-link {
   width: 22px;

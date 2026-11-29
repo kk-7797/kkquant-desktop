@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
   resolveLiveGate,
+  trustProgressLines,
   trustProgressText,
   paperProgressText,
   strategyStatusText
@@ -63,6 +64,27 @@ describe('信任/模拟/实盘统一语义（B3）', () => {
     expect(paperProgressText(okPaper)).toContain('已达标')
     expect(paperProgressText(okPaper)).not.toContain('undefined')
     expect(trustProgressText(lockedTrust)).toContain('目标')
+  })
+
+  it('信任门槛拆成三行，窄卡片不会把「判不了」劈成两行', () => {
+    const l = trustProgressLines(lockedTrust)
+    expect(l.days).toBe('运行时长 0 / 14 天')
+    expect(l.samples).toBe('样本 0 / 20')
+    expect(l.win).toBe('胜率 判不了 / 目标 55%')
+    // 每行都短到能塞进 255px 的窄卡（11px 字号约 23 字/行）
+    for (const s of [l.days, l.samples, l.win]) expect(s.length).toBeLessThanOrEqual(23)
+  })
+
+  it('拆行版在无数据时也不缺口径', () => {
+    const l = trustProgressLines(null)
+    expect(l.days).toBe('运行时长 —')
+    expect(l.win).toBe('胜率 —')
+    expect(resolveLiveGate({ trust: null, paperGate: null }).trustLines.win).toBe('胜率 —')
+  })
+
+  it('拼成一整句时与拆行版同源，不会各写一份', () => {
+    const l = trustProgressLines(lockedTrust)
+    expect(trustProgressText(lockedTrust)).toBe(`${l.days} · ${l.samples} · ${l.win}`)
   })
 
   it('一条结算样本都没有时胜率写「判不了」，不写 0%', () => {

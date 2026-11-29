@@ -48,6 +48,8 @@ export interface LiveGateView {
   detail: string
   /** 信任门槛进度（运行时长 / 样本 / 胜率） */
   trustProgress: string
+  /** 同上的拆行版：窄卡片里逐行显示，避免「判不 / 了」被劈开 */
+  trustLines: TrustProgressLines
   /** 模拟门槛进度（模拟天数 + 未达标原因） */
   paperProgress: string
   locked: boolean
@@ -67,6 +69,35 @@ function pct(v: number | null | undefined): string {
 }
 
 /**
+ * 信任门槛的拆行版本：运行时长 / 样本 / 胜率各占一行。
+ *
+ * 起因（1.0.38 真机）：工作台阶段 3 卡只有约 255px 宽，11px 字号下一行塞得下 23 个字，
+ * 拼成一整句「信任：运行时长 0 / 14 天 · 样本 0 / 20 · 胜率 判不了 / 目标 55%」时，
+ * 换行正好落在「判不」和「了」之间——"胜率 判不 / 了 / 目标 55%"，词被劈开。
+ * 拆成三项各一行就不会再断在词中间。
+ *
+ * 三项都**不带**占位前缀（信任 / 样本 / 胜率），前缀由页面给。
+ */
+export interface TrustProgressLines {
+  days: string
+  samples: string
+  win: string
+}
+
+export function trustProgressLines(t: TrustProgressLike | null): TrustProgressLines {
+  if (!t) return { days: '运行时长 —', samples: '样本 —', win: '胜率 —' }
+  const samples = num(t.samples)
+  return {
+    days: `运行时长 ${num(t.days_elapsed)} / ${num(t.days_needed)} 天`,
+    samples: `样本 ${samples} / ${num(t.samples_needed)}`,
+    // 样本为 0 时不算胜率，写「判不了」——不能拿引擎的 win_rate: 0.0 显示成 0%
+    win: samples > 0
+      ? `胜率 ${pct(t.win_rate)} / 目标 ${pct(t.win_rate_needed)}`
+      : `胜率 判不了 / 目标 ${pct(t.win_rate_needed)}`,
+  }
+}
+
+/**
  * 信任门槛进度：运行时长 / 样本 / 胜率，三项都带口径。
  *
  * 胜率在**一条结算样本都没有**时必须写「判不了」，不能拿引擎的 `win_rate: 0.0`
@@ -74,13 +105,8 @@ function pct(v: number | null | undefined): string {
  * （与本项目一贯口径一致：算不出来的指标不补 0。）
  */
 export function trustProgressText(t: TrustProgressLike | null): string {
-  if (!t) return '运行时长 — · 样本 — · 胜率 —'
-  const days = `${num(t.days_elapsed)} / ${num(t.days_needed)} 天`
-  const samples = `${num(t.samples)} / ${num(t.samples_needed)}`
-  const win = num(t.samples) > 0
-    ? `${pct(t.win_rate)} / 目标 ${pct(t.win_rate_needed)}`
-    : `判不了 / 目标 ${pct(t.win_rate_needed)}`
-  return `运行时长 ${days} · 样本 ${samples} · 胜率 ${win}`
+  const l = trustProgressLines(t)
+  return `${l.days} · ${l.samples} · ${l.win}`
 }
 
 /**
@@ -113,6 +139,7 @@ export function resolveLiveGate(input: LiveGateInput): LiveGateView {
   const paperMet = paperGate?.can_go_live === true
   const trustProgress = trustProgressText(trust)
   const paperProgress = paperProgressText(paperGate)
+  const trustLines = trustProgressLines(trust)
 
   let state: LiveGateState
   if (liveRunning) state = 'open'
@@ -139,6 +166,7 @@ export function resolveLiveGate(input: LiveGateInput): LiveGateView {
     ...text[state],
     phaseNo: `可申请状态：${text[state].label}`,
     trustProgress,
+    trustLines,
     paperProgress,
     locked: state === 'locked'
   }
