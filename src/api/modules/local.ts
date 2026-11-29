@@ -2333,6 +2333,15 @@ export function getLocalTraderPosition() {
   )
 }
 
+export interface LocalPaperCashFlow {
+  timestamp: string
+  /** deposit / withdraw / reset */
+  kind: string
+  amount: number
+  cash_after: number
+  note: string
+}
+
 export interface LocalPaperSummary {
   initial_cash: number
   cash: number
@@ -2340,6 +2349,7 @@ export interface LocalPaperSummary {
   trades: number
   trading_days: number
   started_at: string
+  cash_flows?: LocalPaperCashFlow[]
 }
 
 /** 模拟盘账户摘要（本地台账，按成本价，不含实时市值） */
@@ -2363,10 +2373,39 @@ export function sellLocalPaper(payload: { symbol: string; qty: number; price: nu
   })
 }
 
-/** 模拟盘收盘结算：推进一个交易日，供 T+5 / 可转实盘门槛判定 */
+/** 模拟盘即时补结算：刷新 T+1 可用量与交易日（天数按日历推算，点击不会多算一天） */
 export function settleLocalPaper() {
-  return localJson<{ settled: boolean; trading_days: number }>('/api/paper-trading/settle', {
+  return localJson<{
+    settled: boolean
+    trading_days: number
+    /** 交易日历同步结果：source=local 表示沿用本地周一~周五口径 */
+    calendar?: { source: 'fqgate' | 'local'; note?: string; added?: number }
+  }>('/api/paper-trading/settle', {
     method: 'POST'
+  })
+}
+
+/** 模拟盘入金：只动本机纸面账本，不涉及真实资金划转 */
+export function depositLocalPaper(amount: number, note = '') {
+  return localJson<{ ok: boolean; cash: number; initial_cash: number }>(
+    '/api/paper-trading/deposit',
+    { method: 'POST', body: JSON.stringify({ amount, note }) }
+  )
+}
+
+/** 模拟盘出金：只能取可用现金（不能把持仓市值当现金抽走） */
+export function withdrawLocalPaper(amount: number, note = '') {
+  return localJson<{ ok: boolean; cash: number; initial_cash: number }>(
+    '/api/paper-trading/withdraw',
+    { method: 'POST', body: JSON.stringify({ amount, note }) }
+  )
+}
+
+/** 重置模拟盘：清空持仓/成交/流水，按新本金重来（破坏性操作，UI 必须先二次确认） */
+export function resetLocalPaper(initial_cash: number, note = '') {
+  return localJson<LocalPaperSummary & { ok: boolean }>('/api/paper-trading/reset', {
+    method: 'POST',
+    body: JSON.stringify({ initial_cash, note, confirm: true })
   })
 }
 
@@ -2639,6 +2678,22 @@ export interface LocalRiskPosition {
   openedAt: string
 }
 
+export interface LocalRiskLivePosition {
+  symbol: string
+  qty: number
+  avgCost: number
+  lastPrice: number
+  priceSource: 'market' | 'none' | string
+  pnl: number
+  pnlPct: number
+  highestPrice: number
+  openedAt: string
+  runId: string
+  channel: string
+  /** 运行实例没有回写成本价：只告警不强平，界面要显式标出 */
+  costMissing: boolean
+}
+
 export interface LocalRiskEvent {
   id: number
   ts: string
@@ -2654,9 +2709,13 @@ export interface LocalRiskEvent {
 export interface LocalRiskStatus {
   unlocked: boolean
   enabled: boolean
+  /** 实盘兜底强平独立开关：默认关闭，避免开启模拟盘风控就自动卖真实持仓 */
+  liveEnabled: boolean
   rules: LocalRiskRule[]
   trading: boolean
   positions: LocalRiskPosition[]
+  /** 在跑实盘实例的持仓（后台兜底守护的标的），与模拟盘 positions 分开 */
+  livePositions: LocalRiskLivePosition[]
   events: LocalRiskEvent[]
   liveNote: string
 }
@@ -2667,12 +2726,16 @@ export function getLocalRiskControl() {
 
 export function updateLocalRiskControl(payload: {
   enabled?: boolean
+  liveEnabled?: boolean
   rules?: Array<Pick<LocalRiskRule, 'type' | 'enabled' | 'params' | 'priority' | 'scope'>>
 }) {
-  return localJson<{ enabled: boolean; rules: LocalRiskRule[] }>('/api/risk/control', {
-    method: 'PUT',
-    body: JSON.stringify(payload)
-  })
+  return localJson<{ enabled: boolean; liveEnabled: boolean; rules: LocalRiskRule[] }>(
+    '/api/risk/control',
+    {
+      method: 'PUT',
+      body: JSON.stringify(payload)
+    }
+  )
 }
 
 export function forceCloseLocalRisk() {

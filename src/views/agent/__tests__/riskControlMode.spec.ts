@@ -1,8 +1,9 @@
 /**
  * 风控强平页的交易模式隔离回归。
  *
- * 本机风控引擎（forceCloseLocalRisk）只扫描模拟盘持仓，绝不能在实盘态被调用——
+ * 手动强平（forceCloseLocalRisk）只扫描模拟盘持仓，绝不能在实盘态被调用——
  * 否则"实盘页面强平"实际平的是模拟仓，与顶部真实资金警示自相矛盾。
+ * 实盘态只读展示后台兜底守护的实盘持仓（livePositions）。
  */
 import { mount, flushPromises } from '@vue/test-utils'
 import { describe, expect, it, vi, beforeEach } from 'vitest'
@@ -54,10 +55,19 @@ const stubs = {
 const statusPayload = {
   unlocked: true,
   enabled: true,
+  liveEnabled: false,
   trading: false,
   liveNote: '模拟盘快照',
   rules: [{ type: 'STOP_LOSS', name: '硬止损', enabled: true, params: { stop_loss_pct: 0.08 }, priority: 1, scope: 'SYSTEM' }],
   positions: [],
+  livePositions: [
+    {
+      symbol: 'USHA600000', qty: 500, avgCost: 10, lastPrice: 9.2,
+      priceSource: 'market', pnl: -400, pnlPct: -8,
+      highestPrice: 10.5, openedAt: '', runId: 'r1', channel: 'fqgate',
+      costMissing: false
+    }
+  ],
   events: [],
 }
 
@@ -81,15 +91,33 @@ describe('风控强平页 · 交易模式隔离', () => {
     wrapper.unmount()
   })
 
-  it('实盘态：不读模拟盘风控数据，不显示强平按钮，给出券商端提示', async () => {
+  it('实盘态：展示后台兜底守护的实盘持仓，不显示模拟持仓与强平按钮', async () => {
     liveMode.value = true
     const wrapper = mount(RiskControlView, { global: { stubs } })
     await flushPromises()
 
-    expect(getLocalRiskControl).not.toHaveBeenCalled()
+    expect(getLocalRiskControl).toHaveBeenCalled()
     const text = wrapper.text()
+    expect(text).toContain('实盘兜底守护（1）')
+    expect(text).not.toContain('模拟盘持仓')
     expect(text).not.toContain('全部强平')
     expect(text).toContain('券商端强平')
+    wrapper.unmount()
+  })
+
+  it('实盘兜底强平是独立开关，只提交 liveEnabled，不连带改模拟盘规则', async () => {
+    liveMode.value = true
+    updateLocalRiskControl.mockResolvedValue({
+      enabled: true, liveEnabled: true, rules: []
+    })
+    const wrapper = mount(RiskControlView, { global: { stubs } })
+    await flushPromises()
+
+    await (wrapper.vm as unknown as {
+      toggleLiveFallback: (v: boolean) => Promise<void>
+    }).toggleLiveFallback(true)
+
+    expect(updateLocalRiskControl).toHaveBeenCalledWith({ liveEnabled: true })
     wrapper.unmount()
   })
 

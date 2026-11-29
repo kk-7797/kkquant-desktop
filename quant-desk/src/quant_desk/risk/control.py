@@ -1,9 +1,13 @@
 """本机风控：系统级兜底平仓（参考 Vue 端规则）。
 
-单机模式的持仓在本地模拟盘账本里，因此自动扫描只针对模拟盘持仓：
-命中规则后用最新价卖出可用数量，并落一条 risk_event 供界面追溯。
-实盘持仓当前没有成本价（RunInstance.positions 只有数量），不做自动强平，
-避免用错误成本价误平真实仓位。
+两层扫描：
+- 模拟盘持仓：本地账本里自带成本价，命中规则直接用最新价卖出；
+- 实盘运行实例：作为 run tick 停摆时的第二道兜底，成本价取 run 成交回写的
+  ``position_meta``，可卖数量以券商持仓快照为准，下单统一走 RunManager
+  （通道就绪 + 交易规则 + 委托台账）。成本价缺失时只告警不强平——用 0 或
+  猜的成本价去平真实仓位比不平更危险。
+
+命中规则后落一条 risk_event 供界面追溯。
 """
 from __future__ import annotations
 
@@ -61,6 +65,74 @@ def _split_symbol(symbol: str) -> tuple[str, str] | None:
     return None
 
 
+# 券商持仓行字段别名：fqgate 插件与 guling 受控端字段口径不同，取首个命中。
+_CODE_KEYS = ("symbol", "stock_no", "stock_code", "code", "stockCode",
+              "securityCode", "证券代码", "代码")
+_HOLD_QTY_KEYS = ("qty", "quantity", "current_amount", "amount", "stock_amount",
+                  "total_amount", "持仓数量", "数量")
+_AVAIL_QTY_KEYS = ("available_qty", "available", "available_amount",
+                   "enable_amount", "can_use_volume", "usable_amount",
+                   "可用数量", "可用余额", "可卖数量", "可用股数")
+
+
+def _flatten_holdings(payload: Any) -> list[dict[str, Any]]:
+    """把任意信封形状的持仓返回摊平成行列表（认不出的行直接丢弃）。"""
+    node: Any = payload
+    for _ in range(4):
+        if not isinstance(node, dict):
+            break
+        hit = None
+        for key in ("data", "result", "positions", "items", "rows", "list"):
+            value = node.get(key)
+            if value not in (None, "", [], {}):
+                hit = value
+                break
+        if hit is None:
+            break
+        node = hit
+    if isinstance(node, list):
+        return [row for row in node if isinstance(row, dict)]
+    if isinstance(node, dict):
+        rows: list[dict[str, Any]] = []
+        for symbol, value in node.items():
+            if isinstance(value, dict):
+                rows.append({"symbol": symbol, **value})
+            elif isinstance(value, (int, float)) and not isinstance(value, bool):
+                rows.append({"symbol": symbol, "qty": value})
+        return rows
+    return []
+
+
+def _code_of(row: dict[str, Any]) -> str:
+    """持仓行的标的代码：归一成纯 6 位代码（``USHA600000`` → ``600000``）。"""
+    for key in _CODE_KEYS:
+        text = str(row.get(key) or "").strip().upper()
+        if not text:
+            continue
+        for prefix in ("USHA", "USZA", "USHB", "USZB"):
+            if text.startswith(prefix):
+                text = text[len(prefix):]
+                break
+        digits = "".join(ch for ch in text if ch.isdigit())
+        if digits:
+            return digits[-6:]
+    return ""
+
+
+def _int_of(row: dict[str, Any], keys: tuple[str, ...]) -> int | None:
+    for key in keys:
+        value = row.get(key)
+        if value is None or isinstance(value, bool):
+            continue
+        try:
+            number = float(value)
+        except (TypeError, ValueError):
+            continue
+        if number == number:  # 排除 NaN
+            return int(abs(number))
+    return None
+
+
 class RiskControlService:
     """风控配置、扫描、强平与事件持久化。"""
 
@@ -76,8 +148,13 @@ class RiskControlService:
         self.paper = paper
         self.market = market
         self.rewards = rewards
+        # RunManager（由 app 启动时注入）：实盘兜底平仓需要 run 的成本价与下单通道
+        self.runs: Any = None
         self.tick_interval = max(int(tick_interval), 5)
         self.enabled = False
+        # 实盘兜底默认关闭：系统风控开关原本是给模拟盘用的，不能因为用户
+        # 打开了模拟盘风控就自动获得"卖真实持仓"的权限，必须单独二次开启。
+        self.live_enabled = False
         self.rules: list[ExitRule] = merge_rules(None)
         self._task: asyncio.Task | None = None
         # T+1 跳过原因去重：同一标的同一个原因只记一次，避免每 30 秒刷屏
@@ -96,6 +173,7 @@ class RiskControlService:
             rows = conn.execute("SELECT key, value FROM risk_config").fetchall()
         config = {r["key"]: r["value"] for r in rows}
         self.enabled = config.get("enabled") == "1"
+        self.live_enabled = config.get("live_enabled") == "1"
         try:
             raw = json.loads(config.get("rules") or "[]")
             self.rules = merge_rules(raw if isinstance(raw, list) else None)
@@ -108,6 +186,10 @@ class RiskControlService:
                 """INSERT INTO risk_config (key, value) VALUES ('enabled', ?)
                    ON CONFLICT(key) DO UPDATE SET value=excluded.value""",
                 ("1" if self.enabled else "0",))
+            conn.execute(
+                """INSERT INTO risk_config (key, value) VALUES ('live_enabled', ?)
+                   ON CONFLICT(key) DO UPDATE SET value=excluded.value""",
+                ("1" if self.live_enabled else "0",))
             conn.execute(
                 """INSERT INTO risk_config (key, value) VALUES ('rules', ?)
                    ON CONFLICT(key) DO UPDATE SET value=excluded.value""",
@@ -150,6 +232,10 @@ class RiskControlService:
 
     # --- 对外 -----------------------------------------------------------------
 
+    def attach_runs(self, runner: Any) -> None:
+        """注入 RunManager：实盘兜底强平复用它的成本价、通道闸门与委托台账。"""
+        self.runs = runner
+
     def is_unlocked(self) -> bool:
         # 兑换门槛已于 2026-11-20 取消：rewards 对已知功能恒返回 True，这里保留
         # 方法名是为了让旧调用点（状态返回、扫描循环）不用逐个改。
@@ -160,14 +246,18 @@ class RiskControlService:
             raise PermissionError("风控能力不可用：功能键未注册")
 
     def update(self, *, enabled: bool | None = None,
-               rules: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+               rules: list[dict[str, Any]] | None = None,
+               live_enabled: bool | None = None) -> dict[str, Any]:
         self._require_unlocked()
         if enabled is not None:
             self.enabled = bool(enabled)
+        if live_enabled is not None:
+            self.live_enabled = bool(live_enabled)
         if rules is not None:
             self.rules = merge_rules(rules)
         self._save()
         return {"enabled": self.enabled,
+                "liveEnabled": self.live_enabled,
                 "rules": [r.to_dict() for r in self.rules]}
 
     async def status(self) -> dict[str, Any]:
@@ -175,15 +265,21 @@ class RiskControlService:
         base = {
             "unlocked": unlocked,
             "enabled": self.enabled if unlocked else False,
+            "liveEnabled": self.live_enabled if unlocked else False,
             "rules": [r.to_dict() for r in self.rules],
             "trading": is_trading_hours(datetime.now()),
             "positions": [],
+            "livePositions": [],
             "events": self.events() if unlocked else [],
-            "liveNote": "实盘持仓未记录成本价，本期自动强平只作用于模拟盘；实盘请用通道自带的一键全平。",
+            "liveNote": (
+                "实盘兜底已开启：命中规则由后台自动卖出实盘持仓（成本缺失只告警）。"
+                if self.live_enabled
+                else "实盘兜底未开启：后台不会自动平实盘仓位，实盘仅由运行实例 tick 内止损止盈。"),
         }
         if not unlocked:
             return base
         base["positions"] = await self.position_rows()
+        base["livePositions"] = await self.live_position_rows()
         return base
 
     async def position_rows(self) -> list[dict[str, Any]]:
@@ -211,13 +307,59 @@ class RiskControlService:
         rows.sort(key=lambda r: r["symbol"])
         return rows
 
-    async def scan(self) -> list[dict[str, Any]]:
-        """扫描一次模拟盘持仓；未解锁或未启用时不动作。
+    async def live_position_rows(self) -> list[dict[str, Any]]:
+        """在跑实盘实例的持仓快照：后台兜底真正守护的标的。
 
-        范围说明（2026-11-21 审查）：这里**只覆盖模拟盘**。实盘持仓的止损/止盈由每个
-        run 自己的 tick 循环执行（``runner/manager.py::_risk_exits``），本后台不碰实盘：
-        tick 停摆（休市、引擎重启恢复失败、通道卡死）时实盘没有第二道兜底，属于已知限制。
-        取不到行情价时不再静默跳过，会落一条 ``price_unavailable`` 事件（同因去重）。
+        成本价只认 run 成交回写的 ``position_meta``。缺失时不拿 0 或券商价硬算，
+        而是 ``costMissing=True`` 让界面明确显示"只告警不强平"，避免假盈亏误导。
+        """
+        runner = self.runs
+        if runner is None:
+            return []
+        try:
+            runs = [r for r in runner.store.list(status="running")
+                    if getattr(r, "mode", "") == "live"]
+        except Exception as exc:  # noqa: BLE001 - 状态查询失败不该拖垮整个接口
+            logger.warning("读取实盘运行实例失败：%s", exc)
+            return []
+        rows: list[dict[str, Any]] = []
+        for run in runs:
+            for symbol, raw_qty in list((run.positions or {}).items()):
+                qty = int(raw_qty or 0)
+                if qty <= 0:
+                    continue
+                meta = (run.position_meta or {}).get(symbol) or {}
+                avg_cost = float(meta.get("avg_cost") or 0)
+                price = await self._last_price(symbol) if avg_cost > 0 else 0.0
+                valued = price > 0 and avg_cost > 0
+                pnl = (price - avg_cost) * qty if valued else 0.0
+                pnl_pct = (price / avg_cost - 1) if valued else 0.0
+                rows.append({
+                    "symbol": symbol,
+                    "qty": qty,
+                    "avgCost": round(avg_cost, 4),
+                    "lastPrice": round(price, 4),
+                    "priceSource": "market" if valued else "none",
+                    "pnl": round(pnl, 2),
+                    "pnlPct": round(pnl_pct * 100, 2),
+                    "highestPrice": round(float(meta.get("high") or 0), 4),
+                    "openedAt": str(meta.get("opened_at") or ""),
+                    "runId": run.id,
+                    "channel": str(getattr(run, "channel", "") or ""),
+                    "costMissing": avg_cost <= 0,
+                })
+        rows.sort(key=lambda r: (r["channel"], r["symbol"]))
+        return rows
+
+    async def scan(self) -> list[dict[str, Any]]:
+        """扫描一次持仓；未解锁或未启用时不动作。
+
+        覆盖两块：
+        1. 模拟盘账本（本机独立资金池）；
+        2. 实盘运行实例（``_scan_live_positions``）：作为 run tick 停摆时的第二道
+           兜底，成本价用 run 成交回写的 ``position_meta``，下单走 RunManager，
+           不绕过通道就绪与交易规则。取不到行情价时不再静默跳过，会落一条
+           ``price_unavailable`` 事件（同因去重）。
         """
         if not self.is_unlocked() or not self.enabled:
             return []
@@ -273,6 +415,10 @@ class RiskControlService:
                 fired.append(self._add_event(
                     symbol, hit_rule, f"{reason}；卖出失败：{result.get('reason')}",
                     qty=qty, price=price, ok=False))
+        # 实盘兜底是独立的第二道开关：总开关只代表模拟盘自动风控，
+        # 不能顺带获得卖出真实持仓的权限。
+        if self.live_enabled:
+            fired.extend(await self._scan_live_positions(now))
         return fired
 
     async def force_close_all(self) -> dict[str, Any]:
@@ -330,6 +476,171 @@ class RiskControlService:
             await asyncio.sleep(self.tick_interval)
 
     # --- 内部 -----------------------------------------------------------------
+
+    async def _scan_live_positions(self, now: datetime) -> list[dict[str, Any]]:
+        """实盘兜底扫描：run tick 停摆时仍按同一套退出规则平仓。
+
+        几处刻意的 fail-closed：
+        - 读不到券商持仓快照 → 只记事件不卖（不知道可卖数量就可能发出废单）；
+        - 缺成本价 → 只告警（拿错成本价强平真实仓位比不平更危险）；
+        - 已有未成交卖出委托 → 本轮跳过，等成交对账后再继续。
+        """
+        runner = self.runs
+        if runner is None:
+            return []
+        runs = [r for r in runner.store.list(status="running")
+                if getattr(r, "mode", "") == "live"
+                and any(int(q or 0) > 0 for q in (r.positions or {}).values())]
+        if not runs:
+            return []
+
+        fired: list[dict[str, Any]] = []
+        snapshots: dict[str, dict[str, int] | None] = {}
+        # 同一券商账户下多个实例可能持有同一标的：本轮已承诺卖出的数量要累计，
+        # 否则各实例都按券商全量可用量下单，后发的会被柜台废单。
+        committed: dict[tuple[str, str], int] = {}
+        for run in runs:
+            # 兜底发单后若 tick 已停摆，就没人做对账：成交/废单确认与持仓
+            # 回写都会停在旧值（还可能被「未完成委托」永久拦住）。先对账。
+            reconcile = getattr(runner, "reconcile_live", None)
+            if callable(reconcile):
+                run = (await reconcile(run.id)) or run
+            channel = str(getattr(run, "channel", "") or "")
+            if channel not in snapshots:
+                snapshots[channel] = await self.broker_available(runner, channel)
+            holdings = snapshots[channel]
+            snap_key = f"live-pos:{channel}"
+            if holdings is None:
+                skip_reason = f"读不到 {channel} 券商持仓快照，本轮跳过实盘兜底"
+                if self._skip_noted.get(snap_key) != skip_reason:
+                    self._skip_noted[snap_key] = skip_reason
+                    fired.append(self._add_event(
+                        "", "live_position_unavailable", skip_reason, ok=False,
+                        detail={"channel": channel}))
+                continue
+            self._skip_noted.pop(snap_key, None)
+
+            pending_sells = {o["symbol"] for o in runner.store.list_open_orders(run.id)
+                             if o.get("side") == "sell"}
+            for symbol, raw_qty in list((run.positions or {}).items()):
+                qty = int(raw_qty or 0)
+                if qty <= 0:
+                    continue
+                parts = _split_symbol(symbol)
+                if parts is None:
+                    continue
+                _market_name, code = parts
+                key = f"live:{run.id}:{symbol}"
+
+                meta = (run.position_meta or {}).get(symbol) or {}
+                avg_cost = float(meta.get("avg_cost") or 0)
+                if avg_cost <= 0:
+                    reason = "实盘持仓缺少成本价，无法判断止损/止盈，仅告警不强平"
+                    if self._skip_noted.get(key) != reason:
+                        self._skip_noted[key] = reason
+                        fired.append(self._add_event(
+                            symbol, "live_cost_missing", reason, qty=qty, ok=False,
+                            detail={"runId": run.id, "channel": channel}))
+                    continue
+
+                if symbol in pending_sells:
+                    reason = "已有未成交的卖出委托，等待成交确认"
+                    if self._skip_noted.get(key) != reason:
+                        self._skip_noted[key] = reason
+                        fired.append(self._add_event(
+                            symbol, "live_order_pending", reason, qty=qty, ok=False,
+                            detail={"runId": run.id, "channel": channel}))
+                    continue
+
+                available = int(holdings.get(code, 0)) \
+                    - int(committed.get((channel, code), 0))
+                if available <= 0:
+                    reason = "券商可用持仓为 0（T+1、已挂单或已平仓），本轮跳过"
+                    if self._skip_noted.get(key) != reason:
+                        self._skip_noted[key] = reason
+                        fired.append(self._add_event(
+                            symbol, "live_no_available", reason, qty=qty, ok=False,
+                            detail={"runId": run.id, "channel": channel}))
+                    continue
+
+                price = await self._last_price(symbol)
+                if price <= 0:
+                    reason = "行情不可用（取不到有效价），本轮跳过实盘兜底"
+                    if self._skip_noted.get(key) != reason:
+                        self._skip_noted[key] = reason
+                        fired.append(self._add_event(
+                            symbol, "price_unavailable", reason, qty=qty, ok=False,
+                            detail={"runId": run.id, "channel": channel}))
+                    continue
+
+                highest = max(float(meta.get("high") or 0), price)
+                holding_minutes = self._holding_minutes(
+                    str(meta.get("opened_at") or ""), now)
+                close_qty = min(qty, available)
+                reason = ""
+                hit_rule = ""
+                for rule in self.rules:
+                    reason = evaluate_rule(
+                        rule, avg_cost=avg_cost, last_price=price,
+                        qty=close_qty, highest_price=highest,
+                        holding_minutes=holding_minutes, now=now)
+                    if reason:
+                        hit_rule = rule.type
+                        break
+                if not reason:
+                    self._skip_noted.pop(key, None)
+                    continue
+
+                result = await runner.live_force_exit(
+                    run.id, symbol, close_qty, price,
+                    reason=f"[系统风控] {reason}")
+                ok = bool(result.get("ok"))
+                note = reason
+                if ok:
+                    self._skip_noted.pop(key, None)
+                    committed[(channel, code)] = (
+                        int(committed.get((channel, code), 0)) + close_qty)
+                else:
+                    # 失败同因去重：通道卡死时每 30 秒一条会刷满事件列表
+                    note = f"{reason}；卖出失败：{result.get('reason', '')}"
+                    self._skip_noted[key] = note
+                fired.append(self._add_event(
+                    symbol, hit_rule, note, qty=close_qty, price=price, ok=ok,
+                    detail={"source": "auto", "runId": run.id,
+                            "channel": channel}))
+                if ok:
+                    # 每实例每轮最多发一笔，剩余数量等成交对账后再判断
+                    break
+        return fired
+
+    async def broker_available(self, runner: Any,
+                               channel: str) -> dict[str, int] | None:
+        """券商持仓快照 → ``{code: 可卖数量}``；读不到返回 None（调用方 fail-closed）。"""
+        client = (getattr(runner, "fqgate_trade", None) if channel == "fqgate"
+                  else getattr(runner, "trader", None))
+        if client is None or not hasattr(client, "position"):
+            return None
+        try:
+            result = await client.position()
+        except Exception as exc:  # noqa: BLE001 - 只读快照失败不拖垮后台循环
+            logger.warning("实盘持仓快照读取失败（%s）：%s", channel, exc)
+            return None
+        if not getattr(result, "ok", False):
+            return None
+        out: dict[str, int] = {}
+        for row in _flatten_holdings(getattr(result, "data", None)):
+            code = _code_of(row)
+            if not code:
+                continue
+            available = _int_of(row, _AVAIL_QTY_KEYS)
+            if available is None:
+                # 没有「可用」字段时退回总持仓量：券商侧会按 T+1 自行拒单，
+                # 至少不会因为没字段就完全放弃兜底。
+                available = _int_of(row, _HOLD_QTY_KEYS)
+            if available is None:
+                continue
+            out[code] = max(0, available)
+        return out
 
     async def _last_price(self, symbol: str) -> float:
         parts = _split_symbol(symbol)

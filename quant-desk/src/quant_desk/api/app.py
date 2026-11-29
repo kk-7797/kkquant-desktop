@@ -33,6 +33,7 @@ from ..advice import (
     AdviceStateError,
     AdviceStore,
     AlertCreate,
+    SettleTask,
     StrategySignalCreate,
 )
 from ..advice.review import build_daily_review, build_weekly_review
@@ -88,6 +89,7 @@ from ..memory import MemoryCreate, MemoryService, MemoryStore, MemoryUpdate
 from ..monitor import (MonitorEngine, Rule, RuleEngine, ensure_default_rules,
                        explain_alert, sync_stop_loss_rules)
 from ..paper_trading import PaperAccountBook, PaperTradingAccount
+from ..trading_calendar import sync_holidays
 from ..relay import READONLY_METHODS, TraderHub, ws_router
 from ..relay import local_fqgate as lf
 from ..relay import local_trader as lt
@@ -193,6 +195,9 @@ class RewardRedeemRequest(BaseModel):
 
 class RiskControlUpdateRequest(BaseModel):
     enabled: bool | None = None
+    # 实盘兜底强平独立开关：默认关闭，避免打开模拟盘风控就自动卖真实持仓。
+    # 字段名跟随响应/前端 camelCase（此前写成 live_enabled，前端提交被静默忽略）。
+    liveEnabled: bool | None = None
     rules: list[dict[str, Any]] | None = None
 
 
@@ -746,6 +751,65 @@ def _split_symbol(symbol: str) -> tuple[str, str] | None:
     return None
 
 
+def _bar_day(row: dict[str, Any]) -> str:
+    return str(row.get("date") or row.get("day") or row.get("time") or "")[:10]
+
+
+# T+N 结算任务的节奏：每 30 分钟扫一遍到期建议；5 个自然日对应台账上的 T+5 列。
+# 取 250 根日线（约一年）只为了能按 settle_date 定位到「那一天」的收盘价。
+_SETTLE_TICK_SECS = 1800
+_SETTLE_HORIZON_DAYS = 5
+_SETTLE_LOOKBACK_BARS = 250
+
+
+async def _settle_price_from_market(market: MarketService, symbol: str,
+                                    market_name: str,
+                                    settle_date: _date) -> float | None:
+    """T+N 结算价：``settle_date`` 当天（当天无 bar 则取其后的第一根）日线收盘价。
+
+    为什么不取最新价：结算任务停摆几天后补结算时，用今天的价去结两周前的建议，
+    等于把「当时的结论」按现在的行情记盈亏。行情不可用、或 ``settle_date`` 比
+    取回的窗口还早（无法确认当日收盘）时返回 None，由 SettleTask 跳过并下次重试。
+    """
+    parts = _split_symbol(symbol)
+    if parts is not None:
+        market_code, code = parts
+    else:
+        code = (symbol or "").strip()
+        market_code = (market_name or "").strip().upper()
+        if not code or not market_code:
+            return None
+    try:
+        _source, rows = await market.klines(
+            market_code, code, count=_SETTLE_LOOKBACK_BARS, interval="day")
+    except Exception as exc:  # noqa: BLE001 - 单个标的取价失败只跳过该条
+        logger.info("结算取价失败（%s）：%s", symbol, exc)
+        return None
+
+    bars = sorted((r for r in rows if _bar_day(r)),
+                  key=_bar_day)
+    if not bars:
+        return None
+    target = settle_date.isoformat()
+    if _bar_day(bars[0]) > target:
+        # 建议比取回窗口还老：窗口里第一根 bar 已经不是结算日，账算不准就不算
+        logger.info("结算取价跳过 %s：结算日 %s 早于行情窗口起点 %s",
+                    symbol, target, _bar_day(bars[0]))
+        return None
+    for row in bars:
+        if _bar_day(row) < target:
+            continue
+        for key in ("close", "收盘", "price", "c"):
+            try:
+                value = float(row.get(key) or 0)
+            except (TypeError, ValueError):
+                continue
+            if value > 0:
+                return value
+        break
+    return None
+
+
 def _quote_rows(data: Any) -> list[dict[str, Any]]:
     """把行情返回归一化成 list[dict]（FQGate 与受控端兜底的形状不一致）。"""
     if isinstance(data, list):
@@ -987,6 +1051,8 @@ async def lifespan(app: FastAPI):
         trader=trader, registry=registry, rewards=reward_store,
         trading_rules=trading_rules, risk_control=risk_control,
         advice=advice_service, paper_book=paper_book)
+    # 实盘兜底强平要读 run 的成本价并走同一条下单/风控链路，创建后回注
+    risk_control.attach_runs(run_manager)
     app.state.runs = run_manager
     app.state.run_store = run_store
     app.state.rewards = reward_store
@@ -1003,7 +1069,33 @@ async def lifespan(app: FastAPI):
     logger.info("QuantDesk 已启动：relay=ws://%s:%s/api/trader-tunnel，API=: %s，dry_run=%s",
                 settings.relay.host, settings.relay.port,
                 settings.api.port, settings.risk.dry_run)
+
+    # T+N 结算任务：SettleTask 此前只有定义、没有任何调度点，导致复盘台账永远
+    # 「待结算」、/api/trust 的样本与胜率恒为 0（L2 永远升不到 L3）。这里补上这一环：
+    # 每 30 分钟把到期（created + 5 天 < 今天）的 executed / rejected 建议按
+    # 结算日收盘价结算；行情不可用时取价返回 None，整条跳过、下一轮重试。
+    settle_runner = SettleTask(
+        advice_service,
+        lambda symbol, market_name, day: _settle_price_from_market(
+            market, symbol, market_name, day))
+
+    async def _settle_loop() -> None:
+        while True:
+            try:
+                settled = await settle_runner.run(horizon_days=_SETTLE_HORIZON_DAYS)
+                rejected = await settle_runner.run_rejected(
+                    horizon_days=_SETTLE_HORIZON_DAYS)
+                if settled or rejected:
+                    logger.info("T+N 结算完成：executed %d 条 / rejected %d 条",
+                                len(settled), len(rejected))
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:  # noqa: BLE001 - 结算故障不允许拖垮引擎
+                logger.warning("T+N 结算任务失败：%s", exc)
+            await asyncio.sleep(_SETTLE_TICK_SECS)
+
     market_warm_task: asyncio.Task | None = None
+    settle_task: asyncio.Task | None = None
     try:
         await monitor.start()
         # 恢复上次运行中的策略运行实例（引擎重启不丢运行状态）
@@ -1011,12 +1103,16 @@ async def lifespan(app: FastAPI):
         await risk_control.start()
         # 行情可用性预热：让首屏第一次风控请求直接命中「不可用」缓存，而不是等 2 秒
         market_warm_task = asyncio.create_task(_warm_market_route(market))
+        settle_task = asyncio.create_task(_settle_loop())
         yield
     finally:
         # 启动中途失败时 warm task 可能还没建，不能假设它存在
         if market_warm_task is not None:
             market_warm_task.cancel()
             await asyncio.gather(market_warm_task, return_exceptions=True)
+        if settle_task is not None:
+            settle_task.cancel()
+            await asyncio.gather(settle_task, return_exceptions=True)
         await risk_control.stop()
         run_manager.shutdown()
         lt_task.cancel()
@@ -3867,7 +3963,8 @@ def create_app() -> FastAPI:
     async def risk_control_update(req: RiskControlUpdateRequest) -> dict[str, Any]:
         service: RiskControlService = _state(app, "risk_control")
         try:
-            return service.update(enabled=req.enabled, rules=req.rules)
+            return service.update(enabled=req.enabled, rules=req.rules,
+                                  live_enabled=req.liveEnabled)
         except PermissionError as exc:
             raise HTTPException(403, str(exc)) from exc
 
@@ -4202,14 +4299,61 @@ def create_app() -> FastAPI:
 
     @app.post("/api/paper-trading/settle")
     async def paper_settle(request: Request) -> dict[str, Any]:
+        """即时刷新交易日与 T+1 可用量（不推进天数、不解锁当日买入）。
+
+        模拟交易日现在由日历推算（见 ``_trading_days_since``），按钮只做一次刷新，
+        不再能靠点击堆出「模拟满 20 个交易日」。
+        顺带用 FQGate 交易日历修正本地节假日文件：取不到网关时沿用原日历，
+        不会把天数抹掉（``sync_holidays`` 内部 fail-open）。
+        """
         account: PaperTradingAccount = _paper_account_for(request)
-        account.settle_day()
-        return {"settled": True, "trading_days": account.trading_days}
+        calendar = await sync_holidays(getattr(app.state, "fqgate", None), account)
+        return {"settled": True, "trading_days": account.sync_day(),
+                "calendar": calendar}
+
+    @app.post("/api/paper-trading/deposit")
+    async def paper_deposit(body: dict[str, Any],
+                            request: Request) -> dict[str, Any]:
+        """模拟盘入金（不改实盘、不改券商账户，只动本地纸面账本）。"""
+        account: PaperTradingAccount = _paper_account_for(request)
+        result = account.deposit(body.get("amount", 0),
+                                 str(body.get("note") or ""))
+        if not result.get("ok"):
+            raise HTTPException(status_code=400, detail=result.get("reason"))
+        return result
+
+    @app.post("/api/paper-trading/withdraw")
+    async def paper_withdraw(body: dict[str, Any],
+                             request: Request) -> dict[str, Any]:
+        account: PaperTradingAccount = _paper_account_for(request)
+        result = account.withdraw(body.get("amount", 0),
+                                  str(body.get("note") or ""))
+        if not result.get("ok"):
+            raise HTTPException(status_code=400, detail=result.get("reason"))
+        return result
+
+    @app.post("/api/paper-trading/reset")
+    async def paper_reset(body: dict[str, Any],
+                          request: Request) -> dict[str, Any]:
+        """重置模拟盘：清空持仓与成交，按新本金重来。
+
+        破坏性操作，必须显式 ``confirm=true``，避免误触把历史模拟记录清掉。
+        """
+        if body.get("confirm") is not True:
+            raise HTTPException(status_code=400, detail="重置需要 confirm=true")
+        account: PaperTradingAccount = _paper_account_for(request)
+        result = account.reset(body.get("initial_cash", 1_000_000),
+                               str(body.get("note") or ""))
+        if not result.get("ok"):
+            raise HTTPException(status_code=400, detail=result.get("reason"))
+        return result
 
     @app.get("/api/paper-trading/can-go-live")
     async def paper_can_go_live(request: Request, min_days: int = 20,
                                 backtest_win_rate: float = 0.0) -> dict[str, Any]:
         account: PaperTradingAccount = _paper_account_for(request)
+        # 天数按日历推算：先刷新一次，避免门槛用到上次打开页面时的旧值
+        account.refresh_availability()
         return account.can_go_live(min_days=min_days,
                                    backtest_win_rate=backtest_win_rate)
 

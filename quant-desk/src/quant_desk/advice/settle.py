@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Awaitable, Callable
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 
 from .models import AdviceOutcome
 from .service import AdviceService
@@ -16,8 +16,11 @@ logger = logging.getLogger(__name__)
 
 __all__ = ["SettleTask", "PriceFetcher"]
 
-PriceFetcher = Callable[[str, str, int], Awaitable[float | None]]
-"""``(symbol, market, horizon_days) -> settle_price | None``。
+PriceFetcher = Callable[[str, str, date], Awaitable[float | None]]
+"""``(symbol, market, settle_date) -> settle_price | None``。
+
+settle_date 是「建议创建日 + horizon」那一天的收盘口径，取价方按它挑 K 线，
+不能一律用最新价——任务停摆几天后再补结算，拿今天的价去结两周前的建议会算错盈亏。
 返回 None 表示行情不可得，该条建议本次跳过，下次再结算。"""
 
 
@@ -32,7 +35,8 @@ class SettleTask:
     async def run(self, horizon_days: int = 5) -> list[AdviceOutcome]:
         """对所有 executed 且未结算的建议做 T+N 结算。
 
-        只结算 ``created_at + horizon_days <= today`` 的建议——未到结算日的不动。
+        只结算 ``created_at + horizon_days < today`` 的建议：结算日当天的日 K 还没收盘，
+        这时取到的「收盘价」可能是盘中价，宁可在收盘后（或次日）再结，也不写错数。
         行情不可得的建议跳过（返回 None），不报错，下次再试。
         """
         executed = await self.service.list(status="executed")
@@ -45,13 +49,13 @@ class SettleTask:
                 continue
             created = datetime.fromisoformat(advice.created_at).date()
             settle_date = created + timedelta(days=horizon_days)
-            if settle_date > today:
+            if settle_date >= today:
                 logger.debug("建议 %s 未到 T+%d 结算日（created=%s）",
                              advice.id, horizon_days, created)
                 continue
             try:
                 price = await self.price_fetcher(
-                    advice.symbol, advice.market, horizon_days)
+                    advice.symbol, advice.market, settle_date)
             except Exception as exc:
                 logger.warning("获取 %s 结算价失败：%s", advice.symbol, exc)
                 continue
@@ -83,11 +87,12 @@ class SettleTask:
             if advice.id in existing:
                 continue
             created = datetime.fromisoformat(advice.created_at).date()
-            if created + timedelta(days=horizon_days) > today:
+            settle_date = created + timedelta(days=horizon_days)
+            if settle_date >= today:
                 continue
             try:
                 price = await self.price_fetcher(
-                    advice.symbol, advice.market, horizon_days)
+                    advice.symbol, advice.market, settle_date)
             except Exception:
                 continue
             if price is None or price <= 0:

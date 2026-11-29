@@ -4,11 +4,14 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import {
+  depositLocalPaper,
   getLocalPaperCanGoLive,
   getLocalPaperSummaryTyped,
   listLocalStrategies,
+  resetLocalPaper,
   runLocalBacktest,
   settleLocalPaper,
+  withdrawLocalPaper,
   type LocalPaperSummary,
 } from '@/api/modules/local'
 import { useTradingModeStore } from '@/stores/trading-mode'
@@ -25,6 +28,23 @@ const winRateBusy = ref(false)
 const loading = ref(false)
 const settling = ref(false)
 const error = ref('')
+
+// 资金管理：入金 / 出金 / 重置。此前账本初始资金写死 100 万且无调整入口，
+// 用户没法按自己的资金规模做模拟。
+const cashFlows = computed(() => (summary.value?.cash_flows ?? []).slice(0, 10))
+const flowKindText: Record<string, string> = { deposit: '入金', withdraw: '出金', reset: '重置' }
+
+const fundDialog = ref(false)
+const fundMode = ref<'deposit' | 'withdraw'>('deposit')
+const fundAmount = ref<number | undefined>(undefined)
+const fundNote = ref('')
+const fundBusy = ref(false)
+
+const resetDialog = ref(false)
+const resetAmount = ref<number>(1_000_000)
+const resetNote = ref('')
+const resetAck = ref(false)
+const resetBusy = ref(false)
 
 const positions = computed(() => {
   const p = summary.value?.positions ?? {}
@@ -144,12 +164,80 @@ async function settle() {
   settling.value = true
   try {
     const r = await settleLocalPaper()
-    ElMessage.success(`已结算，模拟交易日累计 ${r.trading_days} 天`)
+    ElMessage.success(`已刷新，模拟交易日累计 ${r.trading_days} 天（按日历推算）`)
+    // 交易日历没同步上时要说清：否则用户以为节假日已被剔除
+    if (r.calendar && r.calendar.source !== 'fqgate') {
+      ElMessage.info(r.calendar.note || '交易日历未同步，暂按周一~周五计算')
+    }
     await load()
   } catch (e) {
     ElMessage.error(`结算失败：${(e as Error)?.message || '接口异常'}`)
   } finally {
     settling.value = false
+  }
+}
+
+function openFund(mode: 'deposit' | 'withdraw') {
+  fundMode.value = mode
+  fundAmount.value = undefined
+  fundNote.value = ''
+  fundDialog.value = true
+}
+
+async function submitFund() {
+  const amount = Number(fundAmount.value ?? 0)
+  if (!(amount > 0)) {
+    ElMessage.warning('请输入大于 0 的金额')
+    return
+  }
+  fundBusy.value = true
+  try {
+    const r = fundMode.value === 'deposit'
+      ? await depositLocalPaper(amount, fundNote.value)
+      : await withdrawLocalPaper(amount, fundNote.value)
+    ElMessage.success(
+      `${fundMode.value === 'deposit' ? '已入金' : '已出金'} ${money(amount)}，现金 ${money(r.cash)}`
+    )
+    fundDialog.value = false
+    await load()
+  } catch (e) {
+    // 出金超额等业务拒绝由后端给原因（如「可出金 x 元，不足 y 元」）
+    ElMessage.error(`${fundMode.value === 'deposit' ? '入金' : '出金'}失败：${(e as Error)?.message || '接口异常'}`)
+  } finally {
+    fundBusy.value = false
+  }
+}
+
+function openReset() {
+  resetAmount.value = summary.value?.initial_cash ?? 1_000_000
+  resetNote.value = ''
+  resetAck.value = false
+  resetDialog.value = true
+}
+
+async function submitReset() {
+  if (!resetAck.value) {
+    ElMessage.warning('请先勾选确认再重置')
+    return
+  }
+  const amount = Number(resetAmount.value)
+  if (!(amount > 0)) {
+    ElMessage.warning('初始资金必须大于 0')
+    return
+  }
+  resetBusy.value = true
+  try {
+    const r = await resetLocalPaper(amount, resetNote.value)
+    ElMessage.success(`已重置，本金 ${money(r.initial_cash)}，持仓与成交已清空`)
+    resetDialog.value = false
+    // 胜率/门槛结论属于旧账本，重置后必须重新取，不能沿用
+    winRate.value = null
+    gate.value = null
+    await load()
+  } catch (e) {
+    ElMessage.error(`重置失败：${(e as Error)?.message || '接口异常'}`)
+  } finally {
+    resetBusy.value = false
   }
 }
 
@@ -211,6 +299,28 @@ onMounted(load)
 
     <section class="panel">
       <div class="panel-head">
+        <span class="panel-title">资金管理</span>
+        <span class="panel-note">只改本机纸面账本：入金抬本金基数，出金只能取可用现金，均不涉及真实资金划转</span>
+      </div>
+      <div class="actions actions-flat">
+        <el-button @click="openFund('deposit')">入金</el-button>
+        <el-button @click="openFund('withdraw')">出金</el-button>
+        <el-button type="danger" plain @click="openReset">重置模拟盘</el-button>
+      </div>
+      <div v-if="cashFlows.length" class="flows">
+        <div v-for="f in cashFlows" :key="`${f.timestamp}-${f.kind}-${f.amount}`" class="flow-row">
+          <span class="flow-time">{{ f.timestamp.replace('T', ' ').slice(5, 16) }}</span>
+          <span class="flow-kind" :class="`k-${f.kind}`">{{ flowKindText[f.kind] || f.kind }}</span>
+          <span class="flow-amount">{{ money(f.amount) }}</span>
+          <span class="flow-cash">余额 {{ money(f.cash_after) }}</span>
+          <span class="flow-note">{{ f.note }}</span>
+        </div>
+      </div>
+      <div v-else class="empty-hint">暂无入金/出金记录，当前为本金基数直接起步。</div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-head">
         <span class="panel-title">持仓（{{ positions.length }}）</span>
         <span class="panel-note">可卖数量为 T+1 后解冻数量</span>
       </div>
@@ -234,7 +344,7 @@ onMounted(load)
     <section class="panel">
       <div class="panel-head">
         <span class="panel-title">可转实盘门槛</span>
-        <span class="panel-note">模拟满 20 个交易日 + 回测胜率达标才允许升级，两个条件都写在这里</span>
+        <span class="panel-note">模拟满 20 个交易日（按自然交易日自动累计）+ 回测胜率达标才允许升级</span>
       </div>
       <div class="kpis">
         <div class="kpi"><span class="k">模拟天数</span><b>{{ summary?.trading_days ?? 0 }} / 20</b></div>
@@ -251,7 +361,7 @@ onMounted(load)
       <div v-if="blockers.length" class="blockers">
         <span v-for="b in blockers" :key="b" class="blocker">{{ b }}</span></div>
       <div class="actions">
-        <el-button :loading="settling" @click="settle">收盘结算（推进一个交易日）</el-button>
+        <el-button :loading="settling" @click="settle">立即补结算（刷新 T+1 与交易日）</el-button>
         <el-button
           :loading="winRateBusy"
           @click="pullWinRate"
@@ -259,11 +369,67 @@ onMounted(load)
         <el-button @click="load">刷新</el-button>
       </div>
       <div class="foot-note">
-        结算只推进模拟交易日与 T+5 记账，不下任何真实委托；实盘交易由策略信号按风控闸门自动触发。
+        模拟交易日按账本起始时间自动累计，点按钮不会多算一天；结算只刷新 T+1 可用量与天数，
+        不下任何真实委托，实盘交易由策略信号按风控闸门自动触发。
       </div>
     </section>
 
     </template>
+
+    <el-dialog
+      v-model="fundDialog"
+      :title="fundMode === 'deposit' ? '模拟盘入金' : '模拟盘出金'"
+      width="380px"
+    >
+      <el-form label-width="64px">
+        <el-form-item label="金额">
+          <el-input-number
+            v-model="fundAmount"
+            :min="0"
+            :step="10000"
+            :controls="false"
+            style="width: 100%"
+          />
+        </el-form-item>
+        <el-form-item label="备注">
+          <el-input v-model="fundNote" placeholder="可选" maxlength="40" />
+        </el-form-item>
+      </el-form>
+      <div class="dlg-tip">
+        {{ fundMode === 'deposit'
+          ? '入金会同步抬高本金基数，收益率口径不被稀释；不涉及真实资金。'
+          : '只能取可用现金；持仓市值不会被动用，出金失败会给出可出金额。' }}
+      </div>
+      <template #footer>
+        <el-button @click="fundDialog = false">取消</el-button>
+        <el-button type="primary" :loading="fundBusy" @click="submitFund">确认</el-button>
+      </template>
+    </el-dialog>
+
+    <el-dialog v-model="resetDialog" title="重置模拟盘" width="420px">
+      <el-form label-width="72px">
+        <el-form-item label="初始资金">
+          <el-input-number
+            v-model="resetAmount"
+            :min="1"
+            :step="100000"
+            :controls="false"
+            style="width: 100%"
+          />
+        </el-form-item>
+        <el-form-item label="备注">
+          <el-input v-model="resetNote" placeholder="可选，会记进资金流水" maxlength="40" />
+        </el-form-item>
+      </el-form>
+      <div class="dlg-tip dlg-danger">
+        重置会清空持仓、成交与资金流水，无法恢复；只影响本机模拟账本，不触碰实盘与券商账户。
+      </div>
+      <el-checkbox v-model="resetAck">我已知晓，继续重置</el-checkbox>
+      <template #footer>
+        <el-button @click="resetDialog = false">取消</el-button>
+        <el-button type="danger" :loading="resetBusy" @click="submitReset">确认重置</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -381,6 +547,64 @@ onMounted(load)
   gap: 8px;
   margin-top: 12px;
   flex-wrap: wrap;
+}
+.actions-flat {
+  margin-top: 0;
+}
+.flows {
+  margin-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.flow-row {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  font-family: var(--kk-font-mono);
+  font-size: 11px;
+  color: var(--kk-text-muted);
+}
+.flow-time {
+  color: var(--kk-text-faint);
+  width: 92px;
+  flex: none;
+}
+.flow-kind {
+  width: 34px;
+  flex: none;
+}
+.flow-kind.k-deposit {
+  color: var(--kk-accent);
+}
+.flow-kind.k-withdraw,
+.flow-kind.k-reset {
+  color: #e0653f;
+}
+.flow-amount {
+  color: var(--kk-text-primary);
+  width: 110px;
+  flex: none;
+}
+.flow-cash {
+  width: 150px;
+  flex: none;
+  color: var(--kk-text-faint);
+}
+.flow-note {
+  color: var(--kk-text-faint);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dlg-tip {
+  font-size: 11px;
+  color: var(--kk-text-faint);
+  line-height: 1.6;
+  margin-bottom: 8px;
+}
+.dlg-danger {
+  color: #e0653f;
 }
 .foot-note {
   margin-top: 8px;

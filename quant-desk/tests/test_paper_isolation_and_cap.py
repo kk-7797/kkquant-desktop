@@ -149,3 +149,101 @@ def test_buy_rejects_when_capital_exhausted(tmp_path: Path) -> None:
     assert res["ok"] is False
     assert "本金已投满" in res["reason"]
     assert "200000.00" in res["reason"]
+
+
+def test_paper_deposit_and_withdraw_keep_cash_conserved(tmp_path: Path) -> None:
+    """入金/出金只动本机纸面账本，现金与本金基数同步，且留下资金流水。"""
+    acct = PaperTradingAccount(initial_cash=100_000,
+                               storage_path=tmp_path / "p.json")
+    assert acct.deposit(50_000, "追加本金")["ok"] is True
+    assert acct.cash == pytest.approx(150_000)
+    assert acct.initial_cash == pytest.approx(150_000)
+
+    assert acct.withdraw(20_000, "取回")["ok"] is True
+    assert acct.cash == pytest.approx(130_000)
+    assert acct.initial_cash == pytest.approx(130_000)
+
+    assert [f.kind for f in acct.cash_flows] == ["deposit", "withdraw"]
+    assert acct.cash_flows[-1].cash_after == pytest.approx(130_000)
+    # 重启后流水与余额都还在
+    again = PaperTradingAccount(storage_path=tmp_path / "p.json")
+    assert again.cash == pytest.approx(130_000)
+    assert len(again.cash_flows) == 2
+
+
+def test_paper_withdraw_rejects_overdraft(tmp_path: Path) -> None:
+    """出金只允许动可用现金，不允许把持仓市值当成现金抽走。"""
+    acct = PaperTradingAccount(initial_cash=100_000,
+                               storage_path=tmp_path / "p.json")
+    acct.buy("600000", 1_000, 10.0)   # 现金只剩约 9 万
+    cash_before = acct.cash
+
+    result = acct.withdraw(cash_before + 1)
+    assert result["ok"] is False and "不足" in result["reason"]
+    assert acct.cash == pytest.approx(cash_before)
+    # 全额出金可以，但不会出成负数
+    assert acct.withdraw(cash_before)["ok"] is True
+    assert acct.cash == pytest.approx(0.0)
+
+
+def test_paper_amount_rejects_invalid_values(tmp_path: Path) -> None:
+    acct = PaperTradingAccount(storage_path=tmp_path / "p.json")
+    for bad in (0, -1, None, "abc", float("inf"), float("nan")):
+        assert acct.deposit(bad)["ok"] is False
+        assert acct.withdraw(bad)["ok"] is False
+    assert acct.cash == pytest.approx(1_000_000)
+
+
+def test_paper_reset_clears_ledger_and_restarts_from_new_capital(tmp_path: Path) -> None:
+    """重置：清仓清成交、交易日归零，并留一条 reset 流水备查。"""
+    acct = PaperTradingAccount(initial_cash=100_000,
+                               storage_path=tmp_path / "p.json")
+    acct.buy("600000", 1_000, 10.0)
+    acct.settle_day()
+    acct.deposit(10_000)
+
+    result = acct.reset(200_000, "换资金规模")
+    assert result["ok"] is True
+    assert acct.cash == pytest.approx(200_000)
+    assert acct.initial_cash == pytest.approx(200_000)
+    assert acct.positions == {} and acct.trades == []
+    assert acct.trading_days == 0
+    assert [f.kind for f in acct.cash_flows] == ["reset"]
+
+    again = PaperTradingAccount(storage_path=tmp_path / "p.json")
+    assert again.cash == pytest.approx(200_000)
+    assert again.positions == {} and again.trading_days == 0
+
+    assert acct.reset(0)["ok"] is False
+    assert acct.cash == pytest.approx(200_000)
+
+
+def test_paper_endpoints_reject_overdraft_and_require_confirm(tmp_path: Path) -> None:
+    """API 边界：出金超额 400；重置必须显式 confirm，防误触清账本。"""
+    from types import SimpleNamespace
+
+    from fastapi.testclient import TestClient
+
+    from quant_desk.api.app import create_app
+
+    app = create_app()
+    app.state.settings = SimpleNamespace(data_dir=tmp_path)
+    # 直接挂账本，不跑 lifespan（避免测试里拉起巡检/受控端）
+    app.state.paper_book = PaperAccountBook(tmp_path)
+    client = TestClient(app)
+
+    assert client.post("/api/paper-trading/deposit",
+                       json={"amount": 50_000}).status_code == 200
+    assert client.post("/api/paper-trading/withdraw",
+                       json={"amount": 2_000_000}).status_code == 400
+    assert client.post("/api/paper-trading/reset",
+                       json={"initial_cash": 200_000}).status_code == 400
+    resp = client.post("/api/paper-trading/reset",
+                       json={"initial_cash": 200_000, "confirm": True})
+    assert resp.status_code == 200 and resp.json()["initial_cash"] == 200_000
+    summary = client.get("/api/paper-trading/summary").json()
+    assert summary["cash"] == pytest.approx(200_000)
+    assert summary["cash_flows"][0]["kind"] == "reset"
+    # 「立即补结算」只刷新，不再推进天数：连点两次仍是 0 天
+    for _ in range(2):
+        assert client.post("/api/paper-trading/settle").json()["trading_days"] == 0

@@ -11,18 +11,62 @@ from __future__ import annotations
 import json
 import logging
 from dataclasses import asdict, dataclass, field
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterable
+
+from .trading_calendar import load_holidays
 
 logger = logging.getLogger(__name__)
 
 __all__ = ["PaperAccountBook", "PaperTradingAccount", "PaperPosition", "PaperTrade",
-           "owner_key_for"]
+           "PaperCashFlow", "owner_key_for"]
+
+# 资金流水保留上限：够追溯，又不让 JSON 账本无限膨胀
+_MAX_CASH_FLOWS = 500
 
 
 def _today_str() -> str:
     return datetime.now().date().isoformat()
+
+
+def _parse_amount(value: Any) -> float | None:
+    """入金/出金金额解析：非数字、NaN、inf 一律视为非法。"""
+    try:
+        amount = float(value)
+    except (TypeError, ValueError):
+        return None
+    if amount != amount or amount in (float("inf"), float("-inf")):
+        return None
+    return amount
+
+
+def _trading_days_since(start_iso: str, today: date | None = None,
+                        holidays: Iterable[str] | None = None) -> int:
+    """started_at 之后到今天（含今天）经过的交易日数。
+
+    按周一~周五推算，并剔除已知节假日（``holidays`` 来自本地交易日历文件，
+    见 ``trading_calendar.sync_holidays``）。没有节假日数据时就是纯周一~周五；
+    宁可多算一天让门槛晚一点，也不因为缺日历把天数算少。
+
+    历史缺陷：``trading_days`` 原先只由手动「收盘结算」按钮 +1，点 20 次就能凑满
+    「模拟满 20 个交易日」的升级门槛。现在天数只由日历决定，按钮不再能改变它。
+    """
+    try:
+        start = date.fromisoformat((start_iso or "")[:10])
+    except ValueError:
+        return 0
+    end = today or datetime.now().date()
+    if end <= start:
+        return 0
+    off_days = {str(item)[:10] for item in (holidays or ())}
+    days = 0
+    cursor = start
+    while cursor < end:
+        cursor += timedelta(days=1)
+        if cursor.weekday() < 5 and cursor.isoformat() not in off_days:
+            days += 1
+    return days
 
 
 def owner_key_for(owner_scope: str, owner_id: str = "") -> str:
@@ -52,6 +96,10 @@ class PaperPosition:
     # 否则可用量永远停在建仓日算出来的 0（历史缺陷：settle 只在手动接口里调）。
     locked_qty: int = 0
     last_buy_date: str = ""
+    # 累计买入费用（佣金）。avg_cost 仍是不含费用的成交均价（风控/展示沿用），
+    # 卖出算已实现盈亏时按卖出比例摊销这部分，否则「现金只多了 280 元、pnl 却记
+    # 307 元」——多出来的正是买入佣金。旧账本没有该字段时按 0 处理。
+    buy_fees: float = 0.0
 
 
 @dataclass
@@ -63,6 +111,19 @@ class PaperTrade:
     value: float
     cost: float
     timestamp: str
+    # 卖出时的已实现盈亏（扣除佣金与印花税后）；买入为 None。
+    # 旧账本没有这个字段，「模拟胜率」据此判「判不了」，不拿 0 或恒真顶替。
+    pnl: float | None = None
+
+
+@dataclass
+class PaperCashFlow:
+    """模拟盘资金流水：入金 / 出金 / 重置。"""
+    timestamp: str
+    kind: str
+    amount: float
+    cash_after: float
+    note: str = ""
 
 
 @dataclass
@@ -76,8 +137,12 @@ class PaperTradingAccount:
     stamp_duty_rate: float = 0.001
     positions: dict[str, PaperPosition] = field(default_factory=dict)
     trades: list[PaperTrade] = field(default_factory=list)
+    cash_flows: list[PaperCashFlow] = field(default_factory=list)
     started_at: str = ""
     trading_days: int = 0
+    # 已知节假日（来自交易日历文件）：用于把「模拟运行天数」算准，
+    # 不属于账本本体，随数据目录共享，不写进 paper_account.json。
+    holidays: set[str] = field(default_factory=set, repr=False, compare=False)
     # 持久化路径；为 None 时不落盘（仅内存，便于单测与临时账户）
     storage_path: Path | str | None = field(default=None, repr=False, compare=False)
 
@@ -89,6 +154,7 @@ class PaperTradingAccount:
         if self.storage_path is not None:
             self.storage_path = Path(self.storage_path)
             self._load()
+            self.holidays = load_holidays(self.storage_path.parent)
             # 启动即按日期滚动一次可用量：旧账本里 available=0 的跨日持仓
             # 不必等手动 settle 就能卖（并在文件中写回正确值）。
             self.refresh_availability()
@@ -111,6 +177,8 @@ class PaperTradingAccount:
                 for sym, pos in data.get("positions", {}).items()
             }
             self.trades = [PaperTrade(**t) for t in data.get("trades", [])]
+            self.cash_flows = [PaperCashFlow(**f)
+                               for f in data.get("cash_flows", [])]
             # 日志里的资金只给量级（P8：金额脱敏）：精确值留在账本与对账里
             from .local.redact import mask_amount
 
@@ -133,6 +201,7 @@ class PaperTradingAccount:
                 "started_at": self.started_at,
                 "positions": {s: asdict(p) for s, p in self.positions.items()},
                 "trades": [asdict(t) for t in self.trades],
+                "cash_flows": [asdict(f) for f in self.cash_flows],
             }
             path.write_text(
                 json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -149,6 +218,11 @@ class PaperTradingAccount:
         """
         today = _today_str()
         changed = False
+        # 交易日按日历重算：账本放几天没开，天数照样往前走；手动按钮无法改变它
+        days = _trading_days_since(self.started_at, holidays=self.holidays)
+        if self.trading_days != days:
+            self.trading_days = days
+            changed = True
         for pos in self.positions.values():
             # 旧账本没有 last_buy_date：按建仓日推断当日锁定，避免把当天建的仓
             # 直接放成可卖（跨天持仓则全部解锁）。推断完写回 last_buy_date，
@@ -184,6 +258,7 @@ class PaperTradingAccount:
             pos.avg_cost = (pos.avg_cost * pos.qty + value) / new_qty
             pos.qty = new_qty
             pos.highest_price = max(pos.highest_price, price)
+            pos.buy_fees = float(pos.buy_fees or 0) + commission
             pos.locked_qty = (int(pos.locked_qty or 0) + qty
                               if pos.last_buy_date == today else qty)
             pos.last_buy_date = today
@@ -192,7 +267,8 @@ class PaperTradingAccount:
             self.positions[symbol] = PaperPosition(
                 symbol=symbol, qty=qty, avg_cost=price, highest_price=price,
                 opened_at=datetime.now().isoformat(timespec="seconds"),
-                locked_qty=qty, last_buy_date=today, available_qty=0)
+                locked_qty=qty, last_buy_date=today, available_qty=0,
+                buy_fees=commission)
         self.trades.append(PaperTrade(symbol, "buy", qty, price, value, commission,
                                       datetime.now().isoformat(timespec="seconds")))
         self._save()
@@ -208,19 +284,90 @@ class PaperTradingAccount:
         if not pos or pos.available_qty < qty:
             avail = pos.available_qty if pos else 0
             return {"ok": False, "reason": f"T+1：可用 {avail} < 卖出 {qty}"}
+        # 已实现盈亏必须与现金变动一致：卖出净额 − 卖出成本 − 摊销到本笔的买入佣金
+        before_qty = pos.qty
+        fee_alloc = (float(pos.buy_fees or 0) * qty / before_qty
+                     if before_qty else 0.0)
         pos.qty -= qty
         pos.available_qty -= qty
+        pos.buy_fees = max(0.0, float(pos.buy_fees or 0) - fee_alloc)
         self.cash += net
+        realized = (price - pos.avg_cost) * qty - commission - stamp - fee_alloc
         if pos.qty <= 0:
             del self.positions[symbol]
         self.trades.append(PaperTrade(symbol, "sell", qty, price, value,
                                       commission + stamp,
-                                      datetime.now().isoformat(timespec="seconds")))
+                                      datetime.now().isoformat(timespec="seconds"),
+                                      pnl=round(realized, 4)))
         self._save()
         return {"ok": True, "value": value, "cost": commission + stamp}
 
+    # --- 资金入口 / 出口 -----------------------------------------------------
+
+    def deposit(self, amount: float, note: str = "") -> dict[str, Any]:
+        """入金：现金与本金基数同步增加，收益率口径不被稀释。"""
+        parsed = _parse_amount(amount)
+        if parsed is None or parsed <= 0:
+            return {"ok": False, "reason": "入金金额必须大于 0"}
+        self.cash += parsed
+        self.initial_cash += parsed
+        self._record_cash_flow("deposit", parsed, note)
+        self._save()
+        return {"ok": True, "cash": round(self.cash, 2),
+                "initial_cash": round(self.initial_cash, 2)}
+
+    def withdraw(self, amount: float, note: str = "") -> dict[str, Any]:
+        """出金：只能出可用现金，持仓市值不算（否则会出出现金为负、被迫强平）。"""
+        parsed = _parse_amount(amount)
+        if parsed is None or parsed <= 0:
+            return {"ok": False, "reason": "出金金额必须大于 0"}
+        if parsed > self.cash:
+            return {"ok": False,
+                    "reason": f"可出金 {self.cash:.2f} 元，不足 {parsed:.2f} 元"}
+        self.cash -= parsed
+        # 本金基数同步下调（出的是本金或已实现盈利都记作净入金减少），下限 0
+        self.initial_cash = max(0.0, self.initial_cash - parsed)
+        self._record_cash_flow("withdraw", parsed, note)
+        self._save()
+        return {"ok": True, "cash": round(self.cash, 2),
+                "initial_cash": round(self.initial_cash, 2)}
+
+    def reset(self, initial_cash: float = 1_000_000.0,
+              note: str = "") -> dict[str, Any]:
+        """重置模拟盘：清空持仓/成交/流水，按新本金重新开始。
+
+        这是破坏性操作，调用方（UI）必须先二次确认。重置本身留一条流水，
+        避免「账本突然变回 100 万」却查不到原因。
+        """
+        parsed = _parse_amount(initial_cash)
+        if parsed is None or parsed <= 0:
+            return {"ok": False, "reason": "初始资金必须大于 0"}
+        self.initial_cash = parsed
+        self.cash = parsed
+        self.positions.clear()
+        self.trades.clear()
+        self.cash_flows.clear()
+        self.trading_days = 0
+        self.started_at = datetime.now().isoformat(timespec="seconds")
+        self._record_cash_flow("reset", parsed, note)
+        self._save()
+        return {"ok": True, **self.summary()}
+
+    def _record_cash_flow(self, kind: str, amount: float, note: str) -> None:
+        self.cash_flows.append(PaperCashFlow(
+            timestamp=datetime.now().isoformat(timespec="seconds"),
+            kind=kind, amount=round(amount, 2),
+            cash_after=round(self.cash, 2), note=note or ""))
+        if len(self.cash_flows) > _MAX_CASH_FLOWS:
+            self.cash_flows = self.cash_flows[-_MAX_CASH_FLOWS:]
+
     def settle_day(self) -> None:
-        """每日结算：T+1 可用量刷新 + 交易日+1。"""
+        """推进一个结算周期：解锁 T+1 可用量 + 按日历重算交易日。
+
+        交易日不再由本方法 +1（原先手动点 20 次就能凑满「模拟满 20 个交易日」
+        的升级门槛），而是按 ``started_at`` 到今天的交易日推算；本方法只负责
+        T+1 解锁，供内部与测试模拟「跨日」。
+        """
         today = _today_str()
         for pos in self.positions.values():
             pos.available_qty = pos.qty
@@ -228,8 +375,18 @@ class PaperTradingAccount:
             # 标记「今天已完成结算、无当日锁定」，否则 refresh_availability 会
             # 按建仓日重新推断出当天锁定，把刚解锁的仓又锁回去。
             pos.last_buy_date = today
-        self.trading_days += 1
+        self.trading_days = _trading_days_since(self.started_at,
+                                                holidays=self.holidays)
         self._save()
+
+    def sync_day(self) -> int:
+        """即时刷新：按日历重算交易日 + 刷新 T+1 可用量。
+
+        给「立即补结算」按钮用。与 ``settle_day`` 的区别：不强制解锁当日买入的
+        仓位，避免手动点击绕过 T+1。
+        """
+        self.refresh_availability()
+        return self.trading_days
 
     def total_asset(self, prices: dict[str, float]) -> float:
         return self.cash + sum(
@@ -244,17 +401,30 @@ class PaperTradingAccount:
             blockers.append(f"模拟运行 {self.trading_days} 天，需 ≥ {min_days} 天")
         if not self.trades:
             blockers.append("无交易记录")
+        paper_win_rate: float | None = None
         if backtest_win_rate > 0:
-            wins = sum(1 for t in self.trades if t.side == "sell" and t.value > 0)
-            sells = sum(1 for t in self.trades if t.side == "sell")
-            if sells > 0:
-                paper_win_rate = wins / sells
+            # 历史缺陷：这里用「sell 且 value > 0」计胜，而任何卖出的 value 恒为正，
+            # 于是模拟胜率永远 100%、这一条永远放行。现在按每笔卖出的**已实现盈亏**
+            # 判定；老账本没有 pnl 就明说「判不了」，既不补 0 也不当作达标。
+            sells = [t for t in self.trades if t.side == "sell"]
+            judged = [t for t in sells if t.pnl is not None]
+            if not sells:
+                blockers.append("无卖出记录，模拟胜率判不了")
+            elif not judged:
+                blockers.append("卖出记录缺少逐笔盈亏（旧账本），模拟胜率判不了")
+            else:
+                wins = sum(1 for t in judged if (t.pnl or 0) > 0)
+                paper_win_rate = wins / len(judged)
                 if paper_win_rate < backtest_win_rate * 0.8:
-                    blockers.append(f"模拟胜率 {paper_win_rate*100:.1f}% < 回测 {backtest_win_rate*80:.1f}%")
+                    blockers.append(
+                        f"模拟胜率 {paper_win_rate*100:.1f}% < "
+                        f"回测 {backtest_win_rate*80:.1f}%")
         return {
             "can_go_live": not blockers,
             "trading_days": self.trading_days,
             "min_days": min_days,
+            "paper_win_rate": (round(paper_win_rate * 100, 2)
+                               if paper_win_rate is not None else None),
             "blockers": blockers,
         }
 
@@ -272,6 +442,8 @@ class PaperTradingAccount:
             "trades": len(self.trades),
             "trading_days": self.trading_days,
             "started_at": self.started_at,
+            # 最近 50 条资金流水（新→旧）：让「现金为什么变了」可追溯
+            "cash_flows": [asdict(f) for f in self.cash_flows[-50:]][::-1],
         }
 
 

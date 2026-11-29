@@ -552,6 +552,127 @@ async def test_live_zero_funds_rejected_with_explicit_amount(svc, run_store, pap
         mgr.shutdown()
 
 
+async def test_live_start_reserves_capital_of_other_running_instances(
+        svc, run_store, paper):
+    """同一券商账户只回读一份可用资金：第二个实盘实例拿不到已被预留的额度。"""
+    sid_a = await _create_strategy(svc, name="实例A")
+    sid_b = await _create_strategy(svc, name="实例B")
+    mgr = RunManager(
+        store=run_store, strategy_service=svc, market=FakeMarket(),
+        paper_account=paper, fqgate_trade=FakeOrderClient(),
+        trader=FakeOrderClient(), registry=FakeRegistry())
+    try:
+        first = await mgr.start_run(strategy_id=sid_a, mode="live",
+                                    channel="fqgate", symbols=["600000"])
+        assert first.capital == 100_000.0
+
+        with pytest.raises(ValueError, match="其他运行中的实盘实例预留"):
+            await mgr.start_run(strategy_id=sid_b, mode="live",
+                                channel="fqgate", symbols=["600000"])
+        assert [r.id for r in run_store.list(status="running")] == [first.id]
+    finally:
+        mgr.shutdown()
+
+
+async def test_live_start_uses_capital_left_after_other_invested(
+        svc, run_store, paper):
+    """已投入成本不重复扣：预留额 = 实例本金 − 已投入成本。"""
+    sid_a = await _create_strategy(svc, name="实例A")
+    sid_b = await _create_strategy(svc, name="实例B")
+    mgr = RunManager(
+        store=run_store, strategy_service=svc, market=FakeMarket(),
+        paper_account=paper, fqgate_trade=FakeOrderClient(),
+        trader=FakeOrderClient(), registry=FakeRegistry())
+    try:
+        first = await mgr.start_run(strategy_id=sid_a, mode="live",
+                                    channel="fqgate", symbols=["600000"])
+        # 实例 A 已投入 2 万（1000 股 × 20 元），券商可用资金里已扣掉这 2 万
+        run_store.save_positions(first.id, {"USHA600000": 1000})
+        run_store.save_position_meta(
+            first.id, {"USHA600000": {"avg_cost": 20.0, "high": 21.0}})
+
+        second = await mgr.start_run(strategy_id=sid_b, mode="live",
+                                     channel="fqgate", symbols=["600000"])
+        assert second.capital == 20_000.0
+    finally:
+        mgr.shutdown()
+
+
+async def test_sim_run_does_not_reserve_live_capital(svc, run_store, paper):
+    """模拟盘实例与券商资金无关，不能挤占实盘额度。"""
+    sid_sim = await _create_strategy(svc, name="模拟")
+    sid_live = await _create_strategy(svc, name="实盘")
+    mgr = RunManager(
+        store=run_store, strategy_service=svc, market=FakeMarket(),
+        paper_account=paper, fqgate_trade=FakeOrderClient(),
+        trader=FakeOrderClient(), registry=FakeRegistry())
+    try:
+        await mgr.start_run(strategy_id=sid_sim, mode="sim", symbols=["600000"])
+        live = await mgr.start_run(strategy_id=sid_live, mode="live",
+                                   channel="fqgate", symbols=["600000"])
+        assert live.capital == 100_000.0
+    finally:
+        mgr.shutdown()
+
+
+async def test_live_force_exit_submits_once_and_respects_open_order(
+        svc, run_store, paper):
+    """风控兜底平仓走实盘卖出，同一标的有未成交委托时不再重复发单。"""
+    sid = await _create_strategy(svc)
+    client = FakeOrderClient()
+    mgr = RunManager(
+        store=run_store, strategy_service=svc, market=FakeMarket(),
+        paper_account=paper, fqgate_trade=client,
+        trader=FakeOrderClient(), registry=FakeRegistry())
+    try:
+        run = await mgr.start_run(strategy_id=sid, mode="live",
+                                  channel="fqgate", symbols=["600000"])
+        run_store.save_positions(run.id, {"USHA600000": 1000})
+        run_store.save_position_meta(
+            run.id, {"USHA600000": {"avg_cost": 10.0, "high": 11.0}})
+
+        first = await mgr.live_force_exit(
+            run.id, "USHA600000", 1000, 8.5, reason="[系统风控] 止损")
+        assert first["ok"] is True and first.get("pending") is True
+        assert [(o["side"], o["amount"]) for o in client.orders] == [("sell", 1000)]
+
+        second = await mgr.live_force_exit(
+            run.id, "USHA600000", 1000, 8.5, reason="[系统风控] 止损")
+        assert second["ok"] is False and "未成交的卖出委托" in second["reason"]
+        assert len(client.orders) == 1
+    finally:
+        mgr.shutdown()
+
+
+async def test_reconcile_live_applies_fallback_fill(svc, run_store, paper):
+    """兜底平仓后即使 tick 停摆，也要能通过外部对账回写持仓与委托状态。"""
+    sid = await _create_strategy(svc)
+    client = FakeOrderClient()
+    mgr = RunManager(
+        store=run_store, strategy_service=svc, market=FakeMarket(),
+        paper_account=paper, fqgate_trade=client,
+        trader=FakeOrderClient(), registry=FakeRegistry())
+    try:
+        run = await mgr.start_run(strategy_id=sid, mode="live",
+                                  channel="fqgate", symbols=["600000"])
+        run_store.save_positions(run.id, {"USHA600000": 1000})
+        run_store.save_position_meta(
+            run.id, {"USHA600000": {"avg_cost": 10.0, "high": 11.0}})
+
+        await mgr.live_force_exit(
+            run.id, "USHA600000", 1000, 8.5, reason="[系统风控] 止损")
+        assert run_store.list_open_orders(run.id)  # 提交后待成交
+
+        client.fill_all()
+        refreshed = await mgr.reconcile_live(run.id)
+
+        assert refreshed is not None
+        assert refreshed.positions == {}
+        assert run_store.list_open_orders(run.id) == []
+    finally:
+        mgr.shutdown()
+
+
 async def test_sim_capital_kept_as_entered(manager: RunManager, svc):
     """模拟盘本金不再被引擎静默抬到 1 万（2026-11-21 修）。"""
     sid = await _create_strategy(svc)
@@ -904,6 +1025,39 @@ async def test_stop_loss_forces_sell_before_strategy_signal(manager, svc, paper)
         assert "600000" not in paper.positions
         events = mgr.store.list_events(run.id, kind="signal")
         assert any('"riskExit": true' in str(e["detail"]) for e in events)
+    finally:
+        mgr.shutdown()
+
+
+async def test_live_tick_persists_running_high_for_trailing_stop(manager, svc):
+    """实盘 tick 必须推进持有期最高价，否则移动止损永远停在买入价。"""
+    risk = FakeRiskControl(rules=[ExitRule(
+        type="TRAILING_STOP", enabled=True,
+        params={"trailing_pct": 0.05}, priority=10)])
+    mgr = RunManager(
+        store=manager.store, strategy_service=svc, market=FakeMarket(),
+        paper_account=PaperTradingAccount(), fqgate_trade=FakeOrderClient(),
+        trader=FakeOrderClient(), registry=FakeRegistry(),
+        risk_control=risk)
+    try:
+        sid = await _create_strategy(svc)
+        run = await mgr.start_run(strategy_id=sid, mode="live",
+                                  channel="fqgate", symbols=["600000"])
+        mgr.store.save_positions(run.id, {"USHA600000": 100})
+        mgr.store.save_position_meta(run.id, {"USHA600000": {
+            "avg_cost": 10.0, "high": 10.0, "opened_at": ""}})
+        run = mgr.store.get(run.id)
+
+        # 涨到 12：先刷新最高价，本身不触发回撤
+        assert mgr._risk_exits(
+            run, "USHA600000", [{"date": "2026-01-05", "close": 12.0}]) == []
+        assert mgr.store.get(run.id).position_meta["USHA600000"]["high"] == 12.0
+
+        # 回撤到 11.3（-5.83% ≥ 5%）应触发移动止损
+        intents = mgr._risk_exits(
+            run, "USHA600000", [{"date": "2026-01-06", "close": 11.3}])
+        assert intents and intents[0].side == "sell"
+        assert "移动止损" in intents[0].reason
     finally:
         mgr.shutdown()
 

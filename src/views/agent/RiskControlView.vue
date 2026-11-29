@@ -8,23 +8,30 @@ import {
   getLocalRiskControl,
   updateLocalRiskControl,
   type LocalRiskEvent,
+  type LocalRiskLivePosition,
   type LocalRiskRule,
   type LocalRiskStatus
 } from '@/api/modules/local'
 import { useTradingModeStore } from '@/stores/trading-mode'
 import StateBlock from '@/components/common/StateBlock.vue'
 
-// 本机风控引擎/强平只作用于模拟盘账本。实盘态下本页整体让位给说明态，
-// 并在 load/confirmForceClose 里再做一道守卫，杜绝"实盘页面平模拟仓"的口径错位。
+// 本页在模拟盘承载手动强平与规则编辑；实盘态只读展示"后台兜底守护的实盘持仓"。
+// 实盘自动兜底平仓由引擎后台扫描执行（不以本页按钮为入口），这里再做一道守卫，
+// 杜绝"实盘页面平模拟仓"的口径错位。
 const tradingMode = useTradingModeStore()
 
 const status = ref<LocalRiskStatus | null>(null)
 const loading = ref(false)
 const saving = ref(false)
+const savingLive = ref(false)
 const lastError = ref('')
 const closing = ref(false)
 
 const positions = computed(() => status.value?.positions ?? [])
+const livePositions = computed<LocalRiskLivePosition[]>(
+  () => status.value?.livePositions ?? []
+)
+const liveEnabled = computed(() => Boolean(status.value?.liveEnabled))
 const rules = computed(() => status.value?.rules ?? [])
 const events = computed(() => status.value?.events ?? [])
 const enabled = computed({
@@ -35,12 +42,8 @@ const enabled = computed({
 })
 
 async function load() {
-  // 实盘态不读模拟盘持仓/规则：本页数据源就是本机模拟引擎，切到实盘后不该继续拉它
-  if (tradingMode.isLive) {
-    status.value = null
-    lastError.value = ''
-    return
-  }
+  // 实盘态也要读状态，但只展示 livePositions（后台兜底守护的实盘持仓）；
+  // 模拟盘 positions/rules/手动强平入口一律不渲染，避免口径错位。
   loading.value = true
   lastError.value = ''
   try {
@@ -119,11 +122,28 @@ async function toggleEnabled(value: boolean) {
   await saveRules()
 }
 
+/** 实盘兜底是独立开关：只提交它，不连带改模拟盘规则 */
+async function toggleLiveFallback(value: boolean) {
+  if (!status.value) return
+  status.value.liveEnabled = value
+  savingLive.value = true
+  try {
+    const r = await updateLocalRiskControl({ liveEnabled: value })
+    status.value.liveEnabled = r.liveEnabled ?? value
+    ElMessage.success(value ? '已开启实盘兜底强平' : '已关闭实盘兜底强平')
+  } catch (e) {
+    status.value.liveEnabled = !value
+    ElMessage.error((e as Error)?.message || '切换实盘兜底失败')
+  } finally {
+    savingLive.value = false
+  }
+}
+
 async function confirmForceClose() {
   // 安全闸：强平走的是本机模拟引擎（forceCloseLocalRisk），实盘态下即使按钮被
   // 误触/旧定时器调用也不能执行，否则顶部"真实资金"警示与实际动作自相矛盾。
   if (tradingMode.isLive) {
-    ElMessage.warning('实盘持仓请到券商端强平；本机风控只作用于模拟盘')
+    ElMessage.warning('手动全平只作用于模拟盘；实盘兜底强平在后台执行，也可到券商端操作')
     return
   }
   // B15：实盘全平要求输入式确认，并展示将影响的标的与金额（口径按成本价估算）
@@ -193,11 +213,12 @@ let timer: number | undefined
 onMounted(() => {
   void load()
   timer = window.setInterval(() => {
-    if (!tradingMode.isLive && enabled.value) void load()
+    // 自动风控开启时后台才会扫描，两种模式都需要刷新（实盘态刷新的是守护持仓）
+    if (enabled.value) void load()
   }, 15_000)
 })
 
-// 模式切换：切回模拟盘要重新读本机风控状态；切到实盘立即清掉模拟持仓表。
+// 模式切换：两种模式都要重新读状态（实盘态只展示 livePositions）
 watch(() => tradingMode.isLive, () => {
   void load()
 })
@@ -209,20 +230,78 @@ onUnmounted(() => {
 
 <template>
   <div class="risk-page">
-    <!-- 实盘态：本机风控引擎只扫描模拟盘持仓，整页让位给说明，不给"实盘强平"的错觉 -->
+    <!-- 实盘态：手动全平只作用于模拟盘账本；实盘由后台兜底扫描按规则自动平仓 -->
     <template v-if="tradingMode.isLive">
       <div class="head">
         <div>
           <h2>风控强平</h2>
-          <p class="sub">本机风控仅作用于模拟盘账本</p>
+          <p class="sub">手动强平仅作用于模拟盘；实盘由后台兜底按运行实例成本价自动执行</p>
+        </div>
+        <div class="head-actions">
+          <el-button size="small" :loading="loading" @click="load">刷新</el-button>
         </div>
       </div>
+
+      <el-alert
+        v-if="lastError"
+        type="warning"
+        :closable="false"
+        show-icon
+        :title="lastError"
+        class="note"
+      />
+
+      <section class="panel">
+        <div class="panel-head">
+          <span class="panel-title">实盘兜底守护（{{ livePositions.length }}）</span>
+          <el-switch
+            :model-value="liveEnabled"
+            :loading="savingLive"
+            @change="(v: string | number | boolean) => toggleLiveFallback(Boolean(v))"
+          />
+          <span class="switch-state" :class="{ on: liveEnabled }">
+            {{ liveEnabled ? '自动兜底已开启' : '自动兜底已关闭' }}
+          </span>
+          <span class="panel-note">
+            {{ !liveEnabled
+              ? '后台不会自动平实盘仓位，仅运行实例 tick 内止损止盈'
+              : (enabled ? '命中规则由后台自动卖出实盘持仓' : '总开关未开：后台仍不会自动卖出') }}
+          </span>
+        </div>
+        <el-table :data="livePositions" size="small">
+          <template #empty>
+            <StateBlock
+              type="empty"
+              title="当前没有实盘持仓"
+              description="实盘运行实例有持仓后，这里显示后台兜底守护的标的、成本与浮动盈亏"
+            />
+          </template>
+          <el-table-column prop="symbol" label="标的" width="110" />
+          <el-table-column prop="channel" label="通道" width="90" />
+          <el-table-column prop="qty" label="持仓" width="80" />
+          <el-table-column label="成本 / 最新" min-width="140">
+            <template #default="{ row }">
+              {{ row.costMissing ? '缺少成本' : row.avgCost.toFixed(2) }} /
+              {{ row.lastPrice ? row.lastPrice.toFixed(2) : '—' }}
+            </template>
+          </el-table-column>
+          <el-table-column label="浮动盈亏" min-width="140">
+            <template #default="{ row }">
+              <span v-if="row.costMissing" class="muted">成本缺失，只告警不平仓</span>
+              <span v-else :class="row.pnl >= 0 ? 'up' : 'down'">
+                {{ row.pnl >= 0 ? '+' : '' }}{{ row.pnl.toFixed(2) }}（{{ row.pnlPct.toFixed(2) }}%）
+              </span>
+            </template>
+          </el-table-column>
+        </el-table>
+      </section>
+
       <div class="panel">
         <StateBlock
           type="info"
           size="large"
           title="实盘持仓请到券商端强平"
-          description="本机风控引擎与强平只扫描模拟盘成交持仓，不会触及真实资金。切换回模拟盘后，这里会恢复自动风控规则与手动强平。"
+          description="本页不提供实盘一键全平：手动按钮只扫描模拟盘成交持仓，不会触及真实资金。实盘运行实例的止损/止盈由本机风控后台兜底执行（成本缺失时只告警）；需要一次清空真实仓位时请在券商端操作。"
         />
       </div>
     </template>
@@ -501,5 +580,10 @@ onUnmounted(() => {
 
 .down {
   color: var(--kk-finance-down);
+}
+
+.muted {
+  color: var(--kk-text-faint);
+  font-size: 11px;
 }
 </style>

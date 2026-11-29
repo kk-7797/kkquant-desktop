@@ -416,7 +416,20 @@ class RunManager:
                 raise ValueError(
                     f"可用资金为 {synced_cash:.2f} 元，不足以启动实盘：请先入金或刷新资金快照")
             else:
-                capital = synced_cash
+                # 多实例共享同一个券商账户：availableAmount 只扣了已成交的成本，
+                # 不知道引擎里还有几个实例各自承诺"我还可能买多少"。若不预留，
+                # N 个实例会同时对同一笔钱下单 → 柜台连续废单/实际超配。
+                reserved, holders = self._live_reserved(
+                    channel=channel, owner_scope=owner_scope,
+                    owner_id=owner_id, account_slot=account_slot,
+                    exclude_strategy_id=strategy_id)
+                available = synced_cash - reserved
+                if available <= 0:
+                    raise ValueError(
+                        f"券商可用资金 {synced_cash:.2f} 元已被 {holders} 个其他运行中的"
+                        f"实盘实例预留 {reserved:.2f} 元，没有可分配额度："
+                        f"先停止其他实例或追加资金后重试")
+                capital = available
         else:
             channel = "paper"
             funds_source = "manual"
@@ -512,6 +525,54 @@ class RunManager:
         if run.status != "running":
             raise ValueError("实例已停止，无法执行 tick")
         return await self._tick(run, manual=True)
+
+    async def live_force_exit(self, run_id: str, symbol: str, qty: int,
+                              price: float, *, reason: str) -> dict[str, Any]:
+        """系统级风控兜底：按 run 归属提交实盘卖出。
+
+        走与 tick 相同的 ``_exec_sell`` 路径（通道就绪校验 + 交易规则 + 委托台账），
+        因此不会绕过风控直接发单；这里只是把触发方从策略换成了后台兜底。
+        已有未成交卖出委托时拒绝重复发单（持仓要等对账才更新）。
+        """
+        run = self.store.get(run_id)
+        if run is None or run.status != "running" or run.mode != "live":
+            return {"ok": False, "reason": "运行实例不在实盘运行状态"}
+        parts = _split_symbol(symbol)
+        if parts is None:
+            return {"ok": False, "reason": f"标的格式无法识别：{symbol}"}
+        held = int((run.positions or {}).get(symbol, 0))
+        qty = min(max(0, int(qty)), held)
+        if qty <= 0:
+            return {"ok": False, "reason": f"本实例无 {symbol} 可卖持仓"}
+        for order in self.store.list_open_orders(run.id):
+            if order["symbol"] == symbol and order["side"] == "sell":
+                return {"ok": False,
+                        "reason": f"{symbol} 已有未成交的卖出委托，等待成交确认"}
+        market, code = parts
+        intent = TradeIntent(side="sell", date=datetime.now().date().isoformat(),
+                             price=price, size=qty, reason=reason)
+        result = await self._exec_sell(run, symbol, market, code, price,
+                                       intent, {})
+        if result.get("ok"):
+            # 提交成功但未成交：实例内部持仓已与真实账户不一致，丢弃重建
+            self._drop_runtime(run.id, symbol)
+        return result
+
+    async def reconcile_live(self, run_id: str) -> RunInstance | None:
+        """外部对账入口（系统风控兜底用）：tick 停摆时也要拿到成交/废单结果。
+
+        对账原本只在 ``_tick`` 里做。兜底提交的卖出若一直得不到确认，持仓和
+        委托状态会停在旧值：要么对同一笔持仓反复判断，要么被「未完成委托」
+        永久拦住。这里复用同一套对账逻辑，失败只记日志、不阻断风控扫描。
+        """
+        run = self.store.get(run_id)
+        if run is None or run.mode != "live":
+            return run
+        try:
+            await self._reconcile_orders(run)
+        except Exception as exc:  # noqa: BLE001 - 对账失败不阻断后台兜底
+            logger.warning("运行实例 %s 委托对账失败：%s", run_id, exc)
+        return self.store.get(run_id) or run
 
     # --- 内部实现 -------------------------------------------------------------
 
@@ -1122,6 +1183,17 @@ class RunManager:
             return []
 
         price = self._last_price(klines)
+        if run.mode == "live" and price > highest:
+            # 移动止损依赖「持有期最高价」：实盘的 high 只在成交回写时写一次，
+            # 不随行情推进就会永远等于买入价，TRAILING_STOP 形同虚设。
+            meta = {k: dict(v) for k, v in run.position_meta.items()}
+            entry = dict(meta.get(symbol) or {})
+            entry["high"] = price
+            meta[symbol] = entry
+            run.position_meta = meta
+            self.store.save_position_meta(run.id, meta)
+            highest = price
+
         holding = _holding_minutes(opened_at)
         for rule in sorted(rules, key=lambda r: getattr(r, "priority", 50)):
             reason = evaluate_rule(
@@ -1182,6 +1254,65 @@ class RunManager:
             return self.paper
         return book.get(scope, oid)
 
+    def _live_reserved(self, *, channel: str, owner_scope: str,
+                       owner_id: str, account_slot: int,
+                       exclude_strategy_id: str = "") -> tuple[float, int]:
+        """其他在跑实盘实例已预留的未投入额度（同券商账户口径）。
+
+        券商可用资金只反映"已成交"占用，不包含其他实例尚未投出的承诺额度。
+        预留额 = ``max(0, 实例本金 − 已投入成本)``，与 ``_remaining_capital`` 同口径；
+        已投入部分已经体现在券商可用资金里，不能重复扣。
+
+        归属按 owner + 通道 + 账户位一起判定：不同通道/账户是各自的资金池，
+        互相扣减会让另一账户的实例被无故拒绝。同策略的旧实例排除在外——它会先
+        命中「已在运行中」的重复启动校验，不该被资金预留错误抢先报错。
+        """
+        scope = (owner_scope or "GUEST").strip().upper()
+        oid = str(owner_id or "").strip()
+        slot = int(account_slot or 0)
+        reserved = 0.0
+        holders = 0
+        for other in self.store.list(status="running"):
+            if other.mode != "live" or other.channel != channel:
+                continue
+            if (other.owner_scope or "GUEST").strip().upper() != scope:
+                continue
+            if str(other.owner_id or "").strip() != oid:
+                continue
+            if int(other.account_slot or 0) != slot:
+                continue
+            if exclude_strategy_id and other.strategy_id == exclude_strategy_id:
+                continue
+            reserved += max(0.0, float(other.capital)
+                            - self._invested_cost(other))
+            holders += 1
+        return reserved, holders
+
+    def _invested_cost(self, run: RunInstance,
+                       acct: PaperTradingAccount | None = None) -> float:
+        """本 run 已投入的持仓成本。
+
+        实盘持仓成本只认 run.position_meta（成交回写），不能拿模拟账本里的同
+        标的仓位顶替：用户可能同时跑模拟盘，两边的数量和成本毫无关系。
+        """
+        invested = 0.0
+        for symbol, qty in (run.positions or {}).items():
+            qty = int(qty)
+            if qty <= 0:
+                continue
+            if run.mode == "live":
+                meta = (run.position_meta or {}).get(symbol) or {}
+                invested += float(qty) * float(meta.get("avg_cost") or 0)
+                continue
+            account = acct if acct is not None else self._paper_for(run)
+            pos = account.positions.get(symbol)
+            if pos is None:
+                meta = (run.position_meta or {}).get(symbol) or {}
+                invested += float(qty) * float(meta.get("avg_cost") or 0)
+            else:
+                invested += float(min(qty, int(pos.qty))) * float(pos.avg_cost or 0)
+        return invested
+
     def _remaining_capital(self, run: RunInstance,
                            acct: PaperTradingAccount | None = None) -> float:
         """本 run 还剩多少本金没投出去（持仓成本口径）。
@@ -1190,18 +1321,7 @@ class RunManager:
         逐日扩容，每加一只标的都从「同一份本金」里再切一块 → 累计建仓可到本金的
         140%（实测 200,000 建仓 272,626）。这里按已投入成本扣减，兜住总量。
         """
-        account = acct if acct is not None else self._paper_for(run)
-        invested = 0.0
-        for symbol, qty in (run.positions or {}).items():
-            if int(qty) <= 0:
-                continue
-            pos = account.positions.get(symbol)
-            if pos is None:
-                meta = (run.position_meta or {}).get(symbol) or {}
-                invested += float(qty) * float(meta.get("avg_cost") or 0)
-            else:
-                invested += float(min(int(qty), int(pos.qty))) * float(pos.avg_cost or 0)
-        return max(0.0, float(run.capital) - invested)
+        return max(0.0, float(run.capital) - self._invested_cost(run, acct))
 
     def _symbol_budget(self, run: RunInstance) -> float:
         """单标的可用预算：策略实例与执行层共用同一口径，避免实例里是全仓。"""
