@@ -64,35 +64,44 @@ if (-not $Version) {
 if ($Version -notmatch '^\d+\.\d+\.\d+$') { Fail "bad version '$Version' (expected like 1.0.45)" }
 $tag = "v$Version"
 
+function Set-FirstMatch([string]$text, [System.Text.RegularExpressions.Regex]$re,
+                        [string]$value, [int]$startAt = 0) {
+  # Rewrite only the first match at/after startAt. [regex]::Replace(...) with
+  # an evaluator has no count parameter (the 4th arg is RegexOptions), so using
+  # it silently rewrites every match - once rewrote the whole Cargo.lock.
+  $m = $re.Match($text, $startAt)
+  if (-not $m.Success) { return $null }
+  return $text.Substring(0, $m.Index) + $value + $text.Substring($m.Index + $m.Length)
+}
+
 function Update-Version([string]$ver) {
   $pkg = Join-Path $root 'package.json'
   $conf = Join-Path $root 'src-tauri\tauri.conf.json'
   $toml = Join-Path $root 'src-tauri\Cargo.toml'
   $lock = Join-Path $root 'src-tauri\Cargo.lock'
+  $jsonRe = [regex]'("version"\s*:\s*")[^"]+(")'
 
-  $text = [IO.File]::ReadAllText($pkg, [Text.Encoding]::UTF8)
-  $text = [regex]::Replace($text, '("version"\s*:\s*")[^"]+(")', {
-      param($m) $m.Groups[1].Value + $ver + $m.Groups[2].Value }, 1)
-  [IO.File]::WriteAllText($pkg, $text, $utf8)
-
-  $text = [IO.File]::ReadAllText($conf, [Text.Encoding]::UTF8)
-  $text = [regex]::Replace($text, '("version"\s*:\s*")[^"]+(")', {
-      param($m) $m.Groups[1].Value + $ver + $m.Groups[2].Value }, 1)
-  [IO.File]::WriteAllText($conf, $text, $utf8)
+  foreach ($path in @($pkg, $conf)) {
+    $text = [IO.File]::ReadAllText($path, [Text.Encoding]::UTF8)
+    $m = $jsonRe.Match($text)
+    if (-not $m.Success) { Fail "no version field in $path" }
+    $value = $m.Groups[1].Value + $ver + $m.Groups[2].Value
+    $text = Set-FirstMatch $text $jsonRe $value
+    [IO.File]::WriteAllText($path, $text, $utf8)
+  }
 
   $text = [IO.File]::ReadAllText($toml, [Text.Encoding]::UTF8)
-  $text = [regex]::Replace($text, '(?m)^version\s*=\s*"[^"]+"',
-                            'version = "' + $ver + '"', 1)
-  [IO.File]::WriteAllText($toml, $text, $utf8)
+  $text2 = Set-FirstMatch $text ([regex]'(?m)^version\s*=\s*"[^"]+"') ('version = "' + $ver + '"')
+  if ($null -eq $text2) { Fail 'no version line in Cargo.toml' }
+  [IO.File]::WriteAllText($toml, $text2, $utf8)
 
   $text = [IO.File]::ReadAllText($lock, [Text.Encoding]::UTF8)
   $anchor = 'name = "k-desktop-unified"'
   $pos = $text.IndexOf($anchor)
   if ($pos -lt 0) { Fail 'Cargo.lock: package k-desktop-unified not found' }
-  $head = $text.Substring(0, $pos)
-  $tail = [regex]::Replace($text.Substring($pos), '(?m)^version = "[^"]+"',
-                           'version = "' + $ver + '"', 1)
-  [IO.File]::WriteAllText($lock, $head + $tail, $utf8)
+  $text2 = Set-FirstMatch $text ([regex]'(?m)^version = "[^"]+"') ('version = "' + $ver + '"') $pos
+  if ($null -eq $text2) { Fail 'Cargo.lock: no version line after the package anchor' }
+  [IO.File]::WriteAllText($lock, $text2, $utf8)
 }
 
 function Get-GiteeToken {
