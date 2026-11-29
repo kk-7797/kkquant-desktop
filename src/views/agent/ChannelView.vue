@@ -20,6 +20,8 @@ import { brokerApi } from '@/api/modules/broker'
 import { useUserStore } from '@/stores/user'
 import { useEngineStatus } from '@/composables/useEngineStatus'
 import {
+  allowLiveSwitchText,
+  channelLiveAllowedText,
   channelPregateLabel,
   channelReadyLabel,
   channelReadyTone,
@@ -164,6 +166,16 @@ function readyType(c: ChannelRow): 'success' | 'warning' | 'danger' | 'info' {
 
 function pregateText(c: ChannelRow): string {
   return channelPregateLabel(channelLabelInput(c))
+}
+
+/** 「实盘放行」一格：只说"否"会跟下面的「实盘发包 已开启」互相打脸，把卡在哪写出来 */
+function liveAllowedText(c: ChannelRow): string {
+  return channelLiveAllowedText(channelLabelInput(c))
+}
+
+/** FQGate 发包开关的状态说明：开启 ≠ 会下单，PreGate 没就绪时引擎照样拦 */
+function allowLiveText(c: ChannelRow): string {
+  return allowLiveSwitchText({ ...channelLabelInput(c), enabled: allowLive.value })
 }
 
 /**
@@ -615,7 +627,7 @@ onUnmounted(() => {
 
           <div class="channel-meta">
             <span>PreGate：{{ pregateText(c) }}</span>
-            <span>实盘放行：{{ c.liveAllowed ? '是' : '否' }}</span>
+            <span>实盘放行：{{ liveAllowedText(c) }}</span>
             <span>契约闸门：{{ c.gateEnforced ? '强校验' : '待启用' }}</span>
           </div>
 
@@ -627,7 +639,7 @@ onUnmounted(() => {
           <div v-if="allowLiveSupported && c.code === 'fqgate'" class="allow-live-row" :class="{ on: allowLive }">
             <div class="al-text">
               <b>实盘发包</b>
-              <span>{{ allowLive ? '已开启：下单请求会提交真实委托' : '已关闭：只预演，不向券商发真实委托' }}</span>
+              <span>{{ allowLiveText(c) }}</span>
             </div>
             <el-switch
               v-model="allowLive"

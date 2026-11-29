@@ -52,3 +52,26 @@ export function channelPregateLabel(ch: ChannelLabelInput): string {
   if (!status) return '未知'
   return PREGATE_LABELS[status] || status
 }
+
+/**
+ * 「实盘放行」这一格：只说"是/否"会跟下面「实盘发包 已开启」并排出现，
+ * 用户读到的是「我都开了，怎么还是否」。放行与否取决于 PreGate，跟开关无关，得写出来。
+ */
+export function channelLiveAllowedText(ch: ChannelLabelInput): string {
+  if (ch.liveAllowed) return '是'
+  if (ch.planned) return `否（${DESKTOP_UNSUPPORTED_TEXT}）`
+  return `否（卡在 PreGate：${channelPregateLabel(ch)}）`
+}
+
+/**
+ * 「实盘发包」开关的状态说明。
+ *
+ * 开启 ≠ 会下单：PreGate 没就绪时引擎照样拦住。以前开关行只写「已开启：下单请求会提交
+ * 真实委托」，同一张卡上又有「实盘放行：否」，两句话互相打脸。
+ */
+export function allowLiveSwitchText(ch: ChannelLabelInput & { enabled: boolean }): string {
+  if (!ch.enabled) return '已关闭：只预演，不向券商发真实委托'
+  if (ch.liveAllowed) return '已开启：下单请求会提交真实委托'
+  if (ch.planned) return `已开启，但${DESKTOP_UNSUPPORTED_TEXT}，不会发真实委托`
+  return `已开启，但 PreGate 还没就绪（${channelPregateLabel(ch)}），现在仍不会发真实委托`
+}

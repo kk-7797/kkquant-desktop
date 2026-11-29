@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest'
 
 import {
   DESKTOP_UNSUPPORTED_TEXT,
+  allowLiveSwitchText,
+  channelLiveAllowedText,
   channelPregateLabel,
   channelReadyLabel,
   channelReadyTone,
@@ -52,5 +54,32 @@ describe('渠道卡片的三个标签', () => {
 
   it('引擎给了没见过的状态码就原样显示，不吞掉信息', () => {
     expect(channelPregateLabel({ planned: false, pregateStatus: 'host_limited' })).toBe('host_limited')
+  })
+})
+
+describe('「实盘发包 已开启」与「实盘放行：否」不能并排打脸', () => {
+  const fqgate = { planned: false, pregateStatus: 'login_required', liveAllowed: false }
+
+  it('放行与否要说清卡在哪，不能只写一个「否」', () => {
+    expect(channelLiveAllowedText({ ...fqgate, liveAllowed: true })).toBe('是')
+    expect(channelLiveAllowedText(fqgate)).toBe('否（卡在 PreGate：需登录交易端）')
+    expect(channelLiveAllowedText({ planned: true })).toBe('否（桌面端未接入）')
+  })
+
+  it('开关开着但放行不了时，明说现在仍不会发真实委托', () => {
+    expect(allowLiveSwitchText({ ...fqgate, enabled: false })).toBe('已关闭：只预演，不向券商发真实委托')
+    expect(allowLiveSwitchText({ ...fqgate, enabled: true, liveAllowed: true })).toBe(
+      '已开启：下单请求会提交真实委托',
+    )
+    const capped = allowLiveSwitchText({ ...fqgate, enabled: true })
+    expect(capped).toContain('已开启')
+    expect(capped).toContain('仍不会发真实委托')
+    expect(capped).toContain('需登录交易端')
+  })
+
+  it('桌面端没接入的通道即使开关开着也不承诺能下单', () => {
+    const text = allowLiveSwitchText({ planned: true, enabled: true })
+    expect(text).toContain('桌面端未接入')
+    expect(text).not.toContain('会提交真实委托')
   })
 })
