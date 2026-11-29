@@ -214,6 +214,19 @@ describe('SecureStorage - Tauri plugin-store backend', () => {
     await vi.waitFor(() => expect(mockStore.delete).toHaveBeenCalledWith('kk_foo'))
   })
 
+  // 1.0.40：store 是 autoSave:false，只 delete 不 save 的话文件里旧值还在，
+  // 重启后刚删掉的偏好（例如上个账号的交易模式）会复活。这条守住"remove 也要落盘"。
+  it('remove persists to disk without a following set', async () => {
+    const mockStore = makeMockStore([['kk_quant_trading_mode', 'LIVE']])
+    mockLoad.mockResolvedValue(mockStore)
+    const { secureStorage } = await freshStorageModule()
+    await secureStorage.init()
+    secureStorage.remove('quant_trading_mode')
+    await vi.waitFor(() => expect(mockStore.delete).toHaveBeenCalledWith('kk_quant_trading_mode'))
+    await vi.waitFor(() => expect(mockStore.save).toHaveBeenCalled())
+    expect(secureStorage.get('quant_trading_mode')).toBeNull()
+  })
+
   it('clear removes all prefixed keys from memoryCache and store', async () => {
     const mockStore = makeMockStore([['kk_a', '1'], ['kk_b', '2']])
     mockLoad.mockResolvedValue(mockStore)
@@ -223,6 +236,8 @@ describe('SecureStorage - Tauri plugin-store backend', () => {
     expect(secureStorage.get('a')).toBeNull()
     expect(secureStorage.get('b')).toBeNull()
     await vi.waitFor(() => expect(mockStore.delete).toHaveBeenCalled())
+    // 清空同样必须落盘，否则重启后整套偏好原样回来
+    await vi.waitFor(() => expect(mockStore.save).toHaveBeenCalled())
   })
 
   it('getJSON/setJSON work via Tauri memoryCache', async () => {

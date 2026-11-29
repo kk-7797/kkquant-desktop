@@ -3,6 +3,14 @@
 本文件记录本仓库的重要变更，格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [1.0.40] - 2026-11-29
+
+### 修复
+
+- **登出/换号后重启，上个账号的交易模式又回来了**：`SecureStorage` 的底层 store 以 `autoSave: false` 打开，`set()` 会显式 `save()`，`remove()` 却只从内存删、不写文件。于是「只删不写」的清理点在重启后会被 `secure-storage.json` 里的旧值覆盖回来——`stores/trading-mode.ts` 的 `resetTradingMode()`（登出清理）与 `config/legal.ts` 的 `resetDisclaimerAcceptance()` 都受影响，交易模式（实盘/模拟）可能串到上一个账号。
+- 修复：`remove()` 与 `set()` 对齐，`store.delete()` 之后显式 `store.save()`。`stores/user.ts` 的 token 清理此前看着生效，只是因为后面恰好又 `set('session_mode')` 顺带存了一次盘，属于隐式依赖，现在不再依赖它。
+- `utils/storage.spec.ts` 31 → 32 条：新增「remove 之后没有后续 set 也必须落盘」（伪 store 断言 `delete` 后调用 `save`），并给 `clear` 补了 `save` 断言。**该用例在修复前是红的**（临时回退实现后实测 1 failed / 31 passed）。
+
 ## [1.0.39] - 2026-11-29
 
 ### 修复

@@ -82,7 +82,12 @@ class SecureStorage {
     const fk = this.fullKey(key)
     if (this.useTauriStore) {
       this.memoryCache.delete(fk)
-      this.store?.delete(fk).then(() => this.store?.save()).catch(() => {})
+      const store = this.store
+      if (store) {
+        // 与 set 对齐：store 是 autoSave:false，不显式 save 就只删了内存、文件里还留着旧值，
+        // 重启后会把刚删掉的凭证/偏好读回来（例如登出后上个账号的交易模式复活）。
+        store.delete(fk).then(() => store.save()).catch(() => {})
+      }
       return
     }
     try {
