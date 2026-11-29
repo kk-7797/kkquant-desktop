@@ -180,6 +180,10 @@ def main() -> int:
 
     conn = _connect()
     if args.clean:
+        if args.dry_run:
+            n = conn.execute("SELECT COUNT(*) FROM advice WHERE id LIKE 'demo-%'").fetchone()[0]
+            print(f"[dry-run] 将清除 {n} 条演示建议（含其结算行）")
+            return 0
         n = clean(conn)
         print(f"已清除 {n} 条演示建议（含其结算行）")
         return 0

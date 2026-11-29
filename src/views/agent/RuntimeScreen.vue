@@ -296,7 +296,6 @@ const networkOption = computed(() => {
 
   nodes.push({ id: '__engine', name: '本机引擎', category: 0, symbolSize: 62, x: 0, y: 0 })
   seen.add('__engine')
-
   interface ActiveRun { id: string; name: string; mode: 'sim' | 'live' | 'cloud'; symbols: string[]; ticks: number }
   const active: ActiveRun[] = [
     ...runningRuns.value.map((r) => ({
@@ -311,6 +310,13 @@ const networkOption = computed(() => {
       .map((c) => ({ id: `cloud:${c.id}`, name: c.name, mode: 'cloud' as const, symbols: c.symbols, ticks: 0 })),
   ]
 
+  // 云端实例挂在自己的「云端服务」节点上，不画到本机引擎下，避免误读成数据在本机
+  const cloudActive = active.filter((r) => r.mode === 'cloud')
+  if (cloudActive.length) {
+    nodes.push({ id: '__cloud', name: '云端服务', category: 4, symbolSize: 44, x: 80, y: -60 })
+    seen.add('__cloud')
+  }
+
   for (const run of active) {
     const rid = run.id
     if (!seen.has(rid)) {
@@ -322,7 +328,7 @@ const networkOption = computed(() => {
         value: run.ticks
       })
       seen.add(rid)
-      links.push({ source: '__engine', target: rid, value: Math.max(1, run.ticks) })
+      links.push({ source: run.mode === 'cloud' ? '__cloud' : '__engine', target: rid, value: Math.max(1, run.ticks) })
     }
     for (const sym of run.symbols || []) {
       if (!sym) continue
