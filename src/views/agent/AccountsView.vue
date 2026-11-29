@@ -42,6 +42,11 @@ import { useNarrowViewport } from '@/composables/useNarrowViewport'
 import { useTradingModeStore } from '@/stores/trading-mode'
 import { resolveLiveChannel, DEFAULT_LIVE_CHANNEL } from '@/utils/live-channel'
 import { channelLabelText } from '@/utils/channel-label'
+import {
+  accountsEmptyCopy,
+  currentAccountEmptyText,
+  type AccountsEmptyActionKey
+} from '@/utils/account-empty'
 
 const userStore = useUserStore()
 /** 窄窗口：10 列台账会溢出，按宽度收起 ID/通道/账号/本机执行，保住金额与操作 */
@@ -121,6 +126,30 @@ const rows = computed<AcctRow[]>(() => {
 })
 
 const localCurrent = computed(() => (source.value === 'server' ? null : (state.value?.current ?? null)))
+
+/**
+ * 空态口径：数据源 + 是否读不出来，统一由 `utils/account-empty` 给。
+ * 之前三处各写一套（「服务端还没有账户」/「暂无账户」/「还没有账户，点右上角…」），
+ * 回退态还会让人以为账户丢了。
+ */
+const emptyCopy = computed(() =>
+  source.value === 'server'
+    ? accountsEmptyCopy('server')
+    : accountsEmptyCopy(source.value === 'fallback' ? 'fallback' : 'local', {
+        hasError: Boolean(lastError.value)
+      })
+)
+
+const currentEmptyText = computed(() =>
+  currentAccountEmptyText(source.value === 'fallback' ? 'fallback' : 'local')
+)
+
+/** 空态里的出口：新建 / 把本机账户认领到服务端 / 重试读取 */
+function onEmptyAction(key: AccountsEmptyActionKey) {
+  if (key === 'create') openCreate()
+  else if (key === 'claim') void claimLocalAccountsToLedger()
+  else void load()
+}
 
 /**
  * 服务端资金：按账户汇总（服务端没有"当前账户"概念，每笔台账都挂在账户上）。
@@ -940,7 +969,7 @@ onMounted(() => {
         <div class="field"><label>账号序号</label><b>slot {{ localCurrent.slot }}</b></div>
         <div class="field"><label>账户分配额度</label><b>{{ money(localCurrent.capital ?? 0) }}</b></div>
       </div>
-      <div v-else class="empty">还没有账户，点右上角「新增账户」添加第一个</div>
+      <div v-else class="empty">{{ currentEmptyText }}</div>
     </section>
 
     <section v-if="source !== 'server' && tradingMode.isLive" class="panel live-panel">
@@ -1006,7 +1035,24 @@ onMounted(() => {
         </span>
       </div>
 
-      <el-table v-if="source === 'server'" :data="rows" v-loading="loading" size="small" empty-text="服务端还没有账户">
+      <el-table v-if="source === 'server'" :data="rows" v-loading="loading" size="small">
+        <template #empty>
+          <div class="acct-empty">
+            <p>{{ emptyCopy.text }}</p>
+            <div class="acct-empty-actions">
+              <el-button
+                v-for="a in emptyCopy.actions"
+                :key="a.key"
+                size="small"
+                type="primary"
+                plain
+                @click="onEmptyAction(a.key)"
+              >
+                {{ a.label }}
+              </el-button>
+            </div>
+          </div>
+        </template>
         <!-- 窄窗口下 10 列必然溢出、把金额压到固定操作列底下：按宽度收起 ID/通道/账号/本机执行 -->
         <el-table-column v-if="!narrow" prop="id" label="ID" width="70" />
         <el-table-column label="名称" :min-width="narrow ? 104 : 150" show-overflow-tooltip>
@@ -1050,7 +1096,24 @@ onMounted(() => {
         </el-table-column>
       </el-table>
 
-      <el-table v-else :data="rows" v-loading="loading" size="small" empty-text="暂无账户">
+      <el-table v-else :data="rows" v-loading="loading" size="small">
+        <template #empty>
+          <div class="acct-empty">
+            <p>{{ emptyCopy.text }}</p>
+            <div class="acct-empty-actions">
+              <el-button
+                v-for="a in emptyCopy.actions"
+                :key="a.key"
+                size="small"
+                type="primary"
+                plain
+                @click="onEmptyAction(a.key)"
+              >
+                {{ a.label }}
+              </el-button>
+            </div>
+          </div>
+        </template>
         <el-table-column prop="slot" label="序号" width="70" />
         <el-table-column label="名称" min-width="140">
           <template #default="{ row }">
@@ -1554,6 +1617,19 @@ onMounted(() => {
   color: var(--el-text-color-secondary);
   font-size: 13px;
   padding: 8px 0;
+}
+
+/* 表格空态：一句话说清「为什么空 + 数据在哪」+ 就地出口，不做成一整片灰字 */
+.acct-empty {
+  padding: 18px 8px;
+  color: var(--el-text-color-secondary);
+  font-size: 13px;
+  p { margin: 0 0 10px; }
+}
+.acct-empty-actions {
+  display: flex;
+  gap: 8px;
+  justify-content: center;
 }
 
 .acct-name {
