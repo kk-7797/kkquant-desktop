@@ -1,8 +1,21 @@
 <script setup lang="ts">
 // 个人端「策略开发」的本地 AI 区：一句话 → 草稿（W5-2）与版本 diff / 逐项回滚（W5-3）。
 // 全部走本机 quant-desk，不联网；草稿认不出信号时只显示可说的表达方向，不产出策略。
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
+import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
+import { preflightStrategyData } from '@/utils/strategy-data-check'
+import {
+  checkStrategyData,
+  deriveLocalData,
+  updateStrategyDataRequirements
+} from '@/api/modules/data-capability'
+import { useCapabilitySummary } from '@/composables/useCapabilitySummary'
+import {
+  READY_CAPABILITY_IDS,
+  capabilityLabel,
+  isCapabilityMissing
+} from '@/utils/capability-labels'
 import StrategyDraftCard from './StrategyDraftCard.vue'
 import StrategyDiffCard from './StrategyDiffCard.vue'
 import StrategyExplainCard from './StrategyExplainCard.vue'
@@ -49,6 +62,230 @@ const explaining = ref(false)
 const explainTarget = computed(() => strategies.value.find((s) => s.id === explainId.value) || null)
 
 const selected = computed(() => strategies.value.find((s) => s.id === selectedId.value) || null)
+
+/** 契约里的能力 ID 列表（缺省=只依赖 bar.daily，后端已推断好） */
+function capsOf(s: LocalStrategy | null | undefined, key: 'required' | 'optional'): string[] {
+  const manifest = (s?.data_requirements || {}) as { required?: unknown; optional?: unknown }
+  const raw = manifest[key]
+  const list = Array.isArray(raw) ? raw.map((c) => String(c)) : []
+  // 存量策略没声明契约时，按后端推断的口径只依赖日线；界面按真实口径展示，而不是空着
+  if (!list.length && key === 'required') return ['bar.daily']
+  return list
+}
+
+function manifestNote(s: LocalStrategy | null | undefined): string {
+  const manifest = (s?.data_requirements || {}) as {
+    inferred?: boolean
+    historyBars?: number
+    adjust?: string
+  }
+  if (!manifest || !Object.keys(manifest).length) return '尚未声明'
+  const parts: string[] = []
+  if (manifest.inferred) parts.push('按存量策略推断')
+  if (manifest.historyBars) parts.push(`至少 ${manifest.historyBars} 根日线`)
+  if (manifest.adjust && manifest.adjust !== 'none') parts.push(`复权 ${manifest.adjust}`)
+  return parts.join(' · ') || '已声明'
+}
+
+// ── 数据需求：中文名 + 真实状态 + 可编辑契约（KKQ-IMP-DATA-002 P1/P2） ──────────
+
+const router = useRouter()
+const { capabilities: capsList, ensure: ensureCaps, refresh: refreshCaps, statusOf } = useCapabilitySummary()
+
+function openDataCapabilities() {
+  void router.push({ path: '/agent/settings', query: { focus: 'data-capability' } })
+}
+
+const STATUS_TEXT: Record<string, string> = {
+  ok: '可用',
+  degraded: '不稳定',
+  absent: '未启动',
+  auth: '未登录',
+  unsupported: '该源不支持',
+  timeout: '超时',
+  empty: '无数据',
+  error: '异常',
+  unknown: '未探测',
+  planned: '规划中',
+  unconfigured: '无来源'
+}
+
+function capStatusText(id: string): string {
+  const status = statusOf(id)
+  return status ? STATUS_TEXT[status] || status : ''
+}
+
+function capMissing(id: string): boolean {
+  return isCapabilityMissing(statusOf(id))
+}
+
+/** 门禁真正会拦的状态：空派生、异常、超时也算缺数据，不能只标 absent */
+const GAP_STATUSES = new Set(['empty', 'absent', 'auth', 'unsupported', 'timeout', 'error', 'unconfigured'])
+
+function capGap(id: string): boolean {
+  const status = statusOf(id)
+  return Boolean(status && GAP_STATUSES.has(status))
+}
+
+const DERIVED_FIXABLE = new Set(['limit.pool', 'profile.security'])
+
+const strategyGaps = computed(() => strategies.value
+  .map((s) => ({
+    id: s.id,
+    name: s.name,
+    caps: orderedGapCaps(capsOf(s, 'required'))
+  }))
+  .filter((s) => s.caps.length > 0))
+
+/** 必需能力按固定顺序去重，提示里不重复念同一项 */
+function orderedGapCaps(caps: string[]): string[] {
+  return Array.from(new Set(caps)).filter(capGap).sort()
+}
+
+const gapCaps = computed(() => Array.from(
+  new Set(strategyGaps.value.flatMap((s) => s.caps))))
+
+const fixableGapCaps = computed(() => gapCaps.value.filter((c) => DERIVED_FIXABLE.has(c)))
+
+const fixingGap = ref(false)
+
+async function fixStrategyGaps() {
+  const caps = [...fixableGapCaps.value] as Array<'limit.pool' | 'profile.security'>
+  if (!caps.length) {
+    openDataCapabilities()
+    return
+  }
+  const targets = [...strategyGaps.value]
+  fixingGap.value = true
+  try {
+    for (const capability of caps) {
+      await deriveLocalData({ capability, count: 250, incremental: true })
+    }
+    await refreshCaps()
+    const stillBlocked: string[] = []
+    for (const target of targets) {
+      try {
+        const check = await checkStrategyData(target.id, 'backtest')
+        if (!check.ok || check.blocked) stillBlocked.push(target.name)
+      } catch {
+        stillBlocked.push(target.name)
+      }
+    }
+    if (!stillBlocked.length) {
+      ElMessage.success(`已生成 ${caps.map(capabilityLabel).join('、')}，相关策略数据门禁已通过`)
+    } else {
+      const names = stillBlocked.slice(0, 3).join('、')
+      ElMessage.warning(`已生成缺失派生；仍有 ${stillBlocked.length} 份策略缺数据：${names}${stillBlocked.length > 3 ? ' 等' : ''}，请到设置页看能力矩阵`)
+    }
+  } catch (e) {
+    ElMessage.error(`生成缺失数据失败：${(e as Error)?.message || '接口异常'}`)
+  } finally {
+    fixingGap.value = false
+  }
+}
+
+type ReqLevel = 'none' | 'optional' | 'required'
+
+const editingReq = ref(false)
+const savingReq = ref(false)
+const reqDraft = reactive<Record<string, ReqLevel>>({})
+const crossSectionDraft = ref(false)
+
+/** 优先用引擎回来的词表（带中文名），引擎没起来时退回本地静态表，保证编辑器可开 */
+const editableCaps = computed<Array<{ id: string; label: string }>>(() => {
+  const fromApi = capsList.value.filter((cap) => !cap.planned)
+  if (fromApi.length) return fromApi.map((cap) => ({ id: cap.id, label: cap.label }))
+  return READY_CAPABILITY_IDS.map((id) => ({ id, label: capabilityLabel(id) }))
+})
+
+const RUNTIME_CAPABILITY_IDS = new Set(['bar.daily', 'limit.pool', 'profile.security', 'universe.cn'])
+
+function runtimeSupports(id: string): boolean {
+  return RUNTIME_CAPABILITY_IDS.has(id)
+}
+
+/** 横截面策略在回测/模拟/实盘都按多标的 data feed 运行 */
+function onCrossSectionChange(value: boolean) {
+  crossSectionDraft.value = value
+  if (value) reqDraft['universe.cn'] = 'required'
+  else if (reqDraft['universe.cn'] === 'required') reqDraft['universe.cn'] = 'none'
+}
+
+const reqWarn = computed(() => {
+  if (!editingReq.value) return ''
+  const extra = Object.entries(reqDraft)
+    .filter(([id, level]) => level === 'required' && !runtimeSupports(id))
+    .map(([id]) => capabilityLabel(id))
+  if (!extra.length) return ''
+  return `当前运行时只投递日线、涨停池、证券画像和 A 股目录：保存后回测/启动会被拦下（DATA_RUNTIME_UNSUPPORTED），建议把「${extra.join('、')}」改为可选。`
+})
+
+function resetReqDraft(s: LocalStrategy) {
+  const manifest = (s.data_requirements || {}) as {
+    required?: unknown
+    optional?: unknown
+    crossSection?: unknown
+  }
+  const required = Array.isArray(manifest.required) ? manifest.required.map(String) : ['bar.daily']
+  const optional = Array.isArray(manifest.optional) ? manifest.optional.map(String) : []
+  crossSectionDraft.value = Boolean(manifest.crossSection)
+  for (const key of Object.keys(reqDraft)) delete reqDraft[key]
+  for (const cap of editableCaps.value) {
+    reqDraft[cap.id] = required.includes(cap.id)
+      ? 'required'
+      : optional.includes(cap.id)
+        ? 'optional'
+        : 'none'
+  }
+  // 日线是运行时基础能力，不可取消
+  reqDraft['bar.daily'] = 'required'
+  editingReq.value = true
+  void ensureCaps()
+}
+
+function toggleReqEditor(s: LocalStrategy) {
+  if (editingReq.value) {
+    editingReq.value = false
+    return
+  }
+  resetReqDraft(s)
+}
+
+async function saveReq(s: LocalStrategy) {
+  savingReq.value = true
+  try {
+    if (crossSectionDraft.value) reqDraft['universe.cn'] = 'required'
+    const required = Object.entries(reqDraft)
+      .filter(([, level]) => level === 'required')
+      .map(([id]) => id)
+    const optional = Object.entries(reqDraft)
+      .filter(([, level]) => level === 'optional')
+      .map(([id]) => id)
+    // 保留 historyBars / adjust 等已有字段，只覆盖 required/optional；
+    // 横截面时把 universe.symbols 清空 = 回测自动用本机已覆盖的 A 股目录。
+    const oldManifest = (s.data_requirements || {}) as Record<string, unknown>
+    const universe = crossSectionDraft.value
+      ? { kind: 'list', symbols: [], limit: 50 }
+      : oldManifest.universe
+    const manifest = {
+      ...oldManifest,
+      required,
+      optional,
+      crossSection: crossSectionDraft.value,
+      ...(universe ? { universe } : {})
+    }
+    const res = await updateStrategyDataRequirements(s.id, manifest as Record<string, unknown>)
+    editingReq.value = false
+    await loadStrategies()
+    const summary = res.dataCheck?.summary || '已保存'
+    if (res.dataCheck?.blocked) ElMessage.warning(`已保存，但门禁会拦下：${summary}`)
+    else ElMessage.success(`数据需求已保存：${summary}`)
+  } catch (e) {
+    ElMessage.error(`保存数据需求失败：${(e as Error)?.message || '接口异常'}`)
+  } finally {
+    savingReq.value = false
+  }
+}
 
 async function generateDraft() {
   if (!prompt.value.trim()) return
@@ -173,6 +410,13 @@ async function runBacktest() {
   runningBacktest.value = true
   explanation.value = null
   try {
+    // 先体检再打回测：缺必需数据时在这里给出「缺什么、怎么补」，
+    // 而不是等回测跑了才报一个技术错误。
+    if (
+    !(await preflightStrategyData(explainId.value, 'backtest', {
+      onViewAllCapabilities: openDataCapabilities
+    }))
+  ) return
     const r = await runLocalStrategyBacktest(explainId.value)
     if (!r.ok) {
       ElMessage.error(r.error || '回测没跑出结果')
@@ -204,7 +448,10 @@ async function explainBacktest() {
   }
 }
 
-onMounted(loadStrategies)
+onMounted(() => {
+  void loadStrategies()
+  void ensureCaps()
+})
 </script>
 
 <template>
@@ -244,6 +491,20 @@ onMounted(loadStrategies)
         <span class="muted">参数逐项对照；回滚会生成新版本，不覆盖历史</span>
       </div>
 
+      <div v-if="strategyGaps.length" class="strategy-gap">
+        <div class="strategy-gap-text">
+          <strong>{{ strategyGaps.length }} 份策略缺必需数据</strong>
+          <span>{{ gapCaps.map(capabilityLabel).join('、') }}：生成后会自动重跑数据门禁</span>
+        </div>
+        <el-button
+          size="small"
+          type="primary"
+          plain
+          :loading="fixingGap"
+          @click="fixStrategyGaps"
+        >{{ fixableGapCaps.length ? '生成缺失派生' : '去设置修复' }}</el-button>
+      </div>
+
       <div class="select-row">
         <select v-model="selectedId" class="select" @change="loadVersions">
           <option value="">选择一份策略</option>
@@ -252,6 +513,61 @@ onMounted(loadStrategies)
           </option>
         </select>
         <el-button size="small" :loading="loadingVersions" :disabled="!selectedId" @click="loadVersions">刷新版本</el-button>
+      </div>
+
+      <div v-if="selected" class="req-row">
+        <span class="muted">数据需求</span>
+        <el-tag
+          v-for="c in capsOf(selected, 'required')"
+          :key="`r-${c}`"
+          size="small"
+          :type="capMissing(c) ? 'danger' : 'primary'"
+          :title="capStatusText(c)"
+        >{{ capabilityLabel(c) }}</el-tag>
+        <el-tag
+          v-for="c in capsOf(selected, 'optional')"
+          :key="`o-${c}`"
+          size="small"
+          :type="capMissing(c) ? 'warning' : 'info'"
+          :title="capStatusText(c)"
+        >可选 {{ capabilityLabel(c) }}</el-tag>
+        <span class="muted">{{ manifestNote(selected) }}</span>
+        <el-button link type="primary" size="small" class="req-edit-toggle" @click="toggleReqEditor(selected)">
+          {{ editingReq ? '取消' : '编辑' }}
+        </el-button>
+      </div>
+
+      <div v-if="selected && editingReq" class="req-editor">
+        <div class="req-editor-hint">
+          日线是运行时基础能力，不可取消；涨停池、证券画像、A 股目录可直接投递。勾选横截面后，回测/模拟/实盘都按标的池跑多标的 data feed；其它能力声明为「必需」会被运行时拦下，声明为「可选」只在结果里标记降级。
+        </div>
+        <div class="req-editor-cross">
+          <el-checkbox
+            v-model="crossSectionDraft"
+            @change="onCrossSectionChange(Boolean($event))"
+          >横截面</el-checkbox>
+          <span class="muted">回测用本机目录，模拟/实盘用启动时填的标的池（2–50 只）；不填时取成交额前 50 只</span>
+        </div>
+        <div v-for="cap in editableCaps" :key="cap.id" class="req-editor-row">
+          <span class="req-editor-name">
+            {{ cap.label }}
+            <code class="req-editor-id">{{ cap.id }}</code>
+          </span>
+          <el-radio-group v-model="reqDraft[cap.id]" size="small" :disabled="cap.id === 'bar.daily'">
+            <el-radio-button value="none">不需要</el-radio-button>
+            <el-radio-button value="optional">可选</el-radio-button>
+            <el-radio-button value="required">必需</el-radio-button>
+          </el-radio-group>
+          <span v-if="!runtimeSupports(cap.id)" class="req-editor-unsupported">运行时不可投递</span>
+          <span class="req-editor-state" :class="{ 'is-missing': capMissing(cap.id) }">
+            {{ capStatusText(cap.id) }}
+          </span>
+        </div>
+        <div v-if="reqWarn" class="req-editor-warn">{{ reqWarn }}</div>
+        <div class="req-editor-actions">
+          <el-button size="small" type="primary" :loading="savingReq" @click="saveReq(selected)">保存</el-button>
+          <el-button size="small" :disabled="savingReq" @click="toggleReqEditor(selected)">取消</el-button>
+        </div>
       </div>
 
       <div v-if="versions.length" class="select-row">
@@ -284,6 +600,24 @@ onMounted(loadStrategies)
         </select>
         <el-button size="small" :loading="runningBacktest" :disabled="!explainId" @click="runBacktest">跑一次回测</el-button>
         <el-button size="small" type="primary" :loading="explaining" :disabled="!explainId" @click="explainBacktest">解释回测</el-button>
+      </div>
+      <div v-if="explainTarget" class="req-row">
+        <span class="muted">数据需求</span>
+        <el-tag
+          v-for="c in capsOf(explainTarget, 'required')"
+          :key="`er-${c}`"
+          size="small"
+          :type="capMissing(c) ? 'danger' : 'primary'"
+          :title="capStatusText(c)"
+        >{{ capabilityLabel(c) }}</el-tag>
+        <el-tag
+          v-for="c in capsOf(explainTarget, 'optional')"
+          :key="`eo-${c}`"
+          size="small"
+          :type="capMissing(c) ? 'warning' : 'info'"
+          :title="capStatusText(c)"
+        >可选 {{ capabilityLabel(c) }}</el-tag>
+        <span class="muted">{{ manifestNote(explainTarget) }}</span>
       </div>
       <div v-if="explainTarget && !explanation" class="muted">{{ explainTarget.name }}：先跑回测，再解释</div>
       <StrategyExplainCard v-if="explanation" :explanation="explanation" />
@@ -361,11 +695,43 @@ onMounted(loadStrategies)
   }
 }
 
+.strategy-gap {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--kk-color-danger-light-5, #f3b7b7);
+  border-radius: 10px;
+  background: var(--kk-color-danger-light-9, #fdf1f1);
+}
+
+.strategy-gap-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 12px;
+  color: var(--kk-text-secondary);
+
+  strong {
+    color: var(--kk-color-danger, #d9534f);
+  }
+}
+
 .select-row {
   display: flex;
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
+}
+
+.req-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
 }
 
 .select {
@@ -387,5 +753,100 @@ onMounted(loadStrategies)
 .muted {
   font-size: 12px;
   color: var(--kk-text-muted);
+}
+
+/* 数据需求编辑：能力清单按行铺，状态点放右侧，保存前能看到"会被拦"的提示 */
+.req-edit-toggle {
+  margin-left: auto;
+}
+
+.req-editor {
+  margin-top: 8px;
+  padding: 10px 12px;
+  font-size: 12px;
+  background: var(--kk-bg-page);
+  border: 1px solid var(--kk-border-card);
+  border-radius: 8px;
+}
+
+.req-editor-hint {
+  margin-bottom: 8px;
+  line-height: 1.6;
+  color: var(--kk-text-muted);
+}
+
+.req-editor-cross {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+  padding: 6px 8px;
+  border: 1px dashed var(--kk-border);
+  border-radius: 8px;
+}
+
+.req-editor-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 0;
+  border-bottom: 1px dashed var(--kk-border);
+
+  &:last-of-type {
+    border-bottom: 0;
+  }
+}
+
+.req-editor-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 120px;
+  color: var(--kk-text-secondary);
+}
+
+.req-editor-id {
+  padding: 0 4px;
+  font-size: 11px;
+  color: var(--kk-text-muted);
+  background: var(--kk-bg-card-hover);
+  border-radius: 4px;
+}
+
+.req-editor-unsupported {
+  padding: 0 5px;
+  font-size: 10px;
+  line-height: 18px;
+  color: var(--el-color-warning);
+  border: 1px solid color-mix(in srgb, var(--el-color-warning) 45%, transparent);
+  border-radius: 4px;
+}
+
+.req-editor-state {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--kk-text-muted);
+
+  &.is-missing {
+    color: var(--el-color-danger);
+  }
+}
+
+.req-editor-warn {
+  margin-top: 8px;
+  padding: 6px 8px;
+  line-height: 1.5;
+  color: var(--el-color-warning);
+  background: var(--el-color-warning-light-9);
+  border-radius: 6px;
+}
+
+.req-editor-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 10px;
 }
 </style>

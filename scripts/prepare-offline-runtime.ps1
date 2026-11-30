@@ -9,7 +9,7 @@
 
 .usage
   pwsh -File scripts/prepare-offline-runtime.ps1
-  pwsh -File scripts/prepare-offline-runtime.ps1 -PythonVersion 3.11.9 -Extra backtest -Force
+  pwsh -File scripts/prepare-offline-runtime.ps1 -PythonVersion 3.11.9 -Extra backtest,parquet -Force
 
 .what
   1) 取得完整的 CPython（含 venv / pip）：默认从 NuGet 官方包 python.<ver>.nupkg 解压，
@@ -31,7 +31,7 @@ param(
   [string]$PythonVersion = '3.11.9',
   [string]$PythonSource = '',
   [string]$ProjectDir = '',
-  [string]$Extra = 'backtest',
+  [string]$Extra = 'backtest,parquet',
   [string]$ExtraPackages = '',
   [switch]$Force
 )

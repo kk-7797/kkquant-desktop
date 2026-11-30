@@ -1034,7 +1034,7 @@ fn ensure_venv(
             if !interpreter_ready(&path) {
                 let missing = missing_runtime_modules(&path);
                 return Err(format!(
-                    "KK_RUNTIME_PYTHON 指定的解释器（{}）缺少组件：{}。请在「设置 → 本机引擎」改回随包运行时并点「一键修复」，或自行给该解释器装好 quant-desk[backtest]",
+                    "KK_RUNTIME_PYTHON 指定的解释器（{}）缺少组件：{}。请在「设置 → 本机引擎」改回随包运行时并点「一键修复」，或自行给该解释器装好 quant-desk[backtest,parquet]",
                     path.display(),
                     if missing.is_empty() { "解释器无法启动".to_string() } else { missing.join("、") }
                 ));
@@ -1172,7 +1172,9 @@ fn ensure_venv(
             // 必须带 [backtest]：回测是单机闭环的核心能力，wheel 元数据里声明了
             // 这个 extra，pip 会连带装 backtrader/pandas；漏掉就算 wheels 齐全，
             // 用户第一次点回测仍会报"需要可选依赖"。打包脚本也按同一 extra 备货。
-            "quant-desk[backtest]",
+            // [parquet]：P2b 文件导入支持 Parquet，pyarrow 必须随运行时一起装，
+            // 否则桌面端只能导 CSV。
+            "quant-desk[backtest,parquet]",
         ])
         .stdout(Stdio::from(out))
         .stderr(Stdio::from(err));
@@ -1191,9 +1193,9 @@ fn ensure_venv(
         }
         let index = std::env::var("KK_RUNTIME_PIP_INDEX")
             .unwrap_or_else(|_| "https://pypi.tuna.tsinghua.edu.cn/simple".to_string());
-        // 与离线分支保持一致装 [backtest]：否则开发机构建的 venv 缺回测依赖，
-        // 上面 interpreter_ready 会判为不可用，下次启动又全量装一遍（每次都慢）。
-        let source_spec = format!("{}[backtest]", source.to_str().unwrap_or(""));
+        // 与离线分支保持一致装 [backtest,parquet]：否则开发机构建的 venv 缺回测/
+        // Parquet 依赖，上面 interpreter_ready 会判为不可用，下次启动又全量装一遍。
+        let source_spec = format!("{}[backtest,parquet]", source.to_str().unwrap_or(""));
         let mut cmd = Command::new(&venv_python);
         sanitize_python_env(&mut cmd);
         cmd.args([

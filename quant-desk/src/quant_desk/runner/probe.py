@@ -28,6 +28,7 @@ from ..backtest.engine import _load_bt
 
 __all__ = [
     "StrategyRuntime",
+    "CrossSectionRuntime",
     "StrategyRuntimeError",
     "SignalProbeError",
     "TradeIntent",
@@ -58,6 +59,7 @@ class TradeIntent:
     price: float              # 该 bar 收盘价
     size: int | None = None   # 策略请求数量；None = 由执行层按资金计算
     reason: str = ""
+    symbol: str = ""          # 横截面运行时的目标标的；单标的为空
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -66,6 +68,7 @@ class TradeIntent:
             "price": self.price,
             "size": self.size,
             "reason": self.reason,
+            "symbol": self.symbol,
         }
 
 
@@ -243,47 +246,16 @@ class StrategyRuntime:
     # --- 策略包装 -----------------------------------------------------------
 
     def _build_strategy(self, bt: Any) -> type:
-        base = self._factory(bt)
-        runtime = self
+        return _wrap_strategy(bt, self._factory(bt), self)
 
-        class _Wrapped(base):  # type: ignore[misc,valid-type]
-            """在用户策略外面记录同 bar 的买卖意图。"""
+    def _any_live(self, strategy: Any) -> bool:
+        return bool(strategy.data.lines.islive[0])
 
-            def start(self) -> None:
-                super().start()
-                # broker.start() 会重置持仓，注入真实持仓必须放在这里
-                runtime._seed_broker(self)
+    def _allows_data(self, strategy: Any, data: Any) -> bool:
+        return data is strategy.data
 
-            def next(self) -> None:
-                batch = runtime._current_batch
-                runtime._accept_orders = bool(batch and batch.live)
-                try:
-                    super().next()
-                except BaseException as exc:  # noqa: BLE001
-                    runtime._error = exc
-                    if batch is not None and batch.done is not None:
-                        batch.done.set()
-                    raise
-                finally:
-                    runtime._accept_orders = False
-                    if batch is not None and batch.done is not None \
-                            and bool(self.data.batchlast[0]):
-                        batch.done.set()
-
-            def buy(self, *args: Any, **kwargs: Any) -> Any:
-                if not runtime._accept_orders:
-                    return None
-                runtime._record_intent("buy", self, _order_size(args, kwargs))
-                return super().buy(*args, **kwargs)
-
-            def sell(self, *args: Any, **kwargs: Any) -> Any:
-                if not runtime._accept_orders:
-                    return None
-                runtime._record_intent("sell", self, _order_size(args, kwargs))
-                return super().sell(*args, **kwargs)
-
-        _Wrapped.__name__ = f"Persistent{getattr(base, '__name__', 'Strategy')}"
-        return _Wrapped
+    def _batch_end(self, strategy: Any) -> bool:
+        return bool(strategy.data.batchlast[0])
 
     def _seed_broker(self, strategy: Any) -> None:
         """把 run 的真实持仓注入 broker，让 self.position 与账户一致。"""
@@ -297,13 +269,14 @@ class StrategyRuntime:
             logger.debug("注入持仓失败 symbol=%s：%s", self.symbol, exc)
 
     def _record_intent(self, side: str, strategy: Any,
-                       size: Any) -> None:
+                       size: Any, *, data: Any = None) -> None:
         batch = self._current_batch
         if batch is None:
             return
+        target = data if data is not None else strategy.data
         try:
-            date = strategy.data.datetime.date(0).isoformat()
-            price = float(strategy.data.close[0] or 0.0)
+            date = target.datetime.date(0).isoformat()
+            price = float(target.close[0] or 0.0)
         except Exception:  # noqa: BLE001 - 记录失败不改变策略语义
             return
         try:
@@ -313,7 +286,182 @@ class StrategyRuntime:
         if qty is not None and qty <= 0:
             return
         batch.intents.append(TradeIntent(
-            side=side, date=date, price=price, size=qty))
+            side=side, date=date, price=price, size=qty,
+            symbol=str(getattr(target, "_name", "") or "")))
+
+
+class CrossSectionRuntime:
+    """横截面运行循环：一个策略实例、多条 data feed、只执行最后一根 bar。
+
+    模拟/实盘每个 tick 用完整历史重放一遍，策略在 ``next`` 里遍历
+    ``self.datas``；历史 bar 上的买卖被包装层忽略，只有最新交易日
+    （所有标的里的最大日期）允许产生意图。这样不需要在常驻实例里做
+    多数据源的时间同步，也不会把历史信号重复补单。
+
+    它仍然是「信号侧」：真实下单由 RunManager 按标的风控后执行。
+    """
+
+    def __init__(
+        self,
+        factory: Callable[..., Any],
+        *,
+        initial_cash: float = 1_000_000.0,
+        positions: dict[str, tuple[int, float]] | None = None,
+        commission: float = 0.0003,
+        max_symbols: int = 50,
+    ) -> None:
+        self._factory = factory
+        self.initial_cash = float(initial_cash)
+        self.positions = dict(positions or {})
+        self.commission = float(commission)
+        self.max_symbols = max(2, int(max_symbols))
+        self.symbol = ""
+        self._current_batch: _Batch | None = None
+        self._accept_orders = False
+        self._last_date = ""
+
+    def push(self, frames: dict[str, list[dict[str, Any]]],
+             *, timeout: float = _PUSH_TIMEOUT_SEC) -> list[TradeIntent]:
+        del timeout  # 同步重放，不跨线程等待
+        cleaned: dict[str, list[dict[str, Any]]] = {}
+        for symbol, bars in (frames or {}).items():
+            name = str(symbol or "").strip()
+            rows = _normalize_bars(bars)
+            if name and len(rows) >= 2:
+                cleaned[name] = rows
+        if len(cleaned) < 2:
+            raise SignalProbeError("横截面运行至少需要 2 个标的的日线")
+        if len(cleaned) > self.max_symbols:
+            cleaned = dict(list(cleaned.items())[:self.max_symbols])
+
+        last_date = max(rows[-1]["date"] for rows in cleaned.values())
+        self._last_date = last_date
+        bt, _ = _load_bt()
+        self._current_batch = _Batch(bars=[], live=True)
+
+        cerebro = bt.Cerebro(stdstats=False, maxcpus=1)
+        for symbol, rows in cleaned.items():
+            feed = _LiveFeed(bt, on_batch=lambda _batch: None, symbol=symbol)
+            cerebro.adddata(feed, name=symbol)
+            marked = []
+            for row in rows:
+                item = dict(row)
+                item["_live"] = row["date"] == last_date
+                marked.append(item)
+            feed.put(_Batch(bars=marked, live=True))
+            feed.put(None)  # 重放结束，数据源返回 False，Cerebro 正常收尾
+
+        cerebro.addstrategy(_wrap_strategy(bt, self._factory(bt), self))
+        broker = cerebro.getbroker()
+        broker.setcash(self.initial_cash)
+        broker.setcommission(commission=self.commission)
+        broker.set_coc(True)
+        cerebro.run(runonce=False, preload=False, stdstats=False)
+        return list(self._current_batch.intents) if self._current_batch else []
+
+    def stop(self) -> None:
+        return
+
+    # --- 包装层回调 ---------------------------------------------------------
+
+    def _any_live(self, strategy: Any) -> bool:
+        return any(bool(data.lines.islive[0]) for data in strategy.datas)
+
+    def _allows_data(self, strategy: Any, data: Any) -> bool:
+        # 只允许对「当前最新交易日有 bar」的标的下单；停牌/缺数据的标的
+        # 即使策略在 next 里遍历到，也不能拿旧价成交。
+        try:
+            return bool(data.lines.islive[0])
+        except Exception:  # noqa: BLE001
+            return False
+
+    def _batch_end(self, strategy: Any) -> bool:
+        return any(bool(data.batchlast[0]) for data in strategy.datas)
+
+    def _seed_broker(self, strategy: Any) -> None:
+        for data in strategy.datas:
+            symbol = str(getattr(data, "_name", "") or "")
+            qty, price = self.positions.get(symbol, (0, 0.0))
+            if int(qty or 0) <= 0:
+                continue
+            try:
+                pos = strategy.broker.getposition(data)
+                pos.size = float(qty)
+                pos.price = float(price or 0.0)
+            except Exception as exc:  # noqa: BLE001 - 注入失败不应阻断策略
+                logger.debug("横截面注入持仓失败 symbol=%s：%s", symbol, exc)
+
+    def _record_intent(self, side: str, strategy: Any,
+                       size: Any, *, data: Any = None) -> None:
+        batch = self._current_batch
+        if batch is None:
+            return
+        target = data if data is not None else strategy.data
+        try:
+            date = target.datetime.date(0).isoformat()
+            price = float(target.close[0] or 0.0)
+        except Exception:  # noqa: BLE001
+            return
+        try:
+            qty = int(size) if size is not None else None
+        except (TypeError, ValueError):
+            qty = None
+        if qty is not None and qty <= 0:
+            return
+        batch.intents.append(TradeIntent(
+            side=side, date=date, price=price, size=qty,
+            symbol=str(getattr(target, "_name", "") or "")))
+
+
+def _wrap_strategy(bt: Any, base: Any, runtime: Any) -> type:
+    """在用户策略外面记录同 bar 的买卖意图；单标的/横截面共用。"""
+
+    class _Wrapped(base):  # type: ignore[misc,valid-type]
+        def start(self) -> None:
+            super().start()
+            # broker.start() 会重置持仓，注入真实持仓必须放在这里
+            runtime._seed_broker(self)
+
+        def next(self) -> None:
+            batch = runtime._current_batch
+            runtime._accept_orders = bool(
+                batch and batch.live and runtime._any_live(self))
+            try:
+                super().next()
+            except BaseException as exc:  # noqa: BLE001
+                if hasattr(runtime, "_error"):
+                    runtime._error = exc
+                if batch is not None and batch.done is not None:
+                    batch.done.set()
+                raise
+            finally:
+                runtime._accept_orders = False
+                if batch is not None and batch.done is not None \
+                        and runtime._batch_end(self):
+                    batch.done.set()
+
+        def buy(self, *args: Any, **kwargs: Any) -> Any:
+            if not runtime._accept_orders:
+                return None
+            target = _order_data(self, args, kwargs)
+            if not runtime._allows_data(self, target):
+                return None
+            runtime._record_intent(
+                "buy", self, _order_size(args, kwargs), data=target)
+            return super().buy(*args, **kwargs)
+
+        def sell(self, *args: Any, **kwargs: Any) -> Any:
+            if not runtime._accept_orders:
+                return None
+            target = _order_data(self, args, kwargs)
+            if not runtime._allows_data(self, target):
+                return None
+            runtime._record_intent(
+                "sell", self, _order_size(args, kwargs), data=target)
+            return super().sell(*args, **kwargs)
+
+    _Wrapped.__name__ = f"Persistent{getattr(base, '__name__', 'Strategy')}"
+    return _Wrapped
 
 
 class _LiveFeed:
@@ -322,7 +470,9 @@ class _LiveFeed:
     def __new__(cls, bt: Any, *, on_batch: Callable[[_Batch | None], None],
                 symbol: str = "") -> Any:
         class LiveFeed(bt.DataBase):
-            lines = ("islive", "batchlast")
+            lines = ("islive", "batchlast", "limit_up", "limit_down",
+                     "limit_streak", "first_board", "limit_broken",
+                     "limit_pct", "lot_size")
             params = (
                 ("timeframe", bt.TimeFrame.Days),
                 ("compression", 1),
@@ -333,6 +483,7 @@ class _LiveFeed:
                 self._q: queue.Queue = queue.Queue()
                 self._batch: _Batch | None = None
                 self._idx = 0
+                self._done = False
                 self._on_batch = on_batch
                 self._symbol = symbol
 
@@ -340,6 +491,8 @@ class _LiveFeed:
                 self._q.put(batch)
 
             def _load(self) -> bool:
+                if self._done:
+                    return False
                 if self._batch is None or self._idx >= len(self._batch.bars):
                     # 上一批的最后一根已经过完 next()（否则不会来取下一根）；
                     # 即使策略因 minperiod 没调用 next()，也要释放等待方。
@@ -347,6 +500,7 @@ class _LiveFeed:
                         self._batch.done.set()
                     batch = self._q.get()
                     if batch is None:
+                        self._done = True
                         return False
                     self._batch = batch
                     self._idx = 0
@@ -363,12 +517,34 @@ class _LiveFeed:
                 self.lines.close[0] = float(bar.get("close") or 0)
                 self.lines.volume[0] = float(bar.get("volume") or 0)
                 self.lines.openinterest[0] = 0.0
-                self.lines.islive[0] = 1.0 if self._batch.live else 0.0
+                self.lines.islive[0] = (
+                    1.0 if self._batch.live and bar.get("_live", True) else 0.0)
                 self.lines.batchlast[0] = (
                     1.0 if self._idx >= len(self._batch.bars) else 0.0)
+                self.lines.limit_up[0] = _derived_float(bar.get("limit_up"))
+                self.lines.limit_down[0] = _derived_float(bar.get("limit_down"))
+                self.lines.limit_streak[0] = _derived_float(
+                    bar.get("limit_streak"))
+                self.lines.first_board[0] = _derived_float(
+                    bar.get("first_board"))
+                self.lines.limit_broken[0] = _derived_float(
+                    bar.get("limit_broken"))
+                self.lines.limit_pct[0] = _derived_float(bar.get("limit_pct"))
+                self.lines.lot_size[0] = _derived_float(bar.get("lot_size"))
                 return True
 
         return LiveFeed()
+
+
+def _order_data(strategy: Any, args: tuple, kwargs: dict) -> Any:
+    """取买卖目标数据源：显式 data= 优先，其次第一个 data-like 位置参数。"""
+    explicit = kwargs.get("data")
+    if explicit is not None:
+        return explicit
+    for arg in args:
+        if hasattr(arg, "datetime") and hasattr(arg, "close"):
+            return arg
+    return strategy.data
 
 
 def _order_size(args: tuple, kwargs: dict) -> Any:
@@ -378,6 +554,16 @@ def _order_size(args: tuple, kwargs: dict) -> Any:
     if len(args) >= 2:
         return args[1]
     return None
+
+
+def _derived_float(value: Any) -> float:
+    """派生线缺值用 NaN；0 和“没算过”必须能区分。"""
+    if value is None or value == "":
+        return float("nan")
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return float("nan")
 
 
 def _parse_date(value: Any) -> _dt.date | None:

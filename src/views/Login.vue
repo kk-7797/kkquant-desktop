@@ -300,7 +300,7 @@ async function handleLogin() {
     if (userStore.token && landed !== '/login' && landed !== '/login-entry') {
       ElMessage.success('登录成功')
     } else {
-      ElMessage.warning('登录已通过，但进入主页被拦截，请把浏览器控制台的 [guard] 日志发给开发排查')
+      ElMessage.warning('登录已通过，但进入主页被拦截，请把当前页面地址、账号与控制台报错发给开发排查')
     }
   } catch (e) {
     // 分流：连不上网关 / 地址不是登录接口 / 账号密码错 / 服务端 5xx，四种下一步动作不同

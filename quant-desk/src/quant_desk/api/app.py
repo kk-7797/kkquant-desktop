@@ -6,8 +6,6 @@
 from __future__ import annotations
 
 import asyncio
-from decimal import Decimal
-from pathlib import Path
 import hmac
 import json
 import logging
@@ -17,12 +15,16 @@ import re
 import time
 from contextlib import asynccontextmanager
 from dataclasses import asdict, dataclass
-from datetime import date as _date, datetime, timedelta
+from datetime import date as _date
+from datetime import datetime, timedelta
+from decimal import Decimal
+from pathlib import Path
 from typing import Any, Literal
 
 import httpx
 from fastapi import Depends, FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from ..accounts import Account, AccountService, SwitchBlockedError
@@ -39,6 +41,8 @@ from ..advice import (
 )
 from ..advice.review import build_daily_review, build_weekly_review
 from ..agent import AgentService
+from ..agent.llm_client import LlmClient
+from ..ai import AIEngine
 from ..backtest import (
     MARKET_SOURCE_OFFLINE,
     STRATEGIES,
@@ -46,6 +50,7 @@ from ..backtest import (
     detect_overfitting,
     run_backtest,
     run_backtest_with_factory,
+    run_cross_section_backtest,
     run_param_sweep,
     run_portfolio_backtest,
     sample_klines,
@@ -61,13 +66,44 @@ from ..clients import (
 )
 from ..clients.fqgate_trade import infer_market, security_from_order_row
 from ..config import get_settings
-from ..trading import ChannelRegistry, get_registry, CONTRACT_GATE_ENFORCED
+from ..data import (
+    DataRegistry, DataResolver, DataStore, DerivedCoverageError,
+    attach_derived, probe_fqgate,
+)
+from ..data.bundle import build_bundle
+from ..data.store import canonical_symbol
+from ..data.derive import (
+    LIMIT_RULE_VERSION,
+    SecurityProfile,
+    derive_adj_factors,
+    derive_limit_pool,
+    derive_profile,
+)
+from ..data.gate import check_manifest, gate_enabled
+from ..data.importer import (
+    FileImporter,
+    FileImportError,
+    supported_import_capabilities,
+)
+from ..data.manifest import ManifestError, normalize_manifest
+from ..data.registry import PROBE_REUSE_SECS
 from ..emergency import EmergencyCooldownError, EmergencyService
 from ..llm_config import LlmConfigService
-from ..agent.llm_client import LlmClient
+from ..local import sync_pull
+from ..local.adopt import AdoptError, adopt_guest_data, preview_guest_data
+from ..local.business_sync import BusinessSyncBridge
 from ..local.confirm import ConfirmError, ConfirmGuard
 from ..local.guest_profile import audit as write_audit
-from ..local.adopt import AdoptError, adopt_guest_data, preview_guest_data
+from ..local.ops import ops_report, purge_data_history, purge_synced
+from ..local.order_gate import audit_actor, check_channel_order_access, check_order_source
+from ..local.receipt import (
+    ReceiptStore,
+    build_receipt,
+    find_in_rows,
+    position_view,
+    resolve_order_truth,
+)
+from ..local.scope import sanitize_owner_id, storage_scope
 from ..local.settings_store import (
     SettingsValidationError,
     default_settings,
@@ -78,28 +114,25 @@ from ..local.settings_store import (
     save_local,
     whitelist_keys,
 )
-from ..local.ops import ops_report, purge_synced
-from ..local.order_gate import audit_actor, check_order_source, check_channel_order_access
-from ..local.scope import sanitize_owner_id, storage_scope
-from ..local.receipt import (ReceiptStore, build_receipt, position_view,
-                             resolve_order_truth, find_in_rows)
-from ..local.sync_outbox import SyncOutboxStore, EVENT_ORDER_PLACED, EVENT_ORDER_CANCELLED
-from ..local.business_sync import BusinessSyncBridge
-from ..local import sync_pull
+from ..local.sync_outbox import EVENT_ORDER_CANCELLED, EVENT_ORDER_PLACED, SyncOutboxStore
 from ..memory import MemoryCreate, MemoryService, MemoryStore, MemoryUpdate
-from ..monitor import (MonitorEngine, Rule, RuleEngine, ensure_default_rules,
-                       explain_alert, sync_stop_loss_rules)
+from ..monitor import (
+    MonitorEngine,
+    Rule,
+    RuleEngine,
+    ensure_default_rules,
+    explain_alert,
+    sync_stop_loss_rules,
+)
 from ..paper_trading import PaperAccountBook, PaperTradingAccount
-from ..trading_calendar import sync_holidays
 from ..relay import READONLY_METHODS, TraderHub, ws_router
 from ..relay import local_fqgate as lf
 from ..relay import local_trader as lt
 from ..relay.hub import TraderOffline, TraderTimeout
-from ..runner import LIVE_CHANNELS, RunManager, RunStore
 from ..rewards import RewardError, RewardStore
-from ..ai import AIEngine
 from ..risk import RiskControlService, RiskGate
 from ..risk.overview import PositionRow, apply_quotes, build_risk_overview, normalize_positions
+from ..runner import LIVE_CHANNELS, RunManager, RunStore
 from ..strategy import (
     TEMPLATES,
     AllocationService,
@@ -124,6 +157,8 @@ from ..strategy import (
 )
 from ..strategy.plaza import PlazaService
 from ..strategy_risk import StrategyRiskConfig, StrategyRiskGate
+from ..trading import CONTRACT_GATE_ENFORCED, ChannelRegistry, get_registry
+from ..trading_calendar import sync_holidays
 from ..trading_rules import TradingRules
 from ..trust import TrustService
 
@@ -360,6 +395,50 @@ class StrategyGenerateRequest(BaseModel):
 
 def _state(app: FastAPI, key: str) -> Any:
     return getattr(app.state, key)
+
+
+def _data_gate_on(app: FastAPI) -> bool:
+    """读门禁开关；未跑 lifespan 的测试/极早期请求按关闭处理，不抛 500。"""
+    try:
+        return gate_enabled(_state(app, "settings"))
+    except AttributeError:
+        return False
+
+
+_TRUE_TOKENS = {"1", "true", "on", "yes", "y"}
+
+
+def _truthy(value: Any, default: bool = False) -> bool:
+    if value is None or value == "":
+        return default
+    return str(value).strip().lower() in _TRUE_TOKENS
+
+
+def _apply_cached_switches(settings: Any, cache: dict[str, Any] | None) -> None:
+    """把本机设置缓存里的数据层开关同步到进程配置。
+
+    口径与 trade_config.json 的 allow_live 一致：**env 显式设置时 env 优先**，
+    运维可用 ``QD_DATA_GATE=1`` 强行开启；否则以用户在设置页保存的值为准，
+    因此关掉/打开门禁后当次请求就生效，重启后由 lifespan 回读恢复。
+    """
+    values = (cache or {}).get("settings") or {}
+    data = getattr(settings, "data", None)
+    if data is None or not isinstance(values, dict):
+        return
+    if os.environ.get("QD_DATA_GATE") is None:
+        data.gate = _truthy(values.get("data.gate"), bool(getattr(data, "gate", False)))
+
+
+def _probe_auto_enabled(settings: Any) -> bool:
+    """启动预热探测开关：env 显式设置优先，否则读设置页保存的 data.probe.auto。"""
+    env = os.environ.get("QD_DATA_PROBE_AUTO")
+    if env is not None:
+        return env not in ("0", "false", "False")
+    try:
+        cached = read_cache(Path(getattr(settings, "data_dir")) / "quant_desk.sqlite3")
+    except Exception:  # noqa: BLE001 - 缓存读失败按默认开，不能让启动预热静默消失
+        return True
+    return _truthy((cached.get("settings") or {}).get("data.probe.auto"), True)
 
 
 # 回测必需的组件。缺了不是"少个可选依赖"，是核心闭环断掉，health 要说清缺哪些。
@@ -665,16 +744,82 @@ def _channel_enablement(settings: Any, fqgate_trade: Any | None,
 
 async def _backtest_klines(app: FastAPI, market: str, code: str,
                            count: int, **kw: Any) -> tuple[str, list[dict[str, Any]]]:
-    """回测取历史 K 线：先真行情，全部不可用时退回随包样例日线。
+    """回测取历史 K 线：本地仓优先，其次网关，全不可用退回随包样例。
 
     只给**回测/研究**用，不给 quote/depth/tick。返回值第一项是来源，
-    ``offline_sample`` 必须一路带到接口返回与解释文案里（PA-02：可离线，但不许伪装成真实行情）。
+    ``local_store`` / ``local_store_fallback`` 表示用了本地缓存，
+    ``offline_sample`` 必须一路带到接口返回与解释文案里
+    （PA-02：可离线，但不许伪装成真实行情）。
     """
+    adjust = str(kw.get("adjust") or "none")
     try:
-        return await _state(app, "market").klines(market, code, count=count, **kw)
+        resolver: DataResolver = _state(app, "data_resolver")
+        resolution = await resolver.resolve_bars(
+            market, code, count=count, mode="backtest", adjust=adjust)
+        return resolution.source, resolution.rows
     except MarketUnavailable as exc:
         logger.warning("行情不可用，回测改用内置样例日线（%s %s）：%s", market, code, exc)
         return MARKET_SOURCE_OFFLINE, sample_klines(market, code, count=count)
+
+
+async def _strict_backtest_klines(app: FastAPI, market: str, code: str,
+                                  count: int, *, interval: str = "day",
+                                  adjust: str = "none") -> list[dict[str, Any]]:
+    """回测「只能真数据」的取数：本地仓优先，网关兜底，不塞样例。
+
+    分钟线暂不进本地仓（P3 再扩）；非日线仍直连网关。
+    """
+    resolver = getattr(app.state, "data_resolver", None)
+    if interval == "day" and resolver is not None:
+        resolution = await resolver.resolve_bars(
+            market, code, count=count, mode="backtest", adjust=adjust)
+        return resolution.rows
+    _source, rows = await _state(app, "market").klines(
+        market, code, count=count, interval=interval, adjust=adjust)
+    return rows
+
+
+def _cross_section_frames(app: FastAPI, manifest: dict[str, Any],
+                          count: int, *, code: str = ""
+                          ) -> tuple[dict[str, list[dict[str, Any]]], str]:
+    """从本地仓拼横截面回测帧；返回 ``({symbol: bars}, adjust)``。
+
+    只读本地仓，不逐标的打网关：横截面一次要几十只，走网关既慢又容易
+    拿到不同时点的数据。``universe.symbols`` 为空时自动取本地已覆盖标的。
+    """
+    store = _state(app, "data_store")
+    manifest = manifest or {}
+    universe = manifest.get("universe") or {}
+    wanted = [canonical_symbol(str(s)) for s in universe.get("symbols") or []]
+    wanted = [s for s in dict.fromkeys(wanted) if s]
+    limit = max(2, min(int(universe.get("limit") or 50), 50))
+    required = list(manifest.get("required") or [])
+    optional = list(manifest.get("optional") or [])
+
+    def build(adjust: str) -> dict[str, list[dict[str, Any]]]:
+        symbols = wanted[:limit] if wanted else [
+            str(c["symbol"]) for c in store.coverage(adjust=adjust)
+            if int(c.get("bars") or 0) >= 2][:limit]
+        out: dict[str, list[dict[str, Any]]] = {}
+        for symbol in symbols:
+            rows = store.bars(symbol, count=count, adjust=adjust)
+            if len(rows) < 2:
+                continue
+            bundle = attach_derived(
+                build_bundle(manifest, rows, source="local_store"), store, symbol,
+                required=required, optional=optional)
+            out[symbol] = bundle.bars
+        return out
+
+    adjust = str(manifest.get("adjust") or "none")
+    frames = build(adjust)
+    # 现有回测默认前复权，本地同步也写 forward；契约写 none 但本地只有
+    # forward 时，回退到 forward 再拼一次，避免「有数据却因口径名读不到」。
+    if adjust == "none" and len(frames) < 2:
+        forward = build("forward")
+        if len(forward) > len(frames):
+            frames, adjust = forward, "forward"
+    return frames, adjust
 
 
 def _require_confirm(app: FastAPI, nonce: str | None, pin: str | None) -> None:
@@ -870,6 +1015,21 @@ async def _warm_market_route(market: MarketService) -> None:
         return
 
 
+async def _warm_data_capabilities(registry: DataRegistry, client: FQGateClient) -> None:
+    """启动时后台探一遍 FQGate 能力，让设置页首屏直接有结论。
+
+    与行情预热同理：探测本身有 8 秒总预算，不能挡在 lifespan 里；失败吞掉，
+    ``data_probe_run`` 里会留下逐项结果，用户点「重新探测」可再来一次。
+    """
+    try:
+        results = await probe_fqgate(client)
+        registry.save_results("fqgate", results)
+    except asyncio.CancelledError:
+        raise
+    except Exception as exc:  # noqa: BLE001 - 探测故障不允许拖垮引擎
+        logger.warning("数据能力预热探测失败：%s", exc)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     settings = get_settings()
@@ -900,6 +1060,29 @@ async def lifespan(app: FastAPI):
     # PA-02 本地库迁移：owner_scope 加列 + local_profile/sync_outbox/local_audit 三张新表
     from ..local.migration import run_migration
     run_migration(settings.data_dir / "quant_desk.sqlite3")
+    # 数据能力层开关（data.gate / data.probe.auto）要跨重启生效：设置页把它们
+    # 写进本机缓存，这里在建数据层之前回读一次（env 显式设置时 env 优先）。
+    try:
+        _apply_cached_switches(
+            settings, read_cache(settings.data_dir / "quant_desk.sqlite3"))
+    except Exception as exc:  # noqa: BLE001 - 缓存损坏只降级，不能拦住引擎启动
+        logger.warning("读取本机设置缓存失败，数据层开关按默认值：%s", exc)
+    # P0 数据能力层：能力矩阵要复用主库（v15 由上面的迁移建表）。
+    # 只做注册与读取，探测在后台任务里跑（见 lifespan 末尾）。
+    data_store = DataStore(settings.data_dir / "quant_desk.sqlite3")
+    data_registry = DataRegistry(settings.data_dir / "quant_desk.sqlite3",
+                                 store=data_store)
+    # 数据层历史保留（表已建好后再清）：探测 30 天 / 质量事件 90 天，幂等。
+    try:
+        purged_history = purge_data_history(settings.data_dir / "quant_desk.sqlite3")
+        if purged_history["probeRuns"] or purged_history["qualityEvents"]:
+            logger.info("数据层历史清理：探测 %d 条 / 质量事件 %d 条",
+                        purged_history["probeRuns"], purged_history["qualityEvents"])
+    except Exception as exc:  # noqa: BLE001 - 清理失败不影响启动
+        logger.warning("数据层历史清理失败：%s", exc)
+    data_resolver = DataResolver(data_store, market)
+    # P2b：CSV/Parquet 导入。文件解析在 to_thread 里跑，写库用导入锁串行。
+    data_importer = FileImporter(data_store)
     # W2-3：确认动作的二次校验（PIN + 一次性 nonce），状态落在 data_dir/confirm.json
     confirm_guard = ConfirmGuard(settings.data_dir)
     # W2-4：下单时刻的仓位快照，回执用它算"持仓变化"
@@ -998,6 +1181,12 @@ async def lifespan(app: FastAPI):
     app.state.risk = risk
     app.state.trader = trader
     app.state.market = market
+    app.state.data_registry = data_registry
+    app.state.data_store = data_store
+    app.state.data_resolver = data_resolver
+    app.state.data_importer = data_importer
+    app.state.data_import_lock = asyncio.Lock()
+    app.state.data_probe_lock = asyncio.Lock()
     app.state.advice = advice_service
     app.state.confirm = confirm_guard
     app.state.receipts = receipt_store
@@ -1051,7 +1240,8 @@ async def lifespan(app: FastAPI):
         paper_account=paper_account, fqgate_trade=fqgate_trade,
         trader=trader, registry=registry, rewards=reward_store,
         trading_rules=trading_rules, risk_control=risk_control,
-        advice=advice_service, paper_book=paper_book)
+        advice=advice_service, paper_book=paper_book,
+        data_store=data_store)
     # 实盘兜底强平要读 run 的成本价并走同一条下单/风控链路，创建后回注
     risk_control.attach_runs(run_manager)
     app.state.runs = run_manager
@@ -1096,6 +1286,7 @@ async def lifespan(app: FastAPI):
             await asyncio.sleep(_SETTLE_TICK_SECS)
 
     market_warm_task: asyncio.Task | None = None
+    data_warm_task: asyncio.Task | None = None
     settle_task: asyncio.Task | None = None
     try:
         await monitor.start()
@@ -1104,6 +1295,11 @@ async def lifespan(app: FastAPI):
         await risk_control.start()
         # 行情可用性预热：让首屏第一次风控请求直接命中「不可用」缓存，而不是等 2 秒
         market_warm_task = asyncio.create_task(_warm_market_route(market))
+        # 数据能力预热：设置页首屏直接有「本机有什么」的结论。探测有 8s 总预算，
+        # 只放后台；设置页关掉 data.probe.auto（或 QD_DATA_PROBE_AUTO=0）就不跑。
+        if _probe_auto_enabled(settings):
+            data_warm_task = asyncio.create_task(
+                _warm_data_capabilities(data_registry, fqgate))
         settle_task = asyncio.create_task(_settle_loop())
         yield
     finally:
@@ -1111,6 +1307,9 @@ async def lifespan(app: FastAPI):
         if market_warm_task is not None:
             market_warm_task.cancel()
             await asyncio.gather(market_warm_task, return_exceptions=True)
+        if data_warm_task is not None:
+            data_warm_task.cancel()
+            await asyncio.gather(data_warm_task, return_exceptions=True)
         if settle_task is not None:
             settle_task.cancel()
             await asyncio.gather(settle_task, return_exceptions=True)
@@ -1127,6 +1326,8 @@ async def lifespan(app: FastAPI):
         strategy_store.close()
         memory_store.close()
         plaza_service.close()
+        data_registry.close()
+        data_store.close()
 
 
 # 必须放在模块级：本文件启用了 `from __future__ import annotations`，函数里定义的
@@ -1171,6 +1372,46 @@ class OpsPurgeReq(BaseModel):
     keep_latest: int = Field(default=2000, ge=0, le=100_000)
 
 
+class OpsDataPurgeReq(BaseModel):
+    """数据层历史清理：探测记录默认保留 30 天、质量事件 90 天。"""
+    probe_days: int = Field(default=30, ge=1, le=3650)
+    quality_days: int = Field(default=90, ge=1, le=3650)
+
+
+class DataProbeReq(BaseModel):
+    """P0 数据能力探测：当前只有 fqgate 可探；不传表示探 fqgate。"""
+    providers: list[str] = Field(default_factory=lambda: ["fqgate"])
+
+
+class DataSyncReq(BaseModel):
+    """P2 日线预暖：把标的灌进本地仓，断网回测才有数可读。"""
+    symbols: list[str] = Field(default_factory=list)
+    count: int = Field(default=250, ge=60, le=5000)
+    adjust: str = Field(default="none", pattern="^(none|forward|backward)$")
+    # 同步成功后就地增量派生涨停池，让能力矩阵/策略门禁不必等用户再点一次。
+    auto_derive: bool = True
+
+
+class DataImportReq(BaseModel):
+    """P2b 文件导入：path 指向本机文件，mapping 是「标准字段 → 源列名」。"""
+    path: str = Field(min_length=1)
+    capability: str = Field(min_length=1)
+    mapping: dict[str, str] | None = None
+    name: str = ""
+
+
+class DataDeriveReq(BaseModel):
+    """P3a 派生：从本地日线仓生成画像/涨跌停池，可指定标的与回看根数。"""
+    capability: str = Field(default="limit.pool", min_length=1)
+    symbols: list[str] = Field(default_factory=list)
+    count: int = Field(default=120, ge=2, le=2000)
+    adjust: str = Field(default="all", pattern="^(none|forward|backward|all)$")
+    as_of: str = ""
+    persist: bool = True
+    # 只补每个标的最新派生日期之后的新 K 线；首次/补历史时仍走 full。
+    incremental: bool = False
+
+
 # 引擎能力契约版本：客户端拿 /api/health 的这个值判断「运行时包是不是旧版本」。
 # 1 = 一期单机/在线数据域（storage_state / run_target / outbox local_only）；
 # 2 = 二期：cloud-link 的 409 SYNC_CONFLICT（known_cloud_rev）与 outbox 策略白名单。
@@ -1182,6 +1423,13 @@ def create_app() -> FastAPI:
     settings = get_settings()
     app = FastAPI(title="QuantDesk", version="0.1.0", lifespan=lifespan)
     app.state.health_cache = {"ts": 0.0, "value": None}
+
+    @app.exception_handler(ManifestError)
+    async def manifest_error_handler(
+            _request: Request, exc: ManifestError) -> JSONResponse:
+        """坏契约回 422：前端要能直接展示「哪一项不合法」，而不是 500。"""
+        return JSONResponse(status_code=422, content={"detail": {
+            "code": exc.code, "message": exc.message, "field": exc.field}})
     app.add_middleware(
         CORSMiddleware,
         allow_origins=list(settings.api.cors_origins),
@@ -1590,34 +1838,516 @@ def create_app() -> FastAPI:
         """写本机缓存（界面即时生效），默认置 dirty 等云端确认。"""
         scope, owner_id = _settings_owner(request)
         try:
-            return await asyncio.to_thread(
+            result = await asyncio.to_thread(
                 save_local, _settings_db_path(), req.settings, scope, owner_id,
                 dirty=req.dirty)
         except SettingsValidationError as exc:
             raise _reject_settings(exc) from exc
+        # 数据层开关即时生效（data.gate 被本次 PUT 改动时，下一次门禁判定就用新值）
+        _apply_cached_switches(_state(app, "settings"), result)
+        return result
 
     @app.post("/api/local/settings/from-cloud")
     async def local_settings_from_cloud(req: LocalSettingsFromCloudReq,
                                         request: Request) -> dict[str, Any]:
         """云端水合成功：以云端为准整体覆盖本机缓存并清 dirty。"""
         scope, owner_id = _settings_owner(request)
-        return await asyncio.to_thread(
+        result = await asyncio.to_thread(
             save_from_cloud, _settings_db_path(), req.settings, scope, owner_id,
             synced_at=req.syncedAt)
+        _apply_cached_switches(_state(app, "settings"), result)
+        return result
 
     @app.post("/api/local/settings/mark-synced")
     async def local_settings_mark_synced(req: LocalSettingsFromCloudReq,
                                         request: Request) -> dict[str, Any]:
         """云端 PUT 成功：清 dirty（不带回包值时保留本机值）。"""
         scope, owner_id = _settings_owner(request)
-        return await asyncio.to_thread(
+        result = await asyncio.to_thread(
             mark_synced, _settings_db_path(), req.settings, scope, owner_id)
+        _apply_cached_switches(_state(app, "settings"), result)
+        return result
 
     @app.post("/api/local/settings/reset")
     async def local_settings_reset(request: Request) -> dict[str, Any]:
         """恢复默认：只重置白名单内的键，不碰券商账号与密钥。"""
         scope, owner_id = _settings_owner(request)
-        return await asyncio.to_thread(reset_settings, _settings_db_path(), scope, owner_id)
+        result = await asyncio.to_thread(reset_settings, _settings_db_path(), scope, owner_id)
+        _apply_cached_switches(_state(app, "settings"), result)
+        return result
+
+    # --- P0 数据能力层：能力矩阵与探测 --------------------------------------
+    # 只读面板 + 显式探测。探测本身有副作用（会打本机网关），所以只有用户点
+    # 「重新探测」或页面带 refresh=1 才触发；启动时的那次在 lifespan 后台跑。
+    def _data_registry_or_503() -> DataRegistry:
+        registry = getattr(app.state, "data_registry", None)
+        if registry is None:
+            raise HTTPException(503, detail={
+                "code": "DATA_LAYER_NOT_READY",
+                "message": "数据能力层未初始化：引擎还没完成启动，稍后重试",
+            })
+        return registry
+
+    async def _run_data_probe(provider_ids: list[str],
+                              *, allow_reuse: bool) -> dict[str, Any]:
+        """跑一轮探测并落库；同一时刻只允许一轮（锁在 lifespan 里建）。
+
+        ``allow_reuse`` 只给页面自动刷新用（10 秒内复用），用户手动点按钮时
+        必须重新探测——否则刚启动 FQGate 的人 10 秒内点两次会以为没生效。
+        """
+        registry = _data_registry_or_503()
+        lock = getattr(app.state, "data_probe_lock", None)
+        if lock is None:
+            lock = asyncio.Lock()
+            app.state.data_probe_lock = lock
+        async with lock:
+            if allow_reuse:
+                cached = registry.recent_run("fqgate", within_secs=PROBE_REUSE_SECS)
+                if cached is not None:
+                    return cached
+            results = await probe_fqgate(_state(app, "fqgate"))
+            return registry.save_results("fqgate", results)
+
+    @app.get("/api/data/capabilities")
+    async def data_capabilities(refresh: bool = False) -> dict[str, Any]:
+        registry = _data_registry_or_503()
+        probe: dict[str, Any] | None = None
+        error = ""
+        if refresh:
+            try:
+                probe = await _run_data_probe(["fqgate"], allow_reuse=True)
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:  # noqa: BLE001 - 面板不能因探测失败整页 500
+                error = str(exc)
+                logger.warning("数据能力探测失败：%s", exc)
+        return {
+            "ok": True,
+            "generatedAt": datetime.now().isoformat(timespec="seconds"),
+            "summary": registry.summary(),
+            "capabilities": registry.matrix(),
+            "providers": registry.providers_snapshot(),
+            "runs": registry.run_history(limit=10),
+            "lastProbe": probe,
+            "probeError": error,
+            "gateEnabled": _data_gate_on(app),
+        }
+
+    @app.post("/api/data/probe")
+    async def data_probe(req: DataProbeReq) -> dict[str, Any]:
+        requested = [p.strip() for p in req.providers if p and p.strip()] or ["fqgate"]
+        unknown = [p for p in requested if p not in {"fqgate"}]
+        if unknown:
+            raise HTTPException(422, detail={
+                "code": "PROVIDER_NOT_PROBEABLE",
+                "message": f"暂不支持探测这些来源：{', '.join(unknown)}",
+                "detail": {"supported": ["fqgate"], "requested": requested},
+            })
+        registry = _data_registry_or_503()
+        run = await _run_data_probe(["fqgate"], allow_reuse=False)
+        return {
+            "ok": True,
+            "generatedAt": datetime.now().isoformat(timespec="seconds"),
+            "run": run,
+            "summary": registry.summary(),
+            "capabilities": registry.matrix(),
+            "providers": registry.providers_snapshot(),
+            "gateEnabled": _data_gate_on(app),
+        }
+
+    @app.get("/api/data/providers")
+    async def data_providers() -> dict[str, Any]:
+        registry = _data_registry_or_503()
+        return {
+            "ok": True,
+            "providers": registry.providers_snapshot(),
+            "runs": registry.run_history(limit=10),
+        }
+
+    def _data_store_or_503() -> DataStore:
+        store = getattr(app.state, "data_store", None)
+        if store is None:
+            raise HTTPException(503, detail={
+                "code": "DATA_LAYER_NOT_READY",
+                "message": "本地数据仓未初始化：引擎还没完成启动，稍后重试",
+            })
+        return store
+
+    def _recent_quality_events(kind: str, limit: int = 20) -> list[dict[str, Any]]:
+        """读最近的质量事件；数据层未就绪时给空列表（门禁不因它 503）。"""
+        store = getattr(app.state, "data_store", None)
+        if store is None:
+            return []
+        try:
+            return store.quality_events(kind=kind, limit=limit)
+        except Exception as exc:  # noqa: BLE001 - 质量事件只是附加证据
+            logger.debug("读取质量事件失败：%s", exc)
+            return []
+
+    @app.get("/api/data/store")
+    async def data_store_overview(adjust: str = "all",
+                                  limit: int = 200) -> dict[str, Any]:
+        """本地仓覆盖：哪些标的已缓存、覆盖到哪一天；默认不分复权口径。"""
+        store = _data_store_or_503()
+        scope = None if adjust in ("", "all") else adjust
+        return {
+            "ok": True,
+            "summary": store.summary(adjust=scope),
+            "coverage": store.coverage(adjust=scope)[:max(1, min(limit, 1000))],
+            "derived": store.derived_summary(),
+        }
+
+    @app.post("/api/data/store/sync")
+    async def data_store_sync(req: DataSyncReq) -> dict[str, Any]:
+        """把指定标的日线灌进本地仓，供断网回测预暖。
+
+        逐标的独立成败：一个代码不存在不能拖垮整批。并发 4，避免把本机
+        FQGate 打满（它是单进程网关）。
+        """
+        resolver = getattr(app.state, "data_resolver", None)
+        if resolver is None:
+            raise HTTPException(503, detail={
+                "code": "DATA_LAYER_NOT_READY",
+                "message": "取数路由未初始化：引擎还没完成启动，稍后重试",
+            })
+        symbols = list(dict.fromkeys(
+            s.strip().upper() for s in req.symbols if s and s.strip()))
+        if not symbols:
+            raise HTTPException(422, detail={
+                "code": "SYMBOL_REQUIRED",
+                "message": "至少给一个标的，例如 USHA600519",
+            })
+        if len(symbols) > 50:
+            raise HTTPException(422, detail={
+                "code": "TOO_MANY_SYMBOLS",
+                "message": "单次最多同步 50 个标的",
+            })
+        sem = asyncio.Semaphore(4)
+
+        async def one(symbol: str) -> dict[str, Any]:
+            parts = _split_symbol(symbol)
+            if not parts:
+                return {"symbol": symbol, "ok": False,
+                        "error": "代码格式应为 USHA600519"}
+            market, code = parts
+            async with sem:
+                try:
+                    item = await resolver.sync_bars(
+                        market, code, count=req.count, adjust=req.adjust)
+                    return {"ok": True, **item}
+                except MarketUnavailable as exc:
+                    return {"symbol": symbol, "ok": False, "error": str(exc)}
+                except Exception as exc:  # noqa: BLE001 - 单标的失败不拖整批
+                    logger.warning("同步日线失败 %s：%s", symbol, exc)
+                    return {"symbol": symbol, "ok": False, "error": str(exc)}
+
+        results = await asyncio.gather(*(one(s) for s in symbols))
+        ok_symbols = [str(r["symbol"]) for r in results if r["ok"]]
+        derive_info: dict[str, Any] | None = None
+        if req.auto_derive and ok_symbols:
+            # 同步只负责补日线；派生失败不能反过来把一次成功同步标成失败。
+            try:
+                derived = await data_derive(DataDeriveReq(
+                    capability="limit.pool", symbols=ok_symbols,
+                    count=min(max(req.count, 2), 500), adjust="all",
+                    incremental=True))
+                derive_info = {
+                    "ok": True,
+                    "written": derived.get("written", 0),
+                    "skipped": derived.get("skipped", 0),
+                    "asOf": derived.get("asOf", ""),
+                    "symbols": derived.get("symbols", 0),
+                }
+            except HTTPException as exc:
+                detail = exc.detail if isinstance(exc.detail, dict) else {}
+                derive_info = {
+                    "ok": False,
+                    "error": str(detail.get("code") or f"HTTP_{exc.status_code}"),
+                    "message": str(detail.get("message") or exc.detail),
+                }
+            except Exception as exc:  # noqa: BLE001 - 派生失败不影响同步结果
+                logger.warning("同步后自动派生失败：%s", exc)
+                derive_info = {"ok": False, "error": "DERIVE_FAILED",
+                               "message": str(exc)}
+        return {
+            "ok": any(r["ok"] for r in results),
+            "results": results,
+            "derive": derive_info,
+            "summary": _data_store_or_503().summary(adjust=req.adjust),
+        }
+
+    @app.get("/api/data/quality/events")
+    async def data_quality_events(limit: int = 50) -> dict[str, Any]:
+        store = _data_store_or_503()
+        return {
+            "ok": True,
+            "events": store.quality_events(limit=limit),
+            "gaps": store.gaps(limit=limit),
+        }
+
+    # --- P3a 派生数据 -------------------------------------------------------
+    @app.post("/api/data/derive")
+    async def data_derive(req: DataDeriveReq) -> dict[str, Any]:
+        """从本地日线仓推导证券画像/涨跌停池，并按规则版本落库。
+
+        只读本地仓，不出网。涨跌停池需要至少 2 根日线才能判断连板/首板；
+        首根 K 线的首板返回 ``None``，不猜前一天。
+        """
+        store = _data_store_or_503()
+        capability = req.capability.strip()
+        if capability not in ("profile.security", "limit.pool", "adj.factor"):
+            raise HTTPException(422, detail={
+                "code": "DATA_DERIVE_UNSUPPORTED",
+                "message": "当前支持派生 profile.security / limit.pool / adj.factor",
+            })
+        if capability == "adj.factor":
+            # 复权因子不由引擎臆造：输入是用户导入的「除权除息」文件（每股现金分红 +
+            # 送转比例 + 除权前收盘），这里只做累计因子换算与落库。
+            datasets = [d for d in store.file_datasets(capability="adj.factor", limit=200)
+                        if str(d.get("status") or "") == "ready"]
+            if not datasets:
+                raise HTTPException(422, detail={
+                    "code": "DATA_DERIVE_NO_INPUT",
+                    "message": "本地没有除权除息文件：先到「设置 → 本地数据仓 → 导入」"
+                               "选「除权除息（复权因子来源）」",
+                })
+            wanted = {canonical_symbol(s) for s in req.symbols or [] if s.strip()}
+            events_by_symbol: dict[str, list[dict[str, Any]]] = {}
+            for dataset in datasets:
+                for record in store.file_records(str(dataset["id"]), limit=20000):
+                    payload = record.get("payload") or {}
+                    if payload.get("pre_close") in (None, ""):
+                        continue
+                    events_by_symbol.setdefault(str(record["symbol"]), []).append({
+                        "date": record.get("asOf") or payload.get("as_of"),
+                        "pre_close": payload.get("pre_close"),
+                        "cash_div": payload.get("cash_div"),
+                        "split_ratio": payload.get("split_ratio"),
+                        "source": str(dataset.get("name") or "import"),
+                    })
+            if wanted:
+                events_by_symbol = {k: v for k, v in events_by_symbol.items()
+                                    if k in wanted}
+            if not events_by_symbol:
+                raise HTTPException(422, detail={
+                    "code": "DATA_DERIVE_NO_INPUT",
+                    "message": "除权除息文件里没有可用事件（需要代码、日期、除权前收盘）",
+                })
+            written = 0
+            skipped: list[str] = []
+            visible: list[dict[str, Any]] = []
+            for symbol, events in events_by_symbol.items():
+                # 同一事件可能出现在多份文件里：按日期去重，后导入的覆盖前一份
+                deduped = {str(e.get("date") or "")[:10]: e for e in events}
+                derived_rows = derive_adj_factors(deduped.values())
+                valid = [r for r in derived_rows if r.get("valid")]
+                if not valid:
+                    skipped.append(symbol)
+                    continue
+                if req.persist:
+                    written += store.upsert_adj_factors(symbol, valid,
+                                                        source="derive_adj_factors")
+                visible.extend({"symbol": symbol, **r} for r in valid)
+            summary = store.adj_factor_summary()
+            return {
+                "ok": True,
+                "capability": capability,
+                "ruleVersion": LIMIT_RULE_VERSION,
+                "asOf": max((str(r.get("date") or "") for r in visible), default=""),
+                "symbols": len(events_by_symbol) - len(skipped),
+                "missing": skipped[:50],
+                "written": written,
+                "rows": visible[-500:],
+                "counts": {"events": len(visible), "written": written,
+                           "skipped": len(skipped)},
+                "summary": summary,
+            }
+        scope = None if req.adjust == "all" else req.adjust
+        if req.symbols:
+            symbols = list(dict.fromkeys(
+                s.strip() for s in req.symbols if s and s.strip()))
+        else:
+            symbols = [row["symbol"] for row in store.coverage(adjust=scope)]
+        if not symbols:
+            raise HTTPException(422, detail={
+                "code": "DATA_DERIVE_NO_INPUT",
+                "message": "本地仓没有可用日线：先到「设置 → 本地数据仓」同步或导入",
+            })
+        if len(symbols) > 500:
+            raise HTTPException(422, detail={
+                "code": "TOO_MANY_SYMBOLS",
+                "message": "单次最多派生 500 个标的",
+            })
+
+        # adjust=all 时按标的选择覆盖最多的一种口径；显式口径则严格用该口径。
+        best: dict[str, tuple[str, int]] = {}
+        for row in store.coverage(adjust=scope):
+            sym = str(row["symbol"])
+            bars = int(row.get("bars") or 0)
+            if sym not in best or bars > best[sym][1]:
+                best[sym] = (str(row["adjust"]), bars)
+        bars_by_symbol: dict[str, list[dict[str, Any]]] = {}
+        profiles: dict[str, SecurityProfile] = {}
+        missing: list[str] = []
+        for symbol in symbols:
+            adjust = best.get(symbol, ("none", 0))[0] if req.adjust == "all" \
+                else req.adjust
+            bars = store.bars(symbol, count=req.count, adjust=adjust)
+            if len(bars) < 2:
+                missing.append(symbol)
+                continue
+            bars_by_symbol[symbol] = bars
+            profiles[symbol] = derive_profile(symbol)
+        if not bars_by_symbol:
+            raise HTTPException(422, detail={
+                "code": "DATA_DERIVE_NO_INPUT",
+                "message": "这些标的的日线都不足 2 根，无法判断连板/首板",
+                "detail": {"missing": missing[:50]},
+            })
+
+        if capability == "profile.security":
+            rows = []
+            for symbol, bars in bars_by_symbol.items():
+                profile = profiles[symbol]
+                as_of = req.as_of or str(bars[-1]["date"])[:10]
+                rows.append({"symbol": symbol, "date": as_of,
+                             **profile.to_dict()})
+        else:
+            rows = derive_limit_pool(bars_by_symbol, profiles)
+        if req.as_of and capability == "limit.pool":
+            visible = [r for r in rows if r["date"] == req.as_of[:10]]
+        elif capability == "limit.pool":
+            latest = max((r["date"] for r in rows), default="")
+            visible = [r for r in rows if r["date"] == latest]
+        else:
+            visible = rows
+
+        to_write = rows
+        if req.persist and rows:
+            if req.incremental and capability == "limit.pool":
+                latest = store.derived_latest(
+                    capability, rule_version=LIMIT_RULE_VERSION)
+                to_write = [
+                    r for r in rows
+                    if str(r.get("date") or "")[:10]
+                    > latest.get(str(r.get("symbol") or ""), "")
+                ]
+            written = store.upsert_derived(
+                capability, to_write, rule_version=LIMIT_RULE_VERSION,
+                source="local_derive") if to_write else 0
+        else:
+            written = 0
+        skipped = len(rows) - len(to_write)
+        counts: dict[str, int] = {}
+        for row in visible:
+            key = str(row.get("limitType") or row.get("board") or "unknown")
+            counts[key] = counts.get(key, 0) + 1
+        return {
+            "ok": True,
+            "capability": capability,
+            "ruleVersion": LIMIT_RULE_VERSION,
+            "asOf": req.as_of or (visible[0]["date"] if visible else ""),
+            "symbols": len(bars_by_symbol),
+            "missing": missing[:50],
+            "rows": visible[:500],
+            "counts": counts,
+            "written": written,
+            "skipped": skipped,
+            "incremental": req.incremental,
+            "summary": store.derived_summary(capability),
+        }
+
+
+    # --- P2b 文件导入 -------------------------------------------------------
+    def _data_importer() -> FileImporter:
+        importer = getattr(app.state, "data_importer", None)
+        if importer is None:
+            raise HTTPException(503, detail={
+                "code": "DATA_LAYER_NOT_READY",
+                "message": "文件导入未初始化：引擎还没完成启动，稍后重试",
+            })
+        return importer
+
+    def _import_error(exc: FileImportError) -> HTTPException:
+        return HTTPException(422, detail=exc.to_detail())
+
+    @app.get("/api/data/import/specs")
+    async def data_import_specs() -> dict[str, Any]:
+        """可导入能力 + 必填/可选字段，前端据此渲染列映射。"""
+        store = _data_store_or_503()
+        return {
+            "ok": True,
+            "capabilities": supported_import_capabilities(),
+            "summary": store.file_summary(),
+        }
+
+    @app.post("/api/data/import/preview")
+    async def data_import_preview(req: DataImportReq) -> dict[str, Any]:
+        """只读预览：解析表头、自动猜列、校验，不落库。"""
+        importer = _data_importer()
+        try:
+            preview = await asyncio.to_thread(
+                importer.preview, req.path, req.capability, req.mapping)
+        except FileImportError as exc:
+            raise _import_error(exc) from exc
+        return {"ok": preview["ok"],
+                "preview": {k: v for k, v in preview.items() if k != "records"}}
+
+    @app.post("/api/data/import")
+    async def data_import_commit(req: DataImportReq) -> dict[str, Any]:
+        """按预览同一口径落库；校验失败返回 422 + 预览详情。"""
+        importer = _data_importer()
+        lock: asyncio.Lock = app.state.data_import_lock
+        try:
+            async with lock:
+                result = await asyncio.to_thread(
+                    importer.import_file, req.path, req.capability,
+                    name=req.name, mapping=req.mapping)
+        except FileImportError as exc:
+            raise _import_error(exc) from exc
+        return result
+
+    @app.get("/api/data/import/datasets")
+    async def data_import_datasets(capability: str = "",
+                                   limit: int = 50) -> dict[str, Any]:
+        store = _data_store_or_503()
+        return {
+            "ok": True,
+            "datasets": store.file_datasets(
+                capability=capability or None, limit=limit),
+            "summary": store.file_summary(),
+        }
+
+    @app.get("/api/data/import/datasets/{dataset_id}/records")
+    async def data_import_records(dataset_id: str,
+                                  limit: int = 50) -> dict[str, Any]:
+        store = _data_store_or_503()
+        dataset = store.file_dataset(dataset_id)
+        if dataset is None:
+            raise HTTPException(404, detail={
+                "code": "DATASET_NOT_FOUND", "message": "数据集不存在或已删除",
+            })
+        return {
+            "ok": True, "dataset": dataset,
+            "records": store.file_records(dataset_id, limit=limit),
+        }
+
+    @app.delete("/api/data/import/datasets/{dataset_id}")
+    async def data_import_delete(dataset_id: str) -> dict[str, Any]:
+        """删登记与解析行，同时清掉复制进 imports 的原文件。"""
+        store = _data_store_or_503()
+        lock: asyncio.Lock = app.state.data_import_lock
+        async with lock:
+            stored = store.delete_file_dataset(dataset_id)
+        if stored is None:
+            raise HTTPException(404, detail={
+                "code": "DATASET_NOT_FOUND", "message": "数据集不存在或已删除",
+            })
+        try:
+            Path(stored).unlink(missing_ok=True)
+        except OSError as exc:  # 文件被占用不阻塞删登记
+            logger.warning("删除导入原文件失败 %s：%s", stored, exc)
+        return {"ok": True, "id": dataset_id}
 
     # --- P8 运维体检：容量 / 阻塞 / 冲突 / 已同步历史 -----------------------
     # 只读体检 + 显式清理。不在这里排定时任务：由界面或运维脚本按周/按月调用。
@@ -1631,6 +2361,13 @@ def create_app() -> FastAPI:
         deleted = await asyncio.to_thread(
             purge_synced, _settings_db_path(), req.retention_days, req.keep_latest)
         return {"deleted": deleted}
+
+    @app.post("/api/local/ops/purge-data-history")
+    async def local_ops_purge_data_history(req: OpsDataPurgeReq) -> dict[str, Any]:
+        """清数据层历史（探测 30 天 / 质量事件 90 天），矩阵与缺口结论不受影响。"""
+        return await asyncio.to_thread(
+            purge_data_history, _settings_db_path(),
+            probe_days=req.probe_days, quality_days=req.quality_days)
 
     # --- 本地 outbox 状态（双模式账本同步）---------------------------------
     # 纯本地查询，不补传、不出网——单机模式也能看"有多少笔待补传"。
@@ -2726,8 +3463,8 @@ def create_app() -> FastAPI:
         if req.strategy not in STRATEGIES:
             raise HTTPException(400, f"未知策略，可选：{list(STRATEGIES)}")
         try:
-            _source, klines = await _state(app, "market").klines(
-                req.market, req.code, count=req.count,
+            klines = await _strict_backtest_klines(
+                app, req.market, req.code, req.count,
                 interval=req.interval, adjust=req.adjust)
         except MarketUnavailable as exc:
             raise HTTPException(503, str(exc)) from exc
@@ -2749,14 +3486,13 @@ def create_app() -> FastAPI:
         """组合级回测：多标的，输出组合净值、相关性、资金分配。"""
         if req.strategy not in STRATEGIES:
             raise HTTPException(400, f"未知策略，可选：{list(STRATEGIES)}")
-        market: MarketService = _state(app, "market")
         klines_by_symbol: dict[str, list] = {}
         weights: dict[str, float] = {}
         for sym in req.symbols:
             key = f"{sym.market}{sym.code}"
             try:
-                _src, rows = await market.klines(
-                    sym.market, sym.code, count=req.count,
+                rows = await _strict_backtest_klines(
+                    app, sym.market, sym.code, req.count,
                     interval=req.interval, adjust=req.adjust)
             except MarketUnavailable as exc:
                 raise HTTPException(503, str(exc)) from exc
@@ -2778,8 +3514,8 @@ def create_app() -> FastAPI:
     async def backtest_overfit(req: BacktestRequest) -> dict[str, Any]:
         """过拟合检测：样本内/样本外分割。"""
         try:
-            _src, klines = await _state(app, "market").klines(
-                req.market, req.code, count=req.count,
+            klines = await _strict_backtest_klines(
+                app, req.market, req.code, req.count,
                 interval=req.interval, adjust=req.adjust)
         except MarketUnavailable as exc:
             raise HTTPException(503, str(exc)) from exc
@@ -2794,8 +3530,8 @@ def create_app() -> FastAPI:
     async def backtest_sweep(req: BacktestRequest) -> dict[str, Any]:
         """参数扫描：网格搜索关键参数。"""
         try:
-            _src, klines = await _state(app, "market").klines(
-                req.market, req.code, count=req.count,
+            klines = await _strict_backtest_klines(
+                app, req.market, req.code, req.count,
                 interval=req.interval, adjust=req.adjust)
         except MarketUnavailable as exc:
             raise HTTPException(503, str(exc)) from exc
@@ -3709,6 +4445,67 @@ def create_app() -> FastAPI:
             })
         return result.model_dump()
 
+    async def _strategy_data_check(s, mode: str) -> dict[str, Any]:
+        """体检一份策略契约；结果顺手记到 strategy_data_req 供排查。"""
+        registry: DataRegistry = _state(app, "data_registry")
+        matrix = await asyncio.to_thread(registry.matrix)
+        result = check_manifest(
+            s.data_requirements or {}, matrix, mode=mode,
+            enabled=_data_gate_on(app),
+            strategy_id=s.id, version=s.version,
+            quality_events=_recent_quality_events("inconsistent"))
+        try:
+            await asyncio.to_thread(
+                _state(app, "strategy").store.record_requirement_check,
+                s.id, s.version, result)
+        except Exception as exc:  # noqa: BLE001 - 体检记账失败不改变结论
+            logger.debug("数据体检结果落库失败：%s", exc)
+        return result
+
+    async def _enforce_data_gate(s, mode: str) -> dict[str, Any]:
+        """门禁开启且必需数据缺失 → 409，带完整体检结果供前端展示。"""
+        check = await _strategy_data_check(s, mode)
+        if check.get("blocked"):
+            raise HTTPException(409, detail={
+                "code": "DATA_GATE_BLOCKED",
+                "message": check.get("summary") or "必需数据缺失，策略无法安全运行",
+                "dataCheck": check,
+            })
+        return check
+
+    @app.get("/api/strategy/{sid}/data-check")
+    async def strategy_data_check(
+            sid: str, mode: str = "backtest",
+            _owner: OwnerContext = Depends(require_owned_strategy)) -> dict[str, Any]:
+        """回测/启动前体检：契约要求的能力当前有没有来源、缺了怎么办。"""
+        s = await _state(app, "strategy").get(sid)
+        if s is None:
+            raise HTTPException(404, f"策略 {sid} 不存在")
+        return await _strategy_data_check(s, mode)
+
+    @app.put("/api/strategy/{sid}/data-requirements")
+    async def strategy_data_requirements(
+            sid: str, body: dict[str, Any],
+            _owner: OwnerContext = Depends(require_owned_strategy)) -> dict[str, Any]:
+        """声明/修改策略的数据契约。
+
+        body 可以是契约本身，也可以是 ``{"manifest": {...}}``；
+        传 ``{}`` 表示回到默认推断（只依赖日线）。
+        """
+        s = await _state(app, "strategy").get(sid)
+        if s is None:
+            raise HTTPException(404, f"策略 {sid} 不存在")
+        raw = body.get("manifest") if isinstance(body.get("manifest"), dict) else body
+        manifest = normalize_manifest(raw, params=s.params)
+        updated = await _state(app, "strategy").update(
+            sid, StrategyUpdate(data_requirements=manifest))
+        if updated is None:
+            raise HTTPException(404, f"策略 {sid} 不存在")
+        return {
+            "strategy": updated.model_dump(),
+            "dataCheck": await _strategy_data_check(updated, "backtest"),
+        }
+
     @app.post("/api/strategy/{sid}/backtest/run")
     async def strategy_backtest_run(sid: str, body: dict[str, Any],
                                     owner: OwnerContext = Depends(require_owned_strategy)) -> dict[str, Any]:
@@ -3719,6 +4516,9 @@ def create_app() -> FastAPI:
         s = await _state(app, "strategy").get(sid)
         if s is None:
             raise HTTPException(404, f"策略 {sid} 不存在")
+        manifest = s.data_requirements or {}
+        is_cross = bool(manifest.get("crossSection"))
+        data_check = await _enforce_data_gate(s, "backtest")
         market = str(body.get("market") or "USHA")
         code = str(body.get("code") or ((s.params or {}).get("assumptions") or {}).get("symbol") or "")
         count = int(body.get("count") or 250)
@@ -3735,7 +4535,7 @@ def create_app() -> FastAPI:
             except Exception:  # noqa: BLE001 - 审计落库失败不影响用户看到的错误
                 pass
 
-        if not code:
+        if not code and not is_cross:
             err = "缺少标的代码：策略假设里没有 symbol，请求里也没给 code"
             await record_failure(err)
             raise HTTPException(400, err)
@@ -3762,15 +4562,45 @@ def create_app() -> FastAPI:
                             pass
                 params[name] = value
         try:
-            market_source, klines = await _backtest_klines(
-                app, market, code, count, adjust="forward")
             factory = make_strategy_factory(s.code)
-            report = await asyncio.to_thread(
-                run_backtest_with_factory, klines, factory,
-                strategy_name=s.name, cash=cash, commission=commission,
-                **params)
-            report = {**report, "market_source": market_source,
-                      "params": params}
+            if is_cross:
+                frames, adjust = await asyncio.to_thread(
+                    _cross_section_frames, app, manifest, count, code=code)
+                if len(frames) < 2:
+                    err = (f"横截面回测至少需要 2 个标的的本地日线（{adjust}），"
+                           f"当前只有 {len(frames)} 个：先到设置页同步这些标的的日线")
+                    await record_failure(err, "DATA_UNIVERSE_EMPTY")
+                    return {"ok": False, "backtest": None, "backtest_id": None,
+                            "market_source": None, "error": err}
+                code = code or next(iter(frames))
+                market_source = "local_store"
+                report = await asyncio.to_thread(
+                    run_cross_section_backtest, frames, factory,
+                    strategy_name=s.name, cash=cash, commission=commission,
+                    **params)
+                report = {**report, "market_source": market_source,
+                          "params": params, "adjust": adjust}
+            else:
+                market_source, klines = await _backtest_klines(
+                    app, market, code, count, adjust="forward")
+                if klines:
+                    bundle = attach_derived(
+                        build_bundle(manifest, klines,
+                                     source=market_source),
+                        _state(app, "data_store"), code,
+                        required=manifest.get("required") or [],
+                        optional=manifest.get("optional") or [])
+                    klines = bundle.bars
+                report = await asyncio.to_thread(
+                    run_backtest_with_factory, klines, factory,
+                    strategy_name=s.name, cash=cash, commission=commission,
+                    **params)
+                report = {**report, "market_source": market_source,
+                          "params": params}
+        except DerivedCoverageError as exc:
+            await record_failure(str(exc), "DATA_DERIVED_MISSING")
+            return {"ok": False, "backtest": None, "backtest_id": None,
+                    "market_source": None, "error": str(exc)}
         except BacktestUnavailable as exc:
             await record_failure(str(exc), code)
             return {"ok": False, "backtest": None, "backtest_id": None,
@@ -3783,7 +4613,8 @@ def create_app() -> FastAPI:
         bt = await _state(app, "strategy").save_backtest(
             sid, market, code, count, report, owner_scope=owner.owner_scope)
         return {"ok": True, "backtest_id": bt.id, "backtest": report,
-                "market_source": market_source, "code": code, "error": None}
+                "market_source": market_source, "code": code, "error": None,
+                "data_check": data_check}
 
     @app.post("/api/strategy/{sid}/explain")
     async def strategy_explain(
@@ -3846,6 +4677,10 @@ def create_app() -> FastAPI:
     async def run_create(req: RunCreateRequest,
                          owner: OwnerContext = Depends(get_owner_context)) -> dict[str, Any]:
         manager: RunManager = _state(app, "runs")
+        # 启动前体检：门禁开启时必需数据缺失直接拒绝，不让实例起来后每 tick 空转
+        _strategy = await _state(app, "strategy").get(req.strategyId)
+        if _strategy is not None:
+            await _enforce_data_gate(_strategy, req.mode)
         account_slot = int(req.accountSlot or 0)
         if account_slot:
             svc: AccountService = _state(app, "accounts")
@@ -4052,25 +4887,45 @@ def create_app() -> FastAPI:
         ps = _state(app, "plaza").get(plaza_id)
         if ps is None:
             raise HTTPException(404, f"广场策略 {plaza_id} 不存在")
-        return ps.to_dict()
+        # 详情页顺手给出「以你本机当前能力能不能跑」：导入前就能看到缺什么，
+        # 而不是点导入才吃 409。列表接口不加，避免 N 条策略各跑一次体检。
+        registry: DataRegistry = _state(app, "data_registry")
+        manifest = normalize_manifest(ps.data_requirements, params={})
+        data_check = check_manifest(
+            manifest, await asyncio.to_thread(registry.matrix),
+            mode="backtest", enabled=True,
+            quality_events=_recent_quality_events("inconsistent"))
+        return {**ps.to_dict(), "dataCheck": data_check}
 
     @app.post("/api/strategy-plaza")
     async def plaza_publish(req: dict[str, Any]) -> dict[str, Any]:
-        """发布策略到广场。"""
+        """发布策略到广场。
+
+        上架只校验代码沙箱与数据契约形状，不检查发布者本机是否刚好有数据；
+        订阅方导入时才按自己的数据能力做门禁。
+        """
+        code = str(req.get("code", ""))
+        check = check_sandbox(code)
+        if not check.passed:
+            raise HTTPException(400, f"沙箱校验失败：{'; '.join(check.errors)}")
+        raw = req.get("dataRequirements", req.get("data_requirements"))
+        manifest = normalize_manifest(raw, params={})
         ps = _state(app, "plaza").publish(
             name=str(req.get("name", "")),
             description=str(req.get("description", "")),
-            code=str(req.get("code", "")),
+            code=code,
             author=str(req.get("author", "anonymous")),
             tags=req.get("tags", []),
-            explanation=str(req.get("explanation", "")))
+            explanation=str(req.get("explanation", "")),
+            data_requirements=manifest)
         return ps.to_dict()
 
     @app.post("/api/strategy-plaza/{plaza_id}/import")
     async def plaza_import(plaza_id: str) -> dict[str, Any]:
         """导入广场策略到"我的策略"（复制，与原作者解耦）。
 
-        导入时重新跑沙箱校验，通过后保存为 draft。
+        导入时重新跑沙箱校验，并按本机能力矩阵做数据门禁；manifest 缺失的
+        老条目按 bar.daily 推断，不因升级而无法导入。
         """
         from ..strategy import StrategyCreate
         ps = _state(app, "plaza").get(plaza_id)
@@ -4079,13 +4934,27 @@ def create_app() -> FastAPI:
         check = check_sandbox(ps.code)
         if not check.passed:
             raise HTTPException(400, f"沙箱校验失败：{'; '.join(check.errors)}")
+        manifest = normalize_manifest(ps.data_requirements, params={})
+        registry: DataRegistry = _state(app, "data_registry")
+        data_check = check_manifest(
+            manifest, await asyncio.to_thread(registry.matrix),
+            mode="backtest", enabled=True,
+            quality_events=_recent_quality_events("inconsistent"))
+        if data_check.get("blocked"):
+            raise HTTPException(409, detail={
+                "code": "DATA_GATE_BLOCKED",
+                "message": data_check.get("summary")
+                or "本机缺少该策略必需的数据能力",
+                "dataCheck": data_check,
+            })
         strategy = await _state(app, "strategy").create(StrategyCreate(
             name=f"{ps.name}（导入）", description=ps.description,
             code=ps.code, explanation=ps.explanation,
-            tags=ps.tags + ["imported"], source="web"))
+            tags=ps.tags + ["imported"], source="web",
+            data_requirements=manifest))
         _state(app, "plaza").increment_download(plaza_id)
         return {"plaza_id": plaza_id, "strategy_id": strategy.id,
-                "sandbox": check.model_dump()}
+                "sandbox": check.model_dump(), "dataCheck": data_check}
 
     # --- 策略资金分配（方案 4.5.7）-----------------------------------------
 

@@ -35,7 +35,19 @@ export default [
       'vue/no-v-html': 'off',
       'vue/no-mutating-props': 'warn',
       'prefer-const': 'warn',
-      'no-undef': 'off'
+      'no-undef': 'off',
+      // 模板排版类规则交由格式化工具（prettier）负责；当前未接入 prettier，
+      // 开启只会产生大量纯格式 warning 噪音，故关闭，不拦截业务代码。
+      'vue/max-attributes-per-line': 'off',
+      'vue/singleline-html-element-content-newline': 'off',
+      'vue/multiline-html-element-content-newline': 'off',
+      'vue/html-indent': 'off',
+      'vue/html-closing-bracket-newline': 'off',
+      'vue/first-attribute-linebreak': 'off',
+      'vue/html-self-closing': 'off',
+      'vue/html-closing-bracket-spacing': 'off',
+      'vue/html-quotes': 'off',
+      'vue/attributes-order': 'off'
     }
   }
 ]

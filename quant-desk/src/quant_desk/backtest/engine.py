@@ -215,6 +215,9 @@ def _normalize_frame(pd: Any, klines: list[dict[str, Any]]) -> Any:
 
     out = df[[present[k] for k in present]].copy()
     out.columns = list(present.keys())
+    for col in _DERIVED_COLUMNS:
+        if col in df.columns:
+            out[col] = df[col]
     for col in ("open", "high", "low"):
         if col not in out.columns:
             out[col] = out["close"]
@@ -223,11 +226,38 @@ def _normalize_frame(pd: Any, klines: list[dict[str, Any]]) -> Any:
     out["openinterest"] = 0.0
     for col in ("open", "high", "low", "close", "volume", "openinterest"):
         out[col] = pd.to_numeric(out[col], errors="coerce").fillna(0.0)
+    # P3b 派生线：有投递才建列；缺列由 DataFeed 保持 NaN，不能补 0。
+    for col in _DERIVED_COLUMNS:
+        if col in out.columns:
+            out[col] = pd.to_numeric(out[col], errors="coerce")
     return out
 
 
+_DERIVED_COLUMNS = ("limit_up", "limit_down", "limit_streak", "first_board",
+                    "limit_broken", "limit_pct", "lot_size")
+
+
+def _pandas_feed(bt: Any) -> Any:
+    """带 P3b 派生线的 PandasData；列缺失时保持 NaN。"""
+    class DerivedPandasData(bt.feeds.PandasData):
+        lines = _DERIVED_COLUMNS
+        params = tuple((col, -1) for col in _DERIVED_COLUMNS)
+
+    return DerivedPandasData
+
+
+def _bars_of(data: Any) -> list[dict[str, Any]]:
+    """兼容壳：既接受旧 ``klines`` 列表，也接受 P1 的 ``DataBundle``。
+
+    回测的绩效计算只认 OHLCV 序列，bundle 里的 quality/manifest 不参与计算，
+    所以这里只取 bars——保证存量调用结果逐位不变。
+    """
+    bars = getattr(data, "bars", data)
+    return list(bars or [])
+
+
 def run_backtest(
-    klines: list[dict[str, Any]],
+    klines: Any,
     *,
     strategy: str = "sma_cross",
     cash: float = 1_000_000.0,
@@ -236,20 +266,22 @@ def run_backtest(
 ) -> dict[str, Any]:
     """在 FQGate K 线上跑一次回测，返回绩效摘要 + 净值曲线 + 成交明细。
 
-    ``klines`` 直接接受 :meth:`FQGateClient.klines` 的返回（list[dict]）。
+    ``klines`` 直接接受 :meth:`FQGateClient.klines` 的返回（list[dict]），
+    也接受 :class:`quant_desk.data.bundle.DataBundle`（取其中的 bars）。
     """
+    bars = _bars_of(klines)
     bt, pd = _load_bt()
-    if not klines:
+    if not bars:
         raise ValueError("K 线数据为空，无法回测")
 
     factory = _strategy_factory(strategy)
     return _run_backtest_with_factory(
-        bt, pd, klines, factory, cash=cash,
+        bt, pd, bars, factory, cash=cash,
         commission=commission, strategy_name=strategy, **strategy_params)
 
 
 def run_backtest_with_factory(
-    klines: list[dict[str, Any]],
+    klines: Any,
     factory: Callable[..., Any],
     *,
     strategy_name: str = "custom",
@@ -262,11 +294,12 @@ def run_backtest_with_factory(
     ``factory`` 签名为 ``factory(bt, **params) -> 策略类``，
     与 :func:`_strategy_factory` 兼容。
     """
+    bars = _bars_of(klines)
     bt, pd = _load_bt()
-    if not klines:
+    if not bars:
         raise ValueError("K 线数据为空，无法回测")
     return _run_backtest_with_factory(
-        bt, pd, klines, factory, cash=cash,
+        bt, pd, bars, factory, cash=cash,
         commission=commission, strategy_name=strategy_name, **strategy_params)
 
 
@@ -282,7 +315,7 @@ def _run_backtest_with_factory(
     cerebro = bt.Cerebro(stdstats=False)
     # 自定义策略不写 notify_order 也要有成交明细（费用结构靠它分项）
     cerebro.addstrategy(_fill_recorder(factory(bt, **strategy_params)))
-    cerebro.adddata(bt.feeds.PandasData(dataname=df))
+    cerebro.adddata(_pandas_feed(bt)(dataname=df))
     cerebro.broker.setcash(cash)
     cerebro.broker.setcommission(commission=commission)
     cerebro.addanalyzer(bt.analyzers.TradeAnalyzer, _name="trades")
@@ -342,6 +375,97 @@ def _run_backtest_with_factory(
         "cost_stats": _cost_stats(equity, fills, cash, commission, final_value),
         **metrics,
     }
+
+def run_cross_section_backtest(
+    frames: dict[str, Any],
+    factory: Callable[..., Any],
+    *,
+    strategy_name: str = "custom",
+    cash: float = 1_000_000.0,
+    commission: float = 0.0003,
+    **strategy_params: Any,
+) -> dict[str, Any]:
+    """多标的横截面回测：每个标的挂一个 data feed，策略用 ``self.datas`` 遍历。
+
+    只承诺回测：模拟/实盘运行器仍是单标的循环，门禁会按 mode 拒绝
+    ``universe.cn``。至少需要 2 个有日线的标的，否则直接报错而不是跑一个
+    假装横截面的单标的。
+    """
+    bt, pd = _load_bt()
+    cleaned: dict[str, Any] = {}
+    for symbol, bars in (frames or {}).items():
+        rows = _bars_of(bars)
+        if len(rows) < 2:
+            continue
+        cleaned[str(symbol)] = _normalize_frame(pd, rows)
+    if len(cleaned) < 2:
+        raise ValueError("横截面回测至少需要 2 个标的的日线（本地仓为空或标的不足）")
+
+    cerebro = bt.Cerebro(stdstats=False)
+    cerebro.addstrategy(_fill_recorder(factory(bt, **strategy_params)))
+    for symbol, df in cleaned.items():
+        cerebro.adddata(_pandas_feed(bt)(dataname=df), name=symbol)
+    cerebro.broker.setcash(cash)
+    cerebro.broker.setcommission(commission=commission)
+    cerebro.addanalyzer(bt.analyzers.TradeAnalyzer, _name="trades")
+    cerebro.addanalyzer(bt.analyzers.DrawDown, _name="drawdown")
+    cerebro.addanalyzer(bt.analyzers.TimeReturn, timeframe=bt.TimeFrame.Days,
+                        _name="daily")
+
+    strat = cerebro.run()[0]
+    final_value = float(cerebro.broker.getvalue())
+
+    def _get(d: Any, *path: str, default: Any = 0) -> Any:
+        cur: Any = d
+        for key in path:
+            if not isinstance(cur, dict):
+                return default
+            cur = cur.get(key)
+            if cur is None:
+                return default
+        return cur
+
+    trades = strat.analyzers.trades.get_analysis()
+    dd = strat.analyzers.drawdown.get_analysis()
+    total = int(_get(trades, "total", "total", default=0))
+    won = int(_get(trades, "won", "total", default=0))
+    lost = int(_get(trades, "lost", "total", default=0))
+
+    equity = getattr(strat, "equity", [])
+    if not equity:
+        daily = getattr(strat.analyzers, "daily", None)
+        rets = daily.get_analysis() if daily is not None else {}
+        if rets:
+            value = cash
+            equity = []
+            for day, ret in list(rets.items()):
+                value *= 1 + float(ret)
+                equity.append({"date": str(day)[:10],
+                               "value": round(value, 2)})
+    fills = getattr(strat, "fills", [])
+    bar_count = max(len(df) for df in cleaned.values())
+    metrics = _compute_extended_metrics(equity, fills, cash, bar_count, won, lost)
+    return {
+        "strategy": strategy_name,
+        "params": strategy_params,
+        "initial_cash": cash,
+        "final_value": round(final_value, 2),
+        "pnl": round(final_value - cash, 2),
+        "return_pct": round((final_value - cash) / cash * 100, 4) if cash else 0.0,
+        "max_drawdown_pct": round(float(_get(dd, "max", "drawdown", default=0.0)), 4),
+        "trades": {"total": total, "won": won, "lost": lost,
+                   "win_rate": round(won / total * 100, 2) if total else 0.0},
+        "fills": fills[-100:],
+        "equity_curve": equity,
+        "bars": bar_count,
+        "crossSection": True,
+        "universe": list(cleaned),
+        "universeSize": len(cleaned),
+        "monthly_returns": _monthly_returns(equity),
+        "cost_stats": _cost_stats(equity, fills, cash, commission, final_value),
+        **metrics,
+    }
+
 
 def run_portfolio_backtest(
     klines_by_symbol: dict[str, list[dict[str, Any]]],

@@ -25,6 +25,10 @@ DB_SIZE_ERROR_MB = 1024
 # 待补传积压超过这个时长基本说明云端长时间不可用或归属错配
 PENDING_AGE_WARN_HOURS = 24
 SYNCED_ROWS_WARN = 5000
+# 数据层历史保留（KKQ-IMP-DATA-001 §8）：探测记录 30 天、质量事件 90 天。
+# 这两张表只增不删，长期不清理会让本机库无限膨胀，也拖慢能力矩阵首屏查询。
+DATA_PROBE_RETENTION_DAYS = 30
+DATA_QUALITY_RETENTION_DAYS = 90
 
 _EXPECTED_AUDIT_ACTIONS = (
     "order_placed",
@@ -111,6 +115,7 @@ def db_stats(db_path: Path) -> dict[str, Any]:
             actions = [str(row[0]) for row in rows]
         except sqlite3.Error:
             actions = []
+        data = _data_history_stats(conn)
     finally:
         conn.close()
 
@@ -134,7 +139,67 @@ def db_stats(db_path: Path) -> dict[str, Any]:
             "rows30d": audit_rows_30d,
             "actions": actions,
         },
+        "data": data,
     }
+
+
+def _data_history_stats(conn: sqlite3.Connection) -> dict[str, Any]:
+    """数据层历史规模 + 超保留期条数（表缺失时全 0，老库也能出体检）。"""
+    probe_cutoff = (datetime.now() - timedelta(days=DATA_PROBE_RETENTION_DAYS)) \
+        .isoformat(timespec="seconds")
+    quality_cutoff = (datetime.now() - timedelta(days=DATA_QUALITY_RETENTION_DAYS)) \
+        .isoformat(timespec="seconds")
+    probe_total = _count(conn, "SELECT COUNT(*) FROM data_probe_run")
+    probe_stale = _count(
+        conn,
+        "SELECT COUNT(*) FROM data_probe_run "
+        "WHERE COALESCE(finished_at, started_at) < ?", [probe_cutoff])
+    quality_total = _count(conn, "SELECT COUNT(*) FROM data_quality_event")
+    quality_stale = _count(
+        conn, "SELECT COUNT(*) FROM data_quality_event WHERE created_at < ?",
+        [quality_cutoff])
+    return {
+        "probeRuns": probe_total,
+        "probeRunsStale": probe_stale,
+        "probeRetentionDays": DATA_PROBE_RETENTION_DAYS,
+        "qualityEvents": quality_total,
+        "qualityEventsStale": quality_stale,
+        "qualityRetentionDays": DATA_QUALITY_RETENTION_DAYS,
+    }
+
+
+def purge_data_history(db_path: Path, *, probe_days: int = DATA_PROBE_RETENTION_DAYS,
+                       quality_days: int = DATA_QUALITY_RETENTION_DAYS) -> dict[str, int]:
+    """删除超保留期的探测记录与质量事件，返回删除条数。
+
+    只删时间早于保留线的行：能力矩阵读的是每能力最新一次探测，清历史不影响
+    「本机有什么」的结论；质量事件同样只用于追溯，不做累计口径。
+    """
+    probe_cutoff = (datetime.now() - timedelta(days=max(1, int(probe_days)))) \
+        .isoformat(timespec="seconds")
+    quality_cutoff = (datetime.now() - timedelta(days=max(1, int(quality_days)))) \
+        .isoformat(timespec="seconds")
+    conn = _connect(db_path)
+    try:
+        probe_deleted = 0
+        quality_deleted = 0
+        try:
+            cur = conn.execute(
+                "DELETE FROM data_probe_run WHERE COALESCE(finished_at, started_at) < ?",
+                (probe_cutoff,))
+            probe_deleted = int(cur.rowcount or 0)
+        except sqlite3.Error:
+            pass
+        try:
+            cur = conn.execute(
+                "DELETE FROM data_quality_event WHERE created_at < ?", (quality_cutoff,))
+            quality_deleted = int(cur.rowcount or 0)
+        except sqlite3.Error:
+            pass
+        conn.commit()
+    finally:
+        conn.close()
+    return {"probeRuns": probe_deleted, "qualityEvents": quality_deleted}
 
 
 def ops_report(db_path: Path, now: datetime | None = None) -> dict[str, Any]:
@@ -193,6 +258,20 @@ def ops_report(db_path: Path, now: datetime | None = None) -> dict[str, Any]:
             "执行一次清理：保留 30 天且最多 2000 条（pending/failed/blocked 不动）")
     else:
         add("synced_rows", "ok", "已同步历史正常", f"{synced} 条")
+
+    data_stats = stats.get("data") or {}
+    stale_total = int(data_stats.get("probeRunsStale") or 0) \
+        + int(data_stats.get("qualityEventsStale") or 0)
+    if stale_total:
+        add("data_history", "warn", "数据层历史超保留期未清理",
+            f"探测记录超 {DATA_PROBE_RETENTION_DAYS} 天 "
+            f"{data_stats.get('probeRunsStale') or 0} 条，质量事件超 "
+            f"{DATA_QUALITY_RETENTION_DAYS} 天 {data_stats.get('qualityEventsStale') or 0} 条",
+            "执行一次数据历史清理（探测 30 天 / 质量事件 90 天）")
+    else:
+        add("data_history", "ok", "数据层历史在保留期内",
+            f"探测 {data_stats.get('probeRuns') or 0} 条 / 质量事件 "
+            f"{data_stats.get('qualityEvents') or 0} 条")
 
     present = set(stats["audit"]["actions"])
     missing = [name for name in _EXPECTED_AUDIT_ACTIONS if name not in present]

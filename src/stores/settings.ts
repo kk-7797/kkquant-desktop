@@ -20,6 +20,7 @@ import {
 } from '@/api/modules/local'
 import {
   DEFAULT_SETTINGS,
+  filterCloudSettings,
   filterWhitelistedSettings,
   isWhitelistedSettingsKey,
   normalizeSettingsValue,
@@ -155,7 +156,7 @@ export const useSettingsStore = defineStore('settings', () => {
     saving.value = true
     lastError.value = ''
     try {
-      await putUserSettings(pickWhitelisted(values.value))
+      await putUserSettings(filterCloudSettings(values.value))
       dirty.value = false
       stale.value = false
       mergedFrom.value = 'cloud'

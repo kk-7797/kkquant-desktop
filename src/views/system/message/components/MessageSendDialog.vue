@@ -51,7 +51,7 @@
       <el-form-item label="通知渠道">
         <el-checkbox-group v-model="form.channels">
           <el-checkbox value="station">站内信</el-checkbox>
-          <el-checkbox value="email">邮件(未接入,占位)</el-checkbox>
+          <el-checkbox value="email" disabled title="邮件通道尚未接入，暂不可用">邮件（未接入）</el-checkbox>
         </el-checkbox-group>
       </el-form-item>
       <el-form-item label="发送方式">
@@ -260,7 +260,7 @@ function applyTemplate() {
   form.messageContent = renderPreview.value.content
   if (tpl.templateType) form.messageType = tpl.templateType
   if (tpl.priority) form.priority = tpl.priority
-  if (tpl.channels) form.channels = (tpl.channels || 'station').split(',').filter(Boolean)
+  if (tpl.channels) form.channels = (tpl.channels || 'station').split(',').filter((c: string) => c && c !== 'email')
   varDialogVisible.value = false
   templateDialogVisible.value = false
   ElMessage.success('已应用模板,可直接编辑后发送')
@@ -362,6 +362,8 @@ async function handleSubmit() {
   submitting.value = true
   try {
     const payload: MessageSendDTO = { ...form }
+    // 邮件通道未接入：兜底剔除历史/模板带回的 email，避免提交到后端
+    payload.channels = (payload.channels || []).filter(c => c !== 'email')
     if (form.receiveScope !== 'U') delete payload.targetUserIds
     if (form.receiveScope !== 'R') delete payload.targetRoleIds
     if (form.receiveScope !== 'D') delete payload.targetDeptIds

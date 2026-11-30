@@ -80,10 +80,13 @@ def _insert_row(
     row: dict[str, Any],
     person_id: str,
 ) -> None:
-    cols = list(row.keys())
+    # 归属列由导入流程统一改写为 PERSON，不能沿用导出快照里的 GUEST 值，
+    # 否则列重复时 SQLite 取左侧快照值，个人空间归属丢失。
+    owner_cols = {"owner_scope", "owner_id"}
+    cols = [c for c in row.keys() if c not in owner_cols]
     placeholders = ", ".join(["?"] * (len(cols) + 2))
     col_list = ", ".join(cols + ["owner_scope", "owner_id"])
-    values = list(row.values()) + ["PERSON", person_id]
+    values = [row[c] for c in cols] + ["PERSON", person_id]
     conn.execute(
         f"INSERT INTO {table} ({col_list}) VALUES ({placeholders})",
         values,
@@ -96,9 +99,10 @@ def _update_row(
     row: dict[str, Any],
     person_id: str,
 ) -> None:
-    cols = [c for c in row.keys() if c != "id"]
+    owner_cols = {"id", "owner_scope", "owner_id"}
+    cols = [c for c in row.keys() if c not in owner_cols]
     set_clause = ", ".join(f"{c} = ?" for c in cols)
-    values = [row[c] for c in cols] + [person_id]
+    values = [row[c] for c in cols] + [row["id"], person_id]
     conn.execute(
         f"UPDATE {table} SET {set_clause} "
         f"WHERE id = ? AND owner_scope = 'PERSON' AND owner_id = ?",

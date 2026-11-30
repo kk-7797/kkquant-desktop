@@ -153,6 +153,10 @@
           </header>
           <div class="wb-health"><span>本机引擎</span><b :class="engineOnline ? 'ok' : 'muted'">{{ engineOnline ? '已连接' : engineWarming ? '启动中' : '未连接' }}</b></div>
           <div class="wb-health"><span>行情源</span><b class="font-numeric" :class="marketOnline ? 'ok' : 'muted'">{{ marketOnline ? 'FQGate 在线' : '不可用' }}</b></div>
+          <div class="wb-health wb-health--link" :title="capsChipHint" @click="openDataCapabilities">
+            <span>数据能力</span>
+            <b class="font-numeric" :class="capsChipTone">{{ capsChipText }}</b>
+          </div>
           <div class="wb-health"><span>执行会话</span><b class="font-numeric">{{ traderSessions ? traderSessions + ' 会话' : '未连接' }}</b></div>
           <div class="wb-health"><span>快照时间</span><b class="font-numeric">{{ liveSnapshotTime }}</b></div>
         </section>
@@ -279,6 +283,10 @@
           </span>
         </header>
         <div class="wb-health"><span>行情源</span><b class="font-numeric" :class="marketOnline ? 'ok' : 'muted'">{{ marketOnline ? 'FQGate 在线' : '不可用' }}</b></div>
+        <div class="wb-health wb-health--link" :title="capsChipHint" @click="openDataCapabilities">
+          <span>数据能力</span>
+          <b class="font-numeric" :class="capsChipTone">{{ capsChipText }}</b>
+        </div>
         <div class="wb-health"><span>执行通道</span><b class="font-numeric">{{ traderSessions ? traderSessions + ' 会话' : '未连接' }}</b></div>
         <div class="wb-health"><span>信任等级</span><b class="font-numeric">{{ trust ? trust.current_level : '—' }}</b></div>
       </section>
@@ -293,7 +301,7 @@
             <span class="wb-card-title">净值曲线</span>
             <span v-if="latestBacktest" class="wb-chart-sub">
               {{ latestBacktest.strategyName }} · {{ shortDate(latestBacktest.record.created_at) }}
-              <template v-if="latestBacktest.record.market_source"> · {{ latestBacktest.record.market_source }}</template>
+              <template v-if="latestBacktest.record.market_source"> · {{ marketSourceText(latestBacktest.record.market_source) }}</template>
             </span>
           </div>
           <span v-if="latestResult" class="wb-chart-badge" :class="signClass(curveChangePct)">
@@ -928,11 +936,53 @@ import LivePulsePanel from './components/LivePulsePanel.vue'
 import OnlineWorkbench from './components/OnlineWorkbench.vue'
 import ReceiptCard from './components/ReceiptCard.vue'
 import { useP0Alerts } from '@/composables/useP0Alerts'
+import { useCapabilitySummary } from '@/composables/useCapabilitySummary'
 import { useTradingModeStore } from '@/stores/trading-mode'
 
 const router = useRouter()
 const userStore = useUserStore()
 const chatStore = useChatStore()
+
+// 数据能力常驻 chip：只读矩阵（60 秒 TTL，不触发探测），点击去设置页看明细
+const {
+  summary: capsSummary,
+  ensure: ensureCaps
+} = useCapabilitySummary()
+const capsChipText = computed(() => {
+  const s = capsSummary.value
+  return s ? `${s.ok}/${s.total}` : '—'
+})
+const capsChipTone = computed(() => {
+  const s = capsSummary.value
+  if (!s) return 'muted'
+  if (s.ok === s.total) return 'ok'
+  return s.ok > 0 ? 'warn' : 'err'
+})
+const capsChipHint = computed(() => {
+  const s = capsSummary.value
+  if (!s) return '数据能力还未探测'
+  return `可用 ${s.ok} 项 · 缺失 ${s.missing} 项 · 规划中 ${s.planned} 项`
+})
+
+function openDataCapabilities() {
+  void router.push({ path: '/agent/settings', query: { focus: 'data-capability' } })
+}
+
+const DATA_CAPS_WARN_KEY = 'kkq.dataCaps.firstWarn'
+
+/** 首次发现缺失只提示一次：之后靠 chip 常驻，不再弹窗 */
+function warnMissingCapsOnce() {
+  if (localStorage.getItem(DATA_CAPS_WARN_KEY)) return
+  const s = capsSummary.value
+  if (!s || !s.missing) return
+  localStorage.setItem(DATA_CAPS_WARN_KEY, '1')
+  ElMessage({
+    type: 'warning',
+    duration: 6000,
+    showClose: true,
+    message: `本机有 ${s.missing} 项数据能力不可用：依赖它们的策略会在回测/启动前被提示，点顶部「数据能力」可查看怎么补。`
+  })
+}
 
 const displayName = computed(() => userStore.nickname || userStore.username || '交易员')
 const greeting = computed(() => {
@@ -1292,6 +1342,14 @@ function shortDate(iso: string): string {
   if (Number.isNaN(d.getTime())) return iso.slice(0, 10)
   const pad = (n: number) => String(n).padStart(2, '0')
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+}
+function marketSourceText(src: string | null | undefined): string {
+  if (!src) return ''
+  if (src === 'offline_sample') return '离线样例'
+  if (src === 'local_store') return '本地缓存日线'
+  if (src === 'local_store_fallback') return '本地缓存（网关不可用）'
+  if (src === 'trader_fallback') return '受控端兜底'
+  return src
 }
 function runPhaseText(r: LocalRun): string {
   if (r.phase === 'waiting_open') return '等开盘'
@@ -1866,7 +1924,10 @@ function focusAgent(prompt: string) {
 
 onMounted(() => {
   // 在线模式展示服务端账号数据（OnlineWorkbench），不再拉本机账本
-  if (!userStore.isOnline) void load()
+  if (!userStore.isOnline) {
+    void load()
+    void ensureCaps().then(warnMissingCapsOnce)
+  }
 })
 
 watch(() => userStore.isOnline, (online) => {
@@ -2261,6 +2322,16 @@ onUnmounted(() => {
 
   b.ok { color: var(--kk-finance-down); }
   b.muted { color: var(--kk-text-muted); }
+  b.warn { color: var(--el-color-warning); }
+  b.err { color: var(--el-color-danger); }
+}
+
+.wb-health--link {
+  cursor: pointer;
+
+  &:hover span {
+    color: var(--kk-color-primary);
+  }
 }
 
 .wb-table {

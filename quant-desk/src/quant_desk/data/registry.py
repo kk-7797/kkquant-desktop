@@ -1,0 +1,515 @@
+"""Provider 注册与能力矩阵。
+
+职责只有三件：
+
+1. 声明“谁能提供什么能力”（Provider 是静态的，能力是词表里的 ID）；
+2. 把探测结果落到 ``data_capability`` / ``data_probe_run``；
+3. 生成界面要的能力矩阵（含 TTL 过期、Provider 优先级、规划中的来源）。
+
+这里**不做**取数路由（Resolver 在 P1 之后才引入，见 KKQ-IMP-DATA-001 第 8 节），
+也不主动发起探测——探测的副作用全部留在 ``data/probe.py``，方便单测注入假客户端。
+"""
+from __future__ import annotations
+
+import json
+import sqlite3
+import uuid
+from collections.abc import Iterable
+from dataclasses import dataclass, field
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+from .catalog import CAPABILITIES, CAPABILITY_BY_ID
+from .schema import ensure_data_tables
+
+__all__ = [
+    "Provider", "PROVIDERS", "PROVIDER_BY_ID", "DataRegistry",
+    "STATUS_OK", "STATUS_UNKNOWN", "STATUS_PLANNED", "STATUS_UNCONFIGURED",
+    "STATUS_LABELS", "PROBE_REUSE_SECS",
+]
+
+STATUS_OK = "ok"
+STATUS_DEGRADED = "degraded"
+STATUS_ABSENT = "absent"
+STATUS_AUTH = "auth"
+STATUS_UNSUPPORTED = "unsupported"
+STATUS_TIMEOUT = "timeout"
+STATUS_EMPTY = "empty"
+STATUS_ERROR = "error"
+STATUS_UNKNOWN = "unknown"
+# 以下两个不是探测结果，是矩阵渲染用的派生状态
+STATUS_PLANNED = "planned"
+STATUS_UNCONFIGURED = "unconfigured"
+
+STATUS_LABELS: dict[str, str] = {
+    STATUS_OK: "可用",
+    STATUS_DEGRADED: "不稳定",
+    STATUS_ABSENT: "未安装/未启动",
+    STATUS_AUTH: "未登录/已到期",
+    STATUS_UNSUPPORTED: "该源不支持",
+    STATUS_TIMEOUT: "超时",
+    STATUS_EMPTY: "无数据",
+    STATUS_ERROR: "异常",
+    STATUS_UNKNOWN: "未探测",
+    STATUS_PLANNED: "规划中",
+    STATUS_UNCONFIGURED: "无来源",
+}
+
+# 同一 Provider 的探测结果 10 秒内复用：两个页面同时打开不让网关吃两遍请求
+PROBE_REUSE_SECS = 10.0
+# 默认 TTL：成功 10 分钟；缺失/未授权 60 分钟（这两种不会自己好，别反复撞）；
+# 超时/异常/空数据 5 分钟（网关卡一下、盘中空数据都可能自己恢复，不能锁一小时）。
+TTL_OK_SECS = 600
+TTL_BAD_SECS = 3600
+TTL_TRANSIENT_SECS = 300
+
+# 状态排序：越小越好，矩阵顶部汇总取「最好的那个源」
+_STATUS_RANK = {
+    STATUS_OK: 0,
+    STATUS_DEGRADED: 1,
+    STATUS_UNKNOWN: 2,
+    STATUS_EMPTY: 3,
+    STATUS_TIMEOUT: 4,
+    STATUS_UNSUPPORTED: 5,
+    STATUS_ABSENT: 6,
+    STATUS_AUTH: 7,
+    STATUS_ERROR: 8,
+    STATUS_PLANNED: 9,
+    STATUS_UNCONFIGURED: 10,
+}
+
+
+@dataclass(frozen=True)
+class Provider:
+    id: str
+    label: str
+    kind: str                    # gateway | fallback | local | file | plugin
+    description: str
+    capabilities: tuple[str, ...]
+    markets: tuple[str, ...] = ()
+    planned: tuple[str, ...] = ()
+    priority: dict[str, int] = field(default_factory=dict)
+    requires: str = ""
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "id": self.id,
+            "label": self.label,
+            "kind": self.kind,
+            "description": self.description,
+            "capabilities": list(self.capabilities),
+            "planned": list(self.planned),
+            "markets": list(self.markets),
+            "priority": dict(self.priority),
+            "requires": self.requires,
+        }
+
+
+PROVIDERS: tuple[Provider, ...] = (
+    Provider(
+        id="fqgate", label="FQGate 本机网关", kind="gateway",
+        description="本机闭源行情网关（默认 127.0.0.1:17281），当前唯一实时行情来源",
+        capabilities=("bar.daily", "bar.minute", "quote.snapshot", "depth.l5",
+                      "tick.trade", "intraday.1m", "corporate.action",
+                      "calendar.trading", "universe.cn"),
+        markets=("USHA", "USZA", "XBEI"),
+        priority={"live": 10, "backtest": 20, "research": 10},
+        requires="FQGate.exe",
+    ),
+    Provider(
+        id="trader_fallback", label="受控端行情兜底", kind="fallback",
+        description="guling-trader 内置 fqgate_proxy 转发的两条能力；实测常回「方法不支持」",
+        capabilities=("quote.snapshot", "bar.daily"),
+        markets=("USHA", "USZA"),
+        priority={"live": 90, "backtest": 999, "research": 90},
+        requires="guling-trader 在线",
+    ),
+    Provider(
+        id="local_store", label="本地数据仓", kind="local",
+        description="回测优先：已落库的日线/分钟线/复权因子/派生画像，断网也能复现",
+        capabilities=("bar.daily", "limit.pool", "profile.security",
+                      "adj.factor", "universe.cn"),
+        planned=("bar.minute",),
+        priority={"live": 0, "backtest": 5, "research": 5},
+        requires="P3b：日线 + 涨停池/证券画像派生 + 复权因子（文件导入除权除息后派生）",
+    ),
+    Provider(
+        id="file_import", label="本地文件导入", kind="file",
+        description="CSV/Parquet 导入财务、板块成分等网关没有的数据",
+        capabilities=(),
+        planned=("fundamental.report", "sector.member"),
+        priority={"live": 50, "backtest": 10, "research": 20},
+        requires="P2 落地",
+    ),
+)
+
+PROVIDER_BY_ID: dict[str, Provider] = {p.id: p for p in PROVIDERS}
+
+
+def _now() -> str:
+    return datetime.now().isoformat(timespec="seconds")
+
+
+def _age_secs(stamp: str | None, now: datetime | None = None) -> float | None:
+    if not stamp:
+        return None
+    try:
+        parsed = datetime.fromisoformat(str(stamp))
+    except ValueError:
+        return None
+    now = now or datetime.now()
+    return max(0.0, (now - parsed).total_seconds())
+
+
+class DataRegistry:
+    """能力矩阵仓储。连接与 ``StrategyStore`` 同一套约定：复用主库、单连接。"""
+
+    def __init__(self, db_path: Path, store: Any = None) -> None:
+        self.db_path = db_path
+        self.store = store  # DataStore 可选注入：本地仓状态由真实覆盖决定
+        db_path.parent.mkdir(parents=True, exist_ok=True)
+        self._conn = sqlite3.connect(str(db_path), check_same_thread=False)
+        self._conn.row_factory = sqlite3.Row
+        ensure_data_tables(self._conn)
+
+    def close(self) -> None:
+        self._conn.close()
+
+    # --- 写入 ---------------------------------------------------------------
+
+    def save_results(self, provider_id: str, results: Iterable[Any],
+                     *, started_at: str | None = None,
+                     finished_at: str | None = None) -> dict[str, Any]:
+        """把一次探测的结果落库，并记一条 ``data_probe_run``。
+
+        ``results`` 元素只需有 ``case/capability/status/latency_ms/error_class/
+        error_msg`` 属性（``probe.ProbeResult``）；这里不 import probe，避免环。
+        """
+        started_at = started_at or _now()
+        finished_at = finished_at or _now()
+        items = list(results)
+        ok = sum(1 for r in items if getattr(r, "status", "") == STATUS_OK)
+        failed = sum(1 for r in items
+                     if getattr(r, "status", "") not in (STATUS_OK, STATUS_UNKNOWN))
+        provider = PROVIDER_BY_ID.get(provider_id)
+        coverage = json.dumps({"markets": list(provider.markets) if provider else []},
+                              ensure_ascii=False)
+        for r in items:
+            cap_id = getattr(r, "capability", None)
+            if not cap_id:
+                continue
+            cap = CAPABILITY_BY_ID.get(cap_id)
+            if cap is None:
+                continue
+            status = str(getattr(r, "status", STATUS_ERROR))
+            if status in (STATUS_OK, STATUS_DEGRADED):
+                ttl = TTL_OK_SECS
+            elif status in (STATUS_ABSENT, STATUS_AUTH, STATUS_UNSUPPORTED):
+                ttl = TTL_BAD_SECS
+            else:
+                ttl = TTL_TRANSIENT_SECS
+            row = self._conn.execute(
+                "SELECT last_ok_at FROM data_capability "
+                "WHERE capability_id=? AND provider_id=?",
+                (cap_id, provider_id)).fetchone()
+            last_ok = row["last_ok_at"] if row else None
+            if status in (STATUS_OK, STATUS_DEGRADED):
+                last_ok = finished_at
+            self._conn.execute(
+                """
+                INSERT INTO data_capability
+                    (capability_id, provider_id, contract_ver, status,
+                     coverage_json, latency_ms, last_ok_at, last_probe_at,
+                     error_class, error_msg, ttl_secs)
+                VALUES (?,?,?,?,?,?,?,?,?,?,?)
+                ON CONFLICT(capability_id, provider_id) DO UPDATE SET
+                    contract_ver=excluded.contract_ver,
+                    status=excluded.status,
+                    coverage_json=excluded.coverage_json,
+                    latency_ms=excluded.latency_ms,
+                    last_ok_at=excluded.last_ok_at,
+                    last_probe_at=excluded.last_probe_at,
+                    error_class=excluded.error_class,
+                    error_msg=excluded.error_msg,
+                    ttl_secs=excluded.ttl_secs
+                """,
+                (cap_id, provider_id, 1, status, coverage,
+                 int(getattr(r, "latency_ms", 0) or 0), last_ok, finished_at,
+                 str(getattr(r, "error_class", "") or ""),
+                 str(getattr(r, "error_msg", "") or "")[:500], ttl))
+
+        run_id = f"probe-{uuid.uuid4().hex[:10]}"
+        detail = [r.as_dict() if hasattr(r, "as_dict") else dict(r) for r in items]
+        self._conn.execute(
+            "INSERT INTO data_probe_run "
+            "(id, started_at, finished_at, provider_id, total, ok, failed, detail_json) "
+            "VALUES (?,?,?,?,?,?,?,?)",
+            (run_id, started_at, finished_at, provider_id, len(items), ok, failed,
+             json.dumps(detail, ensure_ascii=False)))
+        self._conn.commit()
+        return {
+            "id": run_id,
+            "providerId": provider_id,
+            "startedAt": started_at,
+            "finishedAt": finished_at,
+            "total": len(items),
+            "ok": ok,
+            "failed": failed,
+            "results": detail,
+            "reused": False,
+        }
+
+    # --- 读取 ---------------------------------------------------------------
+
+    def _rows(self) -> dict[tuple[str, str], sqlite3.Row]:
+        rows = self._conn.execute("SELECT * FROM data_capability").fetchall()
+        return {(str(r["capability_id"]), str(r["provider_id"])): r for r in rows}
+
+    def matrix(self) -> list[dict[str, Any]]:
+        """能力 × Provider 的完整矩阵（含过期转 unknown、规划中、无来源）。"""
+        rows = self._rows()
+        now = datetime.now()
+        out: list[dict[str, Any]] = []
+        for cap in CAPABILITIES:
+            providers = [p for p in PROVIDERS
+                         if cap.id in p.capabilities or cap.id in p.planned]
+            cells: list[dict[str, Any]] = []
+            for p in providers:
+                declared = cap.id in p.capabilities
+                row = rows.get((cap.id, p.id))
+                if not declared:
+                    cells.append({
+                        "id": p.id, "label": p.label, "status": STATUS_PLANNED,
+                        "statusLabel": STATUS_LABELS[STATUS_PLANNED],
+                        "stale": False, "lastProbeAt": None, "lastOkAt": None,
+                        "latencyMs": None, "errorClass": "", "errorMessage": "",
+                        "detail": "该来源尚未接入，仅占位",
+                    })
+                    continue
+                status = STATUS_UNKNOWN
+                stale = False
+                last_probe = None
+                last_ok = None
+                latency = None
+                err_class = ""
+                err_msg = ""
+                local_detail = ""
+                if p.id == "local_store" and self.store is not None:
+                    if cap.id == "bar.daily":
+                        info = self.store.summary(adjust=None)
+                        if int(info.get("symbols") or 0) > 0:
+                            status = STATUS_OK
+                            last_ok = info.get("lastIngested")
+                            local_detail = (f"已缓存 {info['symbols']} 个标的、"
+                                            f"{info['bars']} 根日线")
+                            cells.append({
+                                "id": p.id, "label": p.label, "status": status,
+                                "statusLabel": STATUS_LABELS.get(status, status),
+                                "lastStatus": status, "stale": False,
+                                "lastProbeAt": last_ok, "lastOkAt": last_ok,
+                                "latencyMs": None, "errorClass": "",
+                                "errorMessage": "", "detail": local_detail,
+                                "coverage": info,
+                            })
+                            continue
+                        local_detail = "尚未缓存任何日线，回测仍走网关"
+                    elif cap.id in ("limit.pool", "profile.security"):
+                        info = self.store.derived_summary(cap.id)
+                        count = int(info.get("rows") or 0)
+                        if count > 0:
+                            status = STATUS_OK
+                            last_ok = info.get("createdAt")
+                            local_detail = (
+                                f"已派生 {info.get('symbols', 0)} 个标的、"
+                                f"{count} 行，规则 "
+                                f"{info.get('ruleVersion') or '未知'}")
+                            cells.append({
+                                "id": p.id, "label": p.label, "status": status,
+                                "statusLabel": STATUS_LABELS.get(status, status),
+                                "lastStatus": status, "stale": False,
+                                "lastProbeAt": last_ok, "lastOkAt": last_ok,
+                                "latencyMs": None, "errorClass": "",
+                                "errorMessage": "", "detail": local_detail,
+                                "coverage": info,
+                            })
+                            continue
+                        status = STATUS_EMPTY
+                        local_detail = "本地尚无派生结果，请到设置页生成"
+                        cells.append({
+                            "id": p.id, "label": p.label, "status": status,
+                            "statusLabel": STATUS_LABELS.get(status, status),
+                            "lastStatus": status, "stale": False,
+                            "lastProbeAt": None, "lastOkAt": None,
+                            "latencyMs": None, "errorClass": "",
+                            "errorMessage": "", "detail": local_detail,
+                            "coverage": info,
+                        })
+                        continue
+                    elif cap.id == "universe.cn":
+                        coverage = [c for c in self.store.coverage(adjust=None)
+                                    if int(c.get("bars") or 0) >= 2]
+                        symbols = len({str(c.get("symbol")) for c in coverage})
+                        # 横截面至少要两个标的，单一标的不能点亮「目录」。
+                        if symbols >= 2:
+                            status = STATUS_OK
+                            local_detail = (f"本地目录 {symbols} 个标的；"
+                                            "横截面回测可直接展开为多标的 data feed")
+                        else:
+                            status = STATUS_EMPTY
+                            local_detail = ("本地不足 2 个标的的日线："
+                                            "先同步至少两只股票再跑横截面")
+                        cells.append({
+                            "id": p.id, "label": p.label, "status": status,
+                            "statusLabel": STATUS_LABELS.get(status, status),
+                            "lastStatus": status, "stale": False,
+                            "lastProbeAt": None, "lastOkAt": None,
+                            "latencyMs": None, "errorClass": "",
+                            "errorMessage": "", "detail": local_detail,
+                            "coverage": {"symbols": symbols},
+                        })
+                        continue
+                    elif cap.id == "adj.factor":
+                        info = self.store.adj_factor_summary()
+                        count = int(info.get("rows") or 0)
+                        if count > 0:
+                            status = STATUS_OK
+                            local_detail = (f"已存 {info.get('symbols', 0)} 个标的、"
+                                            f"{count} 条因子（{info.get('startDate') or '?'}"
+                                            f" ~ {info.get('endDate') or '?'}）")
+                        else:
+                            status = STATUS_EMPTY
+                            local_detail = ("本地尚无复权因子：先导入除权除息文件，"
+                                            "再到设置页派生 adj.factor")
+                        cells.append({
+                            "id": p.id, "label": p.label, "status": status,
+                            "statusLabel": STATUS_LABELS.get(status, status),
+                            "lastStatus": status, "stale": False,
+                            "lastProbeAt": None, "lastOkAt": None,
+                            "latencyMs": None, "errorClass": "",
+                            "errorMessage": "", "detail": local_detail,
+                            "coverage": info,
+                        })
+                        continue
+                if row is not None:
+                    status = str(row["status"])
+                    last_probe = row["last_probe_at"]
+                    last_ok = row["last_ok_at"]
+                    latency = row["latency_ms"]
+                    err_class = str(row["error_class"] or "")
+                    err_msg = str(row["error_msg"] or "")
+                    age = _age_secs(last_probe, now)
+                    ttl = int(row["ttl_secs"] or TTL_OK_SECS)
+                    if age is not None and age > ttl:
+                        # TTL 过期不删行：保留 last_ok_at 供排查，状态回到未探测
+                        stale = True
+                        status = STATUS_UNKNOWN
+                cells.append({
+                    "id": p.id, "label": p.label,
+                    "status": status,
+                    "statusLabel": STATUS_LABELS.get(status, status),
+                    "lastStatus": str(row["status"]) if row is not None else None,
+                    "stale": stale,
+                    "lastProbeAt": last_probe,
+                    "lastOkAt": last_ok,
+                    "latencyMs": latency,
+                    "errorClass": err_class,
+                    "errorMessage": err_msg,
+                    "detail": local_detail,
+                })
+
+            if not cells:
+                overall = STATUS_UNCONFIGURED
+            elif any(c["status"] != STATUS_PLANNED for c in cells):
+                overall = min((c["status"] for c in cells
+                               if c["status"] != STATUS_PLANNED),
+                              key=lambda s: _STATUS_RANK.get(s, 99))
+            else:
+                overall = STATUS_PLANNED
+            item = cap.to_dict()
+            item.update({
+                "status": overall,
+                "statusLabel": STATUS_LABELS.get(overall, overall),
+                "providers": cells,
+            })
+            out.append(item)
+        return out
+
+    def summary(self) -> dict[str, int]:
+        """面向界面的一句话汇总：可用 / 降级 / 缺失 / 规划中。"""
+        counts = {"total": 0, "ok": 0, "degraded": 0, "missing": 0, "planned": 0}
+        for item in self.matrix():
+            if item["planned"]:
+                counts["planned"] += 1
+                continue
+            counts["total"] += 1
+            status = item["status"]
+            if status == STATUS_OK:
+                counts["ok"] += 1
+            elif status == STATUS_DEGRADED:
+                counts["degraded"] += 1
+            else:
+                counts["missing"] += 1
+        return counts
+
+    def providers_snapshot(self) -> list[dict[str, Any]]:
+        last = self._last_runs()
+        out: list[dict[str, Any]] = []
+        for p in PROVIDERS:
+            item = p.to_dict()
+            run = last.get(p.id)
+            item["lastRun"] = {
+                "id": run["id"], "finishedAt": run["finished_at"],
+                "total": run["total"], "ok": run["ok"], "failed": run["failed"],
+            } if run else None
+            out.append(item)
+        return out
+
+    def _last_runs(self) -> dict[str, sqlite3.Row]:
+        rows = self._conn.execute(
+            "SELECT r.* FROM data_probe_run r "
+            "JOIN (SELECT provider_id, MAX(finished_at) AS ts FROM data_probe_run "
+            "      GROUP BY provider_id) m "
+            "  ON r.provider_id=m.provider_id AND r.finished_at=m.ts"
+        ).fetchall()
+        return {str(r["provider_id"]): r for r in rows}
+
+    def recent_run(self, provider_id: str,
+                   within_secs: float = PROBE_REUSE_SECS) -> dict[str, Any] | None:
+        """10 秒内刚探过就复用，避免两个页面同时打开重复打网关。"""
+        row = self._conn.execute(
+            "SELECT * FROM data_probe_run WHERE provider_id=? "
+            "ORDER BY finished_at DESC LIMIT 1",
+            (provider_id,)).fetchone()
+        if row is None:
+            return None
+        age = _age_secs(row["finished_at"])
+        if age is None or age > within_secs:
+            return None
+        try:
+            detail = json.loads(row["detail_json"] or "[]")
+        except ValueError:
+            detail = []
+        return {
+            "id": row["id"],
+            "providerId": row["provider_id"],
+            "startedAt": row["started_at"],
+            "finishedAt": row["finished_at"],
+            "total": int(row["total"]),
+            "ok": int(row["ok"]),
+            "failed": int(row["failed"]),
+            "results": detail,
+            "reused": True,
+        }
+
+    def run_history(self, limit: int = 20) -> list[dict[str, Any]]:
+        limit = max(1, min(int(limit), 100))
+        rows = self._conn.execute(
+            "SELECT id, started_at, finished_at, provider_id, total, ok, failed "
+            "FROM data_probe_run ORDER BY finished_at DESC LIMIT ?",
+            (limit,)).fetchall()
+        return [{
+            "id": r["id"], "startedAt": r["started_at"],
+            "finishedAt": r["finished_at"], "providerId": r["provider_id"],
+            "total": r["total"], "ok": r["ok"], "failed": r["failed"],
+        } for r in rows]

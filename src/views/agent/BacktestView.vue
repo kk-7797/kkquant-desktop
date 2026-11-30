@@ -77,6 +77,8 @@ const sourceLabel = computed(() => {
   const s = reportSource.value
   if (!s) return 'FQGate'
   if (s === 'offline_sample') return '离线样例（非真实行情）'
+  if (s === 'local_store') return '本地缓存日线（断网可用）'
+  if (s === 'local_store_fallback') return '本地缓存（网关不可用，数据可能不全）'
   return s
 })
 

@@ -17,6 +17,7 @@ from quant_desk.api.app import create_app
 from quant_desk.local.migration import run_migration
 from quant_desk.local.settings_store import (
     SettingsValidationError,
+    default_settings,
     read_cache,
     save_from_cloud,
     save_local,
@@ -41,7 +42,7 @@ def client(tmp_path: Path):
 def test_v14_adds_settings_columns(tmp_path: Path):
     db = tmp_path / "quant_desk.sqlite3"
     version = run_migration(db)
-    assert version == 14
+    assert version == 17
     cols = {row[1] for row in sqlite3.connect(str(db)).execute(
         "PRAGMA table_info(local_profile)")}
     assert {"settings_json", "settings_updated_at", "settings_synced_at",
@@ -166,4 +167,40 @@ def test_reset_only_touches_whitelist(tmp_path: Path):
     resp = save_from_cloud(db, {}, "PERSON", "u1")
     assert resp["settings"]["notify.alert"] == "1"
     assert resp["settings"]["ui.mode"] == "STANDARD"
+
+
+def test_data_switches_whitelisted_and_apply_live(tmp_path: Path):
+    """data.gate / data.probe.auto 进白名单；保存后当次请求就改进程配置。"""
+    db = tmp_path / "quant_desk.sqlite3"
+    run_migration(db)
+    app = create_app()
+    settings = SimpleNamespace(data_dir=tmp_path,
+                               data=SimpleNamespace(gate=False))
+    app.state.settings = settings
+    tc = TestClient(app)
+
+    assert {"data.gate", "data.probe.auto"} <= set(whitelist_keys())
+    assert default_settings()["data.gate"] == "0"
+    assert default_settings()["data.probe.auto"] == "1"
+
+    resp = tc.put("/api/local/settings",
+                  json={"settings": {"data.gate": "1", "data.probe.auto": "0"}})
+    assert resp.status_code == 200
+    assert resp.json()["settings"]["data.gate"] == "1"
+    assert settings.data.gate is True      # 进程内立即生效（门禁下一次判定就用新值）
+
+    # 再关回去也要生效（不是只升不降）
+    tc.put("/api/local/settings", json={"settings": {"data.gate": "0"}})
+    assert settings.data.gate is False
+
+
+def test_data_gate_env_wins_over_setting(monkeypatch, tmp_path: Path):
+    """env 显式设置时 env 优先，避免设置页把运维的强制开关覆盖掉。"""
+    from quant_desk.api.app import _apply_cached_switches
+
+    monkeypatch.setenv("QD_DATA_GATE", "1")
+    settings = SimpleNamespace(data=SimpleNamespace(gate=True))
+    _apply_cached_switches(settings, {"settings": {"data.gate": "0"}})
+    assert settings.data.gate is True
+
 

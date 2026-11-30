@@ -21,6 +21,9 @@ from typing import Any
 from ..advice import StrategySignalCreate
 from ..backtest.engine import BacktestUnavailable
 from ..clients.market import MarketService, MarketUnavailable
+from ..data.bundle import build_bundle
+from ..data.delivery import DerivedCoverageError, attach_derived
+from ..data.manifest import MAX_RUNTIME_BARS, runtime_unsupported
 from ..monitor.engine import is_trading_hours
 from ..paper_trading import PaperAccountBook, PaperTradingAccount, owner_key_for
 from ..risk.exit_rules import evaluate_rule
@@ -28,7 +31,12 @@ from ..strategy.loader import make_strategy_factory
 from ..strategy.service import StrategyService, StrategyStateError
 from ..strategy_risk import StrategyRiskConfig, StrategyRiskGate
 from ..trading.channel_registry import ChannelRegistry
-from .probe import SignalProbeError, StrategyRuntime, TradeIntent
+from .probe import (
+    CrossSectionRuntime,
+    SignalProbeError,
+    StrategyRuntime,
+    TradeIntent,
+)
 from .store import RunInstance, RunStore
 
 __all__ = ["RunManager", "LIVE_CHANNELS"]
@@ -295,7 +303,8 @@ class RunManager:
                  trading_rules: Any = None,
                  risk_control: Any = None,
                  advice: Any = None,
-                 paper_book: PaperAccountBook | None = None) -> None:
+                 paper_book: PaperAccountBook | None = None,
+                 data_store: Any = None) -> None:
         self.store = store
         self.strategy_service = strategy_service
         self.market = market
@@ -309,6 +318,7 @@ class RunManager:
         self.trading_rules = trading_rules
         self.risk_control = risk_control
         self.advice = advice
+        self.data_store = data_store
         self._tasks: dict[str, asyncio.Task] = {}
         # run_id → (phase, next_open_at)，避免非交易时段每轮重复写库/落事件
         self._phases: dict[str, tuple[str, str]] = {}
@@ -391,6 +401,15 @@ class RunManager:
         if bad:
             raise ValueError(
                 f"无效标的代码：{', '.join(bad)}（示例：600000 或 USHA600000）")
+        manifest = strategy.data_requirements or {}
+        if manifest.get("crossSection"):
+            unique = {_split_symbol(s) for s in clean_symbols
+                      if _split_symbol(s) is not None}
+            if len(unique) == 1:
+                raise ValueError(
+                    "横截面策略至少需要 2 个标的：请在启动时填写标的池，或留空走自动选股")
+            if len(unique) > 50:
+                raise ValueError("横截面策略单次最多 50 个标的，请缩减标的池后再启动")
 
         if mode == "live":
             channel = (channel or "").strip().lower()
@@ -672,15 +691,54 @@ class RunManager:
                     "symbol": "",
                     "reason": (self._auto_note.get(run.id)
                                or "自动选股：本次未选出标的")})
+        try:
+            strategy = await self.strategy_service.get(run.strategy_id)
+        except Exception as exc:  # noqa: BLE001
+            skipped.append({"symbol": "", "reason": f"读取策略失败：{exc}"})
+            return self._finish_tick(run, executed, skipped)
+        if strategy is None:
+            skipped.append({"symbol": "", "reason": "策略已被删除，运行实例失效"})
+            return self._finish_tick(run, executed, skipped)
+        manifest = strategy.data_requirements or {}
+        if manifest.get("crossSection"):
+            return await self._tick_cross(
+                run, strategy, manifest, manual=manual,
+                open_symbols=open_symbols, executed=executed, skipped=skipped)
+
         for symbol in run.symbols:
             parts = _split_symbol(symbol)
             if parts is None:
                 skipped.append({"symbol": symbol, "reason": "标的格式无法识别"})
                 continue
             market_name, code = parts
+            # 契约先看清再取数：声明了运行时投递不了的能力（如财务/板块），
+            # 拿日线硬跑就是「用假数据出信号」，必须显式跳过并说明原因。
             try:
+                strategy = await self.strategy_service.get(run.strategy_id)
+            except Exception as exc:  # noqa: BLE001
+                skipped.append({"symbol": symbol, "reason": f"读取策略失败：{exc}"})
+                continue
+            if strategy is None:
+                skipped.append({"symbol": symbol, "reason": "策略已被删除，运行实例失效"})
+                continue
+            manifest = strategy.data_requirements or {}
+            unsupported = runtime_unsupported(manifest, mode=run.mode)
+            if unsupported:
+                skipped.append({
+                    "symbol": symbol,
+                    "reason": ("策略声明了当前运行时不支持的数据能力："
+                               + "、".join(unsupported)
+                               + "（当前只投递日线、涨停池和证券画像）"),
+                })
+                continue
+            try:
+                # 契约要多少历史就给多少（默认仍 200，存量行为不变）；
+                # 上限由 manifest/gate 保证不会超过 MAX_RUNTIME_BARS。
+                window = min(
+                    max(_WINDOW_BARS, int(manifest.get("historyBars") or 0)),
+                    MAX_RUNTIME_BARS)
                 source, klines = await self.market.klines(
-                    market_name, code, count=_WINDOW_BARS, interval="day")
+                    market_name, code, count=window, interval="day")
             except MarketUnavailable as exc:
                 skipped.append({"symbol": symbol, "reason": f"行情不可用：{exc}"})
                 continue
@@ -694,6 +752,18 @@ class RunManager:
                                 "reason": "行情不可用（仅离线样例），实盘 tick 拒绝执行"})
                 continue
 
+            # 一次调用只装 manifest 要求的数据：日线 + P3b 派生线。
+            # 派生结果缺失由 attach_derived 显式报错，不拿 0 冒充“非涨停”。
+            bundle = build_bundle(manifest, klines, source=source)
+            try:
+                bundle = attach_derived(
+                    bundle, self.data_store, symbol,
+                    required=manifest.get("required") or [],
+                    optional=manifest.get("optional") or [])
+            except DerivedCoverageError as exc:
+                skipped.append({"symbol": symbol, "reason": str(exc)})
+                continue
+
             # 同一标的还有未确认成交的委托时不再发新单，避免重复买入/卖出
             if symbol in open_symbols:
                 skipped.append({"symbol": symbol,
@@ -701,14 +771,11 @@ class RunManager:
                 continue
 
             # 止损止盈独立于策略：即使策略实例异常，也要保护已有持仓
-            risk_intents = self._risk_exits(run, symbol, klines)
+            risk_intents = self._risk_exits(run, symbol, bundle.bars)
             intents: list[TradeIntent] = []
             try:
-                strategy = await self.strategy_service.get(run.strategy_id)
-                if strategy is None:
-                    raise SignalProbeError("策略已被删除，运行实例失效")
                 runtime = self._runtime_for(run, symbol, code, strategy)
-                intents = await asyncio.to_thread(runtime.push, klines)
+                intents = await asyncio.to_thread(runtime.push, bundle.bars)
             except (SignalProbeError, BacktestUnavailable) as exc:
                 self._drop_runtime(run.id, symbol)
                 skipped.append({"symbol": symbol, "reason": str(exc)})
@@ -721,74 +788,88 @@ class RunManager:
                 (intent, True) for intent in risk_intents]
             pending.extend((intent, False) for intent in intents
                            if intent.side in ("buy", "sell"))
-            if not pending:
-                continue
+            await self._apply_pending(
+                run, symbol=symbol, market=market_name, code=code,
+                source=source, bars=bundle.bars, pending=pending,
+                manual=manual, executed=executed, skipped=skipped)
 
-            failed_strategy = False
-            risk_blocked = False
-            for intent, is_risk_exit in pending:
-                if not manual and not is_risk_exit:
-                    seen = self.store.latest_signal_date(run.id, symbol)
-                    if seen == intent.date:
-                        continue  # 同一根 K 线只执行一次（防重启/重复推送）
-                outcome = await self._execute(run, symbol, market_name, code,
-                                              intent, klines)
-                if outcome["ok"]:
-                    is_pending = bool(outcome.get("pending"))
-                    executed.append({**outcome, "side": intent.side,
-                                     "symbol": symbol,
-                                     "signalDate": intent.date,
-                                     "source": "risk" if is_risk_exit else "strategy"})
-                    self.store.add_event(
-                        run.id, "signal", symbol=symbol, side=intent.side,
-                        qty=outcome.get("qty", 0), price=intent.price,
-                        detail={"signalDate": intent.date,
-                                "marketSource": source,
-                                "mode": run.mode, "channel": run.channel,
-                                "riskExit": is_risk_exit,
-                                "execution": ("submitted" if is_pending
-                                              else "filled"),
-                                "clientOrderId": outcome.get("clientOrderId", ""),
-                                "detail": outcome.get("detail", "")})
-                    if is_pending:
-                        # 提交成功但未成交：实例内部已模拟成交，必须丢弃重建，
-                        # 下次用真实持仓重放；成交结果由对账回写。
-                        self._drop_runtime(run.id, symbol)
-                        break
-                    await self._record_signal_ledger(
-                        run, market_name, code, intent, outcome, is_risk_exit)
-                    if is_risk_exit:
-                        break  # 已清仓，不再执行同一根 bar 的策略信号
-                else:
-                    skipped.append({"symbol": symbol,
-                                    "reason": outcome.get("reason", "")})
-                    self.store.add_event(
-                        run.id, "error", symbol=symbol, side=intent.side,
-                        qty=intent.size or 0, price=intent.price,
-                        detail={"reason": outcome.get("reason", ""),
-                                "signalDate": intent.date,
-                                "riskExit": is_risk_exit})
-                    if is_risk_exit:
-                        risk_blocked = True
-                        break  # 止损被拦时不允许再执行策略买入
-                    failed_strategy = True
+        return self._finish_tick(run, executed, skipped)
 
-            # 执行失败说明实例内部成交与真实账户已不一致（如 T+1/通道拒单/
-            # 策略风控拦截）：丢掉实例，下次用真实持仓重建并重放当前 bar，
-            # 既避免状态漂移，也让被拦的信号有机会重试。
-            if failed_strategy or risk_blocked:
-                self._drop_runtime(run.id, symbol)
+    async def _apply_pending(
+        self, run: RunInstance, *,
+        symbol: str, market: str, code: str, source: str,
+        bars: list[dict[str, Any]],
+        pending: list[tuple[TradeIntent, bool]], manual: bool,
+        executed: list[dict[str, Any]],
+        skipped: list[dict[str, Any]],
+    ) -> None:
+        """执行一组「风控卖出 + 策略信号」，同一根 K 线只执行一次。"""
+        if not pending:
+            return
+        failed_strategy = False
+        risk_blocked = False
+        for intent, is_risk_exit in pending:
+            if not manual and not is_risk_exit:
+                seen = self.store.latest_signal_date(run.id, symbol)
+                if seen == intent.date:
+                    continue  # 同一根 K 线只执行一次（防重启/重复推送）
+            outcome = await self._execute(run, symbol, market, code,
+                                          intent, bars)
+            if outcome["ok"]:
+                is_pending = bool(outcome.get("pending"))
+                executed.append({**outcome, "side": intent.side,
+                                 "symbol": symbol,
+                                 "signalDate": intent.date,
+                                 "source": "risk" if is_risk_exit else "strategy"})
+                self.store.add_event(
+                    run.id, "signal", symbol=symbol, side=intent.side,
+                    qty=outcome.get("qty", 0), price=intent.price,
+                    detail={"signalDate": intent.date,
+                            "marketSource": source,
+                            "mode": run.mode, "channel": run.channel,
+                            "riskExit": is_risk_exit,
+                            "execution": ("submitted" if is_pending
+                                          else "filled"),
+                            "clientOrderId": outcome.get("clientOrderId", ""),
+                            "detail": outcome.get("detail", "")})
+                if is_pending:
+                    # 提交成功但未成交：实例内部已模拟成交，必须丢弃重建，
+                    # 下次用真实持仓重放；成交结果由对账回写。
+                    self._drop_runtime(run.id, symbol)
+                    break
+                await self._record_signal_ledger(
+                    run, market, code, intent, outcome, is_risk_exit)
+                if is_risk_exit:
+                    break  # 已清仓，不再执行同一根 bar 的策略信号
+            else:
+                skipped.append({"symbol": symbol,
+                                "reason": outcome.get("reason", "")})
+                self.store.add_event(
+                    run.id, "error", symbol=symbol, side=intent.side,
+                    qty=intent.size or 0, price=intent.price,
+                    detail={"reason": outcome.get("reason", ""),
+                            "signalDate": intent.date,
+                            "riskExit": is_risk_exit})
+                if is_risk_exit:
+                    risk_blocked = True
+                    break  # 止损被拦时不允许再执行策略买入
+                failed_strategy = True
 
-        # 心跳：每个走完的 tick 都写，不能只在「有成交/有跳过」时写，
-        # 否则策略空转时 lastTickAt 长时间不动，界面看起来像停摆
+        # 执行失败说明实例内部成交与真实账户已不一致（如 T+1/通道拒单/
+        # 策略风控拦截）：丢掉实例，下次用真实持仓重建并重放当前 bar，
+        # 既避免状态漂移，也让被拦的信号有机会重试。
+        if failed_strategy or risk_blocked:
+            self._drop_runtime(run.id, symbol)
+
+    def _finish_tick(self, run: RunInstance,
+                     executed: list[dict[str, Any]],
+                     skipped: list[dict[str, Any]]) -> dict[str, Any]:
+        """统一收尾：心跳 + 跳过原因落库/落事件。"""
         self.store.mark_tick(run.id)
-
-        # 跳过原因必须可见：自动 tick 时只有「已执行 N 次」，用户不知道为何没动作
         reason = "；".join(
             str(s.get("reason") or "").strip() for s in skipped if s.get("reason"))
         if reason:
             self.store.update_status(run.id, "running", reason)
-            # 只在原因变化时落事件，避免每个 tick 一条重复记录
             if reason != (run.last_error or ""):
                 self.store.add_event(
                     run.id, "info",
@@ -796,6 +877,133 @@ class RunManager:
         elif run.last_error:
             self.store.update_status(run.id, "running", "")
         return {"executed": executed, "skipped": skipped}
+
+    async def _tick_cross(
+        self, run: RunInstance, strategy: Any, manifest: dict[str, Any], *,
+        manual: bool, open_symbols: set[str],
+        executed: list[dict[str, Any]],
+        skipped: list[dict[str, Any]],
+    ) -> dict[str, Any]:
+        """横截面 tick：一次取全部标的日线，重放到最新交易日后执行信号。"""
+        unsupported = runtime_unsupported(manifest, mode=run.mode)
+        if unsupported:
+            skipped.append({
+                "symbol": "",
+                "reason": ("策略声明了当前运行时不支持的数据能力："
+                           + "、".join(unsupported)),
+            })
+            return self._finish_tick(run, executed, skipped)
+
+        symbols: list[str] = []
+        seen_keys: set[Any] = set()
+        for raw in run.symbols:
+            parts = _split_symbol(raw)
+            key: Any = parts or str(raw)
+            if key in seen_keys:
+                continue
+            seen_keys.add(key)
+            symbols.append(raw)
+        symbols = symbols[:50]
+        if len(symbols) < 2:
+            skipped.append({
+                "symbol": "",
+                "reason": "横截面运行至少需要 2 个标的：请在启动时填写标的池，或留空走自动选股",
+            })
+            return self._finish_tick(run, executed, skipped)
+
+        window = min(
+            max(_WINDOW_BARS, int(manifest.get("historyBars") or 0)),
+            MAX_RUNTIME_BARS)
+        frames: dict[str, list[dict[str, Any]]] = {}
+        sources: dict[str, str] = {}
+        for symbol in symbols:
+            parts = _split_symbol(symbol)
+            if parts is None:
+                skipped.append({"symbol": symbol, "reason": "标的格式无法识别"})
+                continue
+            market_name, code = parts
+            try:
+                source, klines = await self.market.klines(
+                    market_name, code, count=window, interval="day")
+            except MarketUnavailable as exc:
+                skipped.append({"symbol": symbol, "reason": f"行情不可用：{exc}"})
+                continue
+            except Exception as exc:  # noqa: BLE001
+                skipped.append({"symbol": symbol, "reason": f"行情异常：{exc}"})
+                continue
+            if source == "offline_sample" and run.mode == "live":
+                skipped.append({"symbol": symbol,
+                                "reason": "行情不可用（仅离线样例），实盘 tick 拒绝执行"})
+                continue
+            try:
+                bundle = attach_derived(
+                    build_bundle(manifest, klines, source=source),
+                    self.data_store, symbol,
+                    required=manifest.get("required") or [],
+                    optional=manifest.get("optional") or [])
+            except DerivedCoverageError as exc:
+                skipped.append({"symbol": symbol, "reason": str(exc)})
+                continue
+            if len(bundle.bars) < 2:
+                skipped.append({"symbol": symbol, "reason": "日线不足 2 根，跳过横截面回放"})
+                continue
+            frames[symbol] = bundle.bars
+            sources[symbol] = source
+
+        if len(frames) < 2:
+            skipped.append({
+                "symbol": "",
+                "reason": (f"横截面运行至少需要 2 个标的的日线，当前只有 {len(frames)} 个："
+                           "先同步/检查标的池"),
+            })
+            return self._finish_tick(run, executed, skipped)
+
+        positions: dict[str, tuple[int, float]] = {}
+        for symbol in frames:
+            _, qty, avg_cost = self._seed_account(run, symbol)
+            positions[symbol] = (int(qty), float(avg_cost or 0.0))
+        runtime = CrossSectionRuntime(
+            make_strategy_factory(strategy.code),
+            initial_cash=float(run.capital),
+            positions=positions,
+        )
+        try:
+            intents = await asyncio.to_thread(runtime.push, frames)
+        except (SignalProbeError, BacktestUnavailable) as exc:
+            skipped.append({"symbol": "", "reason": f"横截面信号失败：{exc}"})
+            return self._finish_tick(run, executed, skipped)
+        except Exception as exc:  # noqa: BLE001
+            skipped.append({"symbol": "", "reason": f"横截面信号异常：{exc}"})
+            return self._finish_tick(run, executed, skipped)
+
+        by_symbol: dict[str, list[TradeIntent]] = {}
+        for intent in intents:
+            if intent.side not in ("buy", "sell"):
+                continue
+            target = intent.symbol or ""
+            if target in frames:
+                by_symbol.setdefault(target, []).append(intent)
+        source_values = set(sources.values())
+        source_label = next(iter(source_values)) if len(source_values) == 1 else "mixed"
+
+        for symbol, bars in frames.items():
+            parts = _split_symbol(symbol)
+            if parts is None:
+                continue
+            market_name, code = parts
+            if symbol in open_symbols:
+                skipped.append({"symbol": symbol,
+                                "reason": "有未完成的实盘委托，等待成交确认"})
+                continue
+            risk_intents = self._risk_exits(run, symbol, bars)
+            pending: list[tuple[TradeIntent, bool]] = [
+                (intent, True) for intent in risk_intents]
+            pending.extend((intent, False) for intent in by_symbol.get(symbol, []))
+            await self._apply_pending(
+                run, symbol=symbol, market=market_name, code=code,
+                source=source_label, bars=bars, pending=pending,
+                manual=manual, executed=executed, skipped=skipped)
+        return self._finish_tick(run, executed, skipped)
 
     # --- 自动选股（标的留空时，每日开盘扫全A成交额前 50 再用策略信号筛） ---------
 
@@ -838,8 +1046,16 @@ class RunManager:
         strategy = await self.strategy_service.get(run.strategy_id)
         if strategy is None:
             raise SignalProbeError("策略已被删除，运行实例失效")
-        selected, scanned, errors = await self._scan_entry_signals(
-            run, strategy, top)
+        manifest = strategy.data_requirements or {}
+        if manifest.get("crossSection"):
+            # 横截面策略自己会在 next() 里从 self.datas 选股；这里不做单标的
+            # 买入信号预筛，否则会把「策略想看的整池」提前砍成少数几只。
+            selected = [it for it in top if float(it.get("price") or 0) > 0]
+            scanned = len(top)
+            errors = 0
+        else:
+            selected, scanned, errors = await self._scan_entry_signals(
+                run, strategy, top)
 
         # 已有持仓必须保留（策略要靠它出卖出信号），不参与“前 50”名额竞争
         held = [s for s in run.symbols
@@ -868,7 +1084,15 @@ class RunManager:
         self._auto_scan_day[run.id] = datetime.now().date().isoformat()
         self._auto_scan_retry_at.pop(run.id, None)
 
-        if not selected:
+        if manifest.get("crossSection"):
+            if affordable == 0:
+                budget = float(run.capital) / max(1, len(selected) + len(held))
+                note = (f"横截面整池：成交额前 {len(top)} 只，但单标的预算 "
+                        f"{budget:.2f} 元不足一手，已全部跳过（提高资金或减少标的数）")
+            else:
+                note = (f"横截面整池：成交额前 {len(top)} 只，按资金可买性选入 "
+                        f"{affordable} 只")
+        elif not selected:
             note = (f"自动选股：候选 {len(top)} 只（全A成交额前 "
                     f"{_AUTO_UNIVERSE_TOP_N}），今日无买入信号")
         elif affordable == 0:
@@ -886,7 +1110,7 @@ class RunManager:
                     "candidateCount": _AUTO_UNIVERSE_TOP_N,
                     "scanned": scanned,
                     "scanErrors": errors,
-                    "signals": len(selected),
+                    "signals": 0 if manifest.get("crossSection") else len(selected),
                     "selected": new_symbols,
                     "affordable": affordable,
                     "note": note})
@@ -935,6 +1159,18 @@ class RunManager:
                 errors += 1
                 continue
             if not bars or len(bars) < 3:
+                errors += 1
+                continue
+            manifest = strategy.data_requirements or {}
+            if runtime_unsupported(manifest, mode=run.mode):
+                errors += 1
+                continue
+            try:
+                bars = attach_derived(
+                    build_bundle(manifest, bars), self.data_store, code,
+                    required=manifest.get("required") or [],
+                    optional=manifest.get("optional") or []).bars
+            except DerivedCoverageError:
                 errors += 1
                 continue
             scanned += 1

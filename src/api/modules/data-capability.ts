@@ -1,0 +1,491 @@
+/**
+ * 数据能力层（P0）：本机「到底有哪些行情数据」的只读视图。
+ *
+ * 能力 ID 是策略依赖的稳定标识（`bar.daily` / `sector.member` …），不是 FQGate
+ * 的接口名：换源、加本地仓都不用改策略。这里只做展示与手动探测，取数路由
+ * 在 P2 才接入（见 KK量化_数据能力层_实施计划.md）。
+ */
+import { localJson } from '@/api/modules/local'
+
+export type CapabilityStatus =
+  | 'ok'
+  | 'degraded'
+  | 'absent'
+  | 'auth'
+  | 'unsupported'
+  | 'timeout'
+  | 'empty'
+  | 'error'
+  | 'unknown'
+  | 'planned'
+  | 'unconfigured'
+
+export interface CapabilityProviderCell {
+  id: string
+  label: string
+  status: CapabilityStatus
+  statusLabel: string
+  lastStatus?: string | null
+  stale: boolean
+  lastProbeAt: string | null
+  lastOkAt: string | null
+  latencyMs: number | null
+  errorClass: string
+  errorMessage: string
+  detail?: string
+}
+
+export interface CapabilityItem {
+  id: string
+  label: string
+  description: string
+  grain: string[]
+  fields: string[]
+  frequency: string
+  historyDepthDays: number
+  adjustSupported: string[]
+  pitRequired: boolean
+  latencyClass: string
+  license: string
+  phase: string
+  planned: boolean
+  derived: boolean
+  status: CapabilityStatus
+  statusLabel: string
+  providers: CapabilityProviderCell[]
+}
+
+export interface DataProviderItem {
+  id: string
+  label: string
+  kind: string
+  description: string
+  capabilities: string[]
+  planned: string[]
+  markets: string[]
+  priority: Record<string, number>
+  requires: string
+  lastRun: { id: string; finishedAt: string; total: number; ok: number; failed: number } | null
+}
+
+export interface ProbeRun {
+  id: string
+  providerId: string
+  startedAt: string
+  finishedAt: string
+  total: number
+  ok: number
+  failed: number
+  reused?: boolean
+  results?: Array<{
+    case: string
+    capability: string | null
+    status: CapabilityStatus
+    latencyMs: number
+    errorClass: string
+    errorMessage: string
+    detail: string
+  }>
+}
+
+export interface DataCapabilitySummary {
+  total: number
+  ok: number
+  degraded: number
+  missing: number
+  planned: number
+}
+
+export interface DataCapabilitiesResponse {
+  ok: boolean
+  generatedAt: string
+  summary: DataCapabilitySummary
+  capabilities: CapabilityItem[]
+  providers: DataProviderItem[]
+  runs: Array<{
+    id: string
+    startedAt: string
+    finishedAt: string
+    providerId: string
+    total: number
+    ok: number
+    failed: number
+  }>
+  lastProbe: ProbeRun | null
+  probeError: string
+  /** P1 数据门禁是否开启：关闭时缺失只提示，不拦截回测/启动 */
+  gateEnabled?: boolean
+}
+
+export interface DataProbeResponse {
+  ok: boolean
+  generatedAt: string
+  run: ProbeRun
+  summary: DataCapabilitySummary
+  capabilities: CapabilityItem[]
+  providers: DataProviderItem[]
+  gateEnabled?: boolean
+}
+
+/** 读能力矩阵；`refresh` 会顺带跑一轮探测（10 秒内复用，页面刷新不重复打网关）。 */
+export function getDataCapabilities(refresh = false): Promise<DataCapabilitiesResponse> {
+  return localJson<DataCapabilitiesResponse>(
+    `/api/data/capabilities${refresh ? '?refresh=1' : ''}`
+  )
+}
+
+/** 用户手动「重新探测」：必须重新打网关，不复用 10 秒缓存。 */
+export function probeDataCapabilities(
+  providers: string[] = ['fqgate']
+): Promise<DataProbeResponse> {
+  return localJson<DataProbeResponse>('/api/data/probe', {
+    method: 'POST',
+    body: JSON.stringify({ providers })
+  })
+}
+
+// --- P1 策略数据契约 ---------------------------------------------------------
+
+export interface DataCheckItem {
+  capability: string
+  label: string
+  required: boolean
+  status: CapabilityStatus
+  statusLabel: string
+  ok: boolean
+  providers: Array<{ id: string; label: string; status: CapabilityStatus; statusLabel: string }>
+  availableFrom: string[]
+  message: string
+}
+
+export interface DataCheckIssue {
+  code: string
+  capability: string
+  status: string
+  message: string
+  action: string
+}
+
+export interface StrategyDataCheck {
+  strategyId: string
+  version: number
+  mode: 'backtest' | 'sim' | 'live' | string
+  gateEnabled: boolean
+  ok: boolean
+  blocked: boolean
+  manifest: Record<string, unknown>
+  checks: DataCheckItem[]
+  missing: string[]
+  optionalMissing: string[]
+  errors: DataCheckIssue[]
+  warnings: DataCheckIssue[]
+  summary: string
+  checkedAt: string
+}
+
+/** 回测/启动前体检：契约要求的能力当前有没有来源、缺了怎么办。 */
+export function checkStrategyData(
+  strategyId: string,
+  mode: 'backtest' | 'sim' | 'live' = 'backtest'
+): Promise<StrategyDataCheck> {
+  return localJson<StrategyDataCheck>(
+    `/api/strategy/${encodeURIComponent(strategyId)}/data-check?mode=${mode}`
+  )
+}
+
+/** 修改策略的数据契约；传 {} 回到默认（只依赖日线）。 */
+export function updateStrategyDataRequirements(
+  strategyId: string,
+  manifest: Record<string, unknown>
+): Promise<{ strategy: Record<string, unknown>; dataCheck: StrategyDataCheck }> {
+  return localJson(`/api/strategy/${encodeURIComponent(strategyId)}/data-requirements`, {
+    method: 'PUT',
+    body: JSON.stringify({ manifest })
+  })
+}
+
+// --- P2 本地数据仓 -----------------------------------------------------------
+
+export interface DataStoreSummary {
+  symbols: number
+  bars: number
+  startDate: string | null
+  endDate: string | null
+  lastIngested: string | null
+  adjust: string
+}
+
+export interface DataStoreCoverageItem {
+  symbol: string
+  adjust: string
+  bars: number
+  startDate: string
+  endDate: string
+  lastIngested: string
+}
+
+export interface DataDerivedSummary {
+  capabilities: number
+  rows: number
+  symbols: number
+  startDate: string | null
+  endDate: string | null
+  ruleVersion: string | null
+  createdAt: string | null
+  capability?: string | null
+}
+
+export interface DataStoreResponse {
+  ok: boolean
+  summary: DataStoreSummary
+  coverage: DataStoreCoverageItem[]
+  derived?: DataDerivedSummary
+}
+
+export interface DataQualityEvent {
+  id: string
+  capability: string
+  source: string
+  symbol: string
+  asOf: string
+  kind: string
+  detail: Record<string, unknown>
+  createdAt: string
+}
+
+export interface DataGapItem {
+  symbol: string
+  capability: string
+  startDate: string
+  endDate: string
+  reason: string
+  createdAt: string
+}
+
+export interface DataQualityResponse {
+  ok: boolean
+  events: DataQualityEvent[]
+  gaps: DataGapItem[]
+}
+
+export interface DataSyncResult {
+  symbol: string
+  ok: boolean
+  written?: number
+  source?: string
+  startDate?: string | null
+  endDate?: string | null
+  error?: string
+}
+
+export interface DataSyncDerive {
+  ok: boolean
+  written?: number
+  skipped?: number
+  asOf?: string
+  symbols?: number
+  error?: string
+  message?: string
+}
+
+export interface DataSyncResponse {
+  ok: boolean
+  results: DataSyncResult[]
+  derive?: DataSyncDerive | null
+  summary: DataStoreSummary
+}
+
+/** 本地仓覆盖：哪些标的已缓存、覆盖到哪一天。 */
+export function getDataStore(adjust = 'all'): Promise<DataStoreResponse> {
+  return localJson<DataStoreResponse>(
+    `/api/data/store?adjust=${encodeURIComponent(adjust)}`
+  )
+}
+
+/** 预暖日线：在线时把标的灌进本地仓，之后断网回测也能复现。 */
+export function syncDataStore(
+  symbols: string[],
+  count = 250,
+  adjust = 'none',
+  autoDerive = true
+): Promise<DataSyncResponse> {
+  return localJson<DataSyncResponse>('/api/data/store/sync', {
+    method: 'POST',
+    body: JSON.stringify({ symbols, count, adjust, auto_derive: autoDerive })
+  })
+}
+
+/** 降级 / 不一致 / 缺口事件：只解释，不自动改数。 */
+export function getDataQuality(limit = 50): Promise<DataQualityResponse> {
+  return localJson<DataQualityResponse>(
+    `/api/data/quality/events?limit=${encodeURIComponent(String(limit))}`
+  )
+}
+
+export interface DataDeriveRequest {
+  capability?: 'limit.pool' | 'profile.security' | 'adj.factor'
+  symbols?: string[]
+  count?: number
+  adjust?: string
+  asOf?: string
+  persist?: boolean
+  incremental?: boolean
+}
+
+export interface DataDeriveResponse {
+  ok: boolean
+  capability: string
+  ruleVersion: string
+  asOf: string
+  symbols: number
+  missing: string[]
+  rows: Array<Record<string, unknown>>
+  counts: Record<string, number>
+  /** adj.factor 专用：真正写进 adj_factor 表的行数 */
+  written?: number
+  summary: DataDerivedSummary
+}
+
+/** P3a 派生：从本地日线仓生成涨停池/画像，默认全部已缓存标的。 */
+export function deriveLocalData(req: DataDeriveRequest = {}): Promise<DataDeriveResponse> {
+  return localJson<DataDeriveResponse>('/api/data/derive', {
+    method: 'POST',
+    body: JSON.stringify({
+      capability: req.capability ?? 'limit.pool',
+      symbols: req.symbols ?? [],
+      count: req.count ?? 120,
+      adjust: req.adjust ?? 'all',
+      as_of: req.asOf ?? '',
+      persist: req.persist ?? true,
+      incremental: req.incremental ?? false
+    })
+  })
+}
+
+// --- P2b 文件导入（CSV/Parquet）---------------------------------------------
+
+export interface DataImportField {
+  field: string
+  label: string
+  mapped?: boolean
+}
+
+export interface DataImportCapability {
+  capability: string
+  label: string
+  required: DataImportField[]
+  optional: DataImportField[]
+}
+
+export interface DataImportSpecsResponse {
+  ok: boolean
+  capabilities: DataImportCapability[]
+  summary: DataImportSummary
+}
+
+export interface DataImportSummary {
+  datasets: number
+  rows: number
+  capabilities: number
+  lastImported: string | null
+}
+
+export interface DataImportIssue {
+  row: number
+  field: string
+  message: string
+}
+
+export interface DataImportPreview {
+  ok: boolean
+  path: string
+  name: string
+  capability: string
+  label: string
+  format: string
+  columns: string[]
+  mapping: Record<string, string>
+  required: DataImportField[]
+  optional: DataImportField[]
+  rowCount: number
+  validRows: number
+  invalidRows: number
+  duplicateRows: number
+  symbolCount: number
+  startDate: string | null
+  endDate: string | null
+  sample: Array<Record<string, unknown>>
+  errors: DataImportIssue[]
+  warnings: string[]
+}
+
+export interface DataImportDataset {
+  id: string
+  capability: string
+  name: string
+  sourcePath: string
+  format: string
+  columns: string[]
+  mapping: Record<string, string>
+  rowCount: number
+  symbolCount: number
+  startDate: string | null
+  endDate: string | null
+  status: string
+  error: string
+  createdAt: string
+  updatedAt: string
+}
+
+export interface DataImportDatasetsResponse {
+  ok: boolean
+  datasets: DataImportDataset[]
+  summary: DataImportSummary
+}
+
+/** 可导入能力与字段口径：只列真正支持文件导入的五类（含复权因子的除权除息输入）。 */
+export function getDataImportSpecs(): Promise<DataImportSpecsResponse> {
+  return localJson<DataImportSpecsResponse>('/api/data/import/specs')
+}
+
+/** 预览只读：解析表头、自动猜列、校验，不落库。 */
+export function previewDataImport(
+  path: string,
+  capability: string,
+  mapping?: Record<string, string>
+): Promise<{ ok: boolean; preview: DataImportPreview }> {
+  return localJson('/api/data/import/preview', {
+    method: 'POST',
+    body: JSON.stringify({ path, capability, mapping: mapping || null })
+  })
+}
+
+/** 确认导入：按同一份 mapping 落库并复制原文件。 */
+export function importDataFile(
+  path: string,
+  capability: string,
+  name = '',
+  mapping?: Record<string, string>
+): Promise<{ ok: boolean; dataset: DataImportDataset; preview: DataImportPreview }> {
+  return localJson('/api/data/import', {
+    method: 'POST',
+    body: JSON.stringify({ path, capability, name, mapping: mapping || null })
+  })
+}
+
+export function getDataImportDatasets(
+  capability = ''
+): Promise<DataImportDatasetsResponse> {
+  const query = capability ? `?capability=${encodeURIComponent(capability)}` : ''
+  return localJson<DataImportDatasetsResponse>(`/api/data/import/datasets${query}`)
+}
+
+export function deleteDataImportDataset(
+  datasetId: string
+): Promise<{ ok: boolean; id: string }> {
+  return localJson(`/api/data/import/datasets/${encodeURIComponent(datasetId)}`, {
+    method: 'DELETE'
+  })
+}
+
+

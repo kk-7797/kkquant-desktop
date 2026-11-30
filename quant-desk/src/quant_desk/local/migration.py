@@ -34,6 +34,14 @@
   ——6.2.7.2 要求"保存双方快照"：只留 hash 时裁决界面无从展示差异，
   "采用云端"也拿不到当时那份快照（它可能已被下一次拉取覆盖）
 - v14（设置本机兜底）：``local_profile`` 加 settings_* 五列
+- v15（数据能力层）：新建 ``data_capability`` / ``data_probe_run`` /
+  ``data_quality_event`` / ``bar_daily`` / ``adj_factor`` / ``data_gap`` /
+  ``strategy_data_req``——P0 先只用前两张，其余按实施计划 KKQ-IMP-DATA-001
+  一次建好，避免 P1–P3 每加一张表就升一次版本号
+- v16（文件导入）：新建 ``data_file_dataset`` / ``data_record``——P2b 的
+  CSV/Parquet 导入登记与解析行；payload 存 JSON，避免财务/板块列变化时改表
+- v17（派生数据）：新建 ``data_derived``——P3 的证券画像/涨跌停池/复权因子，
+  按 ``rule_version`` 隔离，规则升级不覆盖旧结果
 
 历史说明：v11 曾经按"同步元数据"实现过（另一条开发线），合并时统一让位给
 数据域隔离的 ``strategy_id``，本机那套内容整体顺延到 v12–v14。``run_migration``
@@ -48,6 +56,8 @@ from __future__ import annotations
 import re
 import sqlite3
 from pathlib import Path
+
+from ..data.schema import DATA_TABLES, DERIVED_TABLES, FILE_TABLES
 
 logger = __import__("logging").getLogger(__name__)
 
@@ -323,11 +333,20 @@ _MIGRATION_V14 = [
 ]
 
 
+_MIGRATION_V15 = list(DATA_TABLES)
+
+
+_MIGRATION_V16 = list(FILE_TABLES)
+_MIGRATION_V17 = list(DERIVED_TABLES)
+
+
 _MIGRATIONS: dict[int, list[str]] = {
     1: _MIGRATION_V1, 2: _MIGRATION_V2, 3: _MIGRATION_V3, 4: _MIGRATION_V4,
     5: _MIGRATION_V5, 6: _MIGRATION_V6, 7: _MIGRATION_V7, 8: _MIGRATION_V8,
     9: _MIGRATION_V9, 10: _MIGRATION_V10, 11: _MIGRATION_V11, 12: _MIGRATION_V12,
-    13: _MIGRATION_V13, 14: _MIGRATION_V14,
+    13: _MIGRATION_V13, 14: _MIGRATION_V14, 15: _MIGRATION_V15,
+    16: _MIGRATION_V16,
+    17: _MIGRATION_V17,
 }
 _POST_MIGRATIONS = {12: _post_v12}
 _LATEST_VERSION = max(_MIGRATIONS)

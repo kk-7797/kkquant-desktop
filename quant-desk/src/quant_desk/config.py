@@ -127,12 +127,24 @@ class AIConfig:
 
 
 @dataclass
+class DataConfig:
+    """数据能力层开关。
+
+    ``gate`` 默认**关**：升级后存量策略必须能照旧跑（契约默认 bar.daily），
+    门禁只作为显式选择开启；开启后必需数据缺失一律 fail-closed。
+    """
+
+    gate: bool = field(default_factory=lambda: _env_bool("QD_DATA_GATE", False))
+
+
+@dataclass
 class Settings:
     fqgate: FQGateConfig = field(default_factory=FQGateConfig)
     relay: RelayConfig = field(default_factory=RelayConfig)
     risk: RiskConfig = field(default_factory=RiskConfig)
     api: ApiConfig = field(default_factory=ApiConfig)
     ai: AIConfig = field(default_factory=AIConfig)
+    data: DataConfig = field(default_factory=DataConfig)
     data_dir: Path = field(default_factory=lambda: Path(_env(
         "QD_DATA_DIR", str(Path.home() / ".quant-desk"))))
 

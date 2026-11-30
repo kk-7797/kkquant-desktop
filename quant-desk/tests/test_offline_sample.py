@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import asyncio
+from types import SimpleNamespace
 
 import pytest
 from fastapi import FastAPI
@@ -86,14 +87,27 @@ def test_explanation_says_when_report_came_from_sample_data():
     assert exp.verification.passed, exp.verification.unverified
 
 
-class _DeadMarket:
-    async def klines(self, *a, **kw):
-        raise MarketUnavailable("FQGate 与受控端均不可用：断网测试")
+class _FakeResolver:
+    """替身 DataResolver：按预设返回解析结果，或抛行情不可用触发样例回退。"""
+
+    def __init__(self, *, source: str | None = None,
+                 rows: list[dict] | None = None,
+                 error: Exception | None = None) -> None:
+        self.source = source
+        self.rows = rows or []
+        self.error = error
+
+    async def resolve_bars(self, market: str, code: str, *, count: int = 250,
+                           mode: str = "backtest", adjust: str = "none", **kw):
+        if self.error:
+            raise self.error
+        return SimpleNamespace(source=self.source, rows=self.rows)
 
 
 def test_backtest_klines_falls_back_to_sample_when_market_down():
     app = FastAPI()
-    app.state.market = _DeadMarket()
+    app.state.data_resolver = _FakeResolver(
+        error=MarketUnavailable("FQGate 与受控端均不可用：断网测试"))
     source, rows = asyncio.run(_backtest_klines(app, "USHA", "600000", 250))
     assert is_sample_source(source)
     assert len(rows) == 250
@@ -101,13 +115,8 @@ def test_backtest_klines_falls_back_to_sample_when_market_down():
 
 def test_backtest_klines_keeps_live_source_when_available():
     rows = sample_klines("USHA", "600000", 30)
-
-    class _Live:
-        async def klines(self, *a, **kw):
-            return "fqgate", rows
-
     app = FastAPI()
-    app.state.market = _Live()
+    app.state.data_resolver = _FakeResolver(source="fqgate", rows=rows)
     source, got = asyncio.run(_backtest_klines(app, "USHA", "600000", 10))
     assert source == "fqgate"
     assert got == rows

@@ -24,7 +24,8 @@ class PlazaStrategy:
     def __init__(self, id: str, name: str, description: str, code: str,
                  author: str, tags: list[str], source: str,
                  created_at: str, downloads: int = 0,
-                 explanation: str = ""):
+                 explanation: str = "",
+                 data_requirements: dict[str, Any] | None = None):
         self.id = id
         self.name = name
         self.description = description
@@ -35,6 +36,7 @@ class PlazaStrategy:
         self.created_at = created_at
         self.downloads = downloads
         self.explanation = explanation
+        self.data_requirements = data_requirements
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -42,6 +44,7 @@ class PlazaStrategy:
             "code": self.code, "author": self.author, "tags": self.tags,
             "source": self.source, "created_at": self.created_at,
             "downloads": self.downloads, "explanation": self.explanation,
+            "dataRequirements": self.data_requirements,
         }
 
 
@@ -55,10 +58,21 @@ CREATE TABLE IF NOT EXISTS plaza_strategy (
     tags_json     TEXT,
     source        TEXT NOT NULL,
     explanation   TEXT,
+    data_requirements_json TEXT,
     downloads     INTEGER DEFAULT 0,
     created_at    TEXT NOT NULL
 );
 """
+
+
+def _load_manifest(value: Any) -> dict[str, Any] | None:
+    if not value:
+        return None
+    try:
+        parsed = json.loads(str(value))
+    except ValueError:
+        return None
+    return parsed if isinstance(parsed, dict) else None
 
 
 class PlazaService:
@@ -74,6 +88,12 @@ class PlazaService:
         self._conn = sqlite3.connect(str(db_path), check_same_thread=False)
         self._conn.row_factory = sqlite3.Row
         self._conn.executescript(_SCHEMA)
+        # 老库只建过无 data_requirements_json 的表：补列，不改已有行
+        cols = {str(r[1]) for r in
+                self._conn.execute("PRAGMA table_info(plaza_strategy)")}
+        if "data_requirements_json" not in cols:
+            self._conn.execute(
+                "ALTER TABLE plaza_strategy ADD COLUMN data_requirements_json TEXT")
         self._conn.commit()
 
     def close(self) -> None:
@@ -111,7 +131,9 @@ class PlazaService:
                     author=r["author"],
                     tags=json.loads(r["tags_json"] or "[]"),
                     source=r["source"], explanation=r["explanation"] or "",
-                    created_at=r["created_at"], downloads=r["downloads"])
+                    created_at=r["created_at"], downloads=r["downloads"],
+                    data_requirements=_load_manifest(
+                        r["data_requirements_json"]))
                 if tag and tag not in ps.tags:
                     continue
                 items.append(ps)
@@ -142,20 +164,26 @@ class PlazaService:
             description=row["description"] or "", code=row["code"],
             author=row["author"], tags=json.loads(row["tags_json"] or "[]"),
             source=row["source"], explanation=row["explanation"] or "",
-            created_at=row["created_at"], downloads=row["downloads"])
+            created_at=row["created_at"], downloads=row["downloads"],
+            data_requirements=_load_manifest(row["data_requirements_json"]))
 
     def publish(self, name: str, description: str, code: str,
-                author: str, tags: list[str], explanation: str) -> PlazaStrategy:
-        """用户发布策略到广场。"""
+                author: str, tags: list[str], explanation: str,
+                data_requirements: dict[str, Any] | None = None) -> PlazaStrategy:
+        """用户发布策略到广场；数据契约随代码一起存档。"""
         pid = f"plaza-{uuid.uuid4().hex[:12]}"
         now = datetime.now().isoformat(timespec="seconds")
         self._conn.execute(
             "INSERT INTO plaza_strategy "
             "(id,name,description,code,author,tags_json,source,explanation,"
-            "downloads,created_at) VALUES (?,?,?,?,?,?,?,?,0,?)",
+            "data_requirements_json,downloads,created_at) "
+            "VALUES (?,?,?,?,?,?,?,?,?,0,?)",
             (pid, name, description, code, author,
              json.dumps(tags, ensure_ascii=False), "community",
-             explanation, now))
+             explanation,
+             json.dumps(data_requirements, ensure_ascii=False)
+             if data_requirements else None,
+             now))
         self._conn.commit()
         return self.get(pid)  # type: ignore[return-value]
 

@@ -40,9 +40,11 @@ import {
 } from '@/api/modules/strategy-library'
 import StateBlock from '@/components/common/StateBlock.vue'
 import OnlineRunsPanel from './components/OnlineRunsPanel.vue'
+import StrategyDataReqEditor from './components/StrategyDataReqEditor.vue'
 import { channelLabelText } from '@/utils/channel-label'
 import { strategyDisplayName, rememberStrategyNames } from '@/utils/strategy-name'
 import { checkRunTarget } from '@/config/runTarget'
+import { capabilityLabel } from '@/utils/capability-labels'
 import {
   getInstanceList,
   startInstance as cloudStartInstance,
@@ -56,6 +58,7 @@ import {
   type RunLeaseView
 } from '@/api/modules/run-lease'
 import { trackRunLease, untrackRunLease } from '@/utils/run-lease-keeper'
+import { preflightStrategyData } from '@/utils/strategy-data-check'
 import { useTradingModeStore } from '@/stores/trading-mode'
 import { useUserStore } from '@/stores/user'
 
@@ -190,6 +193,30 @@ watch(
 /** 选中的策略与"是否已发布"：只有已发布（verified）的策略允许启动运行 */
 const selectedStrategy = computed(() => strategies.value.find((s) => s.id === form.value.strategyId) || null)
 const selectedPublished = computed(() => selectedStrategy.value?.status === 'verified')
+/** 横截面策略：标的池会作为一个整体传给策略，不能只填一只 */
+const isCrossStrategy = computed(() =>
+  Boolean((selectedStrategy.value?.data_requirements as { crossSection?: boolean } | undefined)?.crossSection))
+/** 数据契约摘要：启动前先让用户看到这份策略到底要什么数据 */
+const selectedDataNote = computed(() => {
+  const m = (selectedStrategy.value?.data_requirements || {}) as {
+    required?: unknown
+    optional?: unknown
+    inferred?: boolean
+    historyBars?: number
+  }
+  const required = Array.isArray(m.required) ? m.required.map((c) => capabilityLabel(String(c))) : []
+  const optional = Array.isArray(m.optional) ? m.optional.map((c) => capabilityLabel(String(c))) : []
+  if (!required.length && !optional.length) return ''
+  const tail = [m.inferred ? '按存量策略推断' : '', m.historyBars ? `至少 ${m.historyBars} 根日线` : '']
+    .filter(Boolean)
+    .join(' · ')
+  return `数据需求：${required.join('、') || '无'}${optional.length ? `；可选：${optional.join('、')}` : ''}${tail ? `（${tail}）` : ''}`
+})
+
+/** 契约保存后重拉策略列表：启动前的门禁判断读的是最新 data_requirements */
+async function onDataReqSaved() {
+  await load()
+}
 
 // --- 运行位置（本机 / 云端）--------------------------------------------------
 // 两段准入来自 config/runTarget：在线模式 + 策略已 cloud_linked（转存过）。
@@ -266,6 +293,10 @@ async function stopCloudInstance(instanceId: string) {
 const canSubmit = computed(() => {
   if (!form.value.strategyId) return false
   if (!selectedPublished.value) return false
+  if (isCrossStrategy.value) {
+    const count = form.value.symbols.split(/[,，;；\s]+/).filter(Boolean).length
+    if (count === 1 || count > 50) return false
+  }
   if (form.value.target === 'cloud') {
     if (cloudBlockedReason.value) return false
     if (cloudStrategyId.value === null) return false
@@ -508,14 +539,28 @@ function strategySymbolOf(row?: LocalStrategy | null): string {
   return raw === undefined || raw === null ? '' : String(raw).trim()
 }
 
+/** 横截面策略的标的池：契约里已有 2 只以上就带出；否则留空走整池自动选股 */
+function crossSymbolsOf(row?: LocalStrategy | null): string {
+  const m = (row?.data_requirements || {}) as {
+    crossSection?: boolean
+    universe?: { symbols?: unknown }
+  }
+  if (!m.crossSection) return ''
+  const symbols = Array.isArray(m.universe?.symbols)
+    ? m.universe!.symbols.map((s) => String(s).trim()).filter(Boolean)
+    : []
+  return symbols.length >= 2 ? symbols.join(',') : ''
+}
+
 /** 留空时的口径：不是"策略自带"，而是引擎开盘自动选股 */
 const symbolWillAuto = computed(() => !form.value.symbols.trim())
 
 function onStrategyChange(id: string) {
   const row = strategies.value.find((s) => s.id === id)
   if (!row) return
-  // 换策略就跟着换预填标的：有自带标的就带出，没有就留空走自动选股
-  form.value.symbols = strategySymbolOf(row)
+  // 横截面策略不能只带出一只；池子为空就交给整池自动选股
+  const cross = Boolean((row.data_requirements as { crossSection?: boolean } | undefined)?.crossSection)
+  form.value.symbols = cross ? crossSymbolsOf(row) : strategySymbolOf(row)
 }
 
 /** 列表/详情里的标的文案：空标的不是"策略自带"，而是"自动选股" */
@@ -539,8 +584,12 @@ function openStart() {
     // 运行模式跟随顶部视图：模拟盘视图下默认模拟，实盘视图下默认实盘
     mode: tradingMode.isLive ? 'live' : 'sim',
     channel: '',
-    // 优先预填策略自带标的；没有就留空 → 引擎开盘自动选股
-    symbols: preOk ? strategySymbolOf(preStrategy) : '',
+    // 优先预填策略自带标的；横截面只带出已有池，无池则留空走整池自动选股
+    symbols: preOk
+      ? ((preStrategy?.data_requirements as { crossSection?: boolean } | undefined)?.crossSection
+        ? crossSymbolsOf(preStrategy)
+        : strategySymbolOf(preStrategy))
+      : '',
     capital: 100_000,
     tickInterval: 60,
     accountSlot: 0,
@@ -603,7 +652,10 @@ async function submitStart() {
       ElMessage.success(`云端实例已提交（${instanceId}）：关机也会继续跑，停止在下方「云端实例」里操作`)
       return
     }
-    // 本地运行：策略已转存云端时，先抢本机运行权。抢不到就不启动——
+    // 本地运行：先体检数据契约。门禁开启时缺必需能力直接拦住；
+    // 门禁关闭时也让用户看到缺什么，再决定是否照旧跑。
+    if (!(await preflightStrategyData(form.value.strategyId, form.value.mode))) return
+    // 策略已转存云端时，先抢本机运行权。抢不到就不启动——
     // 云端 runner 可能正在跑同一策略，两处同时跑会把账本写成两套。
     if (userStore.sessionMode === 'ONLINE' && cloudStrategyId.value !== null) {
       pendingLease = await acquireRunLease(cloudStrategyId.value)
@@ -1225,6 +1277,13 @@ onUnmounted(() => {
           <div class="field-note block">
             只有「已发布」的草稿走完发布才能启动运行；未发布的策略请先到「策略开发」发布。
           </div>
+          <div v-if="selectedDataNote" class="field-note block">{{ selectedDataNote }}</div>
+          <StrategyDataReqEditor
+            v-if="selectedStrategy"
+            :strategy="selectedStrategy"
+            compact
+            @saved="onDataReqSaved"
+          />
           <div v-if="selectedStrategy && !selectedPublished" class="field-warn">
             该策略当前是{{ selectedStrategy.status === 'draft' ? '草稿' : '未发布/已停用' }}状态，不能启动
           </div>
@@ -1411,15 +1470,24 @@ onUnmounted(() => {
         <el-form-item label="标的">
           <el-input
             v-model="form.symbols"
-            :placeholder="symbolWillAuto ? '留空 = 自动选股（全A成交额前 50）；也可填 6 位代码' : '多个标的用逗号分隔'"
+            :placeholder="isCrossStrategy ? '留空 = 自动整池（成交额前 50）；也可填 2-50 只，逗号分隔' : (symbolWillAuto ? '留空 = 自动选股（全A成交额前 50）；也可填 6 位代码' : '多个标的用逗号分隔')"
           />
           <div class="field-note block">
-            <template v-if="symbolWillAuto">
+            <template v-if="isCrossStrategy">
+              横截面策略：整个标的池一起交给策略，留空时自动取全 A 成交额前 50 只作为池子（不再用单标的买入信号预筛）；至少 2 只，单次最多 50 只，资金按标的等分。
+            </template>
+            <template v-else-if="symbolWillAuto">
               留空即自动选股：每日开盘扫描全 A 成交额前 50，用本策略的买入信号筛出标的（最多 50 只，资金等权）；启动后第一轮 tick 就会扫描一次。
             </template>
             <template v-else>
               已带出策略自带标的，可改；运行额度按标的均分后 ×95% 计算股数（整百）。
             </template>
+          </div>
+          <div
+            v-if="isCrossStrategy && form.symbols.trim() && (form.symbols.split(/[,，;；\s]+/).filter(Boolean).length < 2 || form.symbols.split(/[,，;；\s]+/).filter(Boolean).length > 50)"
+            class="field-warn"
+          >
+            横截面策略至少填 2 只、最多 50 只；留空则自动取成交额前 50 只作为整池。
           </div>
         </el-form-item>
 

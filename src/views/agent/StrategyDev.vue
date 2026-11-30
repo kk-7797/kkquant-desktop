@@ -7,6 +7,7 @@ import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import StateBlock from '@/components/common/StateBlock.vue'
 import StrategyDraftCard from './components/StrategyDraftCard.vue'
+import StrategyDataReqEditor from './components/StrategyDataReqEditor.vue'
 import {
   LocalDraftClarifyError,
   deleteLocalStrategy,
@@ -891,6 +892,13 @@ async function loadDetail(row: LocalStrategy) {
   }
 }
 
+/** 数据需求保存后：详情与列表都要跟上（列表里还挂着旧契约） */
+async function onDataReqSaved() {
+  const cur = detail.value?.strategy
+  if (cur) await loadDetail(cur)
+  void load()
+}
+
 async function rollbackTo(version: LocalStrategyVersion) {
   if (!detail.value) return
   try {
@@ -949,7 +957,10 @@ function btBars(row: LocalStrategyBacktestRow): string {
 function btSource(row: LocalStrategyBacktestRow): string {
   const src = row.result?.market_source
   if (typeof src !== 'string' || !src) return '—'
-  return src === 'offline_sample' ? '内置样例行情' : '真实行情'
+  if (src === 'offline_sample') return '内置样例行情'
+  if (src === 'local_store') return '本地缓存日线'
+  if (src === 'local_store_fallback') return '本地缓存（网关不可用）'
+  return '真实行情'
 }
 
 function runFromDetail() {
@@ -1356,6 +1367,8 @@ onMounted(load)
           </el-tag>
           <span class="sd-version">v{{ detail.strategy.version }}</span>
         </div>
+
+        <StrategyDataReqEditor :strategy="detail.strategy" @saved="onDataReqSaved" />
 
         <el-tabs v-model="detailTab">
           <el-tab-pane label="基本信息" name="info">

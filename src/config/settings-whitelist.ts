@@ -11,7 +11,18 @@ export type SettingsValue = string
 export type SettingsMap = Record<string, SettingsValue>
 
 /** 布尔类键：统一落 '1' / '0' */
-const BOOL_KEYS = ['notify.advice', 'notify.alert', 'sync.memory', 'sync.auto'] as const
+const BOOL_KEYS = [
+  'notify.advice', 'notify.alert', 'sync.memory', 'sync.auto',
+  // 数据能力层开关（只对本机引擎有效，见 LOCAL_ONLY_KEYS）
+  'data.gate', 'data.probe.auto'
+] as const
+
+/**
+ * 只属于本机引擎的键：可以进本机缓存，但不随设置 PUT 出网。
+ * 云端不认识这两个键（服务端白名单是表6-21），带上整包会被 422，
+ * 而门禁/预热开关本来就该按"每台机器自己的数据情况"设，不该跨设备同步。
+ */
+export const LOCAL_ONLY_KEYS = new Set(['data.gate', 'data.probe.auto'])
 
 const ENUM_KEYS: Record<string, readonly string[]> = {
   'ui.mode': ['STANDARD', 'PRO'],
@@ -37,6 +48,9 @@ export const DEFAULT_SETTINGS: SettingsMap = {
   'sync.memory': '0',
   'sync.auto': '1',
   'sync.interval': '180',
+  // 门禁默认关、启动预热默认开（与引擎 DataConfig 同口径）
+  'data.gate': '0',
+  'data.probe.auto': '1',
 }
 
 /** 密钥类键：命中即拒，连本地缓存都不落 */
@@ -98,5 +112,12 @@ export function filterWhitelistedSettings(source: SettingsMap): SettingsMap {
       /* 非法值由调用方按具体键处理，这里直接丢弃，避免整包被服务端 422 */
     }
   })
+  return out
+}
+
+/** 出网用：白名单键里剔除只属于本机引擎的键（云端不认识它们，会更整包 422） */
+export function filterCloudSettings(source: SettingsMap): SettingsMap {
+  const out = filterWhitelistedSettings(source)
+  LOCAL_ONLY_KEYS.forEach((key) => { delete out[key] })
   return out
 }

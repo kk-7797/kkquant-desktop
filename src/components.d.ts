@@ -21,6 +21,7 @@ declare module 'vue' {
     CommandPalette: typeof import('./components/business/CommandPalette.vue')['default']
     CostBreakdownPanel: typeof import('./components/quant/CostBreakdownPanel.vue')['default']
     CostProfitChart: typeof import('./components/quant/CostProfitChart.vue')['default']
+    DataImportDialog: typeof import('./components/business/DataImportDialog.vue')['default']
     DataTable: typeof import('./components/business/DataTable.vue')['default']
     DataTableSkeleton: typeof import('./components/skeleton/DataTableSkeleton.vue')['default']
     DisclaimerGate: typeof import('./components/legal/DisclaimerGate.vue')['default']

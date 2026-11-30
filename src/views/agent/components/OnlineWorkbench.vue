@@ -5,6 +5,15 @@
         <div class="ow-kicker">
           {{ dateLine }}
           <span class="ow-badge">在线 · 网页端账号</span>
+          <button
+            type="button"
+            class="ow-caps"
+            :class="`is-${capsChipTone}`"
+            :title="capsChipHint"
+            @click="openDataCapabilities"
+          >
+            数据能力 <b class="font-numeric">{{ capsChipText }}</b>
+          </button>
         </div>
         <div class="ow-hero-actions">
           <el-button size="small" :icon="Refresh" :loading="loading" @click="load">刷新</el-button>
@@ -209,9 +218,33 @@ import {
 } from '@/api/modules/quant-sim-trading'
 import { getTape, type TapeItem } from '@/api/modules/workbench'
 import { rememberStrategyNames, strategyDisplayName } from '@/utils/strategy-name'
+import { useCapabilitySummary } from '@/composables/useCapabilitySummary'
 import LivePulsePanel from './LivePulsePanel.vue'
 
 const router = useRouter()
+
+// 数据能力常驻 chip：在线模式同样要能一眼看到本机数据能力（只读矩阵，60s TTL，不触发探测）
+const { summary: capsSummary, ensure: ensureCaps } = useCapabilitySummary()
+const capsChipText = computed(() => {
+  const s = capsSummary.value
+  if (!s) return '—/—'
+  return `${s.ok}/${s.total}`
+})
+const capsChipTone = computed(() => {
+  const s = capsSummary.value
+  if (!s) return 'muted'
+  if (s.ok === s.total) return 'ok'
+  return s.ok > 0 ? 'warn' : 'err'
+})
+const capsChipHint = computed(() => {
+  const s = capsSummary.value
+  if (!s) return '数据能力还未探测'
+  return `可用 ${s.ok} 项 · 缺失 ${s.missing} 项 · 规划中 ${s.planned} 项`
+})
+function openDataCapabilities() {
+  void router.push({ path: '/agent/settings', query: { focus: 'data-capability' } })
+}
+
 
 interface UnifiedInstance {
   key: string
@@ -513,7 +546,7 @@ function go(path: string): void {
   router.push(path).catch(() => {})
 }
 
-onMounted(() => { void load() })
+onMounted(() => { void load(); void ensureCaps() })
 </script>
 
 <style scoped>
@@ -636,6 +669,27 @@ onMounted(() => { void load() })
   gap: 6px;
   flex-wrap: wrap;
 }
+
+/* 数据能力 chip：与设置页「可用 x/12」同一口径，点了直达能力卡片 */
+.ow-caps {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 9px;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--kk-text-secondary);
+  background: transparent;
+  border: 1px solid var(--kk-border);
+  border-radius: 999px;
+  cursor: pointer;
+  transition: border-color 0.15s ease, color 0.15s ease;
+}
+.ow-caps:hover { border-color: var(--kk-accent); color: var(--kk-text-primary); }
+.ow-caps.is-ok { color: var(--kk-success, #22c55e); border-color: color-mix(in srgb, #22c55e 35%, transparent); }
+.ow-caps.is-warn { color: var(--kk-warning, #f59e0b); border-color: color-mix(in srgb, #f59e0b 35%, transparent); }
+.ow-caps.is-err { color: var(--kk-danger, #ef4444); border-color: color-mix(in srgb, #ef4444 35%, transparent); }
+.ow-caps.is-muted { color: var(--kk-text-muted); }
 
 .ow-hero-body {
   display: flex;

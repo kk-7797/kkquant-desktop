@@ -1,8 +1,8 @@
 <script setup lang="ts">
 // 个人端「设置」：只放用户真正需要配置的项（模式/账号、AI 模型、本机环境、外观），
 // 服务端渠道、接入令牌、MCP 等低频能力收进「高级设置」，默认折叠，避免首屏噪音。
-import { ref, computed, onMounted, watch } from 'vue'
-import { useRouter } from 'vue-router'
+import { ref, computed, nextTick, onMounted, onBeforeUnmount, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Refresh, Setting, Tools, Star } from '@element-plus/icons-vue'
 import { useUserStore } from '@/stores/user'
@@ -25,16 +25,32 @@ import { syncMcpMode, mcpClient } from '@/agent/runtime'
 import { hasRealLogin } from '@/agent/auth-bridge'
 import { advancedSectionHint, describeCloudLoadError, mcpFailureHint, mcpSuccessLabel, type CloudLoadError } from '@/utils/settings-advanced'
 import { getBaseURL } from '@/api/base'
-import { getLocalHealth, getLocalTrust, getPythonChoice, type LocalHealth, type PythonChoiceInfo } from '@/api/modules/local'
+import { getLocalHealth, getLocalTrust, getPythonChoice, launchLocalFqgate, type LocalHealth, type PythonChoiceInfo } from '@/api/modules/local'
+import {
+  getDataCapabilities,
+  getDataQuality,
+  getDataStore,
+  deriveLocalData,
+  probeDataCapabilities,
+  syncDataStore,
+  type CapabilityItem,
+  type DataCapabilitiesResponse,
+  type DataQualityResponse,
+  type DataStoreResponse
+} from '@/api/modules/data-capability'
 import { isTauri } from '@/composables/useTauri'
 import { engineContractState } from '@/utils/engine-contract'
 import { marketStatusText } from '@/utils/personal-workbench'
 import AiModelDialog from '@/components/ai-gen/AiModelDialog.vue'
 import GuestDataAdoptDialog from '@/components/business/GuestDataAdoptDialog.vue'
 import { useGuestDataAdopt } from '@/composables/useGuestDataAdopt'
+import { useCapabilitySummary } from '@/composables/useCapabilitySummary'
 import { adoptEntryDesc, adoptProbeFeedback } from '@/utils/standalone-adopt'
 import MemoryPanel from '@/views/agent/components/MemoryPanel.vue'
 import EnvironmentSetupDialog from '@/components/business/EnvironmentSetupDialog.vue'
+import DataImportDialog from '@/components/business/DataImportDialog.vue'
+import { DATA_CAPABILITY_HELP } from '@/constants/data-capability-help'
+import { IMPORTABLE_CAPABILITY_IDS } from '@/utils/capability-labels'
 
 interface ChannelVO {
   channelId?: string
@@ -49,11 +65,14 @@ interface ChannelVO {
 }
 
 const router = useRouter()
+const route = useRoute()
 const user = useUserStore()
 const app = useAppStore()
 const settingsStore = useSettingsStore()
 const models = useAgentModelStore()
 const chat = useChatStore()
+// 工作台/策略卡共用同一份能力摘要：这里刷新/探测后让它们的 60 秒缓存失效
+const { invalidate: invalidateCapabilityCache } = useCapabilitySummary()
 
 const modelDialogRef = ref<{ open: () => void } | null>(null)
 
@@ -198,6 +217,364 @@ const market = computed(() =>
     engineIdle.value,
     healthReachable.value
   ))
+
+// ── 数据能力（P0）：本机到底有哪些行情数据 ───────────────────
+// 引擎启动时会后台探一遍；首屏可能还没探完，这里最多再补轮询 3 次（只读，不打网关），
+// 避免用户一进设置页看到「0 项可用」就以为坏了。
+const dataCaps = ref<DataCapabilitiesResponse | null>(null)
+const dataCapsLoading = ref(false)
+const dataCapsProbing = ref(false)
+const dataCapsError = ref('')
+let dataCapsTimer: ReturnType<typeof setTimeout> | null = null
+
+async function loadDataCaps(refresh = false, retries = 0) {
+  if (dataCapsTimer) {
+    clearTimeout(dataCapsTimer)
+    dataCapsTimer = null
+  }
+  dataCapsLoading.value = true
+  dataCapsError.value = ''
+  try {
+    dataCaps.value = await getDataCapabilities(refresh)
+    // 页面自己拿到了新矩阵，工作台 chip 的缓存同步失效（不额外多发一次请求）
+    invalidateCapabilityCache()
+    // 只在「还没探测」时补轮询；已有结论就别反复读
+    const pending = !dataCaps.value.lastProbe && dataCaps.value.summary.ok === 0
+    if (!refresh && retries > 0 && pending) {
+      dataCapsTimer = setTimeout(() => void loadDataCaps(false, retries - 1), 2500)
+    }
+  } catch (e) {
+    dataCapsError.value = (e as Error)?.message || '读取数据能力失败'
+  } finally {
+    dataCapsLoading.value = false
+  }
+}
+
+async function reprobeDataCaps() {
+  dataCapsProbing.value = true
+  try {
+    const res = await probeDataCapabilities()
+    if (dataCaps.value) {
+      dataCaps.value = {
+        ...dataCaps.value,
+        generatedAt: res.generatedAt,
+        summary: res.summary,
+        capabilities: res.capabilities,
+        providers: res.providers,
+        lastProbe: res.run,
+        probeError: ''
+      }
+    } else {
+      await loadDataCaps()
+    }
+    invalidateCapabilityCache()
+    ElMessage.success(`探测完成：${res.run.ok}/${res.run.total} 项通过`)
+  } catch (e) {
+    ElMessage.error(`探测失败：${(e as Error)?.message || '接口异常'}`)
+  } finally {
+    dataCapsProbing.value = false
+  }
+}
+
+function capTone(status: string): 'ok' | 'warn' | 'error' | 'muted' {
+  if (status === 'ok') return 'ok'
+  if (status === 'degraded') return 'warn'
+  if (status === 'unknown' || status === 'planned' || status === 'unconfigured') return 'muted'
+  return 'error'
+}
+
+function capSource(cap: CapabilityItem): string {
+  if (cap.planned) return '未接入'
+  const cell = cap.providers.find((p) => p.status === cap.status) || cap.providers[0]
+  if (!cell) return '无来源'
+  return cell.status === 'planned' ? `${cell.label}（规划中）` : `${cell.label} · ${cell.statusLabel}`
+}
+
+const dataCapsHint = computed(() => {
+  const caps = dataCaps.value
+  if (!caps) return ''
+  const statuses = caps.capabilities.flatMap((cap) => cap.providers.map((p) => p.status))
+  if (statuses.includes('absent')) return 'FQGate 未启动：启动本机 FQGate 后点「重新探测」。'
+  if (statuses.includes('auth')) return 'FQGate 未登录或已到期：完成登录/续期后点「重新探测」。'
+  if (statuses.includes('unsupported')) return '部分接口该版本 FQGate 不提供，会在策略运行前被拦下。'
+  return ''
+})
+
+// 12 项可落地能力是主体；6 项"后续"单独折叠展示，让用户分得清"没有"与"有计划没接"
+const capGroups = computed(() => {
+  const all = dataCaps.value?.capabilities ?? []
+  return {
+    ready: all.filter((cap) => !cap.planned),
+    planned: all.filter((cap) => cap.planned)
+  }
+})
+const showPlanned = ref(false)
+const dataCapsOk = computed(() => dataCaps.value?.summary.ok ?? 0)
+const dataCapsTotal = computed(() => dataCaps.value?.summary.total ?? 0)
+const dataCapsTone = computed(() => {
+  const s = dataCaps.value?.summary
+  if (!s || (!s.ok && s.missing && !dataCaps.value?.lastProbe)) return 'muted'
+  if (s.ok === s.total) return 'ok'
+  return s.ok > 0 ? 'warn' : 'error'
+})
+
+// 详情抽屉与"说明"：用户在应用里就能知道这些能力是什么，不用去翻仓库文档
+const capHelpOpen = ref(false)
+
+// 能力行详情：一行只看得到「点什么」，内容/最近成功/失败原因都在悬停里
+function capLastOk(cap: CapabilityItem): string {
+  const cell =
+    cap.providers.find((p) => p.lastOkAt && p.status === 'ok') ||
+    cap.providers.find((p) => p.lastOkAt) ||
+    null
+  const stamp = cell?.lastOkAt
+  return stamp ? stamp.replace('T', ' ').slice(0, 16) : ''
+}
+
+function capError(cap: CapabilityItem): string {
+  const cell = cap.providers.find((p) => p.errorMessage) || null
+  return cell ? cell.errorMessage : ''
+}
+
+function capFieldsText(cap: CapabilityItem): string {
+  return cap.fields.length ? cap.fields.join(' / ') : '—'
+}
+
+function capHistoryText(cap: CapabilityItem): string {
+  if (!cap.historyDepthDays) return '仅当日'
+  if (cap.historyDepthDays >= 365) return `约 ${Math.floor(cap.historyDepthDays / 365)} 年`
+  return `${cap.historyDepthDays} 天`
+}
+
+interface CapAction {
+  label: string
+  run: () => void
+}
+
+/** 每行最多给一个"能立刻做"的动作，其余引导写在文案里，避免一排按钮 */
+function capAction(cap: CapabilityItem): CapAction | null {
+  if (cap.planned) return null
+  if (cap.status === 'absent') {
+    return { label: '启动 FQGate', run: () => void launchFqGateThenProbe() }
+  }
+  if (cap.status === 'auth') {
+    return {
+      label: '怎么登录',
+      run: () => ElMessage.info('在 FQGate 窗口完成登录或续期后，点「重新探测」即可')
+    }
+  }
+  if (cap.status === 'empty' && cap.id === 'limit.pool') {
+    return { label: '生成涨停池', run: deriveLocalLimitPool }
+  }
+  if (cap.status === 'empty' && cap.id === 'profile.security') {
+    return { label: '生成画像', run: deriveLocalProfile }
+  }
+  if (cap.status === 'empty' && cap.id === 'adj.factor') {
+    return { label: '生成复权因子', run: deriveLocalAdjFactor }
+  }
+  if (cap.status === 'unsupported' && IMPORTABLE_CAPABILITY_IDS.has(cap.id)) {
+    return { label: '导入文件', run: () => (dataImportOpen.value = true) }
+  }
+  return null
+}
+
+async function launchFqGateThenProbe() {
+  try {
+    const r = await launchLocalFqgate()
+    if (r.reason === 'exe_not_found') {
+      ElMessage.warning('没找到 FQGate.exe：先在「本机环境」里配置路径')
+      return
+    }
+    if (!r.running) {
+      ElMessage.warning(r.message || 'FQGate 启动未成功，请手动启动后再探测')
+      return
+    }
+    ElMessage.success('FQGate 已启动，正在探测…')
+    // 网关起进程后要先连行情，2.5 秒后再探，避免立刻探测拿到"进程在但未连接"
+    await new Promise((resolve) => setTimeout(resolve, 2500))
+    await reprobeDataCaps()
+  } catch (e) {
+    ElMessage.error(`启动 FQGate 失败：${(e as Error)?.message || '接口异常'}`)
+  }
+}
+
+// 从工作台 chip 跳过来：滚到能力卡片并短暂高亮，避免用户落地后找不到
+const capCardRef = ref<HTMLElement | null>(null)
+const capCardFocus = ref(false)
+
+function focusCapabilityCard() {
+  if (route.query.focus !== 'data-capability') return
+  void nextTick(() => {
+    window.setTimeout(() => {
+      capCardRef.value?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+      capCardFocus.value = true
+      window.setTimeout(() => {
+        capCardFocus.value = false
+      }, 1800)
+    }, 350)
+  })
+}
+
+// ── 本地数据仓（P2）：断网回测到底有没有数 ───────────────────
+// 在线回测成功后会自动写穿；这里只展示覆盖与质量问题，不提供批量下载入口，
+// 避免用户误以为能「一键补齐全市场」——补数需要明确标的与区间。
+const dataStoreInfo = ref<DataStoreResponse | null>(null)
+const dataQuality = ref<DataQualityResponse | null>(null)
+const dataStoreLoading = ref(false)
+const dataStoreSyncing = ref(false)
+const dataDeriving = ref(false)
+const dataStoreError = ref('')
+const dataImportOpen = ref(false)
+
+async function loadDataStore() {
+  dataStoreLoading.value = true
+  dataStoreError.value = ''
+  try {
+    const [storeRes, qualityRes] = await Promise.all([getDataStore(), getDataQuality(30)])
+    dataStoreInfo.value = storeRes
+    dataQuality.value = qualityRes
+  } catch (e) {
+    dataStoreError.value = (e as Error)?.message || '读取本地数据仓失败'
+  } finally {
+    dataStoreLoading.value = false
+  }
+}
+
+async function syncLocalBars() {
+  let input = ''
+  try {
+    const res = await ElMessageBox.prompt(
+      '输入股票代码，多个用逗号或空格分隔；默认同花顺前复权口径，单次最多 50 个。',
+      '同步日线到本地仓',
+      {
+        inputPlaceholder: '600519, 300750',
+        confirmButtonText: '开始同步',
+        cancelButtonText: '取消',
+        inputValidator: (v: string) => (v && v.trim() ? true : '至少输入一个代码')
+      }
+    )
+    input = res.value
+  } catch {
+    return
+  }
+  const symbols = input
+    .split(/[\s,，;；]+/)
+    .map((s) => s.trim())
+    .filter(Boolean)
+  if (!symbols.length) return
+  dataStoreSyncing.value = true
+  try {
+    const res = await syncDataStore(symbols, 250, 'forward', true)
+    const ok = res.results.filter((r) => r.ok)
+    const failed = res.results.filter((r) => !r.ok)
+    const derived = res.derive
+    if (ok.length) {
+      const suffix = derived?.ok
+        ? `，涨停池已增量派生 ${derived.written ?? 0} 行`
+        : ''
+      ElMessage.success(`已同步 ${ok.length} 个标的到本地仓${suffix}`)
+    }
+    if (derived && !derived.ok) {
+      ElMessage.warning(`日线已同步，但自动派生失败：${derived.message || derived.error || '派生异常'}`)
+    }
+    if (failed.length) {
+      ElMessage.warning(`${failed.length} 个未同步：${failed[0].error || '行情不可用'}`)
+    }
+    await loadDataStore()
+  } catch (e) {
+    ElMessage.error(`同步失败：${(e as Error)?.message || '接口异常'}`)
+  } finally {
+    dataStoreSyncing.value = false
+  }
+}
+
+function openDataImport() {
+  dataImportOpen.value = true
+}
+
+async function deriveLocal(capability: 'limit.pool' | 'profile.security' | 'adj.factor') {
+  if (capability !== 'adj.factor' && !dataStoreInfo.value?.summary.symbols) {
+    ElMessage.warning('本地仓还没有日线，先同步或导入再派生')
+    return
+  }
+  dataDeriving.value = true
+  try {
+    const res = await deriveLocalData({
+      capability,
+      count: 120,
+      adjust: 'all',
+      incremental: true
+    })
+    if (!res.rows.length) {
+      ElMessage.warning(capability === 'adj.factor'
+        ? '没有算出因子：除权除息文件里缺「除权前收盘价」或比例非法'
+        : '没有可用的派生结果：检查标的是否至少有两根日线')
+    } else if (capability === 'limit.pool') {
+      const up = res.counts.up ?? 0
+      const down = res.counts.down ?? 0
+      const broken = (res.counts.broken_up ?? 0) + (res.counts.broken_down ?? 0)
+      ElMessage.success(
+        `已生成 ${res.asOf} 涨停池：涨停 ${up}、跌停 ${down}、炸板 ${broken}，覆盖 ${res.symbols} 个标的`
+      )
+    } else if (capability === 'adj.factor') {
+      ElMessage.success(`已生成复权因子：${res.written ?? 0} 条，覆盖 ${res.symbols} 个标的`)
+    } else {
+      ElMessage.success(`已生成证券画像：覆盖 ${res.symbols} 个标的`)
+    }
+    try {
+      await loadDataStore()
+      // 派生后能力矩阵要立刻从「无数据」变「可用」，不能等用户手动刷新
+      await loadDataCaps(false)
+    } catch {
+      ElMessage.warning('派生已完成，但刷新数据仓/能力矩阵失败，请手动刷新')
+    }
+  } catch (e) {
+    ElMessage.error(`派生失败：${(e as Error)?.message || '接口异常'}`)
+  } finally {
+    dataDeriving.value = false
+  }
+}
+
+function deriveLocalLimitPool() {
+  void deriveLocal('limit.pool')
+}
+
+function deriveLocalProfile() {
+  void deriveLocal('profile.security')
+}
+
+function deriveLocalAdjFactor() {
+  void deriveLocal('adj.factor')
+}
+
+async function onDataImported() {
+  await loadDataStore()
+}
+
+
+const dataStoreCoverage = computed(() => (dataStoreInfo.value?.coverage ?? []).slice(0, 8))
+const dataStoreEvents = computed(() => (dataQuality.value?.events ?? []).slice(0, 3))
+const dataStoreGaps = computed(() => (dataQuality.value?.gaps ?? []).slice(0, 2))
+const dataStoreTone = computed(() => {
+  if (dataStoreError.value) return 'error'
+  const summary = dataStoreInfo.value?.summary
+  if (!summary) return 'muted'
+  return summary.symbols > 0 ? 'ok' : 'warn'
+})
+
+function qualityText(kind: string): string {
+  const map: Record<string, string> = {
+    degraded: '降级使用本地缓存',
+    inconsistent: '本地与网关抽样不一致',
+    sync_failed: '预暖失败',
+    history_shortfall: '缓存覆盖不足'
+  }
+  return map[kind] || kind
+}
+
+onBeforeUnmount(() => {
+  if (dataCapsTimer) clearTimeout(dataCapsTimer)
+})
 
 const spaceLabel = computed(() => {
   const t = user.spaceType
@@ -413,8 +790,14 @@ async function toggleSetting(key: string, value: boolean) {
   }
 }
 
-async function changeInterval(value: number | undefined) {
-  if (!value) return
+/** 数据层本机开关：保存后立即拉一次能力清单，让「门禁已开/预热已关」马上反映出来 */
+async function toggleDataSwitch(key: string, value: boolean) {
+  await toggleSetting(key, value)
+  // 只重拉矩阵（读缓存），不要因为拨开关就再打一轮 8 秒探测
+  void loadDataCaps()
+}
+
+async function changeInterval(value: number | undefined) {  if (!value) return
   try {
     const result = await settingsStore.set('sync.interval', value)
     if (!result.synced && !user.isStandalone) {
@@ -450,6 +833,9 @@ onMounted(() => {
   syncMcpMode()
   void settingsStore.hydrate()
   void loadRuntime()
+  void loadDataCaps(false, 3)
+  void loadDataStore()
+  focusCapabilityCard()
   // 单机模式没有账号，云端两块（AI 渠道 / 接入令牌）一律不发请求：
   // 否则云侧回 401，全局 401 处理会把用户踢到 /login——而单机模式下根本没有登录入口
   if (!hasRealLogin()) {
@@ -565,7 +951,238 @@ onMounted(() => {
       </div>
     </section>
 
-    <!-- 外观 -->
+    <!-- 数据能力（P0）：把「本机有什么数据」说清楚，避免策略跑不起来时靠猜 -->
+    <section ref="capCardRef" class="st-card span-2" :class="{ 'dc-card--focus': capCardFocus }">
+      <header class="st-card-head">
+        <span>数据能力</span>
+        <span class="st-pill" :class="`pill--${dataCapsTone}`">
+          {{ dataCaps ? `可用 ${dataCapsOk}/${dataCapsTotal}` : '读取中' }}
+        </span>
+        <el-button link type="primary" class="dc-help-btn" @click="capHelpOpen = true">说明</el-button>
+      </header>
+      <div class="st-row">
+        <div class="row-main">
+          <div class="row-title">本机行情数据清单</div>
+          <div class="row-desc">
+            <template v-if="dataCapsError">{{ dataCapsError }}</template>
+            <template v-else-if="!dataCaps">正在读取本机能力…</template>
+            <template v-else>
+              可用 {{ dataCaps.summary.ok }} 项 · 缺失 {{ dataCaps.summary.missing }} 项 · 规划中
+              {{ dataCaps.summary.planned }} 项。实时行情仍只来自 FQGate；回测可优先读本地仓。缺失项不会被静默替代；{{ dataCaps.gateEnabled ? '数据门禁已开启，依赖缺失能力的策略会在运行前被拦下。' : '数据门禁未开启（下方开关或 QD_DATA_GATE=1 可开启），缺失只在回测/启动前提示。' }}
+            </template>
+          </div>
+          <div v-if="dataCapsHint" class="row-desc dc-hint">{{ dataCapsHint }}</div>
+        </div>
+        <div class="row-action">
+          <el-button
+            size="small"
+            plain
+            :icon="Refresh"
+            :loading="dataCapsLoading && !dataCaps"
+            @click="loadDataCaps(true)"
+          >
+            刷新
+          </el-button>
+          <el-button size="small" type="primary" plain :loading="dataCapsProbing" @click="reprobeDataCaps">
+            重新探测
+          </el-button>
+        </div>
+      </div>
+      <div class="st-row">
+        <div class="row-main">
+          <div class="row-title">策略数据门禁</div>
+          <div class="row-desc">
+            开启后，依赖缺失能力的策略在运行/运行实例启动前被直接拦下（fail-closed）；关闭时只提示不拦截。
+            该开关只在本机生效，不同步到云端。
+          </div>
+        </div>
+        <div class="row-action">
+          <el-switch
+            :model-value="settingsStore.isOn('data.gate')"
+            :loading="settingsStore.saving"
+            @change="(v) => toggleDataSwitch('data.gate', Boolean(v))"
+          />
+        </div>
+      </div>
+      <div class="st-row">
+        <div class="row-main">
+          <div class="row-title">启动时自动探测数据源</div>
+          <div class="row-desc">
+            每次启动引擎顺手探一轮 FQGate（约 8 秒，后台跑），首屏能力清单直接有结论；
+            关掉后要手动点「重新探测」。
+          </div>
+        </div>
+        <div class="row-action">
+          <el-switch
+            :model-value="settingsStore.isOn('data.probe.auto')"
+            :loading="settingsStore.saving"
+            @change="(v) => toggleDataSwitch('data.probe.auto', Boolean(v))"
+          />
+        </div>
+      </div>
+      <div v-if="capGroups.ready.length" class="dc-list">
+        <el-popover
+          v-for="cap in capGroups.ready"
+          :key="cap.id"
+          placement="right"
+          :width="330"
+          trigger="hover"
+          :show-after="120"
+          popper-class="dc-popover"
+        >
+          <template #reference>
+            <div class="dc-row" :title="`${cap.label}：悬停查看详情`">
+              <span class="dc-dot" :class="`dc-dot--${capTone(cap.status)}`" />
+              <span class="dc-label">{{ cap.label }}</span>
+              <span class="dc-source">{{ capSource(cap) }}</span>
+              <span class="dc-state" :class="`dc-state--${capTone(cap.status)}`">{{ cap.statusLabel }}</span>
+            </div>
+          </template>
+          <div class="dc-pop">
+            <div class="dc-pop-head">
+              <span class="dc-pop-name">{{ cap.label }}</span>
+              <code class="dc-pop-id">{{ cap.id }}</code>
+              <span class="dc-pop-state" :class="`dc-state--${capTone(cap.status)}`">{{ cap.statusLabel }}</span>
+            </div>
+            <p class="dc-pop-desc">{{ cap.description }}</p>
+            <div class="dc-pop-meta">
+              <div><span>频率</span><b>{{ cap.frequency }}</b></div>
+              <div><span>历史</span><b>{{ capHistoryText(cap) }}</b></div>
+              <div><span>时点</span><b>{{ cap.pitRequired ? '需发布时点（PIT）' : '无要求' }}</b></div>
+              <div><span>字段</span><b>{{ capFieldsText(cap) }}</b></div>
+              <div><span>最近成功</span><b>{{ capLastOk(cap) || '尚无成功记录' }}</b></div>
+            </div>
+            <p v-if="capError(cap)" class="dc-pop-error">失败原因：{{ capError(cap) }}</p>
+            <div class="dc-pop-actions">
+              <el-button size="small" :loading="dataCapsProbing" @click="reprobeDataCaps">重新探测</el-button>
+              <el-button
+                v-if="capAction(cap)"
+                size="small"
+                type="primary"
+                plain
+                @click="capAction(cap)?.run()"
+              >
+                {{ capAction(cap)?.label }}
+              </el-button>
+            </div>
+          </div>
+        </el-popover>
+      </div>
+
+      <button
+        v-if="capGroups.planned.length"
+        type="button"
+        class="dc-planned-toggle"
+        @click="showPlanned = !showPlanned"
+      >
+        <span>后续规划（{{ capGroups.planned.length }}）· 当前不可用</span>
+        <span class="dc-planned-chevron" :class="{ 'is-open': showPlanned }">▾</span>
+      </button>
+      <div v-if="showPlanned && capGroups.planned.length" class="dc-list dc-list--planned">
+        <div v-for="cap in capGroups.planned" :key="cap.id" class="dc-row">
+          <span class="dc-dot dc-dot--muted" />
+          <span class="dc-label">{{ cap.label }}</span>
+          <span class="dc-source">{{ cap.description }}</span>
+          <span class="dc-state">未接入</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- 本地数据仓（P2）：断网回测有没有数、哪些数据降级过 -->
+    <section class="st-card span-2">
+      <header class="st-card-head">
+        <span>本地数据仓</span>
+        <span class="st-pill" :class="`pill--${dataStoreTone}`">
+          {{ dataStoreInfo ? `已缓存 ${dataStoreInfo.summary.symbols} 个标的` : '读取中' }}
+        </span>
+      </header>
+      <div class="st-row">
+        <div class="row-main">
+          <div class="row-title">断网回测缓存</div>
+          <div class="row-desc">
+            <template v-if="dataStoreError">{{ dataStoreError }}</template>
+            <template v-else-if="!dataStoreInfo">正在读取本地仓…</template>
+            <template v-else-if="dataStoreInfo.summary.symbols === 0">
+              还没有缓存。在线回测成功后会自动写穿；也可以点「同步日线」按代码预暖。缓存够数的标的断网也能复现同一份结果。
+            </template>
+            <template v-else>
+              已缓存 {{ dataStoreInfo.summary.bars }} 根日线（各复权口径合计，{{ dataStoreInfo.summary.startDate }} ~
+              {{ dataStoreInfo.summary.endDate }}），最近写入
+              {{ (dataStoreInfo.summary.lastIngested || '').replace('T', ' ') || '—' }}。回测优先读本地，不再依赖 FQGate。
+            </template>
+          </div>
+        </div>
+        <div class="row-action">
+          <el-button size="small" type="primary" plain :loading="dataStoreSyncing" @click="syncLocalBars">
+            同步日线
+          </el-button>
+          <el-button size="small" plain @click="openDataImport">导入文件</el-button>
+          <el-button size="small" plain :icon="Refresh" :loading="dataStoreLoading" @click="loadDataStore">
+            刷新
+          </el-button>
+        </div>
+      </div>
+      <div v-if="dataStoreInfo?.summary.symbols" class="st-row">
+        <div class="row-main">
+          <div class="row-title">涨停池 / 证券画像（派生）</div>
+          <div class="row-desc">
+            <template v-if="dataStoreInfo.derived?.rows">
+              已派生 {{ dataStoreInfo.derived.rows }} 行、{{ dataStoreInfo.derived.capabilities }} 类，规则
+              {{ dataStoreInfo.derived.ruleVersion || 'cn-limit-1' }}，覆盖
+              {{ dataStoreInfo.derived.startDate }} ~ {{ dataStoreInfo.derived.endDate }}。只读本地仓，不出网；
+              策略可用 self.data.limit_up / limit_down / limit_streak / first_board / limit_broken / limit_pct / lot_size 读取。
+            </template>
+            <template v-else>
+              尚未派生。按本地日线与板块规则推导涨停/跌停/炸板、连板与首板，只读本地仓，不出网。
+            </template>
+          </div>
+        </div>
+        <div class="row-action">
+          <el-button size="small" plain :loading="dataDeriving" @click="deriveLocalLimitPool">
+            生成涨停池
+          </el-button>
+          <el-button size="small" plain :loading="dataDeriving" @click="deriveLocalProfile">
+            生成画像
+          </el-button>
+        </div>
+      </div>
+      <div v-if="dataStoreCoverage.length" class="dc-list">
+        <div v-for="item in dataStoreCoverage" :key="`${item.symbol}-${item.adjust}`" class="dc-row">
+          <span class="dc-dot dc-dot--ok" />
+          <span class="dc-label">{{ item.symbol }}</span>
+          <span class="dc-source">{{ item.adjust }} · {{ item.bars }} 根 · 至 {{ item.endDate }}</span>
+          <span class="dc-state dc-state--ok">已缓存</span>
+        </div>
+      </div>
+      <div v-if="dataStoreEvents.length || dataStoreGaps.length" class="dc-list">
+        <div v-for="event in dataStoreEvents" :key="event.id" class="dc-row">
+          <span class="dc-dot dc-dot--warn" />
+          <span class="dc-label">{{ event.symbol || event.capability }}</span>
+          <span class="dc-source">{{ qualityText(event.kind) }}</span>
+          <span class="dc-state dc-state--warn">{{ event.asOf || event.createdAt.slice(0, 10) }}</span>
+        </div>
+        <div v-for="gap in dataStoreGaps" :key="`${gap.symbol}-${gap.createdAt}`" class="dc-row">
+          <span class="dc-dot dc-dot--warn" />
+          <span class="dc-label">{{ gap.symbol }}</span>
+          <span class="dc-source">{{ gap.startDate }} ~ {{ gap.endDate }}</span>
+          <span class="dc-state dc-state--warn">覆盖缺口</span>
+        </div>
+      </div>
+      <DataImportDialog v-model:open="dataImportOpen" @imported="onDataImported" />
+
+    <!-- 数据能力说明：应用内自查，不要求用户去翻仓库文档 -->
+    <el-drawer v-model="capHelpOpen" title="数据能力说明" size="420px" append-to-body>
+      <div class="dc-help">
+        <section v-for="sec in DATA_CAPABILITY_HELP" :key="sec.title">
+          <h4>{{ sec.title }}</h4>
+          <p v-for="p in sec.paragraphs" :key="p">{{ p }}</p>
+          <ul v-if="sec.bullets?.length">
+            <li v-for="b in sec.bullets" :key="b">{{ b }}</li>
+          </ul>
+        </section>
+      </div>
+    </el-drawer>
+    </section>
     <section class="st-card">
       <header class="st-card-head"><span>外观</span></header>
       <div class="st-row">
@@ -943,33 +1560,29 @@ onMounted(() => {
 }
 
 /*
- * 宽屏两列：默认单列（窄窗口/小屏靠一列读着舒服），≥1200px 时把「本机运行环境」「外观」
- * 「同步与提醒」这类短卡并排，模式/账号、AI 模型、高级设置、打赏保持通栏——否则窗口
- * 1280 宽时右边会空掉半屏。
+ * 宽度自适应两列：按卡片实际可用宽度排，而不是按视口宽度。
+ * 右侧「策略智能体」展开时主区只剩 ~700px，若仍按视口 ≥1200 强行两列，
+ * 「外观」「同步与提醒」会被压到 300px 以内，标题和单选按钮挤成竖排。
+ * 单卡最小 420px：够放下「标题 + 说明 + 一排单选」，放不下就自动回落单列。
  */
+.st-body {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr));
+  gap: 0 18px;
+  align-items: stretch;
+}
+
+.st-body > * {
+  min-width: 0;
+}
+
+.st-body > .span-2 {
+  grid-column: 1 / -1;
+}
+
 @media (min-width: 1200px) {
   .st-page {
     max-width: 1180px;
-  }
-
-  .st-body {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 0 18px;
-    /*
-     * 同行两卡拉成等高（而不是各自按内容高度顶到上沿）：
-     * 左列「外观」只有一行、右列「同步与提醒」内容更多，等高后左列那块空白被卡片
-     * 边框圈在里面，页面上不再是一块“漏掉的白板”，滚动到底也不会错位。
-     */
-    align-items: stretch;
-  }
-
-  .st-body > * {
-    min-width: 0;
-  }
-
-  .st-body > .span-2 {
-    grid-column: 1 / -1;
   }
 
   /*
@@ -1013,11 +1626,28 @@ onMounted(() => {
 }
 
 .st-card {
+  container-type: inline-size;
   margin-bottom: 14px;
   overflow: hidden;
   background: var(--kk-bg-card);
   border: 1px solid var(--kk-border-card);
   border-radius: var(--kk-radius-md);
+}
+
+@container (max-width: 340px) {
+  .st-card .st-row {
+    gap: 10px;
+  }
+
+  .st-card .row-action {
+    width: 100%;
+    margin-left: 0;
+    justify-content: flex-start;
+  }
+
+  .st-card .dc-list {
+    grid-template-columns: 1fr;
+  }
 }
 
 .st-card-head {
@@ -1037,6 +1667,7 @@ onMounted(() => {
 
 .st-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 16px;
   padding: 12px 16px;
@@ -1066,8 +1697,14 @@ onMounted(() => {
 .row-action {
   display: flex;
   flex: none;
+  flex-wrap: wrap;
   align-items: center;
+  justify-content: flex-start;
   gap: 8px;
+
+  .el-button + .el-button {
+    margin-left: 0;
+  }
 }
 
 .st-pill {
@@ -1383,5 +2020,247 @@ onMounted(() => {
 .sync-private {
   margin-left: auto;
   color: var(--kk-text-faint, var(--kk-text-muted));
+}
+
+/* 数据能力：12 项能力两列铺开，避免设置页被一条长竖列拉得过高 */
+.dc-hint {
+  color: var(--el-color-warning);
+}
+
+.dc-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  border-top: 1px solid var(--kk-border-card);
+}
+
+.dc-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 8px 16px;
+  font-size: 12px;
+
+  &:nth-child(odd) {
+    border-right: 1px solid rgba(255, 255, 255, 0.045);
+  }
+
+  &:nth-child(n + 3) {
+    border-top: 1px solid rgba(255, 255, 255, 0.045);
+  }
+}
+
+.dc-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--kk-text-muted);
+}
+
+.dc-dot--ok {
+  background: var(--el-color-success);
+}
+
+.dc-dot--warn {
+  background: var(--el-color-warning);
+}
+
+.dc-dot--error {
+  background: var(--el-color-danger);
+}
+
+.dc-label {
+  flex: none;
+  color: var(--kk-text-primary);
+  white-space: nowrap;
+}
+
+.dc-source {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--kk-text-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dc-state {
+  flex: none;
+  color: var(--kk-text-muted);
+}
+
+.dc-state--ok {
+  color: var(--el-color-success);
+}
+
+.dc-state--warn {
+  color: var(--el-color-warning);
+}
+
+.dc-state--error {
+  color: var(--el-color-danger);
+}
+
+@media (max-width: 720px) {
+  .dc-list {
+    grid-template-columns: 1fr;
+  }
+
+  .dc-row:nth-child(odd) {
+    border-right: none;
+  }
+
+  .dc-row:nth-child(n + 2) {
+    border-top: 1px solid rgba(255, 255, 255, 0.045);
+  }
+}
+
+/* 数据能力明细：行内只看状态，内容/最近成功/失败原因放悬停，避免一行塞成小作文 */
+.dc-help-btn {
+  margin-left: auto;
+  font-size: 12px;
+}
+
+.dc-card--focus {
+  box-shadow: 0 0 0 2px var(--kk-color-primary, var(--el-color-primary));
+  transition: box-shadow 0.3s ease;
+}
+
+.dc-planned-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: 8px 16px;
+  font-size: 12px;
+  color: var(--kk-text-muted);
+  cursor: pointer;
+  background: transparent;
+  border: none;
+  border-top: 1px solid var(--kk-border-card);
+
+  &:hover {
+    color: var(--kk-text-secondary);
+  }
+}
+
+.dc-planned-chevron {
+  transition: transform 0.2s ease;
+
+  &.is-open {
+    transform: rotate(180deg);
+  }
+}
+
+.dc-list--planned {
+  opacity: 0.72;
+}
+
+.dc-dot--muted {
+  background: var(--kk-text-muted);
+}
+
+.dc-pop {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.dc-pop-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.dc-pop-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--kk-text-primary);
+}
+
+.dc-pop-id {
+  padding: 1px 6px;
+  font-size: 11px;
+  color: var(--kk-text-muted);
+  background: var(--kk-bg-card-hover);
+  border-radius: 4px;
+}
+
+.dc-pop-state {
+  margin-left: auto;
+}
+
+.dc-pop-desc {
+  margin: 0;
+  line-height: 1.6;
+  color: var(--kk-text-secondary);
+}
+
+.dc-pop-meta {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 12px;
+
+  div {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+
+  span {
+    font-size: 11px;
+    color: var(--kk-text-muted);
+  }
+
+  b {
+    font-weight: 500;
+    color: var(--kk-text-primary);
+    word-break: break-word;
+  }
+}
+
+.dc-pop-error {
+  margin: 0;
+  line-height: 1.5;
+  color: var(--el-color-danger);
+}
+
+.dc-pop-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.dc-help {
+  font-size: 13px;
+  line-height: 1.7;
+  color: var(--kk-text-secondary);
+
+  section + section {
+    margin-top: 18px;
+  }
+
+  h4 {
+    margin: 0 0 6px;
+    font-size: 13px;
+    color: var(--kk-text-primary);
+  }
+
+  p {
+    margin: 0 0 8px;
+  }
+
+  ul {
+    margin: 0;
+    padding-left: 18px;
+  }
+
+  li {
+    margin-bottom: 4px;
+  }
 }
 </style>

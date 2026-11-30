@@ -32,7 +32,10 @@ _ENUM_KEYS: dict[str, set[str]] = {
     "ui.density": {"compact", "standard", "comfortable"},
 }
 
-_BOOL_KEYS = {"notify.advice", "notify.alert", "sync.memory", "sync.auto"}
+_BOOL_KEYS = {"notify.advice", "notify.alert", "sync.memory", "sync.auto",
+              # 数据能力层开关（KKQ-IMP-DATA-001 §19）：设置页可开关，本机持久化，
+              # 重启后由引擎在 lifespan 里回读生效（env 显式设置时 env 优先）。
+              "data.gate", "data.probe.auto"}
 
 _INT_KEYS: dict[str, tuple[int, int]] = {
     "sync.interval": (30, 86_400),
@@ -52,6 +55,10 @@ DEFAULT_SETTINGS: dict[str, str] = {
     "sync.memory": "0",
     "sync.auto": "1",
     "sync.interval": "180",
+    # 门禁默认关（与 DataConfig.gate 同口径）：升级后存量策略照旧能跑
+    "data.gate": "0",
+    # 启动预热探测默认开（对应 QD_DATA_PROBE_AUTO 默认 1）
+    "data.probe.auto": "1",
 }
 
 # 密钥类键：命中即拒（即使将来误加进白名单，这一层也先挡住）

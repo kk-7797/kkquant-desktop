@@ -235,7 +235,7 @@ def test_v12_creates_sync_metadata_tables_and_outbox_columns(tmp_path: Path):
     """
     db = tmp_path / "v12.sqlite3"
     _old_schema_db(db)
-    assert run_migration(db) == _LATEST_VERSION == 14
+    assert run_migration(db) == _LATEST_VERSION == 17
 
     conn = sqlite3.connect(str(db))
     try:
@@ -258,6 +258,39 @@ def test_v12_creates_sync_metadata_tables_and_outbox_columns(tmp_path: Path):
 
     for col in ("biz_key", "rev", "payload_hash", "blocked_reason"):
         assert col in _columns(db, "sync_outbox")
+
+
+def test_v16_creates_file_import_tables(tmp_path: Path):
+    """P2b 老库升 v16：文件数据集与解析行两张表必须补上。"""
+    db = tmp_path / "v16.sqlite3"
+    _old_schema_db(db)
+    assert run_migration(db) == _LATEST_VERSION == 17
+
+    conn = sqlite3.connect(str(db))
+    try:
+        names = {r[0] for r in conn.execute(
+            "SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
+    finally:
+        conn.close()
+    assert {"data_file_dataset", "data_record"} <= names
+
+
+def test_v17_creates_derived_table(tmp_path: Path):
+    """P3a 老库升 v17：派生结果表与索引必须补上。"""
+    db = tmp_path / "v17.sqlite3"
+    _old_schema_db(db)
+    assert run_migration(db) == _LATEST_VERSION == 17
+
+    conn = sqlite3.connect(str(db))
+    try:
+        names = {r[0] for r in conn.execute(
+            "SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
+        indexes = {r[0] for r in conn.execute(
+            "SELECT name FROM sqlite_master WHERE type='index'").fetchall()}
+    finally:
+        conn.close()
+    assert "data_derived" in names
+    assert "idx_derived_capability_date" in indexes
 
 
 def test_v12_backfills_outbox_biz_key_and_hash(tmp_path: Path):
@@ -283,7 +316,7 @@ def test_v12_backfills_outbox_biz_key_and_hash(tmp_path: Path):
     finally:
         conn.close()
 
-    assert run_migration(db) == 14
+    assert run_migration(db) == _LATEST_VERSION
     conn = sqlite3.connect(str(db))
     try:
         row = conn.execute(
@@ -320,7 +353,7 @@ def test_v12_seeds_sync_state_for_strategy(tmp_path: Path):
     finally:
         conn.close()
 
-    assert run_migration(db) == 14
+    assert run_migration(db) == _LATEST_VERSION
     conn = sqlite3.connect(str(db))
     try:
         rows = {r[0]: r for r in conn.execute(
@@ -375,10 +408,10 @@ def test_upgrade_makes_binary_backup_first(tmp_path: Path):
     finally:
         conn.close()
 
-    assert run_migration(db) == 14
+    assert run_migration(db) == _LATEST_VERSION
     bak = tmp_path / "backup.sqlite3.v10.bak"
     assert bak.exists()
     # 第二遍跑（已是最新）不再产生新快照，也不覆盖既有备份
-    assert run_migration(db) == 14
+    assert run_migration(db) == _LATEST_VERSION
     assert bak.read_bytes()[:16] == db.read_bytes()[:16]
 

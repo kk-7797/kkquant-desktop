@@ -233,12 +233,18 @@ class FailingFundsClient(FakeOrderClient):
         return SimpleNamespace(ok=False, data={}, message=self.message)
 
 
-@pytest.fixture
-def manager(run_store: RunStore, svc: StrategyService, paper: PaperTradingAccount,
-            monkeypatch):
-    # 关闭交易时段判断：后台循环只休眠不 tick，测试全部走手动 tick，结果确定
+@pytest.fixture(autouse=True)
+def _isolate_trading_hours(monkeypatch):
+    """后台循环只休眠不 tick，测试全部走手动触发，结果确定（与真实交易时段解耦）。
+
+    自构造 ``RunManager`` 的用例同样受此隔离，避免交易时段后台 loop 抢跑下单污染断言。
+    """
     monkeypatch.setattr("quant_desk.runner.manager.is_trading_hours",
                         lambda dt=None: False)
+
+
+@pytest.fixture
+def manager(run_store: RunStore, svc: StrategyService, paper: PaperTradingAccount):
     mgr = RunManager(
         store=run_store, strategy_service=svc, market=FakeMarket(),
         paper_account=paper, fqgate_trade=FakeOrderClient(),

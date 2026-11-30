@@ -1,0 +1,133 @@
+"""探测用例的执行编排测试：用 stub 客户端，不打真网关。"""
+from __future__ import annotations
+
+import time
+
+import pytest
+
+from quant_desk.data.probe import probe_fqgate
+from quant_desk.data.registry import (
+    STATUS_ABSENT,
+    STATUS_OK,
+    STATUS_UNKNOWN,
+    STATUS_UNSUPPORTED,
+)
+
+
+def _ok_records(rows):
+    return {"code": 0, "data": {"records": rows}}
+
+
+class OkClient:
+    """按 FQGate 真实响应的最小形状返回，足够让 12 个用例全过。"""
+
+    async def health(self):
+        return {"connected": True}
+
+    async def quote(self, symbols):
+        if any(s.startswith("USZA") for s in symbols) and \
+                any(s.startswith("USHA") for s in symbols):
+            raise RuntimeError("HTTP 400 请求内容不完整：market 分组不一致")
+        return _ok_records([[{"6": 9.8, "10": 10.2, "13": 1000, "19": 10200}]])
+
+    async def klines(self, market, code, count=5, interval="day"):
+        return [{"date": "2026-11-27", "open": 10, "high": 10.5,
+                 "low": 9.9, "close": 10.2, "volume": 1000}]
+
+    async def depth(self, symbols):
+        return _ok_records([[{"bid": 10.1, "ask": 10.2}]])
+
+    async def tick(self, market, code):
+        return _ok_records([[{"time": "09:30", "price": 10.1, "volume": 100}]])
+
+    async def corporate_action(self, market, code):
+        return {"code": 0, "data": {"records": []}}
+
+    async def intraday(self, market, code):
+        return _ok_records([[{"time": "09:31", "price": 10.1}]])
+
+    async def trading_days(self, start, end):
+        return _ok_records([{"date": "2026-11-27", "is_open": 1}])
+
+    async def stock_cn(self, limit=5, offset=0):
+        return _ok_records([{"5": "USHA600519", "10": "贵州茅台"}])
+
+    async def trading_status(self, market, code):
+        return {"code": 0, "data": {"status": "open"}}
+
+
+class DownClient:
+    async def health(self):
+        raise RuntimeError("FQGate 不可达（未安装/未启动）：127.0.0.1:17281")
+
+
+class HungClient:
+    """网关在监听但卡死：健康检查也超时，不能逐项烧预算。"""
+
+    async def health(self):
+        raise RuntimeError("FQGate 未响应（连接 0.5s / 响应 6.0s 内超时）：/v1/market/health")
+
+
+class MinuteUnsupportedClient(OkClient):
+    async def klines(self, market, code, count=5, interval="day"):
+        if interval != "day":
+            raise RuntimeError("HTTP 404 方法不支持")
+        return await super().klines(market, code, count, interval)
+
+
+@pytest.mark.asyncio
+async def test_all_cases_green() -> None:
+    results = await probe_fqgate(OkClient())
+    assert len(results) == 12
+    assert [r.case for r in results][0] == "PB-01"
+    assert all(r.status == STATUS_OK for r in results), [
+        (r.case, r.status, r.error_msg) for r in results if r.status != STATUS_OK
+    ]
+    capsule = {r.capability for r in results if r.capability}
+    assert "bar.daily" in capsule and "universe.cn" in capsule
+
+
+@pytest.mark.asyncio
+async def test_gateway_down_short_circuits_without_12_timeouts() -> None:
+    started = time.perf_counter()
+    results = await probe_fqgate(DownClient())
+    elapsed = time.perf_counter() - started
+    assert len(results) == 12
+    assert all(r.status == STATUS_ABSENT for r in results)
+    assert results[1].error_msg.startswith("网关未就绪")
+    # 短路后不该再逐项等 connect 超时
+    assert elapsed < 2.0
+
+
+@pytest.mark.asyncio
+async def test_hung_gateway_also_short_circuits() -> None:
+    started = time.perf_counter()
+    results = await probe_fqgate(HungClient())
+    elapsed = time.perf_counter() - started
+    assert all(r.status == "timeout" for r in results)
+    assert results[1].error_msg.startswith("网关未响应")
+    assert elapsed < 2.0
+
+
+@pytest.mark.asyncio
+async def test_single_case_failure_does_not_affect_others() -> None:
+    results = await probe_fqgate(MinuteUnsupportedClient())
+    by_cap = {r.capability: r for r in results if r.capability}
+    assert by_cap["bar.minute"].status == STATUS_UNSUPPORTED
+    assert by_cap["bar.daily"].status == STATUS_OK
+    assert by_cap["quote.snapshot"].status == STATUS_OK
+
+
+class SlowClient(OkClient):
+    async def klines(self, market, code, count=5, interval="day"):
+        import asyncio
+        await asyncio.sleep(2.0)
+        return await super().klines(market, code, count, interval)
+
+
+@pytest.mark.asyncio
+async def test_total_budget_marks_remaining_as_unknown() -> None:
+    results = await probe_fqgate(SlowClient(), budget_secs=1.5)
+    statuses = {r.status for r in results}
+    assert STATUS_UNKNOWN in statuses
+    assert any(r.error_class == "budget_exhausted" for r in results)

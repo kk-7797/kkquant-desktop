@@ -1162,6 +1162,8 @@ export interface LocalStrategy {
   rev?: number
   /** 策略级运行位置，与会话模式正交 */
   run_target?: 'local' | 'cloud'
+  /** 数据契约：策略声明需要哪些数据能力（P1，缺省=只依赖日线） */
+  data_requirements?: Record<string, unknown>
 }
 
 /** 本机策略列表（按当前归属过滤，后端 owner_scope 透传；策略开发页/策略库共用） */

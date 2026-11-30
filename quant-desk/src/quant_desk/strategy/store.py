@@ -8,6 +8,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from ..data.manifest import infer_manifest, normalize_manifest
+from ..data.schema import ensure_data_tables
 from .models import Strategy, StrategyBacktest, StrategyCreate, StrategyUpdate, StrategyVersion
 
 __all__ = ["StrategyStore"]
@@ -88,6 +90,9 @@ class StrategyStore:
         self._conn = sqlite3.connect(str(db_path), check_same_thread=False)
         self._conn.row_factory = sqlite3.Row
         self._conn.executescript(_SCHEMA)
+        # 数据契约表由 v15 迁移建；单测/老库直接 new StrategyStore 时也要可用，
+        # ensure_data_tables 是幂等的 CREATE IF NOT EXISTS。
+        ensure_data_tables(self._conn)
         self._conn.commit()
 
     def close(self) -> None:
@@ -97,6 +102,8 @@ class StrategyStore:
                owner_scope: str = "GUEST", owner_id: str = "") -> Strategy:
         sid = f"strat-{uuid.uuid4().hex[:12]}"
         now = _now()
+        # 契约先校验再落库：坏契约不能留一条插了一半的记录
+        manifest = normalize_manifest(req.data_requirements, params=req.params)
         self._conn.execute(
             "INSERT INTO strategy (id,name,description,code,params_json,"
             "status,version,explanation,tags_json,source,created_at,updated_at,"
@@ -106,14 +113,20 @@ class StrategyStore:
              json.dumps(req.params, ensure_ascii=False),
              "draft", req.explanation, json.dumps(req.tags, ensure_ascii=False),
              req.source, now, now, owner_scope, owner_id))
-        self._save_version(sid, 1, req.code, req.params)
+        self._save_version(sid, 1, req.code, req.params, manifest)
         self._conn.commit()
         return self.get(sid)  # type: ignore[return-value]
 
     def get(self, strategy_id: str) -> Strategy | None:
         row = self._conn.execute(
             "SELECT * FROM strategy WHERE id=?", (strategy_id,)).fetchone()
-        return _row_to_strategy(row) if row else None
+        if row is None:
+            return None
+        strategy = _row_to_strategy(row)
+        manifest = self.get_requirements(strategy_id, strategy.version)
+        return strategy.model_copy(update={
+            "data_requirements": manifest or infer_manifest(
+                strategy.code, strategy.params)})
 
     def get_owner(self, strategy_id: str) -> tuple[str, str] | None:
         """取策略归属 (owner_scope, owner_id)；不存在返回 None。"""
@@ -190,6 +203,10 @@ class StrategyStore:
                 params.append(owner_id)
         rows = self._conn.execute(sql + " ORDER BY updated_at DESC", params).fetchall()
         items = [_row_to_strategy(r) for r in rows]
+        manifests = self._requirements_for_many([(s.id, s.version) for s in items])
+        items = [s.model_copy(update={
+            "data_requirements": manifests.get((s.id, s.version))
+            or infer_manifest(s.code, s.params)}) for s in items]
         if tag:
             items = [s for s in items if tag in s.tags]
         return items
@@ -231,7 +248,20 @@ class StrategyStore:
         if req.status is not None:
             fields.append("status=?")
             params.append(req.status)
-        if not fields:
+        # 契约：显式传了就校验；没传但代码/参数变了要跟着走——
+        # 推断出来的契约（inferred）必须按新参数重算窗口，否则改大慢线后
+        # 仍用旧窗口，策略一启动就报「窗口不足」。
+        manifest: dict[str, Any] | None = None
+        current = existing.data_requirements or {}
+        if req.data_requirements is not None:
+            manifest = normalize_manifest(req.data_requirements, params=new_params)
+        elif req.code is not None:
+            manifest = (infer_manifest(new_code, new_params)
+                        if current.get("inferred") or not current
+                        else dict(current))
+        elif req.params is not None and current.get("inferred"):
+            manifest = infer_manifest(new_code, new_params)
+        if not fields and manifest is None:
             return existing
         fields.append("updated_at=?")
         params.append(_now())
@@ -239,7 +269,9 @@ class StrategyStore:
         self._conn.execute(
             f"UPDATE strategy SET {', '.join(fields)} WHERE id=?", params)
         if req.code is not None:
-            self._save_version(strategy_id, new_version, new_code, new_params)
+            self._save_version(strategy_id, new_version, new_code, new_params, manifest)
+        elif manifest is not None:
+            self._save_requirements(strategy_id, existing.version, manifest)
         self._conn.commit()
         return self.get(strategy_id)
 
@@ -317,24 +349,79 @@ class StrategyStore:
         return self.get(strategy_id)
 
     def _save_version(self, strategy_id: str, version: int,
-                      code: str, params: dict) -> None:
+                      code: str, params: dict,
+                      manifest: dict[str, Any] | None = None) -> None:
         self._conn.execute(
             "INSERT OR REPLACE INTO strategy_version "
             "(strategy_id,version,code,params_json,created_at) VALUES (?,?,?,?,?)",
             (strategy_id, version, code,
              json.dumps(params, ensure_ascii=False), _now()))
+        if manifest is not None:
+            self._save_requirements(strategy_id, version, manifest)
+
+    def _save_requirements(self, strategy_id: str, version: int,
+                           manifest: dict[str, Any]) -> None:
+        self._conn.execute(
+            "INSERT INTO strategy_data_req "
+            "(strategy_id,version,manifest_json,checked_at,check_result) "
+            "VALUES (?,?,?,?,?) "
+            "ON CONFLICT(strategy_id,version) DO UPDATE SET "
+            "manifest_json=excluded.manifest_json",
+            (strategy_id, version, json.dumps(manifest, ensure_ascii=False),
+             None, None))
+
+    def get_requirements(self, strategy_id: str, version: int) -> dict[str, Any] | None:
+        row = self._conn.execute(
+            "SELECT manifest_json FROM strategy_data_req "
+            "WHERE strategy_id=? AND version=?",
+            (strategy_id, version)).fetchone()
+        return _safe_json(row["manifest_json"]) if row else None
+
+    def _requirements_for_many(
+            self, keys: list[tuple[str, int]]) -> dict[tuple[str, int], dict[str, Any]]:
+        if not keys:
+            return {}
+        ids = list(dict.fromkeys(k[0] for k in keys))
+        placeholders = ",".join("?" for _ in ids)
+        rows = self._conn.execute(
+            f"SELECT strategy_id, version, manifest_json FROM strategy_data_req "
+            f"WHERE strategy_id IN ({placeholders})", ids).fetchall()
+        wanted = set(keys)
+        return {(str(r["strategy_id"]), int(r["version"])): _safe_json(r["manifest_json"])
+                for r in rows if (str(r["strategy_id"]), int(r["version"])) in wanted}
+
+    def record_requirement_check(
+            self, strategy_id: str, version: int,
+            result: dict[str, Any]) -> None:
+        """把最近一次体检结果记到契约行；只更新已存在的版本，不新建。"""
+        self._conn.execute(
+            "UPDATE strategy_data_req SET checked_at=?, check_result=? "
+            "WHERE strategy_id=? AND version=?",
+            (str(result.get("checkedAt") or _now()),
+             json.dumps(result, ensure_ascii=False, default=str),
+             strategy_id, version))
+        self._conn.commit()
 
     def list_versions(self, strategy_id: str) -> list[StrategyVersion]:
         rows = self._conn.execute(
             "SELECT * FROM strategy_version WHERE strategy_id=? ORDER BY version DESC",
             (strategy_id,)).fetchall()
-        return [_row_to_version(r) for r in rows]
+        items = [_row_to_version(r) for r in rows]
+        manifests = self._requirements_for_many(
+            [(strategy_id, v.version) for v in items])
+        return [v.model_copy(update={
+            "data_requirements": manifests.get((strategy_id, v.version)) or {}})
+            for v in items]
 
     def get_version(self, strategy_id: str, version: int) -> StrategyVersion | None:
         row = self._conn.execute(
             "SELECT * FROM strategy_version WHERE strategy_id=? AND version=?",
             (strategy_id, version)).fetchone()
-        return _row_to_version(row) if row else None
+        if row is None:
+            return None
+        item = _row_to_version(row)
+        return item.model_copy(update={
+            "data_requirements": self.get_requirements(strategy_id, version) or {}})
 
     def rollback(self, strategy_id: str, version: int) -> Strategy | None:
         row = self._conn.execute(
@@ -342,10 +429,13 @@ class StrategyStore:
             (strategy_id, version)).fetchone()
         if row is None:
             return None
+        # 契约随版本回滚：否则 v2 的代码会拿着 v5 声明的数据需求跑
+        manifest = self.get_requirements(strategy_id, version)
         return self.update(strategy_id, StrategyUpdate(
             code=row["code"],
             params=json.loads(row["params_json"] or "{}"),
-            status="draft"))
+            status="draft",
+            data_requirements=manifest or {}))
 
     def save_backtest(self, strategy_id: str, market: str, code: str,
                       count: int, result: dict,
@@ -387,6 +477,8 @@ class StrategyStore:
         self._conn.execute("DELETE FROM strategy_version WHERE strategy_id=?",
                            (strategy_id,))
         self._conn.execute("DELETE FROM strategy_backtest WHERE strategy_id=?",
+                           (strategy_id,))
+        self._conn.execute("DELETE FROM strategy_data_req WHERE strategy_id=?",
                            (strategy_id,))
         self._conn.commit()
         return cur.rowcount > 0

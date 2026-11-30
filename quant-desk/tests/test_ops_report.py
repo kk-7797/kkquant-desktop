@@ -122,6 +122,47 @@ def test_ops_report_counts_audit_actions(client, tmp_path: Path):
     assert checks["audit_actions"]["level"] == "warn"
 
 
+def test_data_history_retention_purge(client):
+    """探测 30 天 / 质量事件 90 天：超期删，期内留，体检给 warn。"""
+    tc, db = client
+    from quant_desk.data.store import DataStore
+
+    store = DataStore(db)      # 建数据层表
+    store.close()
+    old_probe = (datetime.now() - timedelta(days=45)).isoformat(timespec="seconds")
+    old_event = (datetime.now() - timedelta(days=100)).isoformat(timespec="seconds")
+    fresh = datetime.now().isoformat(timespec="seconds")
+    conn = sqlite3.connect(str(db))
+    conn.executemany(
+        "INSERT INTO data_probe_run (id, started_at, finished_at, provider_id, "
+        "total, ok, failed) VALUES (?,?,?,?,?,?,?)",
+        [("old-run", old_probe, old_probe, "fqgate", 13, 3, 10),
+         ("new-run", fresh, fresh, "fqgate", 13, 4, 9)])
+    conn.executemany(
+        "INSERT INTO data_quality_event (id, capability_id, source, kind, created_at) "
+        "VALUES (?,?,?,?,?)",
+        [("q-old", "bar.daily", "local_store", "degraded", old_event),
+         ("q-new", "adj.factor", "local_store", "gap", fresh)])
+    conn.commit()
+    conn.close()
+
+    body = tc.get("/api/local/ops/report").json()
+    checks = {check["id"]: check for check in body["checks"]}
+    assert body["stats"]["data"]["probeRuns"] == 2
+    assert body["stats"]["data"]["probeRunsStale"] == 1
+    assert body["stats"]["data"]["qualityEventsStale"] == 1
+    assert checks["data_history"]["level"] == "warn"
+
+    res = tc.post("/api/local/ops/purge-data-history", json={})
+    assert res.status_code == 200
+    assert res.json() == {"probeRuns": 1, "qualityEvents": 1}
+
+    after = tc.get("/api/local/ops/report").json()
+    assert after["stats"]["data"]["probeRuns"] == 1
+    assert after["stats"]["data"]["qualityEvents"] == 1
+    assert {c["id"]: c for c in after["checks"]}["data_history"]["level"] == "ok"
+
+
 def test_db_size_uses_wal_and_shm(tmp_path: Path):
     db = tmp_path / "quant_desk.sqlite3"
     run_migration(db)

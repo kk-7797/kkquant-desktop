@@ -44,7 +44,7 @@
         <template #default="{ row }">
           <el-tag v-for="c in (row.channels || 'station').split(',').filter(Boolean)" :key="c" size="small"
             :type="c === 'station' ? 'primary' : 'warning'" style="margin-right:4px">
-            {{ c === 'station' ? '站内信' : c }}
+            {{ c === 'station' ? '站内信' : c === 'email' ? '邮件(未接入)' : c }}
           </el-tag>
         </template>
       </el-table-column>
@@ -93,7 +93,7 @@
         <el-form-item label="通知渠道">
           <el-checkbox-group v-model="channelList">
             <el-checkbox value="station">站内信</el-checkbox>
-            <el-checkbox value="email">邮件(未接入,占位)</el-checkbox>
+            <el-checkbox value="email" disabled title="邮件通道尚未接入，暂不可用">邮件（未接入）</el-checkbox>
           </el-checkbox-group>
         </el-form-item>
         <el-form-item label="标题模板" prop="templateTitle">
@@ -282,7 +282,7 @@ function handleAdd() {
 function handleEdit(row: any) {
   isEdit.value = true
   Object.assign(form, row)
-  channelList.value = (row.channels || 'station').split(',').filter(Boolean)
+  channelList.value = (row.channels || 'station').split(',').filter((c: string) => c && c !== 'email')
   editVisible.value = true
 }
 
@@ -302,6 +302,8 @@ async function handleSubmit() {
     ElMessage.warning('请输入内容模板')
     return
   }
+  // 邮件通道未接入：兜底剔除历史带回的 email，避免落库/下发
+  form.channels = (form.channels || 'station').split(',').filter((c: string) => c && c !== 'email').join(',')
   if (channelList.value.length === 0) {
     ElMessage.warning('请至少选择一个通知渠道')
     return

@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import AliasChoices, BaseModel, Field
 
 __all__ = [
     "Strategy", "StrategyCreate", "StrategyUpdate",
@@ -26,6 +26,11 @@ class StrategyCreate(BaseModel):
     explanation: str = Field("", description="这条策略在赌什么（强制解释）")
     tags: list[str] = Field(default_factory=list)
     source: Literal["octop", "web", "cli"] = Field("octop")
+    # 数据契约：不传就按 bar.daily 推断（存量策略零改动）。同时接受
+    # snake_case 与 camelCase，前端无需为这一个字段改惯例。
+    data_requirements: dict[str, Any] | None = Field(
+        default=None,
+        validation_alias=AliasChoices("data_requirements", "dataRequirements"))
 
 
 class StrategyUpdate(BaseModel):
@@ -39,6 +44,10 @@ class StrategyUpdate(BaseModel):
     explanation: str | None = None
     tags: list[str] | None = None
     status: StrategyStatus | None = None
+    # None = 不改契约；{} 也视为显式「回到默认推断」，与不传区分开
+    data_requirements: dict[str, Any] | None = Field(
+        default=None,
+        validation_alias=AliasChoices("data_requirements", "dataRequirements"))
 
 
 class Strategy(BaseModel):
@@ -62,6 +71,8 @@ class Strategy(BaseModel):
     cloud_id: str | None = None
     rev: int = 0
     run_target: Literal["local", "cloud"] = "local"
+    # 数据契约（来自 strategy_data_req，当前版本）；老库/未声明时是推断值
+    data_requirements: dict[str, Any] = Field(default_factory=dict)
 
 
 class StrategyVersion(BaseModel):
@@ -70,6 +81,9 @@ class StrategyVersion(BaseModel):
     code: str
     params: dict[str, Any] = Field(default_factory=dict)
     created_at: str
+    # 该版本保存时的数据契约：回滚代码时契约要跟着回去，否则 v3 的代码
+    # 会拿着 v5 的数据声明跑
+    data_requirements: dict[str, Any] = Field(default_factory=dict)
 
 
 class StrategyBacktest(BaseModel):
