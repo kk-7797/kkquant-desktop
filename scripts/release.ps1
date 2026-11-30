@@ -224,7 +224,10 @@ if ($SkipBuild) {
 
     $env:CARGO_BUILD_JOBS = '2'
     Write-Host "   tauri build (log: $buildLog), this takes a while..."
-    npx tauri build *> $buildLog
+    # Windows PowerShell 5.1 wraps every native stderr line in an ErrorRecord,
+    # and with $ErrorActionPreference='Stop' one cargo warning aborts the script
+    # even though the build succeeds. Let cmd.exe do the redirection.
+    & cmd.exe /c ('npx tauri build > "' + $buildLog + '" 2>&1')
     if ($LASTEXITCODE -ne 0) { Fail "tauri build failed (exit $LASTEXITCODE), see $buildLog" }
   } finally { Pop-Location }
   Ok 'bundles built'
