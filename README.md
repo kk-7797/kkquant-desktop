@@ -267,7 +267,7 @@ pnpm build:tauri   # Windows: msi / nsis；macOS: dmg / app
 
 ## 仓库结构（开发者）
 
-本仓库是客户端**唯一源码仓库**（2026-11-20 起）：[Gitee](https://gitee.com/qink3636/kkquant-desktop) 为主仓，[GitHub](https://github.com/kk-7797/kkquant-desktop) 为同步镜像，两个仓代码同源、提交历史一致；安装包 Release 只在 Gitee 发布。
+本仓库是客户端**唯一源码仓库**（2026-11-20 起）：[Gitee](https://gitee.com/qink3636/kkquant-desktop) 为主仓，[GitHub](https://github.com/kk-7797/kkquant-desktop) 为同步镜像，两个仓代码同源、提交历史一致；安装包在两端 Release 都提供（GitHub 侧文件名统一为 `KKQuant_<版本>_x64-setup.exe` / `KKQuant_<版本>_x64_zh-CN.msi`）。
 
 - 根目录：Tauri 2 + Vue 3 前端（`src/`、`public/`）
 - `src-tauri/`：Rust 侧（窗口 / 托盘 / 拉起本机引擎）；`src-tauri/resources/` 放打包运行时（python 与 wheels，体积大，已在 `.gitignore` 忽略，用 `scripts/prepare-offline-runtime.ps1` 重新下载）
