@@ -16,7 +16,7 @@
 
 Tauri 2 + Vue 3 + TypeScript，安装包随带 Python 运行时，双击即用。
 
-[下载安装](#下载与安装) · [功能详解](docs/features.md) · [安装包 Release](https://gitee.com/qink3636/kkquant-desktop/releases) · [问题反馈](https://gitee.com/qink3636/kkquant-desktop/issues)
+[下载安装](#下载与安装) · [功能详解](docs/features.md) · [安装包 Release](https://gitee.com/qink3636/kkquant-desktop/releases) · [问题反馈](https://gitee.com/qink3636/kkquant-desktop/issues) · [GitHub 镜像](https://github.com/kk-7797/kkquant-desktop)
 
 ![回测](docs/screenshots/06-backtest.webp)
 
@@ -267,7 +267,7 @@ pnpm build:tauri   # Windows: msi / nsis；macOS: dmg / app
 
 ## 仓库结构（开发者）
 
-本仓库是客户端**唯一源码仓库**（2026-11-20 起）。
+本仓库是客户端**唯一源码仓库**（2026-11-20 起）：[Gitee](https://gitee.com/qink3636/kkquant-desktop) 为主仓，[GitHub](https://github.com/kk-7797/kkquant-desktop) 为同步镜像，两个仓代码同源、提交历史一致；安装包 Release 只在 Gitee 发布。
 
 - 根目录：Tauri 2 + Vue 3 前端（`src/`、`public/`）
 - `src-tauri/`：Rust 侧（窗口 / 托盘 / 拉起本机引擎）；`src-tauri/resources/` 放打包运行时（python 与 wheels，体积大，已在 `.gitignore` 忽略，用 `scripts/prepare-offline-runtime.ps1` 重新下载）
