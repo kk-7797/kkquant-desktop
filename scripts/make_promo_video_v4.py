@@ -109,7 +109,7 @@ def caption(img, text):
 
 
 def cover_card(out_png):
-    img = full_bleed('01-工作台总览.png', 820)
+    img = full_bleed('07-策略列表.png', 520)
     img = Image.blend(img, Image.new('RGB', (W, H), (0, 0, 0)), 0.74)
     d = ImageDraw.Draw(img)
     d.text((56, 120), '真机实录 · 第 11 天', font=f(FONT_RG, 28), fill=(168, 166, 162))
@@ -226,4 +226,7 @@ def main():
 
 if __name__ == '__main__':
     main()
+
+
+
 
