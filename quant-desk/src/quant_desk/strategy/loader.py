@@ -13,7 +13,7 @@ import logging
 import re
 import sys
 import types
-from typing import Any, Optional
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
@@ -71,7 +71,7 @@ def strip_legacy_bt_import(code: str) -> str:
     return "\n".join(kept)
 
 
-def ast_audit(tree: ast.AST) -> Optional[str]:
+def ast_audit(tree: ast.AST) -> str | None:
     """AST 白名单审计（安全红线）。
 
     拒绝 import 语句、危险模块名/调用名（open/os/subprocess/eval/exec 等）、

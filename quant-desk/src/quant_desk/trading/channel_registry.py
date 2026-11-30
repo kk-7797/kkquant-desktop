@@ -7,18 +7,17 @@
 from __future__ import annotations
 
 import asyncio
-import time
 from dataclasses import dataclass
 from typing import Any
 
 from .contract_gate import ContractGate
 from .pregate import PreGate, PreGateResult, make_pregate
+from .specs import ALL_SPECS, TradeChannelSpec, spec_to_dict
 
 # 哪些通道的下单路径真的会跑 ContractGate（目前只有 programmatic 入口 /api/order/channel
 # 的 fqgate 分支；人工 /api/order 仍走 relay，未接契约校验）。加通道时同步改这里，
 # 否则 /api/trade-channels 会谎报"已强制校验"。
 CONTRACT_GATE_ENFORCED = frozenset({"fqgate"})
-from .specs import TradeChannelSpec, ALL_SPECS, get_spec, spec_to_dict
 
 
 @dataclass
@@ -90,7 +89,7 @@ class ChannelRegistry:
             return_exceptions=True,
         )
         results: list[dict[str, Any]] = []
-        for entry, pregate_result in zip(entries, probed):
+        for entry, pregate_result in zip(entries, probed, strict=False):
             if isinstance(pregate_result, BaseException):
                 # 单个通道探测崩了不能拖垮整张表：按不可用上报，其余通道照常返回。
                 pregate_result = PreGateResult(

@@ -5,7 +5,6 @@ import sqlite3
 
 from quant_desk.data.schema import (
     DATA_TABLES,
-    DERIVED_TABLES,
     FILE_TABLES,
     ensure_data_tables,
 )
@@ -35,9 +34,9 @@ def test_ensure_data_tables_creates_all_tables_and_indexes():
     ensure_data_tables(conn)
 
     tables = _names(conn, "table")
-    assert EXPECTED_TABLES <= tables
+    assert tables >= EXPECTED_TABLES
     indexes = _names(conn, "index")
-    assert EXPECTED_INDEXES <= indexes
+    assert indexes >= EXPECTED_INDEXES
     conn.close()
 
 
@@ -46,7 +45,7 @@ def test_ensure_data_tables_is_idempotent():
     ensure_data_tables(conn)
     # 二次执行：IF NOT EXISTS，不应抛错
     ensure_data_tables(conn)
-    assert EXPECTED_TABLES <= _names(conn, "table")
+    assert _names(conn, "table") >= EXPECTED_TABLES
     conn.close()
 
 

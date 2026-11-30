@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import logging
 import uuid
@@ -354,10 +355,9 @@ class RunManager:
     def shutdown(self) -> None:
         """进程退出前取消所有 tick 任务；状态保持 running，等下次启动恢复。"""
         for task in self._tasks.values():
-            try:
+            # 事件循环已关闭（进程退出/测试收尾场景）
+            with contextlib.suppress(RuntimeError):
                 task.cancel()
-            except RuntimeError:
-                pass  # 事件循环已关闭（进程退出/测试收尾场景）
         self._tasks.clear()
         for runtime in list(self._runtimes.values()):
             runtime.stop()
@@ -1437,8 +1437,8 @@ class RunManager:
                 highest_price=highest, holding_minutes=holding,
                 now=datetime.now())
             if reason:
-                date = str((klines[-1].get("date") or klines[-1].get("day")
-                            or ""))[:10]
+                date = str(klines[-1].get("date") or klines[-1].get("day")
+                            or "")[:10]
                 return [TradeIntent(side="sell", date=date, price=price,
                                     size=qty, reason=f"[风控] {reason}")]
         return []
@@ -1690,7 +1690,7 @@ class RunManager:
             if entrust:
                 needles.append(entrust)
 
-            def matches(row: dict) -> bool:
+            def matches(row: dict, needles: list[str] = needles) -> bool:
                 text = _row_text(row)
                 return any(n and n in text for n in needles)
 

@@ -45,8 +45,9 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "scripts"))
 
-from quant_desk.ai.features import N_FEATURES, _build_rows_matrix  # noqa: E402
 from train_numpy_distill import WINDOW, fetch_real_klines  # noqa: E402
+
+from quant_desk.ai.features import N_FEATURES, _build_rows_matrix  # noqa: E402
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 logger = logging.getLogger("backtest_risk")
@@ -110,7 +111,7 @@ def build_samples(feats: np.ndarray, closes: np.ndarray, window: int,
 
     upto：可用数据的右开边界，保证 t+H <= upto-1（不越过训练窗）。
     """
-    T = len(closes)
+    len(closes)
     hi = upto - horizon - 1          # 最大可用 t
     if hi <= window:
         return None, None
@@ -163,7 +164,7 @@ def main() -> None:
     try:
         import lightgbm as lgb
     except ImportError:  # pragma: no cover
-        raise SystemExit("缺少 lightgbm，请先：pip install lightgbm")
+        raise SystemExit("缺少 lightgbm，请先：pip install lightgbm") from None
 
     symbols = [s.strip() for s in args.symbols.split(",") if s.strip()]
     H = args.risk_horizon
@@ -266,7 +267,7 @@ def main() -> None:
         ok = ~np.isnan(p) & ~np.isnan(m)
         all_p.append(p[ok]); all_mdd.append(m[ok]); all_fwd.append(f[ok])
     P = np.concatenate(all_p); M = np.concatenate(all_mdd); Fw = np.concatenate(all_fwd)
-    y_true = (M < -args.risk_thr).astype(float)
+    y_true = (-args.risk_thr > M).astype(float)
     auc = _auc(y_true, P)
 
     qs = np.quantile(P, [0.2, 0.4, 0.6, 0.8])

@@ -1,10 +1,9 @@
 """横截面运行循环：多标的同 bar 只执行最新交易日信号。"""
 from __future__ import annotations
 
+import datetime as dt
 from pathlib import Path
 from types import SimpleNamespace
-
-import datetime as dt
 
 import pytest
 
@@ -12,7 +11,6 @@ from quant_desk.paper_trading import PaperTradingAccount
 from quant_desk.runner import RunManager, RunStore
 from quant_desk.runner.probe import CrossSectionRuntime
 from quant_desk.strategy import StrategyCreate, StrategyService, StrategyStore
-
 
 CROSS_BUY_CODE = """
 import backtrader as bt

@@ -17,7 +17,8 @@ owner 字段（否则会被云端 403 拒掉整批）。
 from __future__ import annotations
 
 import logging
-from typing import Any, Mapping
+from collections.abc import Mapping
+from typing import Any
 
 from .sync_outbox import SyncOutboxStore
 

@@ -1,8 +1,6 @@
 """P8 日志脱敏：账户号留后四位、金额只留量级、密钥不可回读。"""
 from __future__ import annotations
 
-import pytest
-
 from quant_desk.local.redact import mask_account, mask_amount, mask_secret, redact_mapping
 
 

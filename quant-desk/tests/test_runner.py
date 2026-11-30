@@ -9,12 +9,11 @@
 """
 from __future__ import annotations
 
+import datetime as dt
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-
-import datetime as dt
 
 from quant_desk.backtest import sample_klines
 from quant_desk.paper_trading import PaperTradingAccount
@@ -83,7 +82,7 @@ class FakeMarket:
         self.override = None
         self.calls: list[tuple[str, str]] = []
 
-    def advance(self, days: int = 1) -> "FakeMarket":
+    def advance(self, days: int = 1) -> FakeMarket:
         self.count += days
         self.offset += days
         return self

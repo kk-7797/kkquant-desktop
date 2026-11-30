@@ -10,8 +10,7 @@ from __future__ import annotations
 
 import time
 
-from quant_desk.monitor import (MarketSnapshot, QuoteData, Rule, RuleEngine,
-                                explain_alert)
+from quant_desk.monitor import MarketSnapshot, QuoteData, Rule, RuleEngine, explain_alert
 
 
 def _alert(**over) -> dict:

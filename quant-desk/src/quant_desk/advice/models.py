@@ -75,7 +75,7 @@ class AdviceDecide(BaseModel):
     pin: str | None = Field(None, description="accept 必带：确认 PIN")
 
     @model_validator(mode="after")
-    def _check_reason(self) -> "AdviceDecide":
+    def _check_reason(self) -> AdviceDecide:
         if self.decision == "reject" and self.reject_reason is None:
             raise ValueError("reject 必须给 reject_reason（too_expensive / disagree_logic / already_bought）")
         if self.decision == "accept" and self.reject_reason is not None:

@@ -27,8 +27,6 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "scripts"))
 
-from quant_desk.ai.features import N_FEATURES, _build_rows_matrix, build_dataset  # noqa: E402
-from quant_desk.ai.inference import ONNXPredictor  # noqa: E402
 from train_numpy_distill import (  # noqa: E402
     HORIZON,
     WINDOW,
@@ -38,6 +36,9 @@ from train_numpy_distill import (  # noqa: E402
     train_student,
     train_teacher,
 )
+
+from quant_desk.ai.features import N_FEATURES, _build_rows_matrix, build_dataset  # noqa: E402
+from quant_desk.ai.inference import ONNXPredictor  # noqa: E402
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 logger = logging.getLogger("backtest_walkforward")
@@ -126,7 +127,7 @@ def _walkforward_one(symbol: str, count: int, backend: str, *,
     feats = _build_rows_matrix(rows)
     closes = np.array([float(r["close"]) for r in rows], dtype=float)
     T = len(closes)
-    if T < train_days + hold_days + WINDOW + HORIZON:
+    if train_days + hold_days + WINDOW + HORIZON > T:
         logger.warning("%s 数据不足（%d 根），跳过", symbol, T)
         return None
     daily_ret = np.zeros(T)
@@ -378,10 +379,8 @@ def main() -> None:
         wmat = np.zeros((S, D))
         for t in range(D):
             col = P[:, t]
-            if np.isnan(col).any():     # 该日有标的无预测 → 只在有预测的里选
-                avail = np.where(~np.isnan(col))[0]
-            else:
-                avail = np.arange(S)
+            # 该日有标的无预测 → 只在有预测的里选
+            avail = np.where(~np.isnan(col))[0] if np.isnan(col).any() else np.arange(S)
             if len(avail) == 0:
                 continue
             k = min(K, len(avail))
@@ -457,7 +456,7 @@ def main() -> None:
                         "oos_days": int(len(r["oos_ret"])),
                         "weak_ratio": round(float(r["oos_weak"].mean()), 3),
                         "strategy": m_s, "buyhold": m_b}
-                       for r, (m_s, m_b) in zip(results, per_symbol)],
+                       for r, (m_s, m_b) in zip(results, per_symbol, strict=False)],
         "combined": {"strategy": res_strat, "buyhold": res_bh},
     }
     tag = args.symbols.replace(",", "_")

@@ -13,7 +13,7 @@ import math
 import os
 import re
 import time
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from dataclasses import asdict, dataclass
 from datetime import date as _date
 from datetime import datetime, timedelta
@@ -67,11 +67,14 @@ from ..clients import (
 from ..clients.fqgate_trade import infer_market, security_from_order_row
 from ..config import get_settings
 from ..data import (
-    DataRegistry, DataResolver, DataStore, DerivedCoverageError,
-    attach_derived, probe_fqgate,
+    DataRegistry,
+    DataResolver,
+    DataStore,
+    DerivedCoverageError,
+    attach_derived,
+    probe_fqgate,
 )
 from ..data.bundle import build_bundle
-from ..data.store import canonical_symbol
 from ..data.derive import (
     LIMIT_RULE_VERSION,
     SecurityProfile,
@@ -87,6 +90,7 @@ from ..data.importer import (
 )
 from ..data.manifest import ManifestError, normalize_manifest
 from ..data.registry import PROBE_REUSE_SECS
+from ..data.store import canonical_symbol
 from ..emergency import EmergencyCooldownError, EmergencyService
 from ..llm_config import LlmConfigService
 from ..local import sync_pull
@@ -435,7 +439,7 @@ def _probe_auto_enabled(settings: Any) -> bool:
     if env is not None:
         return env not in ("0", "false", "False")
     try:
-        cached = read_cache(Path(getattr(settings, "data_dir")) / "quant_desk.sqlite3")
+        cached = read_cache(Path(settings.data_dir) / "quant_desk.sqlite3")
     except Exception:  # noqa: BLE001 - 缓存读失败按默认开，不能让启动预热静默消失
         return True
     return _truthy((cached.get("settings") or {}).get("data.probe.auto"), True)
@@ -1316,10 +1320,8 @@ async def lifespan(app: FastAPI):
         await risk_control.stop()
         run_manager.shutdown()
         lt_task.cancel()
-        try:
+        with suppress(asyncio.CancelledError):
             await lt_task
-        except asyncio.CancelledError:
-            pass
         await monitor.stop()
         await fqgate.aclose()
         advice_store.close()
@@ -1578,7 +1580,7 @@ def create_app() -> FastAPI:
     @app.get("/api/trade-config")
     async def get_trade_config() -> dict[str, Any]:
         """实盘发包开关当前值（含是否被 env 显式钉住）。"""
-        settings = _state(app, "settings")
+        _state(app, "settings")
         fqgate_trade = _state(app, "fqgate_trade")
         return {
             "ok": True,
@@ -2521,9 +2523,8 @@ def create_app() -> FastAPI:
                                                     limit=10000)}
         confirmed = 0
         for entry_id in ids:
-            if entry_id in conn_ids:
-                if store.mark_synced(str(entry_id)):
-                    confirmed += 1
+            if entry_id in conn_ids and store.mark_synced(str(entry_id)):
+                confirmed += 1
         return {"confirmed": confirmed, "requested": len(ids)}
 
     @app.post("/api/local/sync-outbox/fail")
@@ -2594,7 +2595,7 @@ def create_app() -> FastAPI:
         if hit:
             try:
                 write_audit(_adopt_db_path(), audit_actor(scope, owner_id),
-                            "unblock", "%d entries %s" % (len(hit), reason[:80]))
+                            "unblock", f"{len(hit)} entries {reason[:80]}")
             except Exception as exc:   # noqa: BLE001 - 审计写失败不改解除结果
                 logger.warning("解除阻塞审计写入失败：%s", exc)
         return {"ok": True, "unblocked": unblocked, "not_blocked": not_blocked,
@@ -2636,8 +2637,8 @@ def create_app() -> FastAPI:
             raise HTTPException(400, "items 必须是数组")
         try:
             next_seq = int(payload.get("nextSeq") or 0)
-        except (TypeError, ValueError):
-            raise HTTPException(400, "nextSeq 必须是整数")
+        except (TypeError, ValueError) as exc:
+            raise HTTPException(400, "nextSeq 必须是整数") from exc
         result = await asyncio.to_thread(
             sync_pull.apply_changes, _adopt_db_path(), stream=stream, items=items,
             next_seq=next_seq, owner_scope=scope, owner_id=owner_id)
@@ -2675,7 +2676,7 @@ def create_app() -> FastAPI:
                 sync_pull.resolve_conflict, _adopt_db_path(), conflict_id, resolution,
                 owner_scope=scope, owner_id=owner_id, resolved_by=scope or "local")
         except ValueError as exc:
-            raise HTTPException(400, str(exc))
+            raise HTTPException(400, str(exc)) from exc
         try:
             write_audit(_adopt_db_path(), audit_actor(scope, owner_id),
                         "sync_resolve", f"{conflict_id} {resolution}")
@@ -4526,14 +4527,13 @@ def create_app() -> FastAPI:
         async def record_failure(error: str, fail_code: str = "") -> None:
             """B9：失败也落一条历史（带原因+参数），历史区不再空着没有下一步。
             落库失败不能覆盖原始错误，所以这里吞掉自己的异常。"""
-            try:
+            # 审计落库失败不影响用户看到的错误，这里只吞自己的异常
+            with suppress(Exception):
                 await _state(app, "strategy").save_backtest(
                     sid, market, fail_code, count,
                     {"status": "failed", "error": error,
                      "params": {"code": fail_code, "count": count, "market": market}},
                     owner_scope=owner.owner_scope)
-            except Exception:  # noqa: BLE001 - 审计落库失败不影响用户看到的错误
-                pass
 
         if not code and not is_cross:
             err = "缺少标的代码：策略假设里没有 symbol，请求里也没给 code"
@@ -4556,10 +4556,8 @@ def create_app() -> FastAPI:
                     try:
                         value = int(text)
                     except ValueError:
-                        try:
+                        with suppress(ValueError):
                             value = float(text)
-                        except ValueError:
-                            pass
                 params[name] = value
         try:
             factory = make_strategy_factory(s.code)

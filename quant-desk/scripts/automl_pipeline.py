@@ -39,7 +39,6 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "scripts"))
 
-from quant_desk.ai import features as F  # noqa: E402
 from train_numpy_distill import (  # noqa: E402
     export_onnx,
     fetch_real_klines,
@@ -47,6 +46,8 @@ from train_numpy_distill import (  # noqa: E402
     train_student,
     train_teacher,
 )
+
+from quant_desk.ai import features as F  # noqa: E402
 
 try:  # 可选：MLflow 实验跟踪
     import mlflow  # type: ignore
@@ -118,7 +119,7 @@ def retrain(symbols: list[str], count: int, backend: str, store: Path,
         return None
 
     n_sym = len(accs)
-    avg = type(next(iter(w_sum.values())))(0)
+    type(next(iter(w_sum.values())))(0)
     # 平均权重
     merged = _make_mlp(h1, h2)
     for k in merged.__dict__:
@@ -305,7 +306,6 @@ def risk_drift_check(symbols: list[str], count: int, backend: str,
     两者任一超阈值即判为漂移。返回结构给调度器决定是否 promote。
     """
     from train_numpy_distill import fetch_real_klines
-    from train_risk_model import build_samples
 
     # --- 特征漂移：取第一个标的的最新窗口作为代表 ---
     feat_psi = None
@@ -503,7 +503,7 @@ def main() -> None:
     p_d.add_argument("--threshold", type=float, default=0.25)
     p_d.add_argument("--update", action="store_true", help="顺便更新基线")
 
-    p_l = sub.add_parser("list", help="列出模型版本")
+    sub.add_parser("list", help="列出模型版本")
     p_p = sub.add_parser("promote", help="提升某版本为生效模型")
     p_p.add_argument("version", help="版本目录名（如 20261025-215300）")
 

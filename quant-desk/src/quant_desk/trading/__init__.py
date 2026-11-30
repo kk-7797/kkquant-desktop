@@ -11,26 +11,26 @@
 - ``ChannelRegistry`` — 注册表（串 specs + pregate + contract_gate）
 """
 
+from .channel_registry import CONTRACT_GATE_ENFORCED, ChannelEntry, ChannelRegistry, get_registry
+from .contract_gate import ContractGate, ContractGateResult
+from .pregate import (
+    FQGatePreGate,
+    GulingPreGate,
+    PreGate,
+    PreGateResult,
+    make_pregate,
+)
 from .specs import (
-    TradeChannelSpec,
     ALL_SPECS,
     FQGATE_SPEC,
     GULING_SPEC,
-    QMT_SPEC,
     PAPER_SPEC,
-    get_spec,
+    QMT_SPEC,
+    TradeChannelSpec,
     desktop_specs,
+    get_spec,
     spec_to_dict,
 )
-from .pregate import (
-    PreGate,
-    PreGateResult,
-    FQGatePreGate,
-    GulingPreGate,
-    make_pregate,
-)
-from .contract_gate import ContractGate, ContractGateResult
-from .channel_registry import ChannelRegistry, ChannelEntry, get_registry, CONTRACT_GATE_ENFORCED
 
 __all__ = [
     "TradeChannelSpec", "ALL_SPECS", "FQGATE_SPEC", "GULING_SPEC", "QMT_SPEC", "PAPER_SPEC",

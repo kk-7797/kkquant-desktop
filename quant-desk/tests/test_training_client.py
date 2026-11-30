@@ -91,23 +91,26 @@ def test_pending_error_envelope_raises_with_code() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(500, json={"code": 500, "msg": "操作失败", "data": None})
 
-    with _client(handler) as client:
-        with pytest.raises(TrainingApiError) as exc_info:
-            client.pending()
+    with _client(handler) as client, pytest.raises(TrainingApiError) as exc_info:
+        client.pending()
     assert exc_info.value.code == 500
     assert "500" in str(exc_info.value)
 
 
 def test_pending_non_json_response_raises() -> None:
-    with _client(lambda r: httpx.Response(200, text="<html>gateway</html>")) as client:
-        with pytest.raises(TrainingApiError, match="非 JSON"):
-            client.pending()
+    with (
+        _client(lambda r: httpx.Response(200, text="<html>gateway</html>")) as client,
+        pytest.raises(TrainingApiError, match="非 JSON"),
+    ):
+        client.pending()
 
 
 def test_pending_missing_envelope_raises() -> None:
-    with _client(lambda r: httpx.Response(200, json={"unexpected": 1})) as client:
-        with pytest.raises(TrainingApiError, match="R 信封"):
-            client.pending()
+    with (
+        _client(lambda r: httpx.Response(200, json={"unexpected": 1})) as client,
+        pytest.raises(TrainingApiError, match="R 信封"),
+    ):
+        client.pending()
 
 
 # --------------------------------------------------------------------------- #
@@ -140,9 +143,8 @@ def test_claim_server_error_raises() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(500, json={"code": 500, "msg": "boom", "data": None})
 
-    with _client(handler) as client:
-        with pytest.raises(TrainingApiError) as exc_info:
-            client.claim(7)
+    with _client(handler) as client, pytest.raises(TrainingApiError) as exc_info:
+        client.claim(7)
     assert exc_info.value.code == 500
 
 
@@ -187,9 +189,8 @@ def test_complete_error_envelope_raises() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, json={"code": 500, "msg": "db down", "data": None})
 
-    with _client(handler) as client:
-        with pytest.raises(TrainingApiError):
-            client.complete(7, "/x", "{}")
+    with _client(handler) as client, pytest.raises(TrainingApiError):
+        client.complete(7, "/x", "{}")
 
 
 # --------------------------------------------------------------------------- #

@@ -31,9 +31,10 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "scripts"))
 
-from quant_desk.ai.features import N_FEATURES, _build_rows_matrix, load_scaler  # noqa: E402
+from train_numpy_distill import WINDOW, fetch_real_klines  # noqa: E402
+
+from quant_desk.ai.features import _build_rows_matrix, load_scaler  # noqa: E402
 from quant_desk.ai.inference import ONNXPredictor  # noqa: E402
-from train_numpy_distill import WINDOW, HORIZON, fetch_real_klines  # noqa: E402
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 logger = logging.getLogger("backtest_model")
@@ -167,7 +168,7 @@ def main() -> None:
               f"{r['traded_days']:>10d}")
     print("-" * 64)
     print(f"说明：多/空仓=概率≥{thr}做多、否则空仓；多/空=概率≤{1-thr:.2f}做空。")
-    print(f"胜率=做多日收涨(或做空日收跌)占比。日线涨跌弱可预测，本结果仅验证流程，非投资依据。")
+    print("胜率=做多日收涨(或做空日收跌)占比。日线涨跌弱可预测，本结果仅验证流程，非投资依据。")
 
     out = {
         "symbol": args.symbol,

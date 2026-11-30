@@ -93,7 +93,7 @@ class FQGatePreGate:
 
     spec = get_spec("fqgate")  # type: ignore[assignment]
 
-    def __init__(self, client: "FQGateTradeClient | None" = None) -> None:
+    def __init__(self, client: FQGateTradeClient | None = None) -> None:
         self._client = client
         self._cache: PreGateResult | None = None
         self._cache_at: float = 0.0
@@ -220,7 +220,7 @@ class GulingPreGate:
 
     spec = get_spec("guling")  # type: ignore[assignment]
 
-    def __init__(self, trader: "TraderClient | None" = None) -> None:
+    def __init__(self, trader: TraderClient | None = None) -> None:
         self._trader = trader
         self._cache: PreGateResult | None = None
         self._cache_at: float = 0.0

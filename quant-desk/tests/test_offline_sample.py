@@ -83,7 +83,7 @@ def test_explanation_says_when_report_came_from_sample_data():
     report = {**report, "market_source": MARKET_SOURCE_OFFLINE}
     exp = build_explanation(_strategy(), _backtest(report))
     assert exp.market_source == MARKET_SOURCE_OFFLINE
-    assert any("样例行情" in l for l in exp.limits), "用了样例数据就必须说出来"
+    assert any("样例行情" in line for line in exp.limits), "用了样例数据就必须说出来"
     assert exp.verification.passed, exp.verification.unverified
 
 

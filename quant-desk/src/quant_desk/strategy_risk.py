@@ -70,9 +70,12 @@ class StrategyRiskGate:
         if cfg.max_positions > 0 and symbol not in self._positions and len(self._positions) >= cfg.max_positions:
             return SignalCheckResult(False, f"持仓数上限：{len(self._positions)} >= {cfg.max_positions}")
 
-        if total_asset > 0 and cfg.max_position_pct > 0:
-            if value / total_asset > cfg.max_position_pct:
-                return SignalCheckResult(False, f"单笔占比 {value/total_asset*100:.1f}% > {cfg.max_position_pct*100:.0f}%")
+        if (
+            total_asset > 0
+            and cfg.max_position_pct > 0
+            and value / total_asset > cfg.max_position_pct
+        ):
+            return SignalCheckResult(False, f"单笔占比 {value/total_asset*100:.1f}% > {cfg.max_position_pct*100:.0f}%")
 
         return SignalCheckResult(True)
 

@@ -39,7 +39,7 @@ def _business_days(count: int) -> list[str]:
 def sample_klines(market: str, code: str, count: int = 250) -> list[dict[str, Any]]:
     """生成 count 根确定性样例日线（OHLCV，日期升序）。"""
     count = max(30, min(int(count or 250), SAMPLE_MAX_BARS))
-    seed = int(hashlib.sha256(f"{market}:{code}".encode("utf-8")).hexdigest()[:12], 16)
+    seed = int(hashlib.sha256(f"{market}:{code}".encode()).hexdigest()[:12], 16)
     rng = random.Random(seed)
 
     price = 6.0 + (seed % 1200) / 100.0          # 6.00 ~ 17.99，按标的固定

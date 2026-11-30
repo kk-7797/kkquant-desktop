@@ -57,7 +57,7 @@ def test_wrong_token_is_unauthorized():
 
 
 def test_channel_whitelist_only_fqgate():
-    assert CHANNEL_ORDER_CHANNELS == frozenset({"fqgate"})
+    assert frozenset({"fqgate"}) == CHANNEL_ORDER_CHANNELS
     d = _call(channel="guling")
     assert d.status == 400 and d.code == CODE_CHANNEL_UNSUPPORTED
     assert "guling" in d.message

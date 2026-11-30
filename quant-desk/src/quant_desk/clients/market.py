@@ -15,7 +15,8 @@ import asyncio
 import logging
 import re
 import time
-from typing import Any, Iterable
+from collections.abc import Iterable
+from typing import Any
 
 from ..relay.hub import TraderOffline, TraderTimeout
 from .fqgate import FQGateClient, FQGateUnavailable

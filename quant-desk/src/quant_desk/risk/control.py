@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import logging
 import sqlite3
@@ -139,7 +140,7 @@ class RiskControlService:
     FEATURE = "risk_control"
 
     def __init__(self, db_path: str | Path, paper: PaperTradingAccount,
-                 market: "MarketService", rewards: RewardStore,
+                 market: MarketService, rewards: RewardStore,
                  tick_interval: int = 30) -> None:
         self._db_path = str(db_path)
         Path(self._db_path).parent.mkdir(parents=True, exist_ok=True)
@@ -459,10 +460,8 @@ class RiskControlService:
         task, self._task = self._task, None
         if task is not None:
             task.cancel()
-            try:
+            with contextlib.suppress(asyncio.CancelledError):
                 await task
-            except asyncio.CancelledError:
-                pass
 
     async def _loop(self) -> None:
         while True:

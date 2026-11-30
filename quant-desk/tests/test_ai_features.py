@@ -13,7 +13,6 @@ from __future__ import annotations
 from pathlib import Path
 
 import numpy as np
-import pytest
 
 from quant_desk.ai.features import (
     FEATURE_NAMES,
@@ -61,7 +60,7 @@ def _synthetic_rows(n: int = 300, seed: int = 0) -> list[dict]:
 def test_feature_dimension_contract() -> None:
     # 增减特征只改 FEATURE_NAMES 一处；N_FEATURES 必须与其一致（不再硬编码具体数量，
     # 特征集会演进，这里锁「一致 + 无重名 + 与实际输出列数对齐」三条不变量）。
-    assert N_FEATURES == len(FEATURE_NAMES)
+    assert len(FEATURE_NAMES) == N_FEATURES
     assert N_FEATURES > 0
     assert len(set(FEATURE_NAMES)) == len(FEATURE_NAMES)
     mat = _build_rows_matrix(_synthetic_rows(60))

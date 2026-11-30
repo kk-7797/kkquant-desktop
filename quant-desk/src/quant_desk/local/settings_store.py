@@ -208,7 +208,7 @@ def _load_row(conn: sqlite3.Connection) -> dict[str, Any]:
     if not row:
         return {}
     keys = [d[0] for d in cur.description]
-    return dict(zip(keys, row))
+    return dict(zip(keys, row, strict=False))
 
 
 def read_cache(db_path: Path, owner_scope: str = "GUEST", owner_id: str = "") -> dict[str, Any]:

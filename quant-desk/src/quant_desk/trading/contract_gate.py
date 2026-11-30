@@ -159,7 +159,7 @@ class ContractGate:
     def _check_price(self, price: Any) -> str | None:
         if self.spec.price_type == "string":
             # FQGate：必须是 ASCII 十进制字符串，禁浮点转换
-            if isinstance(price, bool) or isinstance(price, float):
+            if isinstance(price, (bool, float)):
                 return f"invalid_price: {self.spec.code} 要求 price 为字符串（ASCII 十进制），收到 {type(price).__name__}"
             if not isinstance(price, str):
                 return f"invalid_price: {self.spec.code} 要求 price 为字符串，收到 {type(price).__name__}"
@@ -175,7 +175,7 @@ class ContractGate:
         else:
             # guling / qmt: float
             if isinstance(price, bool):
-                return f"invalid_price: price 不能是 bool"
+                return "invalid_price: price 不能是 bool"
             if isinstance(price, (int, float)):
                 if price <= 0:
                     return f"invalid_price: price 必须为正: {price}"
@@ -193,7 +193,7 @@ class ContractGate:
     def _check_amount(self, amount: Any) -> str | None:
         if self.spec.amount_type == "string":
             # FQGate：字符串
-            if isinstance(amount, bool) or isinstance(amount, float):
+            if isinstance(amount, (bool, float)):
                 return f"invalid_amount: {self.spec.code} 要求 amount 为字符串，收到 {type(amount).__name__}"
             if not isinstance(amount, str):
                 return f"invalid_amount: {self.spec.code} 要求 amount 为字符串，收到 {type(amount).__name__}"
@@ -209,7 +209,7 @@ class ContractGate:
         else:
             # guling / qmt: int
             if isinstance(amount, bool):
-                return f"invalid_amount: amount 不能是 bool"
+                return "invalid_amount: amount 不能是 bool"
             if isinstance(amount, int):
                 if amount <= 0:
                     return f"invalid_amount: amount 必须为正整数: {amount}"

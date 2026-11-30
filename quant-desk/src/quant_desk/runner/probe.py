@@ -21,8 +21,9 @@ import datetime as _dt
 import logging
 import queue
 import threading
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Any, Callable
+from typing import Any
 
 from ..backtest.engine import _load_bt
 

@@ -21,7 +21,6 @@ torch = pytest.importorskip("torch")
 from quant_desk.ai import train as train_mod
 from quant_desk.ai.features import N_FEATURES, build_dataset, load_scaler
 from quant_desk.ai.inference import ONNXPredictor, predict_from_rows
-from quant_desk.ai.models import TCNStudent, TransformerTeacher
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 

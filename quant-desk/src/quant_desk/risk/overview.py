@@ -15,9 +15,10 @@
 """
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any, Iterable
+from typing import Any
 
 __all__ = [
     "PositionRow",
@@ -271,7 +272,7 @@ def build_risk_overview(
     used_pct = _round(used / cap * 100) if cap else None
     quota_note = (
         "未配置日内上限（QD_RISK_DAILY_CAP 为空）" if cap is None
-        else "已用 {:.0f} / 上限 {:.0f}".format(used, cap)
+        else f"已用 {used:.0f} / 上限 {cap:.0f}"
     )
     if risk.get("dry_run"):
         quota_note += "；当前 dry_run，下单只会被审计，不会真正提交"

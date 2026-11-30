@@ -4,18 +4,22 @@
 状态流转：草稿→已验证→模拟中→已上线→已停用（可回滚版本）。
 """
 from .allocation import AllocationConfig, AllocationMethod, AllocationService
-from .models import (
-    SandboxCheckResult,
-    Strategy,
-    StrategyBacktest,
-    StrategyCreate,
-    StrategyStatus,
-    StrategyUpdate,
-    StrategyVersion,
-)
+from .control import ControlCommand, StrategyControlError, StrategyControlService
 from .decay import (
-    DEFAULT_DECAY_THRESHOLDS, DecayLevel, DecayMetric, DecayService,
-    DecayStatus, DecayThresholds,
+    DEFAULT_DECAY_THRESHOLDS,
+    DecayLevel,
+    DecayMetric,
+    DecayService,
+    DecayStatus,
+    DecayThresholds,
+)
+from .diff import (
+    CodeDiffLine,
+    ItemRollbackResult,
+    ParamDiffItem,
+    VersionDiff,
+    apply_item_rollback,
+    diff_versions,
 )
 from .draft import (
     ASSUMPTION_SPECS,
@@ -31,14 +35,6 @@ from .draft import (
     parse_prompt,
     validate_assumptions,
 )
-from .diff import (
-    CodeDiffLine,
-    ItemRollbackResult,
-    ParamDiffItem,
-    VersionDiff,
-    apply_item_rollback,
-    diff_versions,
-)
 from .explain import (
     BacktestExplanation,
     ExplainCheck,
@@ -49,8 +45,16 @@ from .explain import (
     verify_numbers,
 )
 from .loader import StrategyLoadError, load_strategy_class, make_strategy_factory
+from .models import (
+    SandboxCheckResult,
+    Strategy,
+    StrategyBacktest,
+    StrategyCreate,
+    StrategyStatus,
+    StrategyUpdate,
+    StrategyVersion,
+)
 from .sandbox import IMPORT_WHITELIST, check_sandbox
-from .control import ControlCommand, StrategyControlError, StrategyControlService
 from .service import VALID_TRANSITIONS, StrategyService, StrategyStateError
 from .store import StrategyStore
 from .templates import TEMPLATES, TemplateMeta, generate_from_template

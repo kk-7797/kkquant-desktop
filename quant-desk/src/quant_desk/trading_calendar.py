@@ -15,9 +15,10 @@ import asyncio
 import json
 import logging
 import re
+from collections.abc import Iterable
 from datetime import date, datetime, timedelta
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any
 
 __all__ = [
     "HOLIDAYS_FILE",

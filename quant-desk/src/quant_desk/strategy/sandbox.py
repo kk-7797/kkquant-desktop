@@ -93,10 +93,7 @@ def _is_legacy_bt_import(alias: ast.alias, code: str) -> bool:
     """`import backtrader as bt` 且整行就是这个语句时放行（加载器会剥掉这一行）。"""
     if alias.name != "backtrader":
         return False
-    for line in code.splitlines():
-        if _LEGACY_BT_IMPORT.match(line):
-            return True
-    return False
+    return any(_LEGACY_BT_IMPORT.match(line) for line in code.splitlines())
 
 
 def _get_call_name(node: ast.Call) -> str:

@@ -13,12 +13,13 @@ from __future__ import annotations
 
 import json
 import logging
+from collections.abc import Sequence
 from pathlib import Path
-from typing import Any, Sequence
+from typing import Any
 
 import numpy as np
 
-from .features import FEATURE_NAMES, N_FEATURES, latest_window
+from .features import FEATURE_NAMES, latest_window
 
 logger = logging.getLogger(__name__)
 
@@ -208,7 +209,7 @@ def predict_from_rows(
     from .features import scale_matrix
 
     X = latest_window(rows, window=window)
-    if scaler is not None:
+    if scaler is not None:  # noqa: SIM108 - 两个分支各自带说明注释，保持 if/else 更易读
         X = scale_matrix(X, scaler)
     else:
         # 无 scaler 时做一次稳健裁剪，避免极端值

@@ -226,7 +226,7 @@ class FQGateTradeClient:
     """
 
     def __init__(self, cfg: FQGateTradeConfig | None = None,
-                 risk: "RiskGate | None" = None) -> None:
+                 risk: RiskGate | None = None) -> None:
         self.cfg = cfg or FQGateTradeConfig()
         self.risk = risk
         self._client: httpx.AsyncClient | None = None

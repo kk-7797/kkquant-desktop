@@ -10,8 +10,6 @@ import json
 from pathlib import Path
 from types import SimpleNamespace
 
-import pytest
-
 from quant_desk.local.receipt import (
     STATE_ACCEPTED_PENDING,
     STATE_BROKER_REJECTED,

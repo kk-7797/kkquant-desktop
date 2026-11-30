@@ -13,11 +13,11 @@ import pytest
 
 from quant_desk.advice import AdviceService, AdviceStore
 from quant_desk.monitor import (
-    Rule,
-    RuleEngine,
     MarketSnapshot,
     MonitorEngine,
     QuoteData,
+    Rule,
+    RuleEngine,
     ensure_default_rules,
     sync_stop_loss_rules,
 )

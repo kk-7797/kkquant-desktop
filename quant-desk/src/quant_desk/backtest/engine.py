@@ -811,7 +811,7 @@ def run_param_sweep(klines: list[dict[str, Any]], *,
     keys = list(param_grid.keys())
     results: list[dict[str, Any]] = []
     for combo in itertools.product(*[param_grid[k] for k in keys]):
-        params = dict(zip(keys, combo))
+        params = dict(zip(keys, combo, strict=False))
         try:
             r = run_backtest(klines, strategy=strategy, cash=cash,
                              commission=commission, **params)

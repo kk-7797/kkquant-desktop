@@ -6,7 +6,6 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import pytest
 import pytest_asyncio
 
 from quant_desk.strategy import (
@@ -14,11 +13,9 @@ from quant_desk.strategy import (
     StrategyService,
     StrategyStore,
     StrategyUpdate,
-    apply_item_rollback,
-    diff_versions,
     generate_from_template,
 )
-from quant_desk.strategy.draft import ASSUMPTION_SPECS, build_save_payload, DraftSaveRequest
+from quant_desk.strategy.draft import ASSUMPTION_SPECS, DraftSaveRequest, build_save_payload
 
 ASSUMPTIONS = {s["key"]: "x" for s in ASSUMPTION_SPECS} | {"symbol": "600000"}
 

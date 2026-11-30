@@ -4,8 +4,6 @@
 """
 from __future__ import annotations
 
-from typing import Any
-
 import pytest
 
 from quant_desk.clients.fqgate_trade import (

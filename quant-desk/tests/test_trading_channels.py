@@ -6,24 +6,19 @@ import asyncio
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
-import pytest
-
 from quant_desk.trading import (
     ALL_SPECS,
     FQGATE_SPEC,
     GULING_SPEC,
-    QMT_SPEC,
-    PAPER_SPEC,
     ChannelRegistry,
     ContractGate,
     FQGatePreGate,
     GulingPreGate,
     desktop_specs,
-    get_spec,
     get_registry,
+    get_spec,
     spec_to_dict,
 )
-
 
 # ── specs ──────────────────────────────────────────────────────
 

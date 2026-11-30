@@ -24,7 +24,6 @@ import subprocess
 import sys
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Optional
 
 logger = logging.getLogger("quant_desk.local_fqgate")
 
@@ -36,10 +35,10 @@ _MAX_DEPTH = 2
 
 @dataclass
 class LocalFqgateStatus:
-    exe_path: Optional[str] = None
-    process_running: Optional[bool] = None
+    exe_path: str | None = None
+    process_running: bool | None = None
     last_action: str = "init"
-    last_error: Optional[str] = None
+    last_error: str | None = None
 
 
 _STATUS = LocalFqgateStatus()
@@ -71,7 +70,7 @@ def _default_search_dirs() -> list[Path]:
     return dirs
 
 
-def _scan_dir(root: Path) -> Optional[str]:
+def _scan_dir(root: Path) -> str | None:
     """在一个目录里按 0~2 层下钻找 FQGate*.exe，按路径排序保证结果稳定。"""
     if not root.is_dir():
         return None
@@ -86,7 +85,7 @@ def _scan_dir(root: Path) -> Optional[str]:
     return None
 
 
-def _from_registry() -> Optional[str]:
+def _from_registry() -> str | None:
     """读卸载项找回安装位置：FQGate 是独立安装的第三方程序，路径不固定。"""
     if sys.platform != "win32":
         return None
@@ -139,7 +138,7 @@ def _from_registry() -> Optional[str]:
     return None
 
 
-def discover_exe() -> Optional[str]:
+def discover_exe() -> str | None:
     """定位本机 FQGate.exe：显式配置优先，其次注册表，最后扫常见目录。"""
     explicit = os.environ.get("QD_FQGATE_EXE_PATH", "").strip()
     if explicit:

@@ -17,8 +17,8 @@ from pathlib import Path
 import pytest
 
 from quant_desk.advice.models import AdviceCreate, AdviceDecide, AdviceRevise
-from quant_desk.advice.signal_models import StrategySignalCreate
 from quant_desk.advice.service import AdviceService, AdviceStateError
+from quant_desk.advice.signal_models import StrategySignalCreate
 from quant_desk.advice.store import AdviceStore
 
 

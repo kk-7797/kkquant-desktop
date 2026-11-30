@@ -5,9 +5,8 @@ from datetime import datetime, timedelta
 
 import pytest
 
-from quant_desk.strategy_risk import StrategyRiskConfig, StrategyRiskGate
 from quant_desk.paper_trading import PaperTradingAccount
-
+from quant_desk.strategy_risk import StrategyRiskConfig, StrategyRiskGate
 
 # --- 策略级风控 -----------------------------------------------------------
 

@@ -132,7 +132,7 @@ def _train_teacher(X_train, y_train, window, epochs, lr, batch=64):
     loss_fn = torch.nn.functional.binary_cross_entropy_with_logits
     loader = _to_loader(X_train, y_train, batch, True)
     model.train()
-    for ep in range(epochs):
+    for _ep in range(epochs):
         for xb, yb in loader:
             opt.zero_grad()
             loss = loss_fn(model(xb), yb.float().unsqueeze(1))
@@ -150,7 +150,7 @@ def _train_student(teacher, X_train, y_train, window, epochs, lr, alpha, T, batc
     teacher.eval()
     loader = _to_loader(X_train, y_train, batch, True)
     student.train()
-    for ep in range(epochs):
+    for _ep in range(epochs):
         for xb, yb in loader:
             opt.zero_grad()
             with torch.no_grad():
@@ -187,7 +187,7 @@ def _walkforward_torch(rows, window, horizon, *, train_samples=640, hold_samples
         Xtr, ytr = Xs[start:start + train_samples], y[start:start + train_samples]
         Xte, yte = Xs[start + train_samples:te_end], y[start + train_samples:te_end]
         teacher = _train_teacher(Xtr, ytr, window, epochs, lr)
-        t_logits = teacher(torch.from_numpy(Xtr))
+        teacher(torch.from_numpy(Xtr))
         student = _train_student(teacher, Xtr, ytr, window, epochs, lr, alpha, T)
         acc = _accuracy(student(torch.from_numpy(Xte)), torch.from_numpy(yte))
         oos_acc.append(float(acc))
@@ -347,7 +347,6 @@ def main() -> None:
     ap.add_argument("--out", default=os.environ.get(
         "QD_AI_MODEL", str(Path.home() / ".quant-desk" / "ai_model.onnx")))
     args = ap.parse_args()
-    import torch  # 训练脚本依赖 torch；必须在取数据前导入，供评估/蒸馏/导出全程使用
 
     # 1) 取数据
     rows: list[dict] | None = None

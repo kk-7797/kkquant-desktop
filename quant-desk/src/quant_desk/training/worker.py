@@ -28,8 +28,8 @@ import json
 import logging
 import os
 import time
+from collections.abc import Callable
 from pathlib import Path
-from typing import Callable
 
 from .client import TrainingJobClient
 from .dataset import DatasetError, load_rows

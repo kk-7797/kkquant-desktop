@@ -253,10 +253,9 @@ async def test_cloud_link_records_sync_state(db: Path) -> None:
 
 def test_cloud_link_conflict_is_not_overwritten(db: Path) -> None:
     """云端副本 rev 高于本次转存所基于的 rev：409 + 冲突记录，本地 rev 不回退。"""
-    from types import SimpleNamespace as NS
 
-    from quant_desk.strategy.store import StrategyStore
     from quant_desk.strategy.service import StrategyService
+    from quant_desk.strategy.store import StrategyStore
 
     app = create_app()
     svc = StrategyService(StrategyStore(db))

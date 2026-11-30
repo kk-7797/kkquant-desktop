@@ -36,8 +36,9 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "scripts"))
 
-from quant_desk.ai.features import N_FEATURES, _build_rows_matrix  # noqa: E402
 from train_numpy_distill import WINDOW, fetch_real_klines  # noqa: E402
+
+from quant_desk.ai.features import N_FEATURES, _build_rows_matrix  # noqa: E402
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 logger = logging.getLogger("train_risk")
@@ -120,7 +121,7 @@ def train_and_export(symbols: list[str], count: int, backend: str,
     try:
         import lightgbm as lgb
     except ImportError:
-        raise SystemExit("缺少 lightgbm，请先：pip install lightgbm")
+        raise SystemExit("缺少 lightgbm，请先：pip install lightgbm") from None
 
     X, y, used = fetch_panel(symbols, count, backend, WINDOW, horizon, thr)
     if X is None:
@@ -219,8 +220,8 @@ def main() -> None:
 
     print(f"\n验证集 AUC = {meta['val_auc']:.4f}   正样本率 = {meta['val_positive_rate']:.2%}")
     print(f"模型：{model_path}")
-    print("说明：该模型输出「未来 %d 日内回撤超 %.0f%% 的概率」，用于风险预警，"
-          % (args.risk_horizon, args.risk_thr * 100))
+    print(f"说明：该模型输出「未来 {args.risk_horizon} 日内回撤超 {args.risk_thr * 100:.0f}% 的概率」，"
+          "用于风险预警。")
     print("      不是收益预测，不可作投资依据。")
 
 

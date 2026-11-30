@@ -11,11 +11,11 @@ from datetime import datetime
 
 import pytest
 
+from quant_desk.advice.store import AdviceStore
 from quant_desk.local.adopt import AdoptError, adopt_guest_data, preview_guest_data
 from quant_desk.local.migration import run_migration
-from quant_desk.strategy.store import StrategyStore
 from quant_desk.memory.store import MemoryStore
-from quant_desk.advice.store import AdviceStore
+from quant_desk.strategy.store import StrategyStore
 
 
 def _now() -> str:
@@ -244,7 +244,7 @@ def test_preview_reports_overlap_with_person_space(db):
 def test_adopt_rolls_back_whole_copy_on_failure(db, monkeypatch):
     """中途失败必须整体回滚：不能留下"导了一半"的个人空间。"""
     _seed_guest(db)
-    before = _counts(db)
+    _counts(db)
 
     import quant_desk.local.adopt as adopt_mod
 

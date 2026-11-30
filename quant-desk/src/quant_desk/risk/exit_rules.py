@@ -62,7 +62,7 @@ class ExitRule:
         }
 
     @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> "ExitRule":
+    def from_dict(cls, data: dict[str, Any]) -> ExitRule:
         rule_type = str(data.get("type") or "").upper()
         if rule_type not in RULE_LABELS:
             raise ValueError(f"未知平仓规则：{rule_type or '空'}")

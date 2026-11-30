@@ -26,7 +26,6 @@ import sys
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Optional
 
 logger = logging.getLogger("quant_desk.local_trader")
 
@@ -49,8 +48,8 @@ MAX_BACKOFF_SECS = int(os.environ.get("QD_LOCAL_TRADER_MAX_BACKOFF", "300"))
 
 @dataclass
 class LocalTraderStatus:
-    exe_path: Optional[str] = None
-    process_running: Optional[bool] = None
+    exe_path: str | None = None
+    process_running: bool | None = None
     connected: bool = False
     auto_launch: bool = AUTO_LAUNCH
     last_action: str = "init"
@@ -64,7 +63,7 @@ def get_status() -> LocalTraderStatus:
     return _STATUS
 
 
-def _auto_discover_exe() -> Optional[str]:
+def _auto_discover_exe() -> str | None:
     """定位本地 guling-trader.exe：环境变量 > 默认 Downloads 路径 > 扫描 Downloads。"""
     candidates = [
         os.environ.get("QD_TRADER_EXE_PATH"),

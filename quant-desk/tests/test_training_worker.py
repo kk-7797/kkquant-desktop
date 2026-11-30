@@ -10,8 +10,6 @@ import csv
 import json
 from pathlib import Path
 
-import pytest
-
 from quant_desk.training import worker as worker_mod
 from quant_desk.training.client import TrainingApiError
 from quant_desk.training.worker import TrainingWorker

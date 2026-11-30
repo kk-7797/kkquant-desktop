@@ -3,11 +3,9 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import pytest
 import pytest_asyncio
 
 from quant_desk.strategy import (
-    BacktestExplanation,
     ExplainPoint,
     StrategyCreate,
     StrategyService,

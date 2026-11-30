@@ -12,6 +12,7 @@
 """
 from __future__ import annotations
 
+import contextlib
 import json
 import sqlite3
 import uuid
@@ -311,10 +312,8 @@ def adopt_guest_data(db_path: Path, person_id: str, *, confirm: bool) -> dict[st
         conn.commit()
     except Exception as exc:
         # 复制中途失败：整体回滚，绝不留下"导了一半"的个人空间
-        try:
+        with contextlib.suppress(sqlite3.Error):
             conn.rollback()
-        except sqlite3.Error:
-            pass
         _safe_audit(db_path, f"PERSON:{person_id}", "adopt_failed",
                     f"{type(exc).__name__}: {str(exc)[:120]}")
         raise

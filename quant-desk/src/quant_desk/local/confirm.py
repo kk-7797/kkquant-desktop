@@ -18,10 +18,11 @@ import os
 import re
 import secrets
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 NONCE_TTL_SECS = 60
 PIN_LENGTH = 6

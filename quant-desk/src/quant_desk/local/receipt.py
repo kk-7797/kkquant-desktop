@@ -12,8 +12,9 @@ import json
 import os
 import tempfile
 import time
+from collections.abc import Iterable
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any
 
 # 回执状态：本地能确定的就这些，其余一律归 unknown，不猜
 STATE_NOT_ACCEPTED = "not_accepted"          # 建议还没被确认，不存在回执
@@ -241,9 +242,7 @@ def build_receipt(*, advice: Any, placement: dict[str, Any] | None,
         advice, "order_client_id", None)
     qty = int(getattr(advice, "qty", 0) or 0)
 
-    if status == "proposed":
-        state = STATE_NOT_ACCEPTED
-    elif status in ("rejected", "expired"):
+    if status == "proposed" or status in ("rejected", "expired"):
         state = STATE_NOT_ACCEPTED
     elif status == "accepted" and not client_order_id:
         state = STATE_NOT_SUBMITTED

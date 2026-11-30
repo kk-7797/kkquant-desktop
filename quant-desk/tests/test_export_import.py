@@ -11,11 +11,11 @@ from pathlib import Path
 
 import pytest
 
+from quant_desk.advice.store import AdviceStore
 from quant_desk.local.export_import import export_guest_data, import_to_person
 from quant_desk.local.migration import run_migration
-from quant_desk.strategy.store import StrategyStore
 from quant_desk.memory.store import MemoryStore
-from quant_desk.advice.store import AdviceStore
+from quant_desk.strategy.store import StrategyStore
 
 
 def _now() -> str:

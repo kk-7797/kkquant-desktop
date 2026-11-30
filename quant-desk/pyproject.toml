@@ -65,3 +65,11 @@ ignore = ["E501"]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/*" = ["B011", "E402"]
+# 本地一次性训练/回测脚本：紧凑赋值与单字母变量名，不做风格强制
+"scripts/*" = ["E702", "E741"]
+# FastAPI 的依赖注入必须写成默认参数 Depends(...)，属官方惯用法，B008 在这里是误报
+"src/quant_desk/api/app.py" = ["B008"]
+# sqlite3.Row 没有 .get()，`in row` 判的是「值」不是列名，必须显式用 row.keys()；
+# SIM118 对 Row 的建议会改出 AttributeError，这里按文件关掉
+"src/quant_desk/runner/store.py" = ["SIM118"]
+"src/quant_desk/local/export_import.py" = ["SIM118"]

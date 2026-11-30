@@ -502,7 +502,7 @@ class SyncOutboxStore:
             ).rowcount
             if keep > 0:
                 deleted += conn.execute(
-                    """
+                    f"""
                     DELETE FROM sync_outbox
                      WHERE synced_at IS NOT NULL
                        AND id NOT IN (
@@ -512,7 +512,7 @@ class SyncOutboxStore:
                             LIMIT ?
                        )
                     {clause}
-                    """.format(clause=clause),
+                    """,
                     [*clause_params, keep, *clause_params],
                 ).rowcount
             conn.commit()

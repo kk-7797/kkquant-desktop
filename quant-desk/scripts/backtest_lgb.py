@@ -30,8 +30,9 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "scripts"))
 
-from quant_desk.ai.features import N_FEATURES, _build_rows_matrix, build_dataset  # noqa: E402
 from train_numpy_distill import HORIZON, WINDOW, fetch_real_klines  # noqa: E402
+
+from quant_desk.ai.features import N_FEATURES, _build_rows_matrix, build_dataset  # noqa: E402
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 logger = logging.getLogger("backtest_lgb")
@@ -75,7 +76,7 @@ def main() -> None:
     try:
         import lightgbm as lgb
     except ImportError:  # pragma: no cover
-        raise SystemExit("缺少 lightgbm，请先：pip install lightgbm")
+        raise SystemExit("缺少 lightgbm，请先：pip install lightgbm") from None
 
     symbols = [s.strip() for s in args.symbols.split(",") if s.strip()]
 

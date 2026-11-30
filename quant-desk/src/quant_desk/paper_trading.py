@@ -8,13 +8,15 @@
 """
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import os
+from collections.abc import Iterable
 from dataclasses import asdict, dataclass, field, fields
 from datetime import date, datetime, timedelta
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any
 
 from .trading_calendar import load_holidays
 
@@ -270,10 +272,8 @@ class PaperTradingAccount:
         except Exception as exc:
             logger.warning("模拟盘账本保存失败：%s", exc)
             if tmp is not None:
-                try:
+                with contextlib.suppress(OSError):
                     tmp.unlink(missing_ok=True)
-                except OSError:
-                    pass
 
     def refresh_availability(self) -> None:
         """按交易日滚动 T+1 可用量（每天进入买/卖/查询前自动调用）。

@@ -19,18 +19,23 @@ import json
 import logging
 import re
 import time
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
-from typing import Any, Callable, Awaitable
+from typing import Any
 
+from ..advice.models import AdviceCreate
 from ..backtest.engine import run_backtest
 from ..clients.fqgate import FQGateUnavailable
 from ..clients.market import MarketService, MarketUnavailable
 from ..clients.trader import TraderClient
-from ..advice.models import AdviceCreate
 from ..risk.gate import RiskGate
 from .llm_client import (
-    AGENT_TOOL_NAMES, AGENT_TOOL_SCHEMAS, LlmClient, LlmCompletion,
-    LlmError, build_system_prompt,
+    AGENT_TOOL_NAMES,
+    AGENT_TOOL_SCHEMAS,
+    LlmClient,
+    LlmCompletion,
+    LlmError,
+    build_system_prompt,
 )
 
 logger = logging.getLogger(__name__)
@@ -308,7 +313,7 @@ class AgentService:
         "risk_check": "风险体检",
     }
 
-    async def chat_guest(self, message: str) -> "ChatResponse":
+    async def chat_guest(self, message: str) -> ChatResponse:
         """游客体验模式的对话入口：零出网、白名单技能、不返回建议卡片。"""
         msg = message.strip()
         if not msg:
@@ -333,7 +338,7 @@ class AgentService:
         resp.advice_card = None
         return resp
 
-    def _skill_help_guest(self) -> "ChatResponse":
+    def _skill_help_guest(self) -> ChatResponse:
         locked = "、".join(self.GUEST_LOCKED_NAMES.values())
         reply = (
             "游客体验模式：全部能力跑在你这台机器上，不出网、不调云端模型。\n\n"
@@ -573,7 +578,7 @@ class AgentService:
         price = None
         if isinstance(quote, dict):
             for k in ("last", "price", "latest", "close"):
-                for sec_key, sec_val in quote.items():
+                for _sec_key, sec_val in quote.items():
                     if isinstance(sec_val, dict) and k in sec_val:
                         price = float(sec_val[k])
                         break
@@ -715,7 +720,7 @@ class AgentService:
         for item in watchlist[:10]:
             code = str(item.get("code") or item.get("stock_no") or "")
             name = item.get("name") or code
-            secid = f"USHA{code}" if code.isdigit() else code
+            f"USHA{code}" if code.isdigit() else code
             result, call = await self._tool(
                 "market_klines", {"market": "USHA", "code": code, "count": 60},
                 lambda c=code: self.market.klines("USHA", c, count=60))

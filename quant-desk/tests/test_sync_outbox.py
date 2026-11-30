@@ -13,8 +13,7 @@ import sqlite3
 from pathlib import Path
 
 from quant_desk.local.migration import run_migration
-from quant_desk.local.sync_outbox import (
-    EVENT_ORDER_CANCELLED, EVENT_ORDER_PLACED, SyncOutboxStore)
+from quant_desk.local.sync_outbox import EVENT_ORDER_CANCELLED, EVENT_ORDER_PLACED, SyncOutboxStore
 
 
 def _db(tmp_path: Path) -> Path:

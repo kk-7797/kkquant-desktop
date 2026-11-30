@@ -14,7 +14,9 @@ import pytest
 
 from quant_desk.agent.chat import AgentService
 from quant_desk.agent.llm_client import (
-    LlmCompletion, LlmError, ToolCallRequest,
+    LlmCompletion,
+    LlmError,
+    ToolCallRequest,
 )
 from quant_desk.clients.market import MarketUnavailable
 

@@ -4,7 +4,6 @@
 """
 from __future__ import annotations
 
-import json
 import sqlite3
 from datetime import datetime
 from pathlib import Path
@@ -59,7 +58,9 @@ def import_to_person(
                 ).fetchone()
                 if existing:
                     if on_conflict == "overwrite":
-                        existing_updated = existing["updated_at"] if "updated_at" in existing.keys() else ""
+                        existing_updated = (
+                            existing["updated_at"] if "updated_at" in existing.keys() else ""
+                        )
                         new_updated = row.get("updated_at", "")
                         if new_updated > existing_updated:
                             _update_row(conn, table, row, person_id)
@@ -83,7 +84,7 @@ def _insert_row(
     # 归属列由导入流程统一改写为 PERSON，不能沿用导出快照里的 GUEST 值，
     # 否则列重复时 SQLite 取左侧快照值，个人空间归属丢失。
     owner_cols = {"owner_scope", "owner_id"}
-    cols = [c for c in row.keys() if c not in owner_cols]
+    cols = [c for c in row if c not in owner_cols]
     placeholders = ", ".join(["?"] * (len(cols) + 2))
     col_list = ", ".join(cols + ["owner_scope", "owner_id"])
     values = [row[c] for c in cols] + ["PERSON", person_id]
@@ -100,7 +101,7 @@ def _update_row(
     person_id: str,
 ) -> None:
     owner_cols = {"id", "owner_scope", "owner_id"}
-    cols = [c for c in row.keys() if c not in owner_cols]
+    cols = [c for c in row if c not in owner_cols]
     set_clause = ", ".join(f"{c} = ?" for c in cols)
     values = [row[c] for c in cols] + [row["id"], person_id]
     conn.execute(

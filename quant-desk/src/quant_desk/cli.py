@@ -19,6 +19,7 @@ import os
 import sys
 from typing import Any
 
+
 def _default_api_base() -> str:
     """端口从 config 单一事实源读取，杜绝 8788/18788 漂移。"""
     from .config import get_settings
@@ -31,8 +32,8 @@ API_BASE = os.environ.get("QD_API_BASE", _default_api_base()).rstrip("/")
 def _serve(host: str | None, port: int | None, reload: bool) -> None:
     import uvicorn
 
-    from .config import get_settings
     from .api import create_app
+    from .config import get_settings
 
     settings = get_settings()
     uvicorn.run(
