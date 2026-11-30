@@ -39,3 +39,9 @@ quant-desk/src/*.egg-info/
 # 含个人手机号 / 昵称的对外投稿材料，不入库（历史里仍有，见提交说明）
 docs/投稿素材.md
 
+
+# 视频成片与中间素材（体积大，可由 scripts/make_promo_video*.py 重新生成）
+docs/video/*.mp4
+docs/video/segments*/
+docs/video/preview*/
+docs/video/voice*/
