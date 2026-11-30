@@ -5,6 +5,22 @@
 
 > 1.0.46 / 1.0.47 / 1.0.48 三条于 2026-11-30 按发布提交回溯补写，细节以对应 tag 的提交记录为准。
 
+## [1.0.49] - 2026-11-30
+
+> 质量门禁版本：与 1.0.48 功能一致，没有新增或删除任何业务能力，只把工程侧的门禁补齐。
+
+### 修复
+
+- **CI 的 frozen 安装失败**：`pnpm-lock.yaml` 与 `package.json` 依赖声明不同步（`@tauri-apps/plugin-http` 2.9.0 / `plugin-fs` 2.7.1 / `plugin-clipboard-manager` 2.5.0 / `plugin-notification` 2.8.1 已升级但锁文件没跟），GitHub Actions 上 `pnpm install --frozen-lockfile` 直接报 `ERR_PNPM_LOCKFILE_CONFIG_MISMATCH`；锁文件已按当前声明重生成。
+- **CI 的 pnpm 版本错配**：workflow 固定 pnpm 10，而锁文件由 pnpm 12 生成，两版对 `pnpm-workspace.yaml` 里 `patchedDependencies` 的读取不一致；workflow 已统一到 12。
+
+### 变更
+
+- **引擎 lint 清零**：ruff 224 条存量全部处理（自动修复 176 条、手工修正 24 条、3 类误报按文件豁免并在 `pyproject.toml` 写明原因），`pytest` 1083 passed / 6 skipped。
+- **`sqlite3.Row` 读取守则**：`Row` 没有 `.get()`，`in row` 判的是「值」而不是列名；机械套用 lint 建议会改出 `AttributeError`，已回滚并在 `pyproject.toml` 对相关文件关掉 SIM118，注释说明原因，避免后来者再踩。
+- **前后端 Tauri 依赖对齐**：`@tauri-apps/api` 2.11.1 → 2.12.5（与 Rust crate `tauri` 2.12.7 同线），`plugin-process` 2.4.0 / `plugin-store` 2.5.1 / `plugin-dialog` 2.8.4 / `plugin-log` 2.10.2 / `plugin-global-shortcut` 2.4.1 同步到 crate 版本；CLI 固定 2.11.5（2.13 的打包器会重新下载 WiX，本机 github 直连不通，2.11.5 会复用 `%LOCALAPPDATA%\tauri` 下的缓存）。
+- **Rust 任务仍是非阻塞**：CI 里 `cargo test` 需要 `src-tauri/resources/wheels`（离线 wheel 打包资源，按约定不入库），缺该目录时构建脚本会直接失败，故该任务保持 `continue-on-error`。
+
 ## [1.0.48] - 2026-11-30
 
 ### 修复
