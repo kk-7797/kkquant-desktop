@@ -104,6 +104,14 @@ export const tauriAdapter: AxiosAdapter = async (config) => {
   } catch (e) {
     if (e instanceof AxiosError) throw e
 
+    // 网络错误的具体原因（URL 不在 http scope、相对地址、连接被拒）会被下面的统一
+    // 文案盖住，线上排障只能靠这条日志。只记 url 与原因，不落请求头。
+    const detail = e instanceof Error ? `${e.name}: ${e.message}` : String(e)
+    try {
+      const log = await import('@tauri-apps/plugin-log')
+      await log.error(`[adapter] ${config.method ?? 'GET'} ${url} -> ${detail}`)
+    } catch { /* 日志不可用时忽略 */ }
+
     // AbortError / 网络错误 → 统一 AxiosError（与浏览器 fetch 错误文案对齐）
     const aborted = e instanceof DOMException && e.name === 'AbortError'
     const err = new AxiosError(

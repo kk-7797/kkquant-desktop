@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "main",
-  "description": "主窗口权限（唯一一份）。历史上有 default.json 与 main-capability.json 同时挂 main，Tauri 对同一窗口的多份 capability 取并集，于是 main-capability.json 里「最小权限」的表述并不成立、排障时也容易误判。这里把两份合并为一处。http 白名单已在 M2 收窄：远端只放行 https/wss，明文 http 仅限本机与私有网段（10/8、172.16/12、192.168/16、100.64/10）。自建网关多数就是内网明文 http，一开始只留 127.0.0.1/localhost 会让在线模式整片报「网络连接失败」；公网明文 http 仍要求改走 https。",
+  "description": "主窗口权限（唯一一份）。历史上有 default.json 与 main-capability.json 同时挂 main，Tauri 对同一窗口的多份 capability 取并集，于是 main-capability.json 里「最小权限」的表述并不成立、排障时也容易误判。这里把两份合并为一处。http 允许 http / https / wss。明文 http 全放行是刻意的：自建网关多是内网明文 http，而按网段写 urlpattern（如 http://100.*:*）在 Tauri 侧实测匹配不上，一旦只留 127.0.0.1/localhost，在线模式会整片报「网络连接失败」（1.0.46 / 1.0.47 已复现）。",
   "windows": ["main"],
   "permissions": [
     "core:default",
@@ -36,12 +36,7 @@
     {
       "identifier": "http:default",
       "allow": [
-        { "url": "http://127.0.0.1:*" },
-        { "url": "http://localhost:*" },
-        { "url": "http://10.*:*" },
-        { "url": "http://172.*:*" },
-        { "url": "http://192.168.*:*" },
-        { "url": "http://100.*:*" },
+        { "url": "http://*:*" },
         { "url": "https://*:*" },
         { "url": "wss://*:*" }
       ]
