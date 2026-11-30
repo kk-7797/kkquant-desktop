@@ -20,6 +20,23 @@ Tauri 2 + Vue 3 + TypeScript，安装包随带 Python 运行时，双击即用�
 
 ![回测](docs/screenshots/06-backtest.webp)
 
+<details>
+<summary>1.0.48 实机截图（回测结论 / 工作台本机账本 / 运行大屏 / 复盘台账）</summary>
+
+| 回测 · 收益与成交 | 回测 · 月度收益热力图 |
+| --- | --- |
+| ![回测结论](docs/screenshots/1.0.48-01-backtest-report.png) | ![回测指标](docs/screenshots/1.0.48-02-backtest-metrics.png) |
+
+| 工作台 · 本机账本 | 运行大屏 · 引擎实时态 |
+| --- | --- |
+| ![工作台本机账本](docs/screenshots/1.0.48-03-workbench-ledger.png) | ![运行大屏](docs/screenshots/1.0.48-04-engine-monitor.png) |
+
+| 复盘台账 · 说过 vs 做过 | 全部面板 |
+| --- | --- |
+| ![复盘台账](docs/screenshots/1.0.48-05-review-ledger.png) | [11 面板合集（单张长图）](docs/screenshots/1.0.48-06-overview.png) |
+
+</details>
+
 ## 为什么还要再做一个量化终端
 
 市面上的选择不少：vn.py 适合自己搭框架，backtrader 适合自己写脚本，各类在线平台适合不想碰环境的人。这个项目选的是另一条路——**把一个人做量化真正会散的环节，收进一个有状态机的桌面应用里**。三个取舍：
