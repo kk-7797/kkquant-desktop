@@ -272,10 +272,10 @@ if ($NoPush) {
 } else {
   git push origin master
   if ($LASTEXITCODE -ne 0) { Fail 'git push master failed' }
-  if (-not $existingTag) {
-    git push origin $tag
-    if ($LASTEXITCODE -ne 0) { Fail 'git push tag failed' }
-  }
+  # Always push the tag: a -NoPush run already created it locally, and skipping
+  # the push there would leave the release page without a tag to point at.
+  git push origin $tag
+  if ($LASTEXITCODE -ne 0) { Fail 'git push tag failed' }
   Ok 'pushed master + tag'
 }
 
