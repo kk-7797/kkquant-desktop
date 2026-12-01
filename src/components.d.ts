@@ -16,6 +16,7 @@ declare module 'vue' {
     BootOverlay: typeof import('./components/common/BootOverlay.vue')['default']
     BreadcrumbNav: typeof import('./components/business/BreadcrumbNav.vue')['default']
     BrokerSelect: typeof import('./components/business/BrokerSelect.vue')['default']
+    ClearLocalDataDialog: typeof import('./components/business/ClearLocalDataDialog.vue')['default']
     CloudServiceNoticeDialog: typeof import('./components/business/CloudServiceNoticeDialog.vue')['default']
     CodeEditor: typeof import('./components/agent/CodeEditor.vue')['default']
     CommandPalette: typeof import('./components/business/CommandPalette.vue')['default']
