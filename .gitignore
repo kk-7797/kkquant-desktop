@@ -3,6 +3,9 @@ node_modules/
 dist/
 dist-ssr/
 coverage/
+test-results/
+playwright-report/
+.tools/
 
 # Tauri 构建产物与打包资源
 src-tauri/target/

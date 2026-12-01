@@ -1,0 +1,87 @@
+name: Tauri WebDriver
+
+# 真壳 DOM 级回归：release 构建 + tauri-driver + 匹配版本的 msedgedriver。
+# 冷启动要编译 Rust release，成本高，所以放在每日定时与手动触发，不挡每次 PR；
+# 浏览器侧四条链路仍由 ci.yml 的 e2e job 在每次 PR 上守。
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '30 17 * * *'
+
+concurrency:
+  group: tauri-webdriver
+  cancel-in-progress: true
+
+jobs:
+  webview2-dom:
+    name: WebView2 DOM（Windows）
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+
+      - name: 安装 tauri-driver
+        run: cargo install tauri-driver --locked
+
+      - name: 构建 release 壳
+        # 云端 checkout 没有被 gitignore 的 python/wheels 资源，用 tauri.ci.conf.json 裁空。
+        run: pnpm exec tauri build --no-bundle --config src-tauri/tauri.ci.conf.json --ci
+
+      - name: 下载与 Edge 同版本的 msedgedriver
+        shell: pwsh
+        run: |
+          $edge = "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe"
+          $version = (Get-Item $edge).VersionInfo.ProductVersion
+          $dir = Join-Path $env:GITHUB_WORKSPACE '.tools\msedgedriver'
+          New-Item -ItemType Directory -Force -Path $dir | Out-Null
+          $zip = Join-Path $dir 'edgedriver.zip'
+          $urls = @(
+            "https://msedgedriver.microsoft.com/$version/edgedriver_win64.zip",
+            "https://msedgedriver.azureedge.net/$version/edgedriver_win64.zip"
+          )
+          $downloaded = $false
+          foreach ($url in $urls) {
+            try {
+              Invoke-WebRequest -Uri $url -OutFile $zip -UseBasicParsing -TimeoutSec 120
+              $downloaded = $true
+              break
+            } catch {
+              Write-Warning "下载失败：$url"
+            }
+          }
+          if (-not $downloaded) { throw "未找到 msedgedriver $version" }
+          Expand-Archive -LiteralPath $zip -DestinationPath $dir -Force
+          "MSEDGEDRIVER_PATH=$dir\msedgedriver.exe" | Out-File -FilePath $env:GITHUB_ENV -Append
+          "TAURI_DRIVER=$env:USERPROFILE\.cargo\bin\tauri-driver.exe" | Out-File -FilePath $env:GITHUB_ENV -Append
+          Write-Output "msedgedriver $version ready"
+
+      - name: 跑真壳 WebDriver 冒烟
+        run: node scripts/tauri-webdriver-smoke.mjs
+
+      - name: 上传真壳现场
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tauri-webdriver
+          path: |
+            test-results/tauri-webdriver.png
+            test-results/tauri-shell.png
+          if-no-files-found: ignore
+          retention-days: 7

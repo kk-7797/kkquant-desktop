@@ -83,6 +83,19 @@
 - [ ] macOS 走远端 relay（无 guling-trader），配对码绑定到远端 relay
 - [ ] Windows 走 guling-trader 客户端，配对码绑定到本地 relay
 
+## 12. 自动化质量门禁
+
+> 本地已跑通的命令不代表云端验收通过；GitHub Runner 结果单独记录。
+
+- [ ] `npm run type-check` 0 错误
+- [ ] `npm run build` 成功
+- [ ] 浏览器 E2E：`corepack pnpm exec playwright test` 4 spec / 6 例全过
+- [ ] PR 的 `ci.yml` → `e2e` job 绿灯，失败产物含 `playwright-failure`
+- [ ] 真壳 DOM 冒烟：`npm run test:e2e:tauri` 返回 `ok=true`、`path=/standalone`、`nodes>0`
+- [ ] `tauri-webdriver.yml` 在 Windows Runner 绿灯（每日定时 / 手动）
+- [ ] `corepack pnpm install --frozen-lockfile --lockfile-only` 通过
+- [ ] `@tauri-apps/plugin-dialog` 与 `tauri-plugin-dialog` crate 版本均为 2.8.4
+
 ---
 
 ## 验收记录
