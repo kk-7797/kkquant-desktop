@@ -38,6 +38,7 @@ import '@/config/echarts'
 import VChart from 'vue-echarts'
 import { chartColors } from '@/config/echarts'
 import StateBlock from '@/components/common/StateBlock.vue'
+import { FINANCE_COLORS } from '@/utils/tradingTheme'
 
 interface Snapshot {
   thscode?: string
@@ -144,7 +145,7 @@ const changePctOption = computed(() => {
       data: data.map(d => ({
         value: d.value,
         itemStyle: {
-          color: d.value >= 0 ? '#67c23a' : '#f56c6c',
+          color: d.value >= 0 ? FINANCE_COLORS.up : FINANCE_COLORS.down,
           borderRadius: d.value >= 0 ? [4, 4, 0, 0] : [0, 0, 4, 4],
         },
       })),

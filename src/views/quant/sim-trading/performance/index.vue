@@ -35,17 +35,23 @@
         <el-table-column prop="totalPnlAmount" label="累计盈亏" width="130" align="right" />
         <el-table-column prop="returnRate" label="收益率" width="110" align="right">
           <template #default="{ row }">
-            <span :style="{ color: (row.returnRate ?? 0) >= 0 ? 'var(--el-color-danger)' : 'var(--el-color-success)' }">
-              {{ row.returnRate != null ? (row.returnRate * 100).toFixed(2) + '%' : '—' }}
+            <span :style="{ color: pctColor(row.returnRate) }">
+              <PlaceholderText :value="pctValue(row.returnRate)" kind="metric" reason="该策略暂无已平仓记录" />
             </span>
           </template>
         </el-table-column>
         <el-table-column prop="winRatio" label="胜率" width="100" align="right">
-          <template #default="{ row }">{{ row.winRatio != null ? (row.winRatio * 100).toFixed(1) + '%' : '—' }}</template>
+          <template #default="{ row }"><PlaceholderText :value="pctValue(row.winRatio, 1)" kind="metric" reason="没有平仓笔数时胜率无定义" /></template>
         </el-table-column>
-        <el-table-column prop="maxDrawdown" label="最大回撤" width="110" align="right" />
-        <el-table-column prop="sharpeRatio" label="夏普" width="100" align="right" />
-        <el-table-column prop="annualizedReturn" label="年化" width="100" align="right" />
+        <el-table-column prop="maxDrawdown" label="最大回撤" width="110" align="right">
+          <template #default="{ row }"><PlaceholderText :value="row.maxDrawdown ?? null" kind="metric" /></template>
+        </el-table-column>
+        <el-table-column prop="sharpeRatio" label="夏普" width="100" align="right">
+          <template #default="{ row }"><PlaceholderText :value="row.sharpeRatio ?? null" kind="metric" /></template>
+        </el-table-column>
+        <el-table-column prop="annualizedReturn" label="年化" width="100" align="right">
+          <template #default="{ row }"><PlaceholderText :value="pctValue(row.annualizedReturn)" kind="metric" /></template>
+        </el-table-column>
         <el-table-column prop="statisticTime" label="统计时间" width="180" />
       </DataTable>
       <pagination-bar v-model:current-page="query.pageNum" v-model:page-size="query.pageSize" :total="total" @change="load" />
@@ -60,6 +66,7 @@ import { queryPerformance, queryPerformanceSummary } from '@/api/modules/quant-s
 import TitleArea from '@/components/business/TitleArea.vue'
 import DataTable from '@/components/business/DataTable.vue'
 import PaginationBar from '@/components/business/PaginationBar.vue'
+import PlaceholderText from '@/components/common/PlaceholderText.vue'
 
 defineOptions({ name: 'QuantSimPerformance' })
 
@@ -113,7 +120,11 @@ function fmt(v: any) {
   return v == null ? '—' : Number(v).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 }
 function pct(v: any) { return v == null ? '—' : (Number(v) * 100).toFixed(2) + '%' }
-function pctColor(v: any) { return (v ?? 0) >= 0 ? 'var(--el-color-danger)' : 'var(--el-color-success)' }
+/** 表格用：缺值返回 null 交给 PlaceholderText，避免把 null 渲染成 0% */
+function pctValue(v: any, digits = 2): string | null {
+  return v == null ? null : (Number(v) * 100).toFixed(digits) + '%'
+}
+function pctColor(v: any) { return (v ?? 0) >= 0 ? 'var(--finance-up)' : 'var(--finance-down)' }
 
 onMounted(() => { strategyId.value = '1'; load() })
 </script>

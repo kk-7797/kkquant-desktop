@@ -4,8 +4,10 @@
  * 后端在"净值曲线不足两点 / 无波动 / 无回撤"时回 `null`——这几项本来无定义。
  * 界面上必须显示 `—`（缺值），不能显示 `0`，否则读起来就是"夏普 0、年化 0%"。
  */
+import { PLACEHOLDER } from '@/utils/placeholder'
+
 export function formatMetric(value: number | null | undefined, suffix = ''): string {
-  if (value == null || Number.isNaN(value)) return '—'
+  if (value == null || Number.isNaN(value)) return PLACEHOLDER.metric
   return `${value}${suffix}`
 }
 

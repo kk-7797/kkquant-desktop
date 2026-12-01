@@ -188,69 +188,69 @@
           <div v-if="parsedMetrics" class="metrics-grid">
             <div class="metric-card">
               <div class="metric-label">累计收益率</div>
-              <div class="metric-value" :style="{ color: (canonicalMetrics?.totalReturnPct ?? 0) >= 0 ? '#67c23a' : '#f56c6c' }">
-                {{ (canonicalMetrics?.totalReturnPct ?? 0).toFixed(2) }}%
+              <div class="metric-value" :style="{ color: pnlColor(canonicalMetrics?.totalReturnPct) }">
+                <PlaceholderText :value="pctText(canonicalMetrics?.totalReturnPct)" kind="metric" reason="净值区间不足或缺少行情时算不出来" />
               </div>
             </div>
             <div class="metric-card">
               <div class="metric-label">年化收益率</div>
-              <div class="metric-value" :style="{ color: (canonicalMetrics?.annualReturnPct ?? 0) >= 0 ? '#67c23a' : '#f56c6c' }">
-                {{ (canonicalMetrics?.annualReturnPct ?? 0).toFixed(2) }}%
+              <div class="metric-value" :style="{ color: pnlColor(canonicalMetrics?.annualReturnPct) }">
+                <PlaceholderText :value="pctText(canonicalMetrics?.annualReturnPct)" kind="metric" reason="区间太短时无法折算成年化" />
               </div>
             </div>
             <div class="metric-card">
               <div class="metric-label">夏普比率</div>
-              <div class="metric-value">{{ canonicalMetrics?.sharpeRatio?.toFixed(2) ?? '-' }}</div>
+              <div class="metric-value"><PlaceholderText :value="numText(canonicalMetrics?.sharpeRatio)" kind="metric" reason="净值无波动时夏普无定义" /></div>
             </div>
             <div class="metric-card">
               <div class="metric-label">最大回撤</div>
-              <div class="metric-value" style="color:#f56c6c">
-                {{ (canonicalMetrics?.maxDrawdownPct ?? 0).toFixed(2) }}%
+              <div class="metric-value" style="color:var(--finance-down)">
+                <PlaceholderText :value="pctText(canonicalMetrics?.maxDrawdownPct)" kind="metric" />
               </div>
             </div>
             <div class="metric-card">
               <div class="metric-label">胜率</div>
-              <div class="metric-value">{{ (canonicalMetrics?.winRatePct ?? 0).toFixed(1) }}%</div>
+              <div class="metric-value"><PlaceholderText :value="pctText(canonicalMetrics?.winRatePct, 1)" kind="metric" /></div>
             </div>
             <div class="metric-card">
               <div class="metric-label">总交易次数</div>
-              <div class="metric-value">{{ parsedMetrics.totalTrades ?? '-' }}</div>
+              <div class="metric-value"><PlaceholderText :value="parsedMetrics.totalTrades ?? null" kind="metric" /></div>
             </div>
             <div class="metric-card">
               <div class="metric-label">盈亏比</div>
-              <div class="metric-value">{{ parsedMetrics.profitFactor?.toFixed(2) ?? '-' }}</div>
+              <div class="metric-value"><PlaceholderText :value="numText(parsedMetrics.profitFactor)" kind="metric" /></div>
             </div>
             <div class="metric-card">
               <div class="metric-label">卡尔马比率</div>
-              <div class="metric-value">{{ parsedMetrics.calmarRatio?.toFixed(2) ?? '-' }}</div>
+              <div class="metric-value"><PlaceholderText :value="numText(parsedMetrics.calmarRatio)" kind="metric" /></div>
             </div>
             <div class="metric-card">
               <div class="metric-label">索提诺比率</div>
-              <div class="metric-value">{{ parsedMetrics.sortinoRatio?.toFixed(2) ?? parsedMetrics.sortino?.toFixed(2) ?? '-' }}</div>
+              <div class="metric-value"><PlaceholderText :value="numText(parsedMetrics.sortinoRatio ?? parsedMetrics.sortino)" kind="metric" /></div>
             </div>
             <div class="metric-card">
               <div class="metric-label">信息比率</div>
-              <div class="metric-value">{{ parsedMetrics.informationRatio?.toFixed(2) ?? '-' }}</div>
+              <div class="metric-value"><PlaceholderText :value="numText(parsedMetrics.informationRatio)" kind="metric" /></div>
             </div>
             <div class="metric-card">
               <div class="metric-label">年化波动率</div>
-              <div class="metric-value">{{ (canonicalMetrics?.annualVolatilityPct ?? 0).toFixed(2) }}%</div>
+              <div class="metric-value"><PlaceholderText :value="pctText(canonicalMetrics?.annualVolatilityPct)" kind="metric" /></div>
             </div>
             <div class="metric-card">
               <div class="metric-label">盈亏比</div>
-              <div class="metric-value">{{ parsedMetrics.payoffRatio?.toFixed(2) ?? '-' }}</div>
+              <div class="metric-value"><PlaceholderText :value="numText(parsedMetrics.payoffRatio)" kind="metric" /></div>
             </div>
             <div class="metric-card">
               <div class="metric-label">月度胜率</div>
-              <div class="metric-value">{{ (canonicalMetrics?.monthlyWinRatePct ?? 0).toFixed(1) }}%</div>
+              <div class="metric-value"><PlaceholderText :value="pctText(canonicalMetrics?.monthlyWinRatePct, 1)" kind="metric" /></div>
             </div>
             <div class="metric-card">
               <div class="metric-label">平均持仓天数</div>
-              <div class="metric-value">{{ parsedMetrics.avgHoldingDays?.toFixed(1) ?? '-' }}</div>
+              <div class="metric-value"><PlaceholderText :value="numText(parsedMetrics.avgHoldingDays, 1)" kind="metric" /></div>
             </div>
             <div class="metric-card">
               <div class="metric-label">稳定性</div>
-              <div class="metric-value">{{ parsedMetrics.stabilityRatio?.toFixed(2) ?? '-' }}</div>
+              <div class="metric-value"><PlaceholderText :value="numText(parsedMetrics.stabilityRatio)" kind="metric" /></div>
             </div>
             <div class="metric-card">
               <div class="metric-label">最大回撤区间</div>
@@ -330,69 +330,69 @@
           <div v-if="parsedMetrics" class="metrics-grid">
             <div class="metric-card">
               <div class="metric-label">累计收益率</div>
-              <div class="metric-value" :style="{ color: (canonicalMetrics?.totalReturnPct ?? 0) >= 0 ? '#67c23a' : '#f56c6c' }">
-                {{ (canonicalMetrics?.totalReturnPct ?? 0).toFixed(2) }}%
+              <div class="metric-value" :style="{ color: pnlColor(canonicalMetrics?.totalReturnPct) }">
+                <PlaceholderText :value="pctText(canonicalMetrics?.totalReturnPct)" kind="metric" reason="净值区间不足或缺少行情时算不出来" />
               </div>
             </div>
             <div class="metric-card">
               <div class="metric-label">年化收益率</div>
-              <div class="metric-value" :style="{ color: (canonicalMetrics?.annualReturnPct ?? 0) >= 0 ? '#67c23a' : '#f56c6c' }">
-                {{ (canonicalMetrics?.annualReturnPct ?? 0).toFixed(2) }}%
+              <div class="metric-value" :style="{ color: pnlColor(canonicalMetrics?.annualReturnPct) }">
+                <PlaceholderText :value="pctText(canonicalMetrics?.annualReturnPct)" kind="metric" reason="区间太短时无法折算成年化" />
               </div>
             </div>
             <div class="metric-card">
               <div class="metric-label">夏普比率</div>
-              <div class="metric-value">{{ canonicalMetrics?.sharpeRatio?.toFixed(2) ?? '-' }}</div>
+              <div class="metric-value"><PlaceholderText :value="numText(canonicalMetrics?.sharpeRatio)" kind="metric" reason="净值无波动时夏普无定义" /></div>
             </div>
             <div class="metric-card">
               <div class="metric-label">最大回撤</div>
-              <div class="metric-value" style="color:#f56c6c">
-                {{ (canonicalMetrics?.maxDrawdownPct ?? 0).toFixed(2) }}%
+              <div class="metric-value" style="color:var(--finance-down)">
+                <PlaceholderText :value="pctText(canonicalMetrics?.maxDrawdownPct)" kind="metric" />
               </div>
             </div>
             <div class="metric-card">
               <div class="metric-label">胜率</div>
-              <div class="metric-value">{{ (canonicalMetrics?.winRatePct ?? 0).toFixed(1) }}%</div>
+              <div class="metric-value"><PlaceholderText :value="pctText(canonicalMetrics?.winRatePct, 1)" kind="metric" /></div>
             </div>
             <div class="metric-card">
               <div class="metric-label">总交易次数</div>
-              <div class="metric-value">{{ parsedMetrics.totalTrades ?? '-' }}</div>
+              <div class="metric-value"><PlaceholderText :value="parsedMetrics.totalTrades ?? null" kind="metric" /></div>
             </div>
             <div class="metric-card">
               <div class="metric-label">盈亏比</div>
-              <div class="metric-value">{{ parsedMetrics.profitFactor?.toFixed(2) ?? '-' }}</div>
+              <div class="metric-value"><PlaceholderText :value="numText(parsedMetrics.profitFactor)" kind="metric" /></div>
             </div>
             <div class="metric-card">
               <div class="metric-label">卡尔马比率</div>
-              <div class="metric-value">{{ parsedMetrics.calmarRatio?.toFixed(2) ?? '-' }}</div>
+              <div class="metric-value"><PlaceholderText :value="numText(parsedMetrics.calmarRatio)" kind="metric" /></div>
             </div>
             <div class="metric-card">
               <div class="metric-label">索提诺比率</div>
-              <div class="metric-value">{{ parsedMetrics.sortinoRatio?.toFixed(2) ?? parsedMetrics.sortino?.toFixed(2) ?? '-' }}</div>
+              <div class="metric-value"><PlaceholderText :value="numText(parsedMetrics.sortinoRatio ?? parsedMetrics.sortino)" kind="metric" /></div>
             </div>
             <div class="metric-card">
               <div class="metric-label">信息比率</div>
-              <div class="metric-value">{{ parsedMetrics.informationRatio?.toFixed(2) ?? '-' }}</div>
+              <div class="metric-value"><PlaceholderText :value="numText(parsedMetrics.informationRatio)" kind="metric" /></div>
             </div>
             <div class="metric-card">
               <div class="metric-label">年化波动率</div>
-              <div class="metric-value">{{ (canonicalMetrics?.annualVolatilityPct ?? 0).toFixed(2) }}%</div>
+              <div class="metric-value"><PlaceholderText :value="pctText(canonicalMetrics?.annualVolatilityPct)" kind="metric" /></div>
             </div>
             <div class="metric-card">
               <div class="metric-label">盈亏比</div>
-              <div class="metric-value">{{ parsedMetrics.payoffRatio?.toFixed(2) ?? '-' }}</div>
+              <div class="metric-value"><PlaceholderText :value="numText(parsedMetrics.payoffRatio)" kind="metric" /></div>
             </div>
             <div class="metric-card">
               <div class="metric-label">月度胜率</div>
-              <div class="metric-value">{{ (canonicalMetrics?.monthlyWinRatePct ?? 0).toFixed(1) }}%</div>
+              <div class="metric-value"><PlaceholderText :value="pctText(canonicalMetrics?.monthlyWinRatePct, 1)" kind="metric" /></div>
             </div>
             <div class="metric-card">
               <div class="metric-label">平均持仓天数</div>
-              <div class="metric-value">{{ parsedMetrics.avgHoldingDays?.toFixed(1) ?? '-' }}</div>
+              <div class="metric-value"><PlaceholderText :value="numText(parsedMetrics.avgHoldingDays, 1)" kind="metric" /></div>
             </div>
             <div class="metric-card">
               <div class="metric-label">稳定性</div>
-              <div class="metric-value">{{ parsedMetrics.stabilityRatio?.toFixed(2) ?? '-' }}</div>
+              <div class="metric-value"><PlaceholderText :value="numText(parsedMetrics.stabilityRatio)" kind="metric" /></div>
             </div>
             <div class="metric-card">
               <div class="metric-label">最大回撤区间</div>
@@ -512,6 +512,7 @@ import {
 import { useQuantStream } from '@/composables/useQuantStream'
 import type { BacktestProgressPayload, BacktestSignalPayload } from '@/types/quant-stream'
 import StateBlock from '@/components/common/StateBlock.vue'
+import PlaceholderText from '@/components/common/PlaceholderText.vue'
 import BreadcrumbNav from '@/components/business/BreadcrumbNav.vue'
 import { fromCloudBacktestMetrics } from '@/utils/backtestMetrics'
 import BacktestCharts from './BacktestCharts.vue'
@@ -908,6 +909,23 @@ const detailCommissionRate = computed<number | null>(() => {
  * 现在只在这里换算成百分数，模板直接读 `*Pct` 字段，杜绝"页面里再乘一次"。
  */
 const canonicalMetrics = computed(() => fromCloudBacktestMetrics(detail.value.resultMetrics))
+
+/**
+ * 指标展示：算不出来就交给 PlaceholderText 显示「判不了」，不再用 0 兜底。
+ * 颜色统一走全局 token（红涨绿跌），不在页面里写死色值。
+ */
+function pctText(v: number | null | undefined, digits = 2): string | null {
+  return typeof v === 'number' && Number.isFinite(v) ? `${v.toFixed(digits)}%` : null
+}
+
+function numText(v: number | null | undefined, digits = 2): string | null {
+  return typeof v === 'number' && Number.isFinite(v) ? v.toFixed(digits) : null
+}
+
+function pnlColor(v: number | null | undefined): string | undefined {
+  if (typeof v !== 'number' || !Number.isFinite(v)) return undefined
+  return v >= 0 ? 'var(--finance-up)' : 'var(--finance-down)'
+}
 
 // 毫秒时间戳 -> YYYY-MM-DD（最大回撤区间展示）
 function formatTs(ts: number | null | undefined): string {

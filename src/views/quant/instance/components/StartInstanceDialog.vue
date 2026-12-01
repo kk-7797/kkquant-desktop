@@ -78,6 +78,19 @@
       </template>
     </el-alert>
     <el-alert
+      v-if="gateBlockers.length"
+      type="warning"
+      :closable="false"
+      show-icon
+      style="margin-bottom: 16px"
+    >
+      <template #title>
+        转实盘门槛未达标（模拟满 20 个交易日 + 回测胜率）：
+        <span v-for="b in gateBlockers" :key="b" class="gate-blocker">{{ b }}；</span>
+        请先到「模拟盘」推进结算并取胜率，再回来启动。
+      </template>
+    </el-alert>
+    <el-alert
       v-if="publishedStrategies.length === 0 && !startDialog.statusLoading"
       type="info"
       :closable="false"
@@ -384,6 +397,9 @@ const props = defineProps<{
   relayAccounts: any[]
   relayAccountsLoading: boolean
 }>()
+
+/** 转实盘门槛未达标原因（fail-closed 时也走这里，直接展示给用户） */
+const gateBlockers = computed<string[]>(() => props.startDialog.gateBlockers ?? [])
 
 /** 当前用户可见的在线客户端数（普通用户仅自己，管理员为租户内全部） */
 const onlineClientCount = computed(() => props.relayAccounts.filter((a) => a.connected === true).length)

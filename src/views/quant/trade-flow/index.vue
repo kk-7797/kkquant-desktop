@@ -73,8 +73,12 @@
               </template>
             </el-table-column>
             <el-table-column prop="orderType" label="类型" width="90" />
-            <el-table-column prop="price" label="委托价" width="100" align="right" />
-            <el-table-column prop="quantity" label="委托量" width="100" align="right" />
+            <el-table-column prop="price" label="委托价" width="100" align="right">
+              <template #default="{ row }"><PlaceholderText :value="row.price ?? null" kind="missing" /></template>
+            </el-table-column>
+            <el-table-column prop="quantity" label="委托量" width="100" align="right">
+              <template #default="{ row }"><PlaceholderText :value="row.quantity ?? null" kind="missing" /></template>
+            </el-table-column>
             <el-table-column prop="filledPrice" label="成交均价" width="100" align="right">
               <template #default="{ row }">{{ row.filledPrice ?? '--' }}</template>
             </el-table-column>
@@ -123,8 +127,12 @@
                 <el-tag :type="actionTagType(row.action)" size="small">{{ actionText(row.action) }}</el-tag>
               </template>
             </el-table-column>
-            <el-table-column prop="fillPrice" label="成交价" width="110" align="right" />
-            <el-table-column prop="fillQuantity" label="成交量" width="110" align="right" />
+            <el-table-column prop="fillPrice" label="成交价" width="110" align="right">
+              <template #default="{ row }"><PlaceholderText :value="row.fillPrice ?? null" kind="missing" /></template>
+            </el-table-column>
+            <el-table-column prop="fillQuantity" label="成交量" width="110" align="right">
+              <template #default="{ row }"><PlaceholderText :value="row.fillQuantity ?? null" kind="missing" /></template>
+            </el-table-column>
             <el-table-column prop="commission" label="佣金" width="100" align="right">
               <template #default="{ row }">{{ row.commission ?? '--' }}</template>
             </el-table-column>
@@ -158,6 +166,7 @@
 <script setup lang="ts">
 import { ref, reactive, computed, onMounted } from 'vue'
 import { Refresh, Search } from '@element-plus/icons-vue'
+import PlaceholderText from '@/components/common/PlaceholderText.vue'
 import { ElMessage } from 'element-plus'
 import {
   listOrderLogs,

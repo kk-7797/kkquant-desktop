@@ -47,6 +47,8 @@ vi.mock('@/views/quant/instance/composables/useStartDialog', async () => {
         bindingIncomplete: true,
         channel: '',
         channelReady: false,
+        gateBlockers: [],
+        gateLoading: false,
       }),
       publishedStrategies: ref([]),
       selectedStrategyVersion: computed(() => ''),

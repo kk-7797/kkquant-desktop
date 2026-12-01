@@ -5,132 +5,65 @@
   这套功能客户端里已经分别存在（设置/策略/回测/模拟盘），缺的是「把链路串起来、告诉新手
   现在走到第几步、下一步点哪」。所以这一页做成链路视图：每一步读真实状态，用同一个按钮
   跳进既有页面，绝不另造一套表单去改真实账户。
+
+  判定口径统一走 `useLifecycleSummary`（只读、草稿不算完成、失败不整体失败），
+  本页只负责渲染与跳转。
 -->
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import {
-  getLocalHealth,
-  listLocalBacktestStrategies,
-  getLocalPaperSummaryTyped,
-  type LocalHealth,
-  type LocalPaperSummary
-} from '@/api/modules/local'
 import { useAgentModelStore } from '@/stores/agent'
+import { useUserStore } from '@/stores/user'
+import { useEngineStatus } from '@/composables/useEngineStatus'
+import { useLifecycleSummary } from '@/composables/useLifecycleSummary'
+import NextStepBar from '@/components/common/NextStepBar.vue'
+import LiveGateCard from '@/components/quant/LiveGateCard.vue'
+import type { PaperGateLike } from '@/utils/live-gate'
+import {
+  AGENT_ROUTES,
+  STANDALONE_ROUTES,
+  resolveLifecycleRoute,
+  type LifecycleStepKey
+} from '@/router/modules/quant'
 
 const router = useRouter()
 const models = useAgentModelStore()
+const userStore = useUserStore()
 
-const health = ref<LocalHealth | null>(null)
-const paper = ref<LocalPaperSummary | null>(null)
-const strategies = ref<string[]>([])
-const loading = ref(true)
+/** 单机模式走本机页，在线模式走量化页：两套接口不能混用 */
+const standalone = computed(() => userStore.isStandalone)
 
-onMounted(async () => {
-  const results = await Promise.allSettled([getLocalHealth(), getLocalPaperSummaryTyped(), listLocalBacktestStrategies()])
-  const [h, p, s] = results
-  if (h.status === 'fulfilled') health.value = h.value
-  if (p.status === 'fulfilled') paper.value = p.value
-  if (s.status === 'fulfilled') strategies.value = s.value.strategies ?? []
-  loading.value = false
-})
+/** 复用模块级单例，不再另起轮询；同一份快照同时喂给组合式与本页状态条 */
+const engine = useEngineStatus()
+const trust = engine.trust
+const lifecycle = useLifecycleSummary({ standalone: standalone.value, engine })
+const { steps, completedCount, loading, strategies, paper, gateRaw, backtestWinRate } = lifecycle
 
-function money(v: number | null | undefined): string {
-  const n = typeof v === 'number' && Number.isFinite(v) ? v : 0
-  return n.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-}
-
-const engineOk = computed(() => !!health.value?.ok)
-const marketOk = computed(() => health.value?.market?.online === true)
+const engineOk = computed(() => engine.health.value !== null)
+const marketOk = computed(() => engine.health.value?.market?.online === true)
 const modelOk = computed(() => models.standaloneReady)
-const envReady = computed(() => engineOk.value && marketOk.value)
-
 const holdingCount = computed(() => Object.keys(paper.value?.positions ?? {}).length)
-const runningSessions = computed(() => health.value?.trader?.sessions?.length ?? 0)
 
-interface StepCard {
-  key: string
-  title: string
-  plain: string
-  checks: { label: string; ok: boolean; sub?: string }[]
-  action: string
-  path: string
-  done: boolean
-  blockedTip?: string
+/** 五步全绿的下一步就是「转实盘」：门槛卡放在链路末尾，避免用户走到最后才被拒 */
+const allDone = computed(() => steps.value.length > 0 && steps.value.every((s) => s.done))
+const applyPath = computed(() => resolveLifecycleRoute('run', standalone.value))
+const paperPath = computed(() => resolveLifecycleRoute('account', standalone.value))
+const backtestPath = computed(() => resolveLifecycleRoute('backtest', standalone.value))
+
+const ACTION_TEXT: Record<LifecycleStepKey, string> = {
+  env: '打开环境设置',
+  strategy: '打开策略管理',
+  backtest: '去跑回测',
+  account: '打开模拟盘',
+  run: '去启动运行'
 }
 
-const steps = computed<StepCard[]>(() => [
-  {
-    key: 'env',
-    title: '1 · 检查运行环境',
-    plain:
-      '本机引擎负责跑策略和回测，行情负责给价格。两项都就绪再往下走，缺一项就先修，不要在坏环境里写策略。',
-    checks: [
-      { label: '本机引擎（127.0.0.1:18788）', ok: engineOk.value, sub: engineOk.value ? '引擎健康' : '未连接，去设置页检查' },
-      { label: '行情连接', ok: marketOk.value, sub: marketOk.value ? '已连接' : health.value?.market?.error || '离线，只能用本机账本数据' },
-      { label: 'AI 模型', ok: modelOk.value, sub: modelOk.value ? '已配置可用模型' : '未配置：写策略可以手动填，对话能力会受限' }
-    ],
-    action: '打开环境设置',
-    path: '/agent/settings',
-    done: envReady.value
-  },
-  {
-    key: 'strategy',
-    title: '2 · 写一个策略',
-    plain:
-      '用一句话说清你的想法（均线、突破、回撤止损都行），AI 会生成一份可以用沙箱校验的代码；也可以直接从模板改参数。',
-    checks: [
-      { label: '策略库里已有策略', ok: strategies.value.length > 0, sub: `${strategies.value.length} 个` },
-      { label: '策略通过沙箱校验后才能回测', ok: strategies.value.length > 0, sub: '形状/参数错误会在保存前拦下' }
-    ],
-    action: strategies.value.length ? '打开策略库' : '去写第一个策略',
-    path: '/agent/strategy',
-    done: strategies.value.length > 0
-  },
-  {
-    key: 'backtest',
-    title: '3 · 用历史行情检验',
-    plain:
-      '回测是用过去的行情检验策略，不代表未来收益。先看最大回撤和夏普，比只看收益曲线更有意义。',
-    checks: [
-      { label: '有可回测的策略', ok: strategies.value.length > 0, sub: strategies.value.length ? '可以选一个跑' : '先完成第 2 步' },
-      { label: '回测结果会带白话解读', ok: true, sub: '跑完可直接问 AI「这个结果说明什么」' }
-    ],
-    action: '去跑回测',
-    path: '/agent/backtest',
-    done: strategies.value.length > 0,
-    blockedTip: strategies.value.length ? '' : '还没有策略，先完成第 2 步'
-  },
-  {
-    key: 'account',
-    title: '4 · 准备账户',
-    plain:
-      '模拟盘和实盘分开管：模拟盘用虚拟资金记账，确认不扣真钱；实盘需要在线模式并单独确认渠道。',
-    checks: [
-      { label: '模拟盘已开户', ok: (paper.value?.initial_cash ?? 0) > 0, sub: `初始资金 ${money(paper.value?.initial_cash)} 元` },
-      { label: '当前持仓', ok: true, sub: `${holdingCount.value} 只 · 可用 ${money(paper.value?.cash)} 元` }
-    ],
-    action: '打开模拟盘',
-    path: '/agent/paper',
-    done: (paper.value?.initial_cash ?? 0) > 0
-  },
-  {
-    key: 'run',
-    title: '5 · 启动运行',
-    plain:
-      '启动前确认：账户是模拟盘、单笔建议不超过上限、行情在线。运行起来以后，建议会出现在「等你拍板」里，不会自己下单。',
-    checks: [
-      { label: '运行实例', ok: runningSessions.value > 0, sub: runningSessions.value > 0 ? `${runningSessions.value} 个在跑` : '还没有启动' },
-      { label: '实盘渠道', ok: false, sub: '在线模式 + 单独确认后才开放（本机模式不接真实资金）' }
-    ],
-    action: '去处理待确认建议',
-    path: '/standalone/chat-desk',
-    done: runningSessions.value > 0,
-    blockedTip: envReady.value ? '' : '环境没就绪，启动前先回第 1 步'
-  }
-])
+function actionText(step: { key: LifecycleStepKey; done: boolean }): string {
+  return step.done ? '回看一眼' : ACTION_TEXT[step.key]
+}
 
-const completed = computed(() => steps.value.filter((s) => s.done).length)
+/** 下一步只提示，不代填表单、不写状态；关闭仅本次会话 */
+const nextBarClosed = ref(false)
 
 function go(path: string) {
   router.push(path).catch(() => {})
@@ -146,10 +79,12 @@ function go(path: string) {
           <p>同一个页面看完整条链路；每一步都读本机真实状态，点按钮直接进对应功能，不重复填表。</p>
         </div>
         <div class="flow-progress">
-          <span class="fp-num">{{ completed }} / {{ steps.length }}</span>
+          <span class="fp-num">{{ completedCount }} / {{ steps.length }}</span>
           <span class="fp-label">步已完成</span>
         </div>
       </div>
+
+      <NextStepBar :steps="steps" :closed="nextBarClosed" @close="nextBarClosed = true" />
 
       <div class="bk-chips flow-chips">
         <span class="bk-chip" :class="{ warn: !engineOk }"><i />{{ engineOk ? '引擎已连接' : '引擎未连接' }}</span>
@@ -159,24 +94,34 @@ function go(path: string) {
       </div>
 
       <div class="step-list">
-        <div v-for="s in steps" :key="s.key" class="step-card" :class="{ done: s.done }">
+        <div v-for="(s, i) in steps" :key="s.key" class="step-card" :class="{ done: s.done }">
           <div class="sc-head">
-            <span class="sc-title">{{ s.title }}</span>
+            <span class="sc-title">{{ i + 1 }} · {{ s.title }}</span>
             <span class="sc-state" :class="s.done ? 'ok' : 'pending'">{{ s.done ? '已完成' : '待完成' }}</span>
           </div>
-          <p class="sc-plain">{{ s.plain }}</p>
           <div class="check-list">
             <div v-for="c in s.checks" :key="c.label" class="check-item" :class="{ ok: c.ok }">
               <span class="ci">{{ c.ok ? '✓' : '·' }}</span>
-              <span class="ci-label">{{ c.label }}<span v-if="c.sub" class="ci-sub">{{ c.sub }}</span></span>
+              <span class="ci-label">{{ c.label }}<span v-if="c.detail" class="ci-sub">{{ c.detail }}</span></span>
             </div>
           </div>
           <div class="sc-actions">
-            <button class="bk-btn primary sm" @click="go(s.path)">{{ s.action }}</button>
-            <span v-if="s.blockedTip" class="sc-blocked">{{ s.blockedTip }}</span>
+            <button class="bk-btn primary sm" @click="go(s.next_path)">{{ actionText(s) }}</button>
+            <span v-if="s.blocked_reason" class="sc-blocked">{{ s.blocked_reason }}</span>
           </div>
         </div>
       </div>
+
+      <LiveGateCard
+        v-if="allDone"
+        class="flow-gate"
+        :paper-gate="(gateRaw as PaperGateLike | null)"
+        :trust="trust"
+        :backtest-win-rate="backtestWinRate"
+        @go-paper="go(paperPath)"
+        @go-backtest="go(backtestPath)"
+        @apply="go(applyPath)"
+      />
 
       <details class="bk-fold">
         <summary>
@@ -195,11 +140,11 @@ function go(path: string) {
       </details>
 
       <div class="flow-footer">
-        <button class="foot-item" @click="go('/standalone')">回看板</button>
-        <button class="foot-item" @click="go('/agent/monitor')">策略监控</button>
-        <button class="foot-item" @click="go('/agent/backtest')">回测</button>
-        <button class="foot-item" @click="go('/agent/ledger')">复盘台账</button>
-        <button class="foot-item accent" @click="go('/standalone/chat-desk')">对话优先工作台 →</button>
+        <button class="foot-item" @click="go(STANDALONE_ROUTES.home)">回看板</button>
+        <button class="foot-item" @click="go(AGENT_ROUTES.monitor)">策略监控</button>
+        <button class="foot-item" @click="go(AGENT_ROUTES.backtest)">回测</button>
+        <button class="foot-item" @click="go(AGENT_ROUTES.ledger)">复盘台账</button>
+        <button class="foot-item accent" @click="go(STANDALONE_ROUTES.chatDesk)">对话优先工作台 →</button>
       </div>
 
       <p class="empty-hint">{{ loading ? '正在读取本机状态…' : '状态来自本机引擎实时查询；离线时部分检查项会显示为待完成。' }}</p>
@@ -254,6 +199,20 @@ function go(path: string) {
   font-size: 11.5px;
   color: var(--bk-muted);
 }
+.flow-next {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 12px;
+  padding: 10px 12px;
+  border: 1px dashed var(--bk-accent-line);
+  border-radius: 12px;
+  background: var(--bk-accent-soft);
+}
+.fn-label {
+  font-size: 12px;
+  color: var(--bk-muted);
+}
 .flow-chips {
   margin-bottom: 16px;
 }
@@ -294,12 +253,6 @@ function go(path: string) {
 .sc-state.ok {
   color: var(--bk-down);
   border-color: rgba(46, 158, 107, 0.35);
-}
-.sc-plain {
-  margin: 0;
-  font-size: 12.5px;
-  color: var(--bk-muted);
-  line-height: 1.65;
 }
 .check-list {
   display: flex;

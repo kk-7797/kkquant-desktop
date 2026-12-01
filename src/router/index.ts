@@ -10,6 +10,7 @@ import {
 } from '@/config/capabilities'
 import { DISABLE_ALL_LOCKS } from '@/config/locks'
 import { isTauri } from '@/composables/useTauri'
+import { QUANT_PAGE_TITLES, legacyAgentRedirect } from './modules/quant'
 
 /**
  * 菜单拉取失败时的提示去重标记。
@@ -31,39 +32,6 @@ let menuErrorNotified = false
  */
 const QUANT_VIEW_MODULES = import.meta.glob('../views/quant/**/index.vue')
 
-const QUANT_PAGE_TITLES: Record<string, string> = {
-  'quant/dev-studio': '量化开发工作台',
-  'quant/strategy': '策略管理',
-  'quant/backtest': '回测任务',
-  'quant/compare': '回测对比',
-  'quant/eval': '考核评分',
-  'quant/screener': '标的筛选器',
-  'quant/stock-pool': '股票池管理',
-  'quant/compare-ticker': '深度对比',
-  'quant/prosperity': '行业景气度',
-  'quant/sentiment': '市场情绪日报',
-  'quant/instance': '实盘实例',
-  'quant/realtime-test': '实盘测试',
-  'quant/test-trade': '链路测试',
-  'quant/job': '量化执行计划',
-  'quant/monitor': '引擎监控',
-  'quant/engine': '引擎运行',
-  'quant/risk': '风控中心',
-  'quant/risk-rule': '风控规则配置',
-  'quant/portfolio': '推荐组合管理',
-  'quant/attribution': '绩效归因查看',
-  'quant/report-template': '研报模板管理',
-  'quant/report-approval': '审批操作',
-  'quant/broker': '券商账户',
-  'quant/packages': '数据套餐',
-  'quant/trade-flow': '交易链路',
-  'quant/ai-assistant': 'AI 量化助手',
-  'quant/sim-trading/instance': '模拟盘实例',
-  'quant/sim-trading/position': '模拟盘持仓',
-  'quant/sim-trading/performance': '模拟盘业绩',
-  'quant/sim-trading/trade-record': '模拟盘成交',
-  'quant/strategy-market': '策略市场',
-}
 
 /** 已经有手写静态路由的路径，兜底注册时跳过，避免同一 path 注册两遍 */
 const HANDWRITTEN_QUANT_PATHS = new Set(['quant/research', 'quant/report', 'quant/report/list'])
@@ -377,6 +345,48 @@ const routes: RouteRecordRaw[] = [
         component: () => import('@/views/quant/report/list.vue'),
         meta: { title: '研报查看' }
       },
+      // 量化侧汇总页（P2-3.3）：与个人端三个 hub 同一套容器，页内页签切换。
+      // 旧路径全部保留直连，hub 只是多一个「同类入口收在一起」的地址。
+      {
+        path: 'quant/strategy-hub',
+        name: 'QuantStrategyHub',
+        component: () => import('@/views/agent/AgentHub.vue'),
+        meta: {
+          title: '量化策略',
+          hubTabs: [
+            { key: 'dev', label: '开发工作台', load: () => import('@/views/quant/dev-studio/index.vue') },
+            { key: 'strategy', label: '策略管理', load: () => import('@/views/quant/strategy/index.vue') },
+            { key: 'backtest', label: '回测任务', load: () => import('@/views/quant/backtest/index.vue') },
+            { key: 'compare', label: '回测对比', load: () => import('@/views/quant/compare/index.vue') }
+          ]
+        }
+      },
+      {
+        path: 'quant/trading-hub',
+        name: 'QuantTradingHub',
+        component: () => import('@/views/agent/AgentHub.vue'),
+        meta: {
+          title: '量化交易',
+          hubTabs: [
+            { key: 'instance', label: '实盘实例', load: () => import('@/views/quant/instance/index.vue') },
+            { key: 'sim', label: '模拟盘', load: () => import('@/views/quant/sim-trading/instance/index.vue') },
+            { key: 'flow', label: '交易流水', load: () => import('@/views/quant/trade-flow/index.vue') }
+          ]
+        }
+      },
+      {
+        path: 'quant/account-hub',
+        name: 'QuantAccountHub',
+        component: () => import('@/views/agent/AgentHub.vue'),
+        meta: {
+          title: '量化账户',
+          hubTabs: [
+            { key: 'broker', label: '券商账户', load: () => import('@/views/quant/broker/index.vue') },
+            { key: 'engine', label: '引擎运行', load: () => import('@/views/quant/engine/index.vue') },
+            { key: 'packages', label: '数据套餐', load: () => import('@/views/quant/packages/index.vue') }
+          ]
+        }
+      },
       // 量化模块静态兜底（见文件头 quantFallbackRoutes 说明）：页面在包里就得能直达
       ...quantFallbackRoutes
     ]
@@ -423,6 +433,13 @@ router.beforeEach(async (to, _from, next) => {
   }
   if (userStore.modeChoicePending && to.path !== '/login-entry') {
     next('/login-entry')
+    return
+  }
+  // 旧 agent 深链（/agent/ 前缀）在**在线模式**统一落到量化等价页；单机模式保持原样——
+  // 那些个人页是本机唯一可用的链路，送到云端量化页会因零出网取不到数据。
+  const legacyTarget = legacyAgentRedirect(to.path, userStore.isStandalone)
+  if (legacyTarget) {
+    next({ path: legacyTarget, query: to.query, hash: to.hash, replace: true })
     return
   }
   // 根路径按模式决定落点：路由表里 '/' 静态 redirect 到 /workbench，而单机模式没有工作台

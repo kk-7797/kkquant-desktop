@@ -17,7 +17,7 @@ export const PERSONAL_ROUTE_PREFIXES = [
   '/guest', // 旧地址（重定向到 /standalone，D5 保留一版）
   '/notice', // 通知中心
   '/account', // 账户设置
-  '/quant/backtest', // 回测（V1 明列能力，个人页会深链到这里）
+  '/quant/backtest', // 回测（V1 明列能力，个人页会深链到这里；/quant 其余页面属企业后台，不能整体放行）
   '/quant/strategy-market' // 策略市场（个人端「策略」汇总页页签 + 直达深链）
 ] as const
 

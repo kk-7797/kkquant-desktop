@@ -76,6 +76,48 @@ export const GLOSSARY: Record<string, TermDef> = {
     label: '止盈止损',
     definition: '达到目标盈利或亏损阈值时自动平仓的风控规则。',
   },
+
+  // ===== 生命周期关键术语（P0-1.6：简易视图必须能白话解释） =====
+  backtest: {
+    label: '回测',
+    definition: '用历史行情重放策略，检验它过去会怎么买卖。回测好看不代表未来赚钱。',
+  },
+  paper_trading: {
+    label: '模拟盘',
+    definition: '用虚拟资金按真实行情记账，不碰真钱；用来验证策略能不能稳定执行。',
+  },
+  live_trading: {
+    label: '实盘',
+    definition: '用券商账户里的真实资金下单。开启前必须过模拟门槛并二次确认。',
+  },
+  trade_signal: {
+    label: '交易信号',
+    definition: '策略算出来的买卖建议。信号出现不等于已下单，需要你确认或按规则放行。',
+  },
+  order: {
+    label: '委托',
+    definition: '你提交给券商的买卖请求，可能成交、部分成交或被拒绝。',
+  },
+  fill: {
+    label: '成交',
+    definition: '委托真正在市场上撮合成功的部分，带成交价、数量与费用。',
+  },
+  risk_gate: {
+    label: '风控闸门',
+    definition: '下单前的一道检查：超额度、超集中度或行情异常时先拦住，而不是事后补救。',
+  },
+  force_close: {
+    label: '强平',
+    definition: '触发风控阈值后由系统强制平掉持仓；执行前会要求二次确认并留审计记录。',
+  },
+  pending_settlement: {
+    label: '待结算',
+    definition: '成交已发生但还没完成结算（如 T+1 可用），此时收益仍可能变动。',
+  },
+  fail_closed: {
+    label: 'fail-closed',
+    definition: '校验拿不到结果时就当「不通过」处理，宁可不下单，也不带着未知风险放行。',
+  },
 }
 
 export function getTerm(key: string): TermDef | undefined {

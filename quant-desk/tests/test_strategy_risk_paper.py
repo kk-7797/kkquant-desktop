@@ -308,6 +308,27 @@ def test_paper_can_go_live_win_rate_unknown_for_old_ledger():
     assert any("判不了" in b for b in result["blockers"])
 
 
+def test_paper_can_go_live_no_sell_win_rate_unknown():
+    """只有买入、没有卖出：模拟胜率判不了，不能算达标。"""
+    acct = PaperTradingAccount(initial_cash=100000)
+    _backdate(acct, 35)
+    acct.buy("600000", 100, 8.0)
+    acct.settle_day()
+    result = acct.can_go_live(min_days=20, backtest_win_rate=0.6)
+    assert not result["can_go_live"]
+    assert result["paper_win_rate"] is None
+    assert any("无卖出记录" in b for b in result["blockers"])
+
+
+def test_paper_can_go_live_returns_gate_contract_fields():
+    """前端门槛卡直接消费这四个字段：缺一个都得补 0 或猜，所以固定契约。"""
+    acct = PaperTradingAccount(initial_cash=100000)
+    _backdate(acct, 35)
+    result = acct.can_go_live(min_days=20)
+    for key in ("can_go_live", "trading_days", "min_days", "paper_win_rate", "blockers"):
+        assert key in result
+
+
 def test_paper_summary_shape():
     acct = PaperTradingAccount(initial_cash=500000)
     s = acct.summary()

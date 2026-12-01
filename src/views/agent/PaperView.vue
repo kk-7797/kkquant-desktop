@@ -1,7 +1,8 @@
 <script setup lang="ts">
 // 个人端「模拟盘」：demo 导航第四项，此前只有工作台卡片，没有独立账本页。
 // 只动本地纸面账本（quant-desk 的 paper_account），不碰券商通道；不出现任何"能直接下单"的按钮。
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import {
   depositLocalPaper,
@@ -17,9 +18,20 @@ import {
 import { useTradingModeStore } from '@/stores/trading-mode'
 import { useUserStore } from '@/stores/user'
 import { strategySymbol } from '@/utils/strategy-symbol'
+import type { PaperGateLike } from '@/utils/live-gate'
+import { resolveLifecycleRoute } from '@/router/modules/quant'
+import LiveGateCard from '@/components/quant/LiveGateCard.vue'
+import { useEngineStatus } from '@/composables/useEngineStatus'
 
 const tradingMode = useTradingModeStore()
 const userStore = useUserStore()
+const router = useRouter()
+
+// 信任门槛与模拟门槛是「同时达标才可申请」：本页只读引擎状态单例，
+// 不新起轮询；不传 trust 会让达标后仍显示「未解锁」。
+const engine = useEngineStatus()
+const trust = engine.trust
+onBeforeUnmount(() => engine.dispose())
 
 const summary = ref<LocalPaperSummary | null>(null)
 const gate = ref<Record<string, unknown> | null>(null)
@@ -64,21 +76,10 @@ const usedPct = computed(() => {
   return Math.max(0, Math.min(100, Math.round((cost / s.initial_cash) * 100)))
 })
 
-const daysLeft = computed(() => {
-  const need = 20
-  const done = summary.value?.trading_days ?? 0
-  return Math.max(0, need - done)
-})
-
-const blockers = computed<string[]>(() => {
-  const b = gate.value?.['blockers']
-  return Array.isArray(b) ? (b as string[]) : []
-})
-
-const gateText = computed(() => {
-  if (!gate.value) return '—'
-  return gate.value['can_go_live'] ? '可以转实盘' : '还不行'
-})
+/** 申请转实盘：只跳既有启动页，不在本页直接下单 */
+function applyLive() {
+  router.push(resolveLifecycleRoute('run', userStore.isStandalone)).catch(() => {})
+}
 
 function money(v: number | null | undefined): string {
   if (v === null || v === undefined) return '—'
@@ -346,20 +347,14 @@ onMounted(load)
         <span class="panel-title">可转实盘门槛</span>
         <span class="panel-note">模拟满 20 个交易日（按自然交易日自动累计）+ 回测胜率达标才允许升级</span>
       </div>
-      <div class="kpis">
-        <div class="kpi"><span class="k">模拟天数</span><b>{{ summary?.trading_days ?? 0 }} / 20</b></div>
-        <div class="kpi"><span class="k">还差</span><b>{{ daysLeft }} 天</b></div>
-        <div class="kpi">
-          <span class="k">回测胜率</span>
-          <b>{{ winRate === null ? '未取' : `${winRate.toFixed(1)}%` }}</b>
-        </div>
-        <div class="kpi">
-          <span class="k">结论</span>
-          <b>{{ gateText }}</b>
-        </div>
-      </div>
-      <div v-if="blockers.length" class="blockers">
-        <span v-for="b in blockers" :key="b" class="blocker">{{ b }}</span></div>
+      <LiveGateCard
+        :paper-gate="(gate as PaperGateLike | null)"
+        :trust="trust"
+        :backtest-win-rate="winRate"
+        @go-paper="settle"
+        @go-backtest="pullWinRate"
+        @apply="applyLive"
+      />
       <div class="actions">
         <el-button :loading="settling" @click="settle">立即补结算（刷新 T+1 与交易日）</el-button>
         <el-button

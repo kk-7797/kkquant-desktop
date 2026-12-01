@@ -14,7 +14,7 @@
       <div class="chart-title">
         <el-icon aria-hidden="true" class="title-icon"><HotWater /></el-icon>月度收益热力图
       </div>
-      <div class="chart-desc">按年×月统计收益率，绿色为正、红色为负</div>
+      <div class="chart-desc">按年×月统计收益率，红色为正、绿色为负</div>
       <v-chart v-if="monthlyHeatmapData.length" :option="monthlyHeatmapOption" autoresize style="width:100%;height:300px" />
       <StateBlock v-else type="empty" title="净值数据不足" description="无法计算月度收益" />
     </div>
@@ -48,6 +48,7 @@ import '@/config/echarts'
 import VChart from 'vue-echarts'
 import StateBlock from '@/components/common/StateBlock.vue'
 import TermBubble from '@/components/common/TermBubble.vue'
+import { FINANCE_COLORS } from '@/utils/tradingTheme'
 
 // ── Props ─────────────────────────────────────────────────────
 interface EquityPoint {
@@ -240,7 +241,7 @@ const monthlyHeatmapOption = computed(() => {
       min: -maxAbs, max: maxAbs, calculable: true, orient: 'horizontal',
       left: 'center', bottom: 0,
       textStyle: { color: '#909399', fontSize: 11 },
-      inRange: { color: ['#f56c6c', '#fde2e2', '#f5f7fa', '#e1f3d8', '#67c23a'] }
+      inRange: { color: [FINANCE_COLORS.down, '#fde2e2', '#f5f7fa', '#e1f3d8', FINANCE_COLORS.up] }
     },
     series: [{
       type: 'heatmap', data,

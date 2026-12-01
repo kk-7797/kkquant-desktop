@@ -27,3 +27,13 @@ export function readTradingModeTheme(): TradingMode {
   if (typeof document === 'undefined') return 'SIM'
   return document.documentElement.getAttribute(TRADING_MODE_ATTR) === 'LIVE' ? 'LIVE' : 'SIM'
 }
+/**
+ * 红涨绿跌（A 股惯例），与 `styles/tokens.scss` 的 `--finance-up/--finance-down` 同值。
+ *
+ * ECharts 的配置不认 CSS 变量，图表只能在 JS 侧取色；这里保留唯一一份常量，
+ * 避免「卡片是红的、图里是绿的」两套口径。
+ */
+export const FINANCE_COLORS = {
+  up: '#E5484D',
+  down: '#2E9E6B'
+} as const

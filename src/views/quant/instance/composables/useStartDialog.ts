@@ -5,6 +5,7 @@ import {
   type QuantStrategy, type RelayConfigStatus,
 } from '@/api/modules/quant'
 import { userRelayApi } from '@/api/modules/user-relay'
+import { getLocalPaperCanGoLive } from '@/api/modules/local'
 import { unwrapApi } from '@/utils/api-response'
 import { notifyOpFailure, type InstanceItemLike } from './useInstanceOps'
 
@@ -23,6 +24,10 @@ export interface StartDialogState {
   channel: string
   /** 该通道的按通道校验是否全部通过（无 error 项），由启动对话框写入 */
   channelReady: boolean
+  /** 转实盘门槛未达标原因；非空即阻断启动（fail-closed） */
+  gateBlockers: string[]
+  /** 门槛判定是否仍在加载 */
+  gateLoading: boolean
 }
 
 export interface StartForm {
@@ -58,6 +63,7 @@ export interface UseStartDialogReturn {
   INSTANCE_QUOTA_LIMIT: number
   recomputeStartDialogCanStart: () => void
   loadStartDialogConfigStatus: () => Promise<void>
+  loadLiveGate: () => Promise<void>
   onStartDialogOpen: () => void
   loadRelayAccounts: () => Promise<void>
   loadPublishedStrategies: () => Promise<void>
@@ -100,6 +106,9 @@ export function useStartDialog(ctx: {
     bindingIncomplete: true,
     channel: 'relay',
     channelReady: false,
+    // fail-closed：门槛没校验出结论前不允许启动
+    gateBlockers: ['转实盘门槛尚未校验'],
+    gateLoading: false,
   })
 
   const publishedStrategies = ref<QuantStrategy[]>([])
@@ -140,7 +149,38 @@ export function useStartDialog(ctx: {
       i.strategyId === startForm.strategyId &&
       (i.accountId || '') === (startForm.accountId || '')
     )
-    startDialog.canStart = selectedReady && !startDialog.bindingIncomplete && !startDialog.quotaExceeded && !startDialog.duplicateInstance
+    startDialog.canStart =
+      selectedReady &&
+      !startDialog.bindingIncomplete &&
+      !startDialog.quotaExceeded &&
+      !startDialog.duplicateInstance &&
+      // 转实盘门槛：模拟 20 交易日 + 胜率，未达标一律不放行
+      startDialog.gateBlockers.length === 0
+  }
+
+  /**
+   * 转实盘门槛校验（本机零出网）。
+   *
+   * fail-closed：读取失败时不放行，把原因写进 gateBlockers 直接展示给用户，
+   * 而不是当作「没门槛」静默通过。
+   */
+  async function loadLiveGate() {
+    startDialog.gateLoading = true
+    try {
+      const res = await getLocalPaperCanGoLive({ min_days: 20 })
+      const raw = Array.isArray(res['blockers']) ? (res['blockers'] as unknown[]) : []
+      const blockers = raw.filter((b): b is string => typeof b === 'string' && !!b)
+      if (res['can_go_live'] === true) {
+        startDialog.gateBlockers = []
+      } else {
+        startDialog.gateBlockers = blockers.length ? blockers : ['模拟盘门槛未达标']
+      }
+    } catch {
+      startDialog.gateBlockers = ['读不到转实盘门槛：先确认本机引擎可用，再到模拟盘页推进结算']
+    } finally {
+      recomputeStartDialogCanStart()
+      startDialog.gateLoading = false
+    }
   }
 
   async function loadStartDialogConfigStatus() {
@@ -161,6 +201,7 @@ export function useStartDialog(ctx: {
     loadPublishedStrategies()
     loadRelayAccounts()
     loadStartDialogConfigStatus()
+    void loadLiveGate()
   }
 
   async function loadRelayAccounts() {
@@ -255,6 +296,7 @@ export function useStartDialog(ctx: {
     INSTANCE_QUOTA_LIMIT,
     recomputeStartDialogCanStart,
     loadStartDialogConfigStatus,
+    loadLiveGate,
     onStartDialogOpen,
     loadRelayAccounts,
     loadPublishedStrategies,
