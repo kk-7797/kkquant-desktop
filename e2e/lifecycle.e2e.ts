@@ -44,7 +44,8 @@ test.describe('策略全生命周期', () => {
 
     await page.goto('/agent/paper', { waitUntil: 'domcontentloaded' })
 
-    await expect(page.getByText('转实盘门槛')).toBeVisible()
+    // 标题与门槛卡片都会出现「转实盘门槛」，按文案断言只需命中最外层那一处
+    await expect(page.getByText('转实盘门槛').first()).toBeVisible()
     await expect(page.getByText('还不行').first()).toBeVisible()
     // 未达标时不给「申请转实盘」按钮，避免点了才被拒
     await expect(page.getByRole('button', { name: '申请转实盘' })).toHaveCount(0)
