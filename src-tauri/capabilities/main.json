@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "main",
-  "description": "主窗口权限（唯一一份）。历史上有 default.json 与 main-capability.json 同时挂 main，Tauri 对同一窗口的多份 capability 取并集，于是 main-capability.json 里「最小权限」的表述并不成立、排障时也容易误判。这里把两份合并为一处。http 允许 http / https / wss。明文 http 全放行是刻意的：自建网关多是内网明文 http，而按网段写 urlpattern（如 http://100.*:*）在 Tauri 侧实测匹配不上，一旦只留 127.0.0.1/localhost，在线模式会整片报「网络连接失败」（1.0.46 / 1.0.47 已复现）。",
+  "description": "主窗口权限（唯一一份）。历史上有 default.json 与 main-capability.json 同时挂 main，Tauri 对同一窗口的多份 capability 取并集，于是 main-capability.json 里「最小权限」的表述并不成立、排障时也容易误判。这里把两份合并为一处。http 只允许 127.0.0.1 / localhost（本机引擎 18788、FQGate 17281），云端与自建网关改走 Rust 受控命令 net_request / net_stream，白名单在 Rust 侧校验（见 src/commands/net.rs）。这样「默认单机零出网」在框架层成立，又不必给渲染层开放任意地址：按网段写 urlpattern（如 http://100.*:*）在 Tauri 侧实测匹配不上，1.0.46 / 1.0.47 复现过「只留回环则在线模式整片报网络连接失败」。如需回滚，恢复本文件 allow 为 http://*:* / https://*:* / wss://*:* 即可。",
   "windows": ["main"],
   "permissions": [
     "core:default",
@@ -36,9 +36,10 @@
     {
       "identifier": "http:default",
       "allow": [
-        { "url": "http://*:*" },
-        { "url": "https://*:*" },
-        { "url": "wss://*:*" }
+        { "url": "http://localhost:*" },
+        { "url": "http://127.0.0.1:*" },
+        { "url": "ws://localhost:*" },
+        { "url": "ws://127.0.0.1:*" }
       ]
     }
   ]

@@ -4,6 +4,16 @@
 
     <el-card shadow="never">
       <template #header><span>成交记录</span></template>
+      <el-alert
+        v-if="loadError"
+        class="sim-load-error"
+        type="error"
+        :closable="false"
+        show-icon
+        :title="`成交记录加载失败：${loadError}`"
+      >
+        <el-button link type="primary" @click="load">重试</el-button>
+      </el-alert>
       <div class="filters">
         <el-input v-model="query.symbol" placeholder="标的代码" clearable style="width: 140px" @keyup.enter="load" />
         <el-input v-model="query.instanceId" placeholder="实例ID" clearable style="width: 200px" @keyup.enter="load" />
@@ -47,6 +57,7 @@ import PaginationBar from '@/components/business/PaginationBar.vue'
 defineOptions({ name: 'QuantSimTradeRecord' })
 
 const loading = ref(false)
+const loadError = ref('')
 const list = ref<any[]>([])
 const total = ref(0)
 const dateRange = ref<[string, string] | null>(null)
@@ -54,6 +65,7 @@ const query = reactive({ pageNum: 1, pageSize: 15, symbol: '', instanceId: '', s
 
 async function load() {
   loading.value = true
+  loadError.value = ''
   try {
     const res = await queryTradeRecords({
       symbol: query.symbol || undefined,
@@ -66,6 +78,10 @@ async function load() {
     const data = (res as any)?.data?.data
     list.value = data?.records || data?.list || []
     total.value = data?.total ?? list.value.length
+  } catch (e) {
+    list.value = []
+    total.value = 0
+    loadError.value = (e as Error).message || '未知错误'
   } finally { loading.value = false }
 }
 function reset() {
@@ -78,5 +94,6 @@ onMounted(load)
 
 <style scoped>
 .sim-trade-record-page { padding: 20px; }
+.sim-load-error { margin-bottom: 12px; }
 .filters { display: flex; gap: 12px; margin-bottom: 16px; flex-wrap: wrap; align-items: center; }
 </style>

@@ -20,7 +20,7 @@
 
 import { useUserStore } from '@/stores/user'
 import { secureStorage } from '@/utils/storage'
-import { getApiBaseUrl, platformFetch } from '@/config/server'
+import { getApiBaseUrl, platformStreamFetch } from '@/config/server'
 import {
   QUANT_EVENT_TYPES,
   type QuantStreamStatus,
@@ -280,7 +280,8 @@ async function doConnect(): Promise<void> {
 
   try {
     // fetch-based SSE：Authorization 走标准 header（Sa-Token is-read-header=true）
-    const resp = await platformFetch(buildConnectUrl(), {
+    // 非回环网关在桌面端会走 Rust 受控流式命令（platformStreamFetch 内部决定）
+    const resp = await platformStreamFetch(buildConnectUrl(), {
       method: 'GET',
       headers: {
         Authorization: `Bearer ${token}`,

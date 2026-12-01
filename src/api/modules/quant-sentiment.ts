@@ -6,6 +6,7 @@
  */
 import request, { getBaseURL } from '../base'
 import { useUserStore } from '@/stores/user'
+import { platformFetch } from '@/config/server'
 
 // ==================== 数据类型 ====================
 
@@ -136,11 +137,12 @@ export const sentimentReportUrl = (tradeDate: string) =>
  * 背景：`<iframe src>` 与原生的 `window.open` 属于浏览器文档级导航，
  * 无法携带自定义请求头，直连 /report/{date}.html 会被网关判定为未鉴权而返回 401
  * （Query 参数形式的 Authorization 也不被网关接受）。
- * 因此这里用 fetch 带 token 取回 HTML 文本，页面再以 srcdoc / Blob URL 渲染。
+ * 因此这里用 platformFetch 带 token 取回 HTML 文本，页面再以 srcdoc / Blob URL 渲染。
+ * 走 platformFetch 而非裸 fetch：桌面端非回环网关经 Rust 受控代理，CSP 收窄后仍可用。
  */
 export async function sentimentReportHtml(tradeDate: string): Promise<string> {
   const userStore = useUserStore()
-  const res = await fetch(sentimentReportUrl(tradeDate), {
+  const res = await platformFetch(sentimentReportUrl(tradeDate), {
     method: 'GET',
     headers: userStore.token ? { Authorization: `Bearer ${userStore.token}` } : {},
   })

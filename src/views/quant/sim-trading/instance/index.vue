@@ -9,6 +9,16 @@
           <el-button type="primary" size="small" :icon="Plus" @click="openCreate">新建实例</el-button>
         </div>
       </template>
+      <el-alert
+        v-if="loadError"
+        class="sim-load-error"
+        type="error"
+        :closable="false"
+        show-icon
+        :title="`实例加载失败：${loadError}`"
+      >
+        <el-button link type="primary" @click="load">重试</el-button>
+      </el-alert>
       <DataTable :data="list" :loading="loading" stripe @refresh="load">
         <el-table-column prop="instanceId" label="实例ID" width="200" show-overflow-tooltip />
         <el-table-column prop="strategyId" label="策略ID" width="100" align="center" />
@@ -77,6 +87,7 @@ import PaginationBar from '@/components/business/PaginationBar.vue'
 defineOptions({ name: 'QuantSimInstance' })
 
 const loading = ref(false)
+const loadError = ref('')
 const list = ref<any[]>([])
 const total = ref(0)
 const query = reactive({ pageNum: 1, pageSize: 15, status: '', strategyId: undefined as number | undefined })
@@ -95,11 +106,16 @@ function statusType(s?: string): 'success' | 'info' | 'warning' | 'danger' | 'pr
 }
 async function load() {
   loading.value = true
+  loadError.value = ''
   try {
     const res = await listInstances({ pageNum: query.pageNum, pageSize: query.pageSize, status: query.status || undefined, strategyId: query.strategyId })
     const data = (res as any)?.data?.data
     list.value = data?.records || data?.list || []
     total.value = data?.total ?? list.value.length
+  } catch (e) {
+    list.value = []
+    total.value = 0
+    loadError.value = (e as Error).message || '未知错误'
   } finally { loading.value = false }
 }
 function openCreate() {
@@ -128,7 +144,9 @@ async function doAction(row: any, act: string) {
     await actions[act](row.instanceId)
     ElMessage.success('操作成功')
     await load()
-  } catch { /* ignore */ }
+  } catch (e) {
+    ElMessage.error((e as Error).message || '操作失败，请稍后重试')
+  }
 }
 
 onMounted(load)
@@ -136,5 +154,6 @@ onMounted(load)
 
 <style scoped>
 .sim-instance-page { padding: 20px; }
+.sim-load-error { margin-bottom: 12px; }
 .card-head { display: flex; justify-content: space-between; align-items: center; }
 </style>

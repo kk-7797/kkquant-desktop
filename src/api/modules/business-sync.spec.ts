@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 /**
  * business-sync.ts 上云推送编排测试：空批次短路、整批 ack 口径（全量才 ack、部分一条不 ack）、
  * 错误分级（401 不记失败 / 403 记 blocked / 429 带 retryAfter / 其余退避）、并发去重、设备 ID 归一。

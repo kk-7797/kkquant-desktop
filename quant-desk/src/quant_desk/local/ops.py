@@ -301,3 +301,95 @@ def purge_synced(db_path: Path, retention_days: int = 30, keep_latest: int = 200
     """清理已同步历史（只动 ``synced_at`` 非空的行），返回删除条数。"""
     store = SyncOutboxStore(db_path)
     return store.purge_synced(retention_days=retention_days, keep_latest=keep_latest)
+
+
+# --- 一键清空本机全部业务数据（高危不可逆，前端两步复核后调用）------------------
+
+# data_dir 顶层可随本机数据一并删除的业务态 JSON（精确文件名）。
+# 只列账本 / 状态 / 配置；内置资源、训练数据集不在此列。
+_PURGE_JSON_NAMES = frozenset({
+    "accounts.json",
+    "monitor_rules.json",
+    "risk_state.json",
+    "allocation.json",
+    "llm_config.json",
+    "trade_config.json",
+    "confirm.json",
+    "receipts.json",
+    "trading_holidays.json",
+})
+# 模拟盘账本按归属分文件：paper_account.json / paper_account_person_<id>.json
+_PURGE_JSON_PREFIXES = ("paper_account",)
+_DB_NAME = "quant_desk.sqlite3"
+
+
+def _purge_db_tables(db_path: Path) -> dict[str, int]:
+    """清空库内所有业务表数据，返回每张表删除的行数；库不存在返回空。"""
+    if not db_path.exists():
+        return {}
+    conn = sqlite3.connect(str(db_path), timeout=5.0)
+    try:
+        rows = conn.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"
+        ).fetchall()
+        cleared: dict[str, int] = {}
+        for (name,) in rows:
+            try:
+                cur = conn.execute(f'DELETE FROM "{name}"')
+                cleared[name] = int(cur.rowcount or 0)
+            except sqlite3.Error:
+                cleared[name] = 0
+        try:
+            conn.execute("DELETE FROM sqlite_sequence")
+        except sqlite3.Error:
+            pass
+        conn.commit()
+        try:
+            conn.execute("VACUUM")
+        except sqlite3.Error:
+            pass
+        return cleared
+    finally:
+        conn.close()
+
+
+def _is_purge_file(name: str) -> bool:
+    if name == _DB_NAME:
+        return False
+    if name.endswith(".bak"):
+        return True
+    if name in (f"{_DB_NAME}-wal", f"{_DB_NAME}-shm"):
+        return True
+    if name in _PURGE_JSON_NAMES:
+        return True
+    return any(name.startswith(prefix) for prefix in _PURGE_JSON_PREFIXES)
+
+
+def purge_all_local_data(data_dir: Path) -> dict[str, Any]:
+    """清空本机全部业务数据：sqlite 业务表 + 业务 JSON / 备份文件。
+
+    高危不可逆，仅在前端两步复核后由「清除本地数据」入口调用。口径：
+      - 只动 ``data_dir`` 顶层与本机库；不递归删除子目录（行情仓 / 数据集另行评估）；
+      - 不碰云端副本：账号侧策略、账本由云端与网页端管理；
+      - 库文件被运行时持有时走表 DELETE，不依赖独占删文件；JSON / 备份尽力删除；
+      - 返回 ``restartRequired=True``：后端内存态（账本 / 规则等）需重启引擎才彻底复位。
+    """
+    data_dir.mkdir(parents=True, exist_ok=True)
+    tables = _purge_db_tables(data_dir / _DB_NAME)
+
+    deleted_files: list[str] = []
+    for entry in data_dir.iterdir():
+        if not entry.is_file() or not _is_purge_file(entry.name):
+            continue
+        try:
+            entry.unlink()
+            deleted_files.append(entry.name)
+        except OSError:
+            # 文件被占用等情况留给重启后清理，不阻断其余删除
+            continue
+
+    return {
+        "tables": tables,
+        "deletedFiles": sorted(deleted_files),
+        "restartRequired": True,
+    }

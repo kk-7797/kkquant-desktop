@@ -38,7 +38,7 @@
           v-model="serverUrl"
           placeholder="http://localhost:9999"
           clearable
-          :disabled="!isTauri"
+          :disabled="!tauriEnv"
         >
           <template #append>
             <el-button
@@ -50,7 +50,7 @@
           </template>
         </el-input>
         <div
-          v-if="!isTauri"
+          v-if="!tauriEnv"
           class="form-tip"
         >
           仅 Tauri 桌面环境可配置
@@ -69,6 +69,7 @@ import { ElMessage } from 'element-plus'
 
 const visible = ref(false)
 const app = useAppStore()
+const tauriEnv = isTauri()
 const serverUrl = ref('')
 const savingUrl = ref(false)
 

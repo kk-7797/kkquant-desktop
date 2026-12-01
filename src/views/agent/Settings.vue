@@ -25,7 +25,7 @@ import { syncMcpMode, mcpClient } from '@/agent/runtime'
 import { hasRealLogin } from '@/agent/auth-bridge'
 import { advancedSectionHint, describeCloudLoadError, mcpFailureHint, mcpSuccessLabel, type CloudLoadError } from '@/utils/settings-advanced'
 import { getBaseURL } from '@/api/base'
-import { getLocalHealth, getLocalTrust, getPythonChoice, launchLocalFqgate, type LocalHealth, type PythonChoiceInfo } from '@/api/modules/local'
+import { getLocalHealth, getLocalTrust, getPythonChoice, launchLocalFqgate, purgeAllLocalData, type LocalHealth, type PythonChoiceInfo } from '@/api/modules/local'
 import {
   getDataCapabilities,
   getDataQuality,
@@ -35,10 +35,11 @@ import {
   syncDataStore,
   type CapabilityItem,
   type DataCapabilitiesResponse,
+  type DataQualityEvent,
   type DataQualityResponse,
   type DataStoreResponse
 } from '@/api/modules/data-capability'
-import { isTauri } from '@/composables/useTauri'
+import { invoke, isTauri } from '@/composables/useTauri'
 import { engineContractState } from '@/utils/engine-contract'
 import { marketStatusText } from '@/utils/personal-workbench'
 import AiModelDialog from '@/components/ai-gen/AiModelDialog.vue'
@@ -51,6 +52,8 @@ import EnvironmentSetupDialog from '@/components/business/EnvironmentSetupDialog
 import DataImportDialog from '@/components/business/DataImportDialog.vue'
 import { DATA_CAPABILITY_HELP } from '@/constants/data-capability-help'
 import { IMPORTABLE_CAPABILITY_IDS } from '@/utils/capability-labels'
+import ClearLocalDataDialog from '@/components/business/ClearLocalDataDialog.vue'
+import { clearLocalPersistedData } from '@/utils/clear-local-data'
 
 interface ChannelVO {
   channelId?: string
@@ -373,7 +376,7 @@ function capAction(cap: CapabilityItem): CapAction | null {
     return { label: '生成复权因子', run: deriveLocalAdjFactor }
   }
   if (cap.status === 'unsupported' && IMPORTABLE_CAPABILITY_IDS.has(cap.id)) {
-    return { label: '导入文件', run: () => (dataImportOpen.value = true) }
+    return { label: '导入文件', run: () => openDataImport(cap.id) }
   }
   return null
 }
@@ -425,6 +428,7 @@ const dataStoreSyncing = ref(false)
 const dataDeriving = ref(false)
 const dataStoreError = ref('')
 const dataImportOpen = ref(false)
+const dataImportCapability = ref('fundamental.report')
 
 async function loadDataStore() {
   dataStoreLoading.value = true
@@ -488,7 +492,8 @@ async function syncLocalBars() {
   }
 }
 
-function openDataImport() {
+function openDataImport(capability = 'fundamental.report') {
+  dataImportCapability.value = capability
   dataImportOpen.value = true
 }
 
@@ -507,7 +512,7 @@ async function deriveLocal(capability: 'limit.pool' | 'profile.security' | 'adj.
     })
     if (!res.rows.length) {
       ElMessage.warning(capability === 'adj.factor'
-        ? '没有算出因子：除权除息文件里缺「除权前收盘价」或比例非法'
+        ? '没有算出因子：请先用「导入数据」选「除权除息（复权因子来源）」导入，文件里要有「除权前收盘价」且送转/分红比例合法'
         : '没有可用的派生结果：检查标的是否至少有两根日线')
     } else if (capability === 'limit.pool') {
       const up = res.counts.up ?? 0
@@ -566,10 +571,27 @@ function qualityText(kind: string): string {
   const map: Record<string, string> = {
     degraded: '降级使用本地缓存',
     inconsistent: '本地与网关抽样不一致',
+    gap: '区间交易日缺失',
     sync_failed: '预暖失败',
     history_shortfall: '缓存覆盖不足'
   }
   return map[kind] || kind
+}
+
+/** gap 事件带 missing 数量，直接显示「缺 N 个交易日」比只写类型更有用。 */
+function qualityEventText(event: DataQualityEvent): string {
+  const base = qualityText(event.kind)
+  if (event.kind !== 'gap') return base
+  const missing = Number(event.detail?.missing || 0)
+  return missing > 0 ? `${base} · 缺 ${missing} 个交易日` : base
+}
+
+/** 缺口原因来自后端，直接在页面展示原始字符串会露出 `calendar_gap:missing=3`。 */
+function gapReasonText(reason: string): string {
+  if (reason.startsWith('calendar_gap')) return '交易日历缺口'
+  if (reason.startsWith('history_shortfall')) return '缓存历史不足'
+  if (reason.startsWith('gateway_unavailable')) return '网关不可用'
+  return reason || '覆盖缺口'
 }
 
 onBeforeUnmount(() => {
@@ -668,6 +690,37 @@ function logout() {
   // 退出后模式已回落单机，停在 /login 会显得"单机模式却在登录"
   router.push('/login-entry').catch(() => {})
   if (location.pathname !== '/login-entry') location.replace('/login-entry')
+}
+
+// ── 一键清除本机全部数据（危险操作，两步复核；引擎业务数据 + 前端持久化一并清空）──
+const clearDialogRef = ref<{ open: () => Promise<boolean> } | null>(null)
+const clearingLocal = ref(false)
+
+async function onClearLocalData() {
+  const confirmed = await clearDialogRef.value?.open()
+  if (!confirmed) return
+  clearingLocal.value = true
+  try {
+    // 1) 清空本机引擎业务数据：sqlite 业务表 + 业务 JSON / 备份（云端副本不动）
+    await purgeAllLocalData()
+    // 2) 重启本机引擎，复位后端内存账本 / 规则等状态；非 Tauri（网页端）无此命令，跳过
+    if (isTauri()) {
+      try {
+        await invoke('stop_local_runtime')
+        await invoke('start_local_runtime')
+      } catch {
+        // 启停失败不阻断前端清空，重载后引擎按既有兜底链路重新拉起
+      }
+    }
+    // 3) 清前端持久化与会话，重载让各 store 从空存储重新水合到初始态
+    chat.close()
+    clearLocalPersistedData()
+    ElMessage.success('本机全部数据已清除，即将重新进入')
+    setTimeout(() => window.location.reload(), 600)
+  } catch (e) {
+    clearingLocal.value = false
+    ElMessage.error(e instanceof Error ? e.message : '清除本地数据失败')
+  }
 }
 
 const tokens = ref<AgentTokenRow[]>([])
@@ -1116,7 +1169,7 @@ onMounted(() => {
           <el-button size="small" type="primary" plain :loading="dataStoreSyncing" @click="syncLocalBars">
             同步日线
           </el-button>
-          <el-button size="small" plain @click="openDataImport">导入文件</el-button>
+          <el-button size="small" plain @click="openDataImport()">导入文件</el-button>
           <el-button size="small" plain :icon="Refresh" :loading="dataStoreLoading" @click="loadDataStore">
             刷新
           </el-button>
@@ -1146,6 +1199,29 @@ onMounted(() => {
           </el-button>
         </div>
       </div>
+      <div v-if="dataStoreInfo?.adjFactors" class="st-row">
+        <div class="row-main">
+          <div class="row-title">复权因子（独立表）</div>
+          <div class="row-desc">
+            <template v-if="dataStoreInfo.adjFactors?.rows">
+              已生成 {{ dataStoreInfo.adjFactors.rows }} 条，覆盖
+              {{ dataStoreInfo.adjFactors.symbols }} 个标的（{{ dataStoreInfo.adjFactors.startDate }} ~
+              {{ dataStoreInfo.adjFactors.endDate }}）；按复权口径读日线时直接使用。
+            </template>
+            <template v-else>
+              尚未生成。先导入「除权除息（复权因子来源）」，再按事件换算累计因子；不会臆造除权事件。
+            </template>
+          </div>
+        </div>
+        <div class="row-action">
+          <el-button size="small" plain @click="openDataImport('adj.factor')">
+            导入除权除息
+          </el-button>
+          <el-button size="small" plain :loading="dataDeriving" @click="deriveLocalAdjFactor">
+            生成复权因子
+          </el-button>
+        </div>
+      </div>
       <div v-if="dataStoreCoverage.length" class="dc-list">
         <div v-for="item in dataStoreCoverage" :key="`${item.symbol}-${item.adjust}`" class="dc-row">
           <span class="dc-dot dc-dot--ok" />
@@ -1158,17 +1234,21 @@ onMounted(() => {
         <div v-for="event in dataStoreEvents" :key="event.id" class="dc-row">
           <span class="dc-dot dc-dot--warn" />
           <span class="dc-label">{{ event.symbol || event.capability }}</span>
-          <span class="dc-source">{{ qualityText(event.kind) }}</span>
+          <span class="dc-source">{{ qualityEventText(event) }}</span>
           <span class="dc-state dc-state--warn">{{ event.asOf || event.createdAt.slice(0, 10) }}</span>
         </div>
         <div v-for="gap in dataStoreGaps" :key="`${gap.symbol}-${gap.createdAt}`" class="dc-row">
           <span class="dc-dot dc-dot--warn" />
           <span class="dc-label">{{ gap.symbol }}</span>
           <span class="dc-source">{{ gap.startDate }} ~ {{ gap.endDate }}</span>
-          <span class="dc-state dc-state--warn">覆盖缺口</span>
+          <span class="dc-state dc-state--warn">{{ gapReasonText(gap.reason) }}</span>
         </div>
       </div>
-      <DataImportDialog v-model:open="dataImportOpen" @imported="onDataImported" />
+      <DataImportDialog
+        v-model:open="dataImportOpen"
+        :initial-capability="dataImportCapability"
+        @imported="onDataImported"
+      />
 
     <!-- 数据能力说明：应用内自查，不要求用户去翻仓库文档 -->
     <el-drawer v-model="capHelpOpen" title="数据能力说明" size="420px" append-to-body>
@@ -1492,6 +1572,25 @@ onMounted(() => {
       </div>
     </section>
 
+    <!-- 本地数据（危险区）：清空本机全部业务数据 + 前端持久化 -->
+    <section class="st-card span-2">
+      <header class="st-card-head">
+        <span>本机数据</span>
+        <span class="st-pill pill--error">危险操作</span>
+      </header>
+      <div class="st-row">
+        <div class="row-main">
+          <div class="row-title">清除本机全部数据</div>
+          <div class="row-desc">
+            一并清除本机保存的登录凭证、本地偏好与缓存，以及策略、版本、回测、模拟盘账本、台账、记忆、告警与配置等引擎业务数据；云端副本不受影响。操作不可恢复。
+          </div>
+        </div>
+        <div class="row-action">
+          <el-button size="small" type="danger" plain :loading="clearingLocal" @click="onClearLocalData">一键清除</el-button>
+        </div>
+      </div>
+    </section>
+
     <!-- 支持作者（打赏） -->
     <section class="st-card sponsor-card span-2">
       <div class="st-row">
@@ -1518,6 +1617,8 @@ onMounted(() => {
       @done="finishGuestAdopt"
       @dismiss="onAdoptDismissed"
     />
+
+    <ClearLocalDataDialog ref="clearDialogRef" />
 
     <el-dialog v-model="sponsorOpen" title="支持作者" width="420px" align-center>
       <p class="sponsor-note">

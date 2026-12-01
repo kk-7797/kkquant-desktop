@@ -1,0 +1,87 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
+
+const api = vi.hoisted(() => ({ queryPositions: vi.fn() }))
+
+vi.mock('@/api/modules/quant-sim-trading', () => api)
+
+import PositionPage from '../index.vue'
+
+const stubs = {
+  TitleArea: {
+    props: ['title', 'subtitle'],
+    template: '<div class="title-stub">{{ title }}|{{ subtitle }}</div>',
+  },
+  'el-alert': {
+    props: ['title'],
+    template: '<div class="alert-stub"><span>{{ title }}</span><slot /></div>',
+  },
+  'el-input': {
+    props: ['modelValue'],
+    emits: ['update:modelValue'],
+    template: '<input class="input-stub" :value="modelValue" @input="$emit(\'update:modelValue\', $event.target.value)" />',
+  },
+  'el-button': { template: '<button class="btn-stub"><slot /></button>' },
+  'el-card': { template: '<section class="card-stub"><header><slot name="header" /></header><slot /></section>' },
+  'el-empty': { props: ['description'], template: '<div class="empty-stub">{{ description }}</div>' },
+  'el-table': {
+    name: 'ElTable',
+    props: ['data'],
+    template: '<div class="table-stub" :data-count="data.length" />',
+  },
+  'el-table-column': true,
+  'el-icon': true,
+}
+
+function pageBody() {
+  return mount(PositionPage, {
+    global: { stubs, directives: { loading: {} } },
+  })
+}
+
+describe('模拟持仓页：挂载、空态与异常态', () => {
+  beforeEach(() => {
+    api.queryPositions.mockReset().mockResolvedValue({ data: { data: [] } })
+  })
+
+  it('挂载即查询全部持仓，空列表展示空态', async () => {
+    const wrapper = pageBody()
+    await flushPromises()
+
+    expect(api.queryPositions).toHaveBeenCalledWith(undefined)
+    expect(wrapper.find('.title-stub').text()).toContain('模拟持仓')
+    expect(wrapper.find('.empty-stub').text()).toContain('暂无持仓数据')
+    expect(wrapper.find('.table-stub').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('有持仓时渲染表格，查询条件按实例 ID 透传', async () => {
+    api.queryPositions.mockResolvedValueOnce({
+      data: { data: [{ instanceId: 'sim-1', symbol: '600000', quantity: 100 }] },
+    })
+    const wrapper = pageBody()
+    await flushPromises()
+    expect(wrapper.find('.table-stub').attributes('data-count')).toBe('1')
+
+    await wrapper.find('.input-stub').setValue('sim-9')
+    await wrapper.find('.btn-stub').trigger('click')
+    await flushPromises()
+    expect(api.queryPositions).toHaveBeenLastCalledWith('sim-9')
+    wrapper.unmount()
+  })
+
+  it('加载失败展示错误原因与重试，不冒充空仓', async () => {
+    api.queryPositions.mockRejectedValueOnce(new Error('网关 502'))
+    const wrapper = pageBody()
+    await flushPromises()
+
+    expect(wrapper.find('.alert-stub').text()).toContain('持仓加载失败：网关 502')
+    expect(wrapper.find('.empty-stub').text()).toContain('暂无持仓数据')
+
+    await wrapper.find('.alert-stub .btn-stub').trigger('click')
+    await flushPromises()
+    expect(api.queryPositions).toHaveBeenCalledTimes(2)
+    expect(wrapper.find('.alert-stub').exists()).toBe(false)
+    wrapper.unmount()
+  })
+})

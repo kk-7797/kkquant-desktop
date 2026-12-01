@@ -1,5 +1,16 @@
 <template>
   <div class="risk-monitor">
+    <el-alert
+      v-if="loadError"
+      class="risk-load-error"
+      type="error"
+      :closable="false"
+      show-icon
+      :title="`风控数据加载失败：${loadError}`"
+    >
+      <el-button link type="primary" @click="loadData">重试</el-button>
+    </el-alert>
+
     <el-tabs v-model="activeTab" @tab-change="handleTabChange">
       <!-- 实时 P&L -->
       <el-tab-pane label="实时 P&L" name="pnl">
@@ -95,6 +106,7 @@ import { getRiskPnl, getRiskExposure, getRiskDrawdown, getRiskAlerts, getRiskTca
 
 const activeTab = ref('pnl')
 const loading = ref(false)
+const loadError = ref('')
 const pnlData = ref<any[]>([])
 const drawdownData = ref<any[]>([])
 const exposureData = ref<any>(null)
@@ -103,12 +115,16 @@ const tcaData = ref<any>(null)
 
 async function loadData() {
   loading.value = true
+  loadError.value = ''
   try {
     if (activeTab.value === 'pnl') pnlData.value = (await getRiskPnl()).data || []
     else if (activeTab.value === 'drawdown') drawdownData.value = (await getRiskDrawdown()).data || []
     else if (activeTab.value === 'exposure') exposureData.value = (await getRiskExposure()).data
     else if (activeTab.value === 'alerts') alertsData.value = (await getRiskAlerts({ limit: 50 })).data || []
     else if (activeTab.value === 'tca') tcaData.value = (await getRiskTca({})).data
+  } catch (e) {
+    // 接口失败不能留一张空表冒充“没有风险”；给出原因和重试入口
+    loadError.value = (e as Error).message || '未知错误'
   } finally {
     loading.value = false
   }
@@ -120,6 +136,7 @@ onMounted(() => loadData())
 
 <style scoped>
 .risk-monitor { padding: 16px }
+.risk-load-error { margin-bottom: 12px }
 .text-success { color: var(--el-color-success) }
 .text-danger { color: var(--el-color-danger) }
 </style>

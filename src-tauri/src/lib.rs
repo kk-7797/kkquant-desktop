@@ -2,7 +2,7 @@ mod commands;
 mod runtime;
 
 use commands::{
-    auth, cache, clipboard, crash_report, dependency, file, notification, system, update, window
+    auth, cache, clipboard, crash_report, dependency, file, net, notification, system, update, window
 };
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -505,7 +505,7 @@ pub fn run() {
 
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(tauri_plugin_clipboard_manager::init())
-        .plugin(tauri_plugin_fs::init())
+
 
         .menu(|app| {
             let file_menu = Submenu::with_items(app, "文件", true, &[
@@ -642,6 +642,7 @@ pub fn run() {
             app.manage(file::DialogPathRegistry::default());
             app.manage(update::UpdateCache::default());
             app.manage(runtime::LocalRuntime::default());
+            app.manage(net::NetRuntime::default());
             app.manage(Arc::new(BootState::default()));
             crash_report::register_panic_hook(app.package_info().version.to_string());
 
@@ -852,7 +853,12 @@ pub fn run() {
             runtime::list_bundled_wheels,
             runtime::pip_install_packages,
             runtime::pip_uninstall_package,
-            runtime::repair_local_runtime
+            runtime::repair_local_runtime,
+            net::net_request,
+            net::net_stream,
+            net::net_abort,
+            net::get_gateway_allow,
+            net::set_gateway_allow
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

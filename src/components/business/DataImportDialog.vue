@@ -2,7 +2,8 @@
 /**
  * P2b 文件导入：CSV/Parquet → 列映射 → 校验 → 预览 → 落本地仓。
  *
- * 只负责「财务/板块/涨停池/证券目录」这类 FQGate 没有的事实数据；
+ * 只负责「财务/板块/涨停池/证券目录/除权除息」这类 FQGate 没有的事实数据；
+ * 除权除息事件导入后，可在设置页生成复权因子（adj.factor）。
  * 导入成功不代表策略已经能用（运行时投递在 P3），所以文案不写「能力已点亮」。
  */
 import { computed, ref, watch } from 'vue'
@@ -19,7 +20,7 @@ import {
   type DataImportPreview
 } from '@/api/modules/data-capability'
 
-const props = defineProps<{ open: boolean }>()
+const props = defineProps<{ open: boolean; initialCapability?: string }>()
 const emit = defineEmits<{
   (e: 'update:open', value: boolean): void
   (e: 'imported'): void
@@ -221,6 +222,8 @@ watch(
   () => props.open,
   (open) => {
     if (open) {
+      // 从能力行点「导入」进来时直接落到对应数据类型，省一次查找
+      if (props.initialCapability) capability.value = props.initialCapability
       resetPreview()
       void loadSpecs()
     }
@@ -238,6 +241,7 @@ watch(capability, () => {
       <div class="di-hint">
         支持 CSV（.csv/.txt）与 Parquet，单文件上限 200MB / 20 万行。文件会复制到本地仓
         imports 目录，源文件移动后仍可复现；导入只代表数据已入库，策略运行时投递在 P3 接入。
+        「除权除息」导入后，可在设置页数据能力里生成复权因子。
       </div>
 
       <div class="di-form">

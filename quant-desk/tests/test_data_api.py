@@ -140,6 +140,8 @@ def test_store_overview_starts_empty(api) -> None:
     assert body["summary"]["symbols"] == 0
     assert body["coverage"] == []
     assert body["derived"]["rows"] == 0
+    # 复权因子是独立表，必须单独返回，否则前端「本地数据仓」看不到
+    assert body["adjFactors"]["rows"] == 0
 
 
 def test_sync_writes_local_store_and_is_visible(api) -> None:

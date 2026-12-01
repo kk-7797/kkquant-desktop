@@ -324,7 +324,7 @@ class CrossMomentum(bt.Strategy):
 | GET | `/api/data/capabilities?refresh=0` | 能力矩阵 |
 | POST | `/api/data/probe` | 探测 FQGate |
 | GET | `/api/data/providers` | 来源列表与探测历史 |
-| GET | `/api/data/store?adjust=all` | 本地仓覆盖 + 派生汇总 |
+| GET | `/api/data/store?adjust=all` | 本地仓覆盖 + 派生汇总 + 复权因子汇总（`adjFactors`） |
 | POST | `/api/data/store/sync` | 日线预暖；默认同步后自动增量派生涨停池 |
 | GET | `/api/data/quality/events` | 缺口与质量事件 |
 | POST | `/api/data/derive` | 从本地日线派生画像/涨跌停池（支持 `incremental`）；`adj.factor` 从导入的除权除息事件算累计因子 |

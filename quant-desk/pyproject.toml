@@ -69,6 +69,8 @@ ignore = ["E501"]
 "scripts/*" = ["E702", "E741"]
 # FastAPI 的依赖注入必须写成默认参数 Depends(...)，属官方惯用法，B008 在这里是误报
 "src/quant_desk/api/app.py" = ["B008"]
+# 路由拆分后 Depends 也跟着搬到 routers/，同一误报按目录放行
+"src/quant_desk/api/routers/*" = ["B008"]
 # sqlite3.Row 没有 .get()，`in row` 判的是「值」不是列名，必须显式用 row.keys()；
 # SIM118 对 Row 的建议会改出 AttributeError，这里按文件关掉
 "src/quant_desk/runner/store.py" = ["SIM118"]

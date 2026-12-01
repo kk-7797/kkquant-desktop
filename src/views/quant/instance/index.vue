@@ -51,6 +51,10 @@
       />
     </div>
 
+    <StateBlock v-else-if="loadError" type="error" :title="`实例加载失败：${loadError}`">
+      <el-button type="primary" @click="loadInstances">重试</el-button>
+    </StateBlock>
+
     <StateBlock v-else-if="!loading" type="empty" title="暂无运行实例">
       <el-button type="primary" @click="router.push('/quant/strategy')">去发布策略</el-button>
       <el-button @click="router.push('/quant/dev-studio')">策略开发</el-button>
@@ -172,6 +176,7 @@ interface InstanceItem extends InstanceStatusPayload {
 }
 
 const loading = ref(false)
+const loadError = ref('')
 const instances = ref<InstanceItem[]>([])
 const heartbeats = shallowReactive<Record<string, InstanceHeartbeatPayload>>({})
 
@@ -242,6 +247,7 @@ function goTerminal(inst: InstanceItem) {
 
 async function loadInstances() {
   loading.value = true
+  loadError.value = ''
   try {
     const res = await getInstanceList({ pageSize: 100 })
     const raw = res.data?.data ?? res.data
@@ -257,8 +263,10 @@ async function loadInstances() {
     instances.value = list
     // P0 加固 2.4：并行拉实例状态快照（含 market_state），供卡片显示行情降级/恢复提示
     loadMarketStates().catch(() => {})
-  } catch {
+  } catch (e) {
+    // 加载失败不能落成“暂无实例”，否则用户会以为实例被清空/重复启动
     instances.value = []
+    loadError.value = (e as Error).message || '未知错误'
   } finally {
     loading.value = false
   }

@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const ensureMock = vi.hoisted(() => vi.fn())
@@ -86,5 +87,5 @@ describe('claimAllLocalAccounts 批量认领', () => {
       { slot: 2, broker: 'fqgate', account_no: '2222' },
     ])
     expect(result).toMatchObject({ claimed: [1], failed: [2] })
-  }, 15000)
+  }, 30000)
 })

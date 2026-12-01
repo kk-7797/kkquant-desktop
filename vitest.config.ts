@@ -12,6 +12,13 @@ export default defineConfig({
   },
   test: {
     environment: 'jsdom',
+    // 纯逻辑用例（api 封装 / utils 纯函数）不需要 DOM：切 node 后省掉每个测试文件
+    // 约 1–3s 的 jsdom 启动开销（全量回归的主要耗时来源）。
+    // 组件、store、页面、composables 仍走 jsdom 兜底。
+    environmentMatchGlobs: [
+      ['src/api/**/*.spec.ts', 'node'],
+      ['src/utils/**/*.spec.ts', 'node']
+    ],
     globals: true,
     coverage: {
       provider: 'v8',

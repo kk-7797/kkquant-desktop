@@ -13,7 +13,7 @@
 | 依赖 | 版本 |
 | --- | --- |
 | Node.js | ≥ 22.13 |
-| pnpm | ≥ 10 |
+| pnpm | 12 |
 | Rust | stable（Tauri 2 要求） |
 | 系统依赖 | 见 [Tauri 2 Prerequisites](https://v2.tauri.app/start/prerequisites/) |
 

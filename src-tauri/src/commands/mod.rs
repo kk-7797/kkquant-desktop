@@ -4,6 +4,7 @@ pub mod clipboard;
 pub mod crash_report;
 pub mod dependency;
 pub mod file;
+pub mod net;
 pub mod notification;
 pub mod path_guard;
 pub mod system;

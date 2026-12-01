@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
 const mocks = vi.hoisted(() => ({
-  platformFetch: vi.fn(),
+  platformStreamFetch: vi.fn(),
   expireLogin: vi.fn(),
 }))
 
@@ -19,7 +19,7 @@ vi.mock('@/utils/storage', () => ({
 
 vi.mock('@/config/server', () => ({
   getApiBaseUrl: () => 'http://gateway.test',
-  platformFetch: mocks.platformFetch,
+  platformStreamFetch: mocks.platformStreamFetch,
 }))
 
 import { quantSseConnect, quantSseDisconnect, getQuantStreamStatus } from './quant-sse'
@@ -27,7 +27,7 @@ import { quantSseConnect, quantSseDisconnect, getQuantStreamStatus } from './qua
 describe('quantSse 主动连接退避预算', () => {
   beforeEach(() => {
     vi.useFakeTimers()
-    mocks.platformFetch.mockReset()
+    mocks.platformStreamFetch.mockReset()
     mocks.expireLogin.mockReset()
   })
 
@@ -37,7 +37,7 @@ describe('quantSse 主动连接退避预算', () => {
   })
 
   it('disconnect 后再次 connect，首次失败仍进入重连而不是直接 error', async () => {
-    mocks.platformFetch.mockRejectedValue(new Error('offline'))
+    mocks.platformStreamFetch.mockRejectedValue(new Error('offline'))
 
     quantSseDisconnect()
     expect(getQuantStreamStatus()).toBe('closed')
@@ -47,14 +47,14 @@ describe('quantSse 主动连接退避预算', () => {
     await Promise.resolve()
 
     expect(getQuantStreamStatus()).toBe('reconnecting')
-    expect(mocks.platformFetch).toHaveBeenCalledTimes(1)
+    expect(mocks.platformStreamFetch).toHaveBeenCalledTimes(1)
 
     // 第一次重连的退避延迟为 1000 * 2^1 = 2000ms
     vi.advanceTimersByTime(2000)
     await Promise.resolve()
     await Promise.resolve()
 
-    expect(mocks.platformFetch).toHaveBeenCalledTimes(2)
+    expect(mocks.platformStreamFetch).toHaveBeenCalledTimes(2)
     expect(getQuantStreamStatus()).toBe('reconnecting')
   })
 })

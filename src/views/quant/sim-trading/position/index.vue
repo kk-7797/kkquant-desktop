@@ -2,6 +2,17 @@
   <div class="sim-position-page">
     <TitleArea title="模拟持仓" subtitle="查询模拟交易实例的当前持仓" />
 
+    <el-alert
+      v-if="loadError"
+      class="sim-load-error"
+      type="error"
+      :closable="false"
+      show-icon
+      :title="`持仓加载失败：${loadError}`"
+    >
+      <el-button link type="primary" @click="load">重试</el-button>
+    </el-alert>
+
     <div class="toolbar">
       <el-input v-model="instanceId" placeholder="实例ID" clearable style="width: 240px" @keyup.enter="load" />
       <el-button type="primary" :icon="Search" @click="load">查询</el-button>
@@ -33,14 +44,19 @@ import TitleArea from '@/components/business/TitleArea.vue'
 defineOptions({ name: 'QuantSimPosition' })
 
 const loading = ref(false)
+const loadError = ref('')
 const list = ref<any[]>([])
 const instanceId = ref('')
 
 async function load() {
   loading.value = true
+  loadError.value = ''
   try {
     const res = await queryPositions(instanceId.value || undefined)
     list.value = (res as any)?.data?.data || []
+  } catch (e) {
+    list.value = []
+    loadError.value = (e as Error).message || '未知错误'
   } finally { loading.value = false }
 }
 
@@ -49,5 +65,6 @@ onMounted(() => { load() })
 
 <style scoped>
 .sim-position-page { padding: 20px; }
+.sim-load-error { margin-bottom: 12px; }
 .toolbar { display: flex; gap: 12px; margin-bottom: 16px; }
 </style>

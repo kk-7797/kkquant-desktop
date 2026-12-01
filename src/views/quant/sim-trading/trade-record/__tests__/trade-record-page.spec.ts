@@ -1,0 +1,135 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
+
+const api = vi.hoisted(() => ({ queryTradeRecords: vi.fn() }))
+
+vi.mock('@/api/modules/quant-sim-trading', () => api)
+
+import TradeRecordPage from '../index.vue'
+
+const stubs = {
+  TitleArea: {
+    props: ['title', 'subtitle'],
+    template: '<div class="title-stub">{{ title }}|{{ subtitle }}</div>',
+  },
+  'el-card': { template: '<section class="card-stub"><header><slot name="header" /></header><slot /></section>' },
+  'el-alert': {
+    props: ['title'],
+    template: '<div class="alert-stub"><span>{{ title }}</span><slot /></div>',
+  },
+  'el-input': {
+    props: ['modelValue', 'placeholder'],
+    emits: ['update:modelValue'],
+    template: '<input class="input-stub" :placeholder="placeholder" :value="modelValue" @input="$emit(\'update:modelValue\', $event.target.value)" />',
+  },
+  'el-date-picker': {
+    props: ['modelValue'],
+    emits: ['update:modelValue'],
+    template: '<button class="range-stub" @click="$emit(\'update:modelValue\', [\'2026-01-01\', \'2026-01-31\'])">选择区间</button>',
+  },
+  'el-button': { template: '<button class="btn-stub"><slot /></button>' },
+  DataTable: {
+    name: 'DataTable',
+    props: ['data', 'loading'],
+    emits: ['refresh'],
+    template: '<div class="table-stub" :data-count="data.length"><slot /></div>',
+  },
+  'el-table-column': true,
+  PaginationBar: {
+    name: 'PaginationBar',
+    props: ['currentPage', 'pageSize', 'total'],
+    emits: ['update:currentPage', 'update:pageSize', 'change'],
+    template: '<div class="pager-stub">{{ total }}</div>',
+  },
+  'el-icon': true,
+}
+
+function pageBody() {
+  return mount(TradeRecordPage, { global: { stubs } })
+}
+
+describe('模拟成交记录页：查询、重置与异常态', () => {
+  beforeEach(() => {
+    api.queryTradeRecords.mockReset().mockResolvedValue({
+      data: { data: { records: [{ id: 1, symbol: '600000', returnRate: 0.1234 }], total: 1 } },
+    })
+  })
+
+  it('挂载查询默认分页，records 与 total 正确落到表格和分页', async () => {
+    const wrapper = pageBody()
+    await flushPromises()
+
+    expect(api.queryTradeRecords).toHaveBeenCalledWith({
+      symbol: undefined,
+      instanceId: undefined,
+      strategyId: undefined,
+      startTime: undefined,
+      endTime: undefined,
+      pageNum: 1,
+      pageSize: 15,
+    })
+    expect(wrapper.find('.table-stub').attributes('data-count')).toBe('1')
+    expect(wrapper.find('.pager-stub').text()).toBe('1')
+    wrapper.unmount()
+  })
+
+  it('筛选条件按契约转换：空串转 undefined、策略 ID 转数字、日期区间拆起止', async () => {
+    const wrapper = pageBody()
+    await flushPromises()
+
+    const inputs = wrapper.findAll('.input-stub')
+    await inputs[0].setValue('600000')
+    await inputs[2].setValue('42')
+    await wrapper.find('.range-stub').trigger('click')
+    await wrapper.find('.btn-stub').trigger('click')
+    await flushPromises()
+
+    expect(api.queryTradeRecords).toHaveBeenLastCalledWith({
+      symbol: '600000',
+      instanceId: undefined,
+      strategyId: 42,
+      startTime: '2026-01-01',
+      endTime: '2026-01-31',
+      pageNum: 1,
+      pageSize: 15,
+    })
+    wrapper.unmount()
+  })
+
+  it('重置清空筛选并重新查询', async () => {
+    const wrapper = pageBody()
+    await flushPromises()
+
+    await wrapper.findAll('.input-stub')[0].setValue('600000')
+    const buttons = wrapper.findAll('.btn-stub')
+    await buttons[1].trigger('click')
+    await flushPromises()
+
+    expect((wrapper.findAll('.input-stub')[0].element as HTMLInputElement).value).toBe('')
+    expect(api.queryTradeRecords).toHaveBeenLastCalledWith({
+      symbol: undefined,
+      instanceId: undefined,
+      strategyId: undefined,
+      startTime: undefined,
+      endTime: undefined,
+      pageNum: 1,
+      pageSize: 15,
+    })
+    wrapper.unmount()
+  })
+
+  it('接口失败展示错误条并清空旧数据，重试恢复', async () => {
+    api.queryTradeRecords.mockRejectedValueOnce(new Error('成交服务 503'))
+    const wrapper = pageBody()
+    await flushPromises()
+
+    expect(wrapper.find('.alert-stub').text()).toContain('成交记录加载失败：成交服务 503')
+    expect(wrapper.find('.table-stub').attributes('data-count')).toBe('0')
+
+    await wrapper.find('.alert-stub .btn-stub').trigger('click')
+    await flushPromises()
+    expect(api.queryTradeRecords).toHaveBeenCalledTimes(2)
+    expect(wrapper.find('.alert-stub').exists()).toBe(false)
+    wrapper.unmount()
+  })
+})

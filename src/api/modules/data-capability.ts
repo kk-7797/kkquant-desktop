@@ -235,11 +235,20 @@ export interface DataDerivedSummary {
   capability?: string | null
 }
 
+export interface AdjFactorSummary {
+  symbols: number
+  rows: number
+  startDate: string | null
+  endDate: string | null
+  capability?: string | null
+}
+
 export interface DataStoreResponse {
   ok: boolean
   summary: DataStoreSummary
   coverage: DataStoreCoverageItem[]
   derived?: DataDerivedSummary
+  adjFactors?: AdjFactorSummary
 }
 
 export interface DataQualityEvent {

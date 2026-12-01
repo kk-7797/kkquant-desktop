@@ -1,0 +1,126 @@
+"""回测路由（批次 C2 第四刀：从 ``api/app.py`` 抽出）。
+
+范围：策略清单、单标的回测、组合回测、过拟合检测、参数扫描。
+行情取数统一走 ``_strict_backtest_klines``（延迟委托 app 实现），
+"行情不可用 → 503 / 无 K 线 → 404 / 回测后端缺失 → 501" 三级语义原样保留。
+"""
+from __future__ import annotations
+
+import asyncio
+from typing import Any
+
+from fastapi import APIRouter, HTTPException, Request
+
+from ...backtest import (
+    STRATEGIES,
+    BacktestUnavailable,
+    detect_overfitting,
+    run_backtest,
+    run_param_sweep,
+    run_portfolio_backtest,
+)
+from ...clients import MarketUnavailable
+from ..schemas_backtest import BacktestRequest, PortfolioBacktestRequest
+
+router = APIRouter()
+
+
+async def _strict_backtest_klines(app, *args, **kwargs):
+    """延迟委托 ``api.app._strict_backtest_klines``：回测取数与行情兜底只留一处实现。"""
+    from ..app import _strict_backtest_klines as impl
+
+    return await impl(app, *args, **kwargs)
+
+# --- 回测 ---------------------------------------------------------------
+
+@router.get("/api/backtest/strategies")
+async def backtest_strategies(request: Request) -> dict[str, Any]:
+    return {"strategies": list(STRATEGIES)}
+
+@router.post("/api/backtest")
+async def backtest(request: Request, req: BacktestRequest) -> dict[str, Any]:
+    if req.strategy not in STRATEGIES:
+        raise HTTPException(400, f"未知策略，可选：{list(STRATEGIES)}")
+    try:
+        klines = await _strict_backtest_klines(
+            request.app, req.market, req.code, req.count,
+            interval=req.interval, adjust=req.adjust)
+    except MarketUnavailable as exc:
+        raise HTTPException(503, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    if not klines:
+        raise HTTPException(404, "行情源未返回 K 线数据")
+    try:
+        return await asyncio.to_thread(
+            run_backtest, klines, strategy=req.strategy,
+            cash=req.cash, commission=req.commission, **req.params)
+    except BacktestUnavailable as exc:
+        raise HTTPException(501, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+@router.post("/api/backtest/portfolio")
+async def backtest_portfolio(request: Request, req: PortfolioBacktestRequest) -> dict[str, Any]:
+    """组合级回测：多标的，输出组合净值、相关性、资金分配。"""
+    if req.strategy not in STRATEGIES:
+        raise HTTPException(400, f"未知策略，可选：{list(STRATEGIES)}")
+    klines_by_symbol: dict[str, list] = {}
+    weights: dict[str, float] = {}
+    for sym in req.symbols:
+        key = f"{sym.market}{sym.code}"
+        try:
+            rows = await _strict_backtest_klines(
+                request.app, sym.market, sym.code, req.count,
+                interval=req.interval, adjust=req.adjust)
+        except MarketUnavailable as exc:
+            raise HTTPException(503, str(exc)) from exc
+        if not rows:
+            raise HTTPException(404, f"{key} 未返回 K 线数据")
+        klines_by_symbol[key] = rows
+        weights[key] = sym.weight
+    try:
+        return await asyncio.to_thread(
+            run_portfolio_backtest, klines_by_symbol, weights,
+            strategy=req.strategy, cash=req.cash,
+            commission=req.commission, **req.params)
+    except BacktestUnavailable as exc:
+        raise HTTPException(501, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+@router.post("/api/backtest/overfit")
+async def backtest_overfit(request: Request, req: BacktestRequest) -> dict[str, Any]:
+    """过拟合检测：样本内/样本外分割。"""
+    try:
+        klines = await _strict_backtest_klines(
+            request.app, req.market, req.code, req.count,
+            interval=req.interval, adjust=req.adjust)
+    except MarketUnavailable as exc:
+        raise HTTPException(503, str(exc)) from exc
+    try:
+        return await asyncio.to_thread(
+            detect_overfitting, klines, strategy=req.strategy,
+            cash=req.cash, commission=req.commission, **req.params)
+    except BacktestUnavailable as exc:
+        raise HTTPException(501, str(exc)) from exc
+
+@router.post("/api/backtest/sweep")
+async def backtest_sweep(request: Request, req: BacktestRequest) -> dict[str, Any]:
+    """参数扫描：网格搜索关键参数。"""
+    try:
+        klines = await _strict_backtest_klines(
+            request.app, req.market, req.code, req.count,
+            interval=req.interval, adjust=req.adjust)
+    except MarketUnavailable as exc:
+        raise HTTPException(503, str(exc)) from exc
+    grid = req.params.get("grid") if req.params else None
+    try:
+        results = await asyncio.to_thread(
+            run_param_sweep, klines, strategy=req.strategy,
+            cash=req.cash, commission=req.commission,
+            param_grid=grid)
+        return {"count": len(results), "results": results}
+    except BacktestUnavailable as exc:
+        raise HTTPException(501, str(exc)) from exc
+

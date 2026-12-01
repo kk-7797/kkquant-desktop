@@ -7,6 +7,17 @@
       <el-button type="primary" :icon="Search" @click="load">查询</el-button>
     </div>
 
+    <el-alert
+      v-if="loadError"
+      class="sim-load-error"
+      type="error"
+      :closable="false"
+      show-icon
+      :title="`绩效加载失败：${loadError}`"
+    >
+      <el-button link type="primary" @click="load">重试</el-button>
+    </el-alert>
+
     <el-row :gutter="16" class="summary-row" v-loading="summaryLoading">
       <el-col :span="4" v-for="s in summary" :key="s.label">
         <el-card shadow="never" class="summary-card">
@@ -54,6 +65,7 @@ defineOptions({ name: 'QuantSimPerformance' })
 
 const loading = ref(false)
 const summaryLoading = ref(false)
+const loadError = ref('')
 const list = ref<any[]>([])
 const total = ref(0)
 const strategyId = ref('')
@@ -73,6 +85,7 @@ async function load() {
   const sid = Number(strategyId.value)
   loading.value = true
   summaryLoading.value = true
+  loadError.value = ''
   try {
     const [perf, sum] = await Promise.all([
       queryPerformance(sid, { }),
@@ -90,9 +103,15 @@ async function load() {
       { label: '夏普比率', value: s.sharpeRatio ?? '—', color: 'var(--el-color-success)' },
       { label: '年化收益', value: pct(s.annualizedReturn), color: 'var(--el-text-color-primary)' }
     ]
+  } catch (e) {
+    list.value = []
+    total.value = 0
+    loadError.value = (e as Error).message || '未知错误'
   } finally { loading.value = false; summaryLoading.value = false }
 }
-function fmt(v: any) { return v == null ? '—' : Number(v).toLocaleString() }
+function fmt(v: any) {
+  return v == null ? '—' : Number(v).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+}
 function pct(v: any) { return v == null ? '—' : (Number(v) * 100).toFixed(2) + '%' }
 function pctColor(v: any) { return (v ?? 0) >= 0 ? 'var(--el-color-danger)' : 'var(--el-color-success)' }
 
@@ -101,6 +120,7 @@ onMounted(() => { strategyId.value = '1'; load() })
 
 <style scoped>
 .sim-performance-page { padding: 20px; }
+.sim-load-error { margin-bottom: 12px; }
 .toolbar { display: flex; gap: 12px; margin-bottom: 16px; }
 .summary-row { margin-bottom: 16px; }
 .summary-card { text-align: center; }
