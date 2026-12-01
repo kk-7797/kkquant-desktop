@@ -86,3 +86,5 @@ jobs:
       - run: pnpm build
       - uses: dtolnay/rust-toolchain@stable
       - run: cargo test --manifest-path src-tauri/Cargo.toml
+        env:
+          TAURI_CONFIG: '{"bundle":{"resources":[]}}'
