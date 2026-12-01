@@ -12,6 +12,7 @@
 """
 from __future__ import annotations
 
+import contextlib
 import sqlite3
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -339,15 +340,11 @@ def _purge_db_tables(db_path: Path) -> dict[str, int]:
                 cleared[name] = int(cur.rowcount or 0)
             except sqlite3.Error:
                 cleared[name] = 0
-        try:
+        with contextlib.suppress(sqlite3.Error):
             conn.execute("DELETE FROM sqlite_sequence")
-        except sqlite3.Error:
-            pass
         conn.commit()
-        try:
+        with contextlib.suppress(sqlite3.Error):
             conn.execute("VACUUM")
-        except sqlite3.Error:
-            pass
         return cleared
     finally:
         conn.close()
