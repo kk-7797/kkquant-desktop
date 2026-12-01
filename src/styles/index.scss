@@ -309,6 +309,27 @@ a {
   box-shadow: var(--kk-shadow-glass) !important;
 }
 
+// 长表单弹窗兜底（2026-12-01 真机）：Element Plus 默认按内容高度向下长，
+// 「启动运行」这类表单项多的弹窗在小窗口/非最大化时会顶出屏幕，footer 按钮
+// 落在窗口下沿之外，用户以为"按钮没了"。这里把弹窗整体限高，正文区自己滚，
+// footer 永远停在可视区内；短弹窗高度不变，视觉上没差别。
+.el-dialog:not(.is-fullscreen) {
+  display: flex;
+  flex-direction: column;
+  max-height: 78vh; // 顶部 15vh + 78vh + 底部余量，整窗不越界
+
+  .el-dialog__header,
+  .el-dialog__footer {
+    flex: 0 0 auto;
+  }
+
+  .el-dialog__body {
+    flex: 1 1 auto;
+    overflow-y: auto;
+    min-height: 0; // 不加这条，flex 子项不会真正收缩
+  }
+}
+
 .el-drawer {
   background: var(--kk-bg-overlay-solid) !important;
   backdrop-filter: none !important;

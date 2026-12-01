@@ -330,6 +330,13 @@ function go(path: string) {
   router.push(path).catch(() => {})
 }
 function onHeroPrimary() {
+  // 有具体要拍板的建议时直接落到工作台的确认弹层：那边才有 nonce + PIN 的二次确认，
+  // 先跳对话页再点「同意」等于多绕一步（2026-12-01 真机）。
+  const advice = focusAdvice.value
+  if (advice) {
+    go(`/workbench?advice=${encodeURIComponent(advice.id)}`)
+    return
+  }
   if (hero.value.kind === 'empty') {
     go('/standalone/chat-desk')
     return
@@ -445,6 +452,16 @@ defineExpose({ load })
         <div class="hc-actions">
           <button class="bk-btn primary" @click="onHeroPrimary">{{ hero.primary }}</button>
           <button class="bk-btn ghost" @click="onHeroSecondary">{{ hero.secondary }}</button>
+          <!-- 首屏只讲一条，但徽标上的数是全部：这里必须给出「另外几条」的入口，
+               否则用户点开工作台只看到 1 条，会以为剩下 4 条丢了（2026-12-01 反馈）。 -->
+          <button
+            v-if="pendingCount > 1"
+            class="text-link"
+            type="button"
+            @click="go('/workbench?pending=1')"
+          >
+            查看全部 {{ pendingCount }} 条待确认 →
+          </button>
         </div>
       </section>
       <section v-else class="bk-card hero-collapsed">

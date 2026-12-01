@@ -32,6 +32,16 @@
         </div>
       </div>
       <div class="wb-hero-actions">
+        <!-- 左侧导航的「待确认」红色徽标数就是这里：首屏必须给一个能点到底部清单的入口，
+             否则徽标说有 5 条、页面上却只剩一张 hero 卡，用户会以为丢了（2026-12-01 反馈）。
+             实盘视图不加载模拟建议，这里连带不渲染，避免模拟文案串进实盘。 -->
+        <el-button
+          v-if="!isLive && advices.length"
+          size="small"
+          @click="jumpToDecisions"
+        >
+          待你处理 ({{ advices.length }})
+        </el-button>
         <el-button
           size="small"
           :icon="Refresh"
@@ -446,15 +456,21 @@
     </section>
 
     <!-- demo 之外的决策区折叠在底部：待你处理/持仓风险/策略库/复盘仍在，不丢功能 -->
-    <details class="wb-decision-fold">
+    <details
+      ref="decisionFold"
+      class="wb-decision-fold"
+      open
+    >
       <summary>
         <span>决策与风控 · {{ advices.length }} 条待你处理</span>
-        <span class="wb-fold-hint">展开</span>
+        <!-- 两态提示：默认展开，收起后才说「展开」，别一直挂着「收起 / 展开」让人猜现状 -->
+        <span class="wb-fold-hint wb-fold-hint--open">收起</span>
+        <span class="wb-fold-hint wb-fold-hint--closed">展开</span>
       </summary>
 
     <div class="wb-grid">
       <!-- 1. 待你处理 -->
-      <section class="wb-card">
+      <section class="wb-card wb-card--wide">
         <header class="wb-card-head">
           <span class="wb-card-title">
             待你处理 <em v-if="advices.length">({{ advices.length }})</em>
@@ -482,7 +498,7 @@
         </div>
         <ul
           v-else
-          class="wb-list wb-list--scroll"
+          class="wb-list wb-list--scroll wb-list--full"
         >
           <li
             v-for="item in advices"
@@ -875,8 +891,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { ChatDotRound, Refresh } from '@element-plus/icons-vue'
 import { useUserStore } from '@/stores/user'
@@ -940,8 +956,12 @@ import { useCapabilitySummary } from '@/composables/useCapabilitySummary'
 import { useTradingModeStore } from '@/stores/trading-mode'
 
 const router = useRouter()
+const route = useRoute()
 const userStore = useUserStore()
 const chatStore = useChatStore()
+
+// 页末「决策与风控」折叠区（待你处理/持仓风险/策略库/复盘），首屏按钮靠它定位
+const decisionFold = ref<HTMLDetailsElement | null>(null)
 
 // 数据能力常驻 chip：只读矩阵（60 秒 TTL，不触发探测），点击去设置页看明细
 const {
@@ -1925,10 +1945,53 @@ function focusAgent(prompt: string) {
 onMounted(() => {
   // 在线模式展示服务端账号数据（OnlineWorkbench），不再拉本机账本
   if (!userStore.isOnline) {
-    void load()
+    void load().then(() => {
+      void openDeepLinkedAdvice()
+      // 看板「查看全部 N 条」带 ?pending=1 进来：加载完直接落到清单，不用自己滚到底
+      if (route.query.pending) jumpToDecisions()
+    })
     void ensureCaps().then(warnMissingCapsOnce)
   }
 })
+
+/**
+ * 深链确认：策略助手/看板点「同意」后带 `?advice=<id>` 落到工作台。
+ *
+ * 为什么必须落到工作台：accept 需要「一次性 nonce + 确认 PIN」，这套二次确认
+ * 只在本页有（openConfirm → setup/verify → 回执卡）。早前「同意」跳到模拟盘页，
+ * 那里没有任何确认入口，点完等于石沉大海（2026-12-01 真机复现）。
+ */
+async function openDeepLinkedAdvice() {
+  const adviceId = String(route.query.advice || '')
+  if (!adviceId) return
+  try {
+    const res = await listLocalAdvice({ status: 'proposed' })
+    const target = (res.items ?? []).find((x) => x.id === adviceId)
+    if (!target) {
+      ElMessage.info('这条建议已经处理过，或已不在待处理列表里')
+      return
+    }
+    await openConfirm(target, 'accept')
+  } catch {
+    // 读不到就停在普通工作台，不因为深链参数阻塞页面
+  }
+}
+
+/**
+ * 首屏「待你处理 (N)」按钮 → 展开底部决策区并滚到清单。
+ *
+ * 2026-12-01 反馈：左侧导航徽标显示 5 条待确认，进工作台却看不到任何一条，
+ * 只有页末一条「决策与风控 · 5 条待你处理」的折叠条，点「展开」还会被顶回页面顶部。
+ * 改为默认展开 + 首屏给入口，两条路都能落到清单上。
+ */
+function jumpToDecisions() {
+  const fold = decisionFold.value as HTMLDetailsElement | null
+  if (fold) fold.open = true
+  void nextTick(() => {
+    const target = fold?.querySelector('section.wb-card')
+    if (target) target.scrollIntoView({ block: 'start', behavior: 'smooth' })
+  })
+}
 
 watch(() => userStore.isOnline, (online) => {
   if (!online) void load()
@@ -2416,6 +2479,21 @@ onUnmounted(() => {
   font-size: 11px;
   font-weight: 400;
   color: var(--kk-brand);
+}
+
+/* 折叠提示按 open 状态二选一显示，静态「收起/展开」并列会让人不知道现在是哪一种 */
+.wb-fold-hint--open { display: none; }
+.wb-decision-fold[open] .wb-fold-hint--open { display: inline; }
+.wb-decision-fold[open] .wb-fold-hint--closed { display: none; }
+
+/* 待你处理：左侧导航那个徽标数就是这里的条数，必须整行铺开、一次看全；
+   早前它被塞进 minmax(320px) 的第 1 栏再叠 max-height:300px，5 条只能滚出 1 条半。
+   选择器带上 .wb-list--scroll 提高优先级：那条规则在后面，同权重会把 max-height 盖回来。 */
+.wb-card--wide { grid-column: 1 / -1; }
+
+.wb-list--scroll.wb-list--full {
+  max-height: none;
+  overflow: visible;
 }
 
 .wb-head {

@@ -96,9 +96,9 @@ function askDailyBriefing() {
   chat.sendQuickPrompt('用大白话播报一下我今天的模拟账户：先讲结论，再说理由')
 }
 
-/** 同意执行：真实执行要 PIN 确认，走模拟盘页的确认流程，不在这里伪造成交 */
+/** 同意执行：真实执行要 PIN 确认，落到工作台的确认弹层（那里才有 nonce + PIN 的二次确认） */
 function acceptAdvice(a: LocalAdvice) {
-  go('/agent/paper')
+  go(`/workbench?advice=${encodeURIComponent(a.id)}`)
 }
 
 /** 再想想：直接落拒绝原因码，台账里留痕（reject 不需要 nonce/pin） */
@@ -225,7 +225,7 @@ function sideOf(a: LocalAdvice) {
               </div>
             </div>
             <p v-if="advices.length" class="panel-note">
-              同意会跳到模拟盘页做确认（要输入确认 PIN），这里不会直接成交。
+              同意会跳到工作台，先输确认 PIN 再记账，这里不会直接成交。
             </p>
           </div>
 
