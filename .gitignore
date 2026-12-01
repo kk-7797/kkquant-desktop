@@ -48,3 +48,6 @@ docs/video/*.mp4
 docs/video/segments*/
 docs/video/preview*/
 docs/video/voice*/
+
+# 真机复测的临时截图工作目录（QA 归档见 docs/qa/screenshots-*）
+.screenshots/
