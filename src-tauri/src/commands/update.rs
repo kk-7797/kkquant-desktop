@@ -1,3 +1,4 @@
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use tauri::{AppHandle, Emitter, Manager};
@@ -8,6 +9,13 @@ pub struct UpdateInfo {
     pub available: bool,
     pub version: String,
     pub notes: String,
+}
+
+/// 更新前置检查结果：把本地数据目录和安装目录都带回前端，出问题时能说清楚。
+#[derive(Debug, serde::Serialize)]
+pub struct UpdatePreflight {
+    pub data_dir: String,
+    pub install_dir: String,
 }
 
 #[derive(Debug, Clone, serde::Serialize)]
@@ -46,6 +54,67 @@ impl Default for UpdateCache {
     }
 }
 
+fn local_data_dir() -> Result<PathBuf, String> {
+    if let Some(raw) = std::env::var_os("QD_DATA_DIR") {
+        let path = PathBuf::from(raw);
+        return if path.is_absolute() {
+            Ok(path)
+        } else {
+            std::env::current_dir()
+                .map(|cwd| cwd.join(path))
+                .map_err(|e| format!("无法解析 QD_DATA_DIR：{e}"))
+        };
+    }
+    dirs::home_dir()
+        .map(|home| home.join(".quant-desk"))
+        .ok_or_else(|| "无法获取用户目录，无法确认本地数据位置".to_string())
+}
+
+fn normalize_path(path: &Path) -> String {
+    path.to_string_lossy()
+        .replace('/', "\\")
+        .trim_end_matches('\\')
+        .to_lowercase()
+}
+
+/// 判断 child 是否等于 parent 或位于 parent 之下（Windows 路径按大小写不敏感处理）。
+fn is_path_within(child: &Path, parent: &Path) -> bool {
+    let child = normalize_path(child);
+    let parent = normalize_path(parent);
+    if child.is_empty() || parent.is_empty() {
+        return false;
+    }
+    child == parent || child.starts_with(&format!("{parent}\\"))
+}
+
+/// 更新前确认本地数据目录不在安装目录内。
+///
+/// 安装包只替换程序文件，用户数据默认在 `~/.quant-desk`。如果用户把
+/// `QD_DATA_DIR` 指到了安装目录，升级安装可能覆盖数据，此时必须拒绝更新，
+/// 让用户先移走数据，而不是"先升了再说"。
+#[tauri::command]
+pub fn update_preflight() -> Result<UpdatePreflight, String> {
+    let data_dir = local_data_dir()?;
+    let exe = std::env::current_exe().map_err(|e| format!("无法获取程序路径：{e}"))?;
+    let install_dir = exe
+        .parent()
+        .ok_or_else(|| "无法获取安装目录".to_string())?
+        .to_path_buf();
+
+    if is_path_within(&data_dir, &install_dir) {
+        return Err(format!(
+            "本地数据目录 {} 位于安装目录 {} 内，升级可能覆盖策略与账本；请先把 QD_DATA_DIR 移到用户目录后再更新",
+            data_dir.display(),
+            install_dir.display()
+        ));
+    }
+
+    Ok(UpdatePreflight {
+        data_dir: data_dir.display().to_string(),
+        install_dir: install_dir.display().to_string(),
+    })
+}
+
 #[tauri::command]
 pub async fn check_update(app: AppHandle) -> Result<UpdateInfo, String> {
     let updater = app.updater().map_err(|e| e.to_string())?;
@@ -72,7 +141,11 @@ pub async fn check_update(app: AppHandle) -> Result<UpdateInfo, String> {
 
 #[tauri::command]
 #[allow(unreachable_code)]
-pub async fn download_and_install(app: AppHandle) -> Result<(), String> {    let update = if let Some(cache) = app.try_state::<UpdateCache>() {
+pub async fn download_and_install(app: AppHandle) -> Result<(), String> {
+    // 前端点按钮前会先调一次做提示；这里再校验一次，防止绕过渲染层直接调用命令。
+    update_preflight()?;
+
+    let update = if let Some(cache) = app.try_state::<UpdateCache>() {
         cache.take()?.or_else(|| None)
     } else {
         None
@@ -146,4 +219,34 @@ fn open_in_system_browser(url: &str) -> Result<(), String> {
         .spawn()
         .map(|_| ())
         .map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_path_within;
+    use std::path::Path;
+
+    #[test]
+    fn data_dir_outside_install_dir_is_safe() {
+        assert!(!is_path_within(
+            Path::new(r"C:\Users\kk\.quant-desk"),
+            Path::new(r"C:\Program Files\KK量化")
+        ));
+    }
+
+    #[test]
+    fn data_dir_inside_install_dir_is_rejected() {
+        assert!(is_path_within(
+            Path::new(r"C:\Program Files\KK量化\data"),
+            Path::new(r"C:\Program Files\KK量化")
+        ));
+    }
+
+    #[test]
+    fn path_compare_is_case_insensitive_on_windows() {
+        assert!(is_path_within(
+            Path::new(r"c:\program files\kk量化\data"),
+            Path::new(r"C:\Program Files\KK量化")
+        ));
+    }
 }

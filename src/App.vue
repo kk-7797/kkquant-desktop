@@ -19,6 +19,10 @@
       </div>
     </template>
     <router-view v-else :key="retryKey" />
+    <UpdatePrompt
+      v-model="updatePromptVisible"
+      :info="updatePromptInfo"
+    />
   </template>
 </template>
 
@@ -32,8 +36,10 @@ import { useTradingModeStore } from '@/stores/trading-mode'
 import { startMobileControlAgent, stopMobileControlAgent } from '@/utils/mobile-control-agent'
 import DisclaimerGate from '@/components/legal/DisclaimerGate.vue'
 import BootOverlay from '@/components/common/BootOverlay.vue'
+import UpdatePrompt from '@/components/layout/UpdatePrompt.vue'
 import { isDisclaimerAccepted } from '@/config/legal'
 import { isTauri } from '@/composables/useTauri'
+import { useUpdate, type UpdateInfo } from '@/composables/useUpdate'
 import { ElNotification } from 'element-plus'
 import { onRunLeaseLost, releaseAllRunLeases } from '@/utils/run-lease-keeper'
 
@@ -64,6 +70,26 @@ const bootFailed = ref(false)
 const bootStartedAt = Date.now()
 const BOOT_MIN_MS = 2000
 const BOOT_MAX_MS = 180_000
+
+/**
+ * 每日启动更新检查：启动层撤掉、免责声明确认后各触发一次判断，
+ * 真正执行由 `useUpdate.checkOnStartup` 按本地日期做「每天一次」节流。
+ * 单机模式也检查——只请求固定版本清单，不携带账号或业务数据。
+ */
+const updatePromptVisible = ref(false)
+const updatePromptInfo = ref<UpdateInfo | null>(null)
+let dailyUpdateStarted = false
+const { checkOnStartup: checkUpdateOnStartup } = useUpdate()
+
+async function runDailyUpdateCheck(): Promise<void> {
+  if (dailyUpdateStarted || bootShow.value || showDisclaimer.value) return
+  dailyUpdateStarted = true
+  const info = await checkUpdateOnStartup()
+  if (info?.available) {
+    updatePromptInfo.value = info
+    updatePromptVisible.value = true
+  }
+}
 
 let bootFinished = false
 /** 运行租约丢失告警的注销函数 */
@@ -202,6 +228,7 @@ function syncMobileControlAgent(login: boolean) {
 // 已登录时拉取能力标签与界面模式偏好：后端为唯一真源，本地缓存仅作离线兜底（跨端一致，FR-A2 / FR-A4）
 onMounted(() => {
   wireBootEvents()
+  void runDailyUpdateCheck()
   try {
     if (userStore.isLogin) {
       useUserCapabilityStore().initCapability()
@@ -228,6 +255,9 @@ onMounted(() => {
 })
 
 watch(() => userStore.isLogin, (login) => syncMobileControlAgent(login))
+
+// 启动层或免责声明任一变化都可能让「可以弹更新提示」成立；函数内部有一次性门闩
+watch([bootShow, showDisclaimer], () => { void runDailyUpdateCheck() }, { flush: 'post' })
 
 onUnmounted(() => {
   stopMobileControlAgent()

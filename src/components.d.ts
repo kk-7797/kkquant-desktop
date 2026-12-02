@@ -123,6 +123,7 @@ declare module 'vue' {
     TradeTapeMarquee: typeof import('./components/layout/TradeTapeMarquee.vue')['default']
     TradingModeSwitch: typeof import('./components/layout/TradingModeSwitch.vue')['default']
     UpdateDialog: typeof import('./components/layout/UpdateDialog.vue')['default']
+    UpdatePrompt: typeof import('./components/layout/UpdatePrompt.vue')['default']
   }
   export interface ComponentCustomProperties {
     vLoading: typeof import('element-plus/es')['ElLoadingDirective']

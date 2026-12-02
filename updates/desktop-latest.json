@@ -1,0 +1,10 @@
+{
+  "version": "1.0.50",
+  "pub_date": "2026-12-02T00:00:00Z",
+  "platforms": {
+    "windows-x86_64": {
+      "signature": "",
+      "url": "https://gitee.com/qink3636/kkquant-desktop/releases/download/v1.0.50/KKQuant_1.0.50_x64-setup.exe"
+    }
+  }
+}

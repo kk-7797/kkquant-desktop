@@ -1,8 +1,8 @@
 /**
- * W8-2 单机模式零出网 / 崩溃日志本地化 / 遥测默认关闭 / 模式迁移。
+ * W8-2 单机模式业务数据不出网 / 崩溃日志本地化 / 遥测默认关闭 / 模式迁移。
  *
  * 这里守的是"没有的东西不要再被加回来"：没有遥测 SDK、崩溃报告只写本地、
- * 单机启动不去查更新。以后谁加一个埋点包或把 crash-report 传到云上，这条就会红。
+ * 单机启动只允许请求固定版本清单，不能把账号、策略、账本或机器标识带出去。
  *
  * 另加两组改名后必须成立的断言：
  *  - 旧值（GUEST/SIGNED_IN）能映射到 STANDALONE/ONLINE，升级不丢模式；
@@ -31,6 +31,7 @@ const read = (rel: string) => readFileSync(join(ROOT, rel), 'utf8')
 beforeEach(() => {
   setActivePinia(createPinia())
   vi.clearAllMocks()
+  localStorage.clear()
   secureStorage.remove('token')
   secureStorage.remove('user_id')
   secureStorage.remove('session_mode')
@@ -65,13 +66,14 @@ describe('崩溃日志本地化', () => {
   })
 })
 
-describe('单机模式零出网', () => {
-  it('单机模式启动不查更新（不 invoke check_update）', async () => {
+describe('单机模式业务数据不出网', () => {
+  it('单机启动只请求固定版本清单，不携带账号或业务数据', async () => {
     const userStore = useUserStore()
     userStore.sessionMode = 'STANDALONE'
     const { checkOnStartup } = useUpdate()
     await checkOnStartup()
-    expect(invoke).not.toHaveBeenCalled()
+    expect(invoke).toHaveBeenCalledTimes(1)
+    expect(invoke).toHaveBeenCalledWith('check_update')
   })
 
   it('默认会话就是单机模式：没登录的人不会因为"模式未设置"漏出去', () => {

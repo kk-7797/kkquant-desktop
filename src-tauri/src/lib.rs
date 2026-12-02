@@ -834,6 +834,7 @@ pub fn run() {
             clipboard::write_clipboard,
             clipboard::read_clipboard,
             update::check_update,
+            update::update_preflight,
             update::download_and_install,
             update::open_release_page,
             system::get_app_version,

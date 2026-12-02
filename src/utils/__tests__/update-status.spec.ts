@@ -2,16 +2,15 @@ import { describe, it, expect } from 'vitest'
 import { updateStatusText, MANUAL_DOWNLOAD_HINT } from '@/utils/update-status'
 
 describe('updateStatusText', () => {
-  it('单机模式不谎报"已是最新"', () => {
+  it('单机模式检查成功且无更新时，可以明确说已是最新', () => {
     const text = updateStatusText({ standalone: true, available: false, failed: false })
-    expect(text).not.toContain('已是最新')
-    expect(text).toContain('单机模式')
-    expect(text).toContain('手动下载')
+    expect(text).toBe('当前已是最新版本')
   })
 
-  it('检查失败时说明服务未部署，而不是让用户去查网络', () => {
+  it('检查失败时说明失败并导向手动下载，不谎报已是最新', () => {
     const text = updateStatusText({ standalone: false, available: false, failed: true })
-    expect(text).toContain('自动更新服务未部署')
+    expect(text).toContain('检查更新失败')
+    expect(text).toContain('手动下载')
     expect(text).not.toContain('已是最新')
   })
 
@@ -19,7 +18,7 @@ describe('updateStatusText', () => {
     expect(updateStatusText({ standalone: false, available: true, failed: false })).toBe('发现新版本')
   })
 
-  it('在线模式真检查过且没更新，才允许说已是最新', () => {
+  it('检查过且没更新，才允许说已是最新', () => {
     expect(updateStatusText({ standalone: false, available: false, failed: false })).toBe('当前已是最新版本')
   })
 

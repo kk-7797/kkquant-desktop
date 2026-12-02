@@ -88,27 +88,29 @@ describe('UpdateDialog 检查更新弹窗', () => {
     wrapper.unmount()
   })
 
-  it('检查请求失败：明确说服务未部署并保留手动下载入口，不谎报已是最新', async () => {
+  it('检查请求失败：明确说失败并保留手动下载入口，不谎报已是最新', async () => {
     update.checkUpdate.mockRejectedValueOnce(new Error('404'))
     const wrapper = mountDialog()
 
     open(wrapper)
     await flushPromises()
 
-    expect(wrapper.text()).toContain('检查更新失败（自动更新服务未部署）')
+    expect(wrapper.text()).toContain('检查更新失败')
     expect(wrapper.text()).not.toContain('当前已是最新版本')
     expect(wrapper.text()).toContain('打开发布页')
     wrapper.unmount()
   })
 
-  it('单机模式：检查更新也提示不自动检查，给手动下载去处', async () => {
+  it('单机模式同样执行检查；检查成功且无更新时显示已是最新', async () => {
     userState.isStandalone = true
+    update.checkUpdate.mockResolvedValue({ available: false, version: '' })
     const wrapper = mountDialog()
 
     open(wrapper)
     await flushPromises()
 
-    expect(wrapper.text()).toContain('单机模式不自动检查更新')
+    expect(update.checkUpdate).toHaveBeenCalledTimes(1)
+    expect(wrapper.text()).toContain('当前已是最新版本')
     expect(wrapper.text()).toContain('打开发布页')
     wrapper.unmount()
   })

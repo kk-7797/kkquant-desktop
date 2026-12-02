@@ -77,7 +77,6 @@ import { ref, computed } from 'vue'
 import { Loading, CircleCheck, Upload, Warning } from '@element-plus/icons-vue'
 import { useUpdate } from '@/composables/useUpdate'
 import { useDesktopStore } from '@/stores/desktop'
-import { useUserStore } from '@/stores/user'
 import { invoke, isTauri } from '@/composables/useTauri'
 import { updateStatusText, MANUAL_DOWNLOAD_HINT, MANUAL_DOWNLOAD_BTN } from '@/utils/update-status'
 import { ElMessage } from 'element-plus'
@@ -85,19 +84,17 @@ import { ElMessage } from 'element-plus'
 const visible = ref(false)
 const { checking, downloading, downloadProgress, checkUpdate, downloadAndInstall } = useUpdate()
 const desktopStore = useDesktopStore()
-const userStore = useUserStore()
 
 const updateInfo = computed(() => desktopStore.updateInfo)
 const currentVersion = ref('')
 /** 检查请求本身失败（服务未部署 / 网络不通），而不是"确实没有新版本" */
 const checkFailed = ref(false)
 
-/** 单机模式本来就不联网、检查不出来；失败同理。两种情况都要给手动下载去处，不能说"已是最新" */
-const needsManual = computed(() => checkFailed.value || userStore.isStandalone)
+/** 单机/在线都会真正检查；失败时仍要给手动下载去处，不能说"已是最新" */
+const needsManual = computed(() => checkFailed.value)
 
 const statusText = computed(() =>
   updateStatusText({
-    standalone: userStore.isStandalone,
     available: updateInfo.value.available,
     failed: checkFailed.value
   })
