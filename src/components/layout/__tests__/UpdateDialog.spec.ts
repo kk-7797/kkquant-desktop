@@ -130,7 +130,7 @@ describe('UpdateDialog 检查更新弹窗', () => {
     update.downloadAndInstall.mockRejectedValueOnce(new Error('下载中断'))
     await buttonByText(wrapper, '下载并安装')!.trigger('click')
     await flushPromises()
-    expect(msg.error).toHaveBeenCalledWith('下载失败，请稍后重试')
+    expect(msg.error).toHaveBeenCalledWith('下载失败：下载中断')
     wrapper.unmount()
   })
 

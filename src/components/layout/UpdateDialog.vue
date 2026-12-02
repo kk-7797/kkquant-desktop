@@ -114,8 +114,8 @@ async function doCheck() {
       ElMessage.info(`发现新版本 v${info.version}`)
     }
   } catch {
-    // 不弹"请检查网络"：实际是更新清单没有部署（endpoints 指的文件不存在），
-    // 让人去查网络只会白折腾。状态行会说清楚，底部有手动下载入口。
+    // 不猜原因：可能是清单没发布、网络不通或签名配置缺失。状态行明确说
+    // 检查失败，底部保留发布页手动下载入口，不谎报"已是最新"。
     checkFailed.value = true
   }
 }
@@ -123,8 +123,11 @@ async function doCheck() {
 async function doDownload() {
   try {
     await downloadAndInstall()
-  } catch {
-    ElMessage.error('下载失败，请稍后重试')
+  } catch (e) {
+    const detail = e instanceof Error ? e.message : String(e || '未知错误')
+    // 数据目录在安装目录内时，这里必须把 Rust 的具体原因透出来，
+    // 不能统一成"稍后重试"——用户重试一百次也不会成功。
+    ElMessage.error(`下载失败：${detail}`)
   }
 }
 
