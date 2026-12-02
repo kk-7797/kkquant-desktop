@@ -191,7 +191,7 @@ fn parse_allowed(url: &str) -> Result<reqwest::Url, String> {
     let refs: Vec<&str> = suffixes.iter().map(|s| s.as_str()).collect();
     if !host_allowed(host, &refs, &cfg.hosts) {
         return Err(format!(
-            "目标主机不在允许清单：{host}。请在「设置 → 网关地址」中填写该主机，或确认它属于官方域名。"
+            "目标主机不在允许清单：{host}。请在「设置 → 模型设置」中重新保存该配置，或在「设置 → 网关地址」中填写该主机。"
         ));
     }
     Ok(parsed)

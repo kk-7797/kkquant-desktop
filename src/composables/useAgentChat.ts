@@ -6,18 +6,25 @@ import { ref, computed, nextTick, onUnmounted } from 'vue'
 import { ElMessage } from 'element-plus'
 import { useChatStore } from '@/stores/chat'
 import { useAgentModelStore } from '@/stores/agent'
-import { AgentEngine, buildSystemPrompt } from '@kk/agent-core'
+import { AgentEngine, buildSystemPrompt, createProvider, OpenAICompatibleProvider, AnthropicProvider } from '@kk/agent-core'
 import { ModelRouter } from '@kk/agent-core'
 import { mcpClient, syncMcpMode } from '@/agent/runtime'
 import { LOCAL_AGENT_TOOLS, localAgentMcp } from '@/agent/localAgent'
 import { clearGatewaySession } from '@kk/agent-core'
 import { getToken } from '@/agent/auth-bridge'
 import { ensureAgentHost } from '@/agent/host'
+import { platformFetch, platformStreamFetch, ensureOutboundHost } from '@/config/server'
 import { getAiChannels } from '@/api/modules/ai'
 import { useUserStore } from '@/stores/user'
 import { unwrapApi } from '@/utils/api-response'
 import { useMarkdown } from '@/composables/useMarkdown'
-import type { ChatMessage as CoreMessage, ToolCall, MCPClient } from '@kk/agent-core'
+import type {
+  ChatMessage as CoreMessage,
+  ToolCall,
+  MCPClient,
+  ModelConfig,
+  ChatProvider,
+} from '@kk/agent-core'
 
 /**
  * 单机模式追加的系统提示：把"你只能用本机四个工具、不要假装有云端能力"写进 system，
@@ -88,6 +95,31 @@ function summarizeToolResult(result: unknown): string {
   } catch {
     return '（结果无法序列化）'
   }
+}
+
+/**
+ * BYOK 必须走宿主 HTTP：Tauri webview 的 origin 不在模型服务商的 CORS 白名单内，
+ * 裸 axios / fetch 会被浏览器拦成 "Failed to fetch"；桌面端要走 Rust 受控代理。
+ * 网关/演示模式仍交给内核默认工厂。
+ */
+function createDesktopProvider(config: ModelConfig, model: string): ChatProvider {
+  if (config.providerType === 'custom' || config.providerType === 'openai') {
+    return new OpenAICompatibleProvider({
+      config,
+      model,
+      fetchImpl: platformFetch,
+      streamFetchImpl: platformStreamFetch,
+    })
+  }
+  if (config.providerType === 'anthropic') {
+    return new AnthropicProvider({
+      config,
+      model,
+      fetchImpl: platformFetch,
+      streamFetchImpl: platformStreamFetch,
+    })
+  }
+  return createProvider(config, model)
 }
 
 export function useAgentChat() {
@@ -180,6 +212,13 @@ export function useAgentChat() {
     abortController = new AbortController()
     const history = toCoreHistory().slice(0, -1) // 去掉刚加入的本轮用户消息，避免重复
 
+    // 旧版本保存的 BYOK 配置可能还没进过白名单；发请求前按配置补一次。
+    // 这里不阻断：写失败时真实请求会给出更具体的网络错误。
+    const byokConfigs = (standalone ? models.standaloneConfigs : models.configs).filter(
+      (c) => c.providerType !== 'gateway' && c.providerType !== 'scripted',
+    )
+    await Promise.all(byokConfigs.map((c) => ensureOutboundHost(c.baseUrl)))
+
     // 用对象持有"当前正在流式的消息"：它在回调里赋值，TS 对 try 块内的 let 变量
     // 会按控制流收窄成 null，导致结束后读 content 报 never。
     const liveRef: { current: CoreMessage | null } = { current: null }
@@ -195,6 +234,7 @@ export function useAgentChat() {
             mcp: localAgentMcp as unknown as MCPClient,
             systemPrompt: buildSystemPrompt('A股', { local: true }) + STANDALONE_AGENT_RULES,
             tools: LOCAL_AGENT_TOOLS,
+            providerFactory: createDesktopProvider,
             // 推理模型一次工具往返常跨多轮（思考 + 调用 + 汇总），3 轮会在一半就掐断，
             // 用户拿不到最终结论；单机工具都是本机只读操作，放宽到 6 轮更实用。
             maxIterations: 6,
@@ -204,6 +244,7 @@ export function useAgentChat() {
             mcp: mcpClient,
             systemPrompt: buildSystemPrompt('A股'),
             tools: await mcpClient.listTools(),
+            providerFactory: createDesktopProvider,
           })
       if (!standalone) {
         ensureAgentHost()

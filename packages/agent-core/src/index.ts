@@ -21,7 +21,7 @@ export { createProvider, registerProvider, unregisterProvider, listProviderTypes
 export { clearGatewaySession } from './llm/gatewayProvider'
 export type { ChatProviderFactory, ProviderFactoryContext } from './llm/providerRegistry'
 export { OpenAICompatibleProvider, AnthropicProvider, ScriptedProvider } from './llm/providers'
-export type { ChatProvider, ChatProviderOptions } from './llm/providers'
+export type { ChatProvider, ChatProviderOptions, FetchLike } from './llm/providers'
 export { MCPClient } from './mcp/MCPClient'
 export type { MCPClientOptions } from './mcp/MCPClient'
 export { dispatchTool, TOOL_DEFS } from './mcp/localTools'

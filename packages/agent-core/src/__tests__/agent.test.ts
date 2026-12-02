@@ -298,6 +298,43 @@ describe('AgentEngine 中断', () => {
   })
 })
 
+describe('OpenAICompatibleProvider 非流式', () => {
+  const cfg: ModelConfig = {
+    id: 'c',
+    vendor: 'openai',
+    providerType: 'openai',
+    label: 'c',
+    apiKey: 'x',
+    baseUrl: 'https://api.openai.com',
+    models: [{ id: 'gpt', label: 'g', capabilities: { toolUse: true, minContextK: 8 }, price: { inputPerM: 0, outputPerM: 0 }, tier: 5 }],
+    priority: 1,
+    enabled: true
+  }
+
+  it('使用注入的 fetchImpl，而不是浏览器裸 fetch', async () => {
+    const calls: Array<{ url: string; init?: RequestInit }> = []
+    const fetchImpl = async (url: string, init?: RequestInit) => {
+      calls.push({ url, init })
+      return new Response(
+        JSON.stringify({
+          model: 'gpt-x',
+          choices: [{ message: { content: 'hi', tool_calls: [] } }],
+          usage: { prompt_tokens: 3, completion_tokens: 2 }
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      )
+    }
+    const p = new OpenAICompatibleProvider({ config: cfg, model: 'gpt', fetchImpl })
+    const r = await p.chat([{ role: 'user', content: 'hi', ts: 0 }], [])
+    expect(calls).toHaveLength(1)
+    expect(calls[0].url).toBe('https://api.openai.com/v1/chat/completions')
+    expect((calls[0].init?.headers as Record<string, string>).Authorization).toBe('Bearer x')
+    expect(r.content).toBe('hi')
+    expect(r.model).toBe('gpt-x')
+    expect(r.usage).toEqual({ promptTokens: 3, completionTokens: 2 })
+  })
+})
+
 describe('OpenAICompatibleProvider 流式 SSE', () => {
   const cfg: ModelConfig = {
     id: 'c',

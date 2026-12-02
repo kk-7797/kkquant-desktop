@@ -2,12 +2,48 @@
 // 归一化为统一的 ChatProvider 接口：输入消息 + 工具清单，返回 ChatCompletion（归一化 tool_calls）。
 // 支持 OpenAI 兼容端点（OpenAI / DeepSeek / GLM / 自定义）与 Anthropic 两种协议。
 
-import axios from 'axios'
 import type { ChatCompletion, ChatMessage, McpToolDef, ModelConfig, ToolCall } from '../types'
+
+/** 宿主注入的 HTTP 实现：桌面端用它走 Rust 受控代理，浏览器/测试默认用原生 fetch。 */
+export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>
 
 export interface ChatProviderOptions {
   config: ModelConfig
   model: string
+  /** 非流式请求的 HTTP 实现；不传则用原生 fetch。 */
+  fetchImpl?: FetchLike
+  /** 流式请求的 HTTP 实现；不传则复用 fetchImpl。 */
+  streamFetchImpl?: FetchLike
+}
+
+/**
+ * 统一 Base URL 口径：允许用户填域名、/v1、/v2，或直接粘完整 endpoint。
+ * LongCat 文档的 `https://api.longcat.chat/openai` 实际要走 `/openai/v1/...`，这里补齐。
+ */
+function normalizeProviderBase(baseUrl: string): string {
+  let base = (baseUrl || '').trim().replace(/\/+$/, '')
+  base = base.replace(/\/chat\/completions$/i, '')
+  base = base.replace(/\/v1\/messages$/i, '')
+  base = base.replace(/\/+$/, '')
+  const m = base.match(/^(https?:\/\/[^/]+)(\/.*)?$/i)
+  if (!m) return base
+  const root = m[1]
+  const path = (m[2] || '').replace(/\/+$/, '')
+  if (!path || path === '/openai') return `${root}${path}/v1`
+  return base
+}
+
+function providerEndpoint(baseUrl: string, protocol: 'openai' | 'anthropic'): string {
+  const base = normalizeProviderBase(baseUrl)
+  if (protocol === 'anthropic') {
+    return /\/v1$/i.test(base) ? `${base}/messages` : `${base}/v1/messages`
+  }
+  return `${base}/chat/completions`
+}
+
+/** 用户可能把 `Bearer ` 一起粘进 Key；请求头只应出现一次 Bearer。 */
+function cleanApiKey(key: string): string {
+  return (key || '').trim().replace(/^Bearer\s+/i, '').trim()
 }
 
 /**
@@ -67,10 +103,14 @@ function toOpenAITools(tools: McpToolDef[]) {
 export class OpenAICompatibleProvider implements ChatProvider {
   private config: ModelConfig
   private model: string
+  private fetchImpl: FetchLike
+  private streamFetchImpl: FetchLike
 
   constructor(opts: ChatProviderOptions) {
     this.config = opts.config
     this.model = opts.model
+    this.fetchImpl = opts.fetchImpl ?? ((input, init) => fetch(input, init))
+    this.streamFetchImpl = opts.streamFetchImpl ?? this.fetchImpl
   }
 
   async chat(
@@ -88,26 +128,35 @@ export class OpenAICompatibleProvider implements ChatProvider {
       stream: !!onToken
     }
     if (onToken) return this.streamChat(body, signal, onToken)
-    const res = await axios.post(`${this.config.baseUrl}/chat/completions`, body, {
+    const resp = await this.fetchImpl(providerEndpoint(this.config.baseUrl, 'openai'), {
+      method: 'POST',
       headers: {
-        Authorization: `Bearer ${this.config.apiKey}`,
+        Authorization: `Bearer ${cleanApiKey(this.config.apiKey)}`,
         'Content-Type': 'application/json'
       },
-      timeout: 60000,
+      body: JSON.stringify(body),
       signal
     })
-    const choice = res.data.choices?.[0]
+    const text = await resp.text()
+    if (!resp.ok) throw new Error(`http ${resp.status}: ${text.slice(0, 500)}`)
+    let data: any
+    try {
+      data = JSON.parse(text)
+    } catch {
+      throw new Error(`模型返回非 JSON：${text.slice(0, 200)}`)
+    }
+    const choice = data.choices?.[0]
     const msg = choice?.message ?? {}
     const toolCalls: ToolCall[] = (msg.tool_calls ?? []).map((tc: any) => ({
       id: tc.id,
       name: tc.function?.name,
       arguments: safeParse(tc.function?.arguments ?? '{}')
     }))
-    const usage = res.data.usage ?? {}
+    const usage = data.usage ?? {}
     return {
       content: msg.content ?? null,
       toolCalls,
-      model: res.data.model ?? this.model,
+      model: data.model ?? this.model,
       usage: {
         promptTokens: usage.prompt_tokens ?? 0,
         completionTokens: usage.completion_tokens ?? 0
@@ -149,10 +198,10 @@ export class OpenAICompatibleProvider implements ChatProvider {
       if (signal.aborted) wd.abort()
       else signal.addEventListener('abort', () => wd.abort(), { once: true })
     }
-    const resp = await fetch(`${this.config.baseUrl}/chat/completions`, {
+    const resp = await this.streamFetchImpl(providerEndpoint(this.config.baseUrl, 'openai'), {
       method: 'POST',
       headers: {
-        Authorization: `Bearer ${this.config.apiKey}`,
+        Authorization: `Bearer ${cleanApiKey(this.config.apiKey)}`,
         'Content-Type': 'application/json'
       },
       body: JSON.stringify(body),
@@ -236,10 +285,14 @@ export class OpenAICompatibleProvider implements ChatProvider {
 export class AnthropicProvider implements ChatProvider {
   private config: ModelConfig
   private model: string
+  private fetchImpl: FetchLike
+  private streamFetchImpl: FetchLike
 
   constructor(opts: ChatProviderOptions) {
     this.config = opts.config
     this.model = opts.model
+    this.fetchImpl = opts.fetchImpl ?? ((input, init) => fetch(input, init))
+    this.streamFetchImpl = opts.streamFetchImpl ?? this.fetchImpl
   }
 
   async chat(
@@ -265,20 +318,29 @@ export class AnthropicProvider implements ChatProvider {
       }))
     }
     if (onToken) return this.streamChat(body, signal, onToken)
-    const res = await axios.post(`${this.config.baseUrl}/v1/messages`, body, {
+    const resp = await this.fetchImpl(providerEndpoint(this.config.baseUrl, 'anthropic'), {
+      method: 'POST',
       headers: {
-        'x-api-key': this.config.apiKey,
+        'x-api-key': cleanApiKey(this.config.apiKey),
         'anthropic-version': '2023-06-01',
         'Content-Type': 'application/json'
       },
-      timeout: 60000,
+      body: JSON.stringify(body),
       signal
     })
-    const content = res.data.content ?? []
-    let text: string | null = null
+    const text = await resp.text()
+    if (!resp.ok) throw new Error(`http ${resp.status}: ${text.slice(0, 500)}`)
+    let data: any
+    try {
+      data = JSON.parse(text)
+    } catch {
+      throw new Error(`模型返回非 JSON：${text.slice(0, 200)}`)
+    }
+    const content = data.content ?? []
+    let textOut: string | null = null
     const toolCalls: ToolCall[] = []
     for (const block of content) {
-      if (block.type === 'text') text = (text ?? '') + block.text
+      if (block.type === 'text') textOut = (textOut ?? '') + block.text
       if (block.type === 'tool_use') {
         toolCalls.push({
           id: block.id,
@@ -287,11 +349,11 @@ export class AnthropicProvider implements ChatProvider {
         })
       }
     }
-    const usage = res.data.usage ?? {}
+    const usage = data.usage ?? {}
     return {
-      content: text,
+      content: textOut,
       toolCalls,
-      model: res.data.model ?? this.model,
+      model: data.model ?? this.model,
       usage: {
         promptTokens: usage.input_tokens ?? 0,
         completionTokens: usage.output_tokens ?? 0
@@ -309,10 +371,10 @@ export class AnthropicProvider implements ChatProvider {
     signal: AbortSignal | undefined,
     onToken: (delta: string) => void
   ): Promise<ChatCompletion> {
-    const resp = await fetch(`${this.config.baseUrl}/v1/messages`, {
+    const resp = await this.streamFetchImpl(providerEndpoint(this.config.baseUrl, 'anthropic'), {
       method: 'POST',
       headers: {
-        'x-api-key': this.config.apiKey,
+        'x-api-key': cleanApiKey(this.config.apiKey),
         'anthropic-version': '2023-06-01',
         'Content-Type': 'application/json'
       },

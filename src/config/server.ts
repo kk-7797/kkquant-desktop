@@ -100,23 +100,35 @@ function normalizeUrl(url: string): string {
  */
 function syncGatewayAllow(url: string): Promise<void> {
   if (!isTauriEnv() || !url) return Promise.resolve()
-  return (async () => {
-    try {
-      const host = parseHost(url)
-      if (!host) return
-      const { invoke } = await import('@tauri-apps/api/core')
-      const current = await invoke<{ hosts: string[]; official_suffixes: string[] }>(
-        'get_gateway_allow'
-      )
-      const hosts = Array.from(new Set([...(current?.hosts ?? []), host]))
-      await invoke('set_gateway_allow', {
-        cfg: { hosts, official_suffixes: current?.official_suffixes ?? [] }
-      })
-    } catch (e) {
-      // 白名单写不进去时不影响本地/回环流量；远程代理路径会在 Rust 侧明确拒绝并报原因
-      console.warn('[ServerConfig] 同步出网白名单失败：', e)
-    }
-  })()
+  return addAllowedHost(parseHost(url))
+}
+
+/**
+ * 用户保存 BYOK 模型配置时，把它填写的接口 host 加入受控出网白名单。
+ * 这是「保存配置」这一个用户动作授权该地址，不是随每次请求传 host；
+ * Rust 侧仍只从持久化白名单读取，前端无法在单次请求里临时放宽。
+ */
+export function ensureOutboundHost(url: string): Promise<void> {
+  if (!isTauriEnv() || !url) return Promise.resolve()
+  return addAllowedHost(parseHost(url))
+}
+
+async function addAllowedHost(host: string): Promise<void> {
+  if (!host) return
+  try {
+    const { invoke } = await import('@tauri-apps/api/core')
+    const current = await invoke<{ hosts: string[]; official_suffixes: string[] }>(
+      'get_gateway_allow'
+    )
+    const hosts = current?.hosts ?? []
+    if (hosts.some((h) => h.toLowerCase() === host.toLowerCase())) return
+    await invoke('set_gateway_allow', {
+      cfg: { hosts: [...hosts, host], official_suffixes: current?.official_suffixes ?? [] }
+    })
+  } catch (e) {
+    // 白名单写不进去时不影响本机/回环流量；远程代理路径会在 Rust 侧明确拒绝并报原因
+    console.warn('[ServerConfig] 同步出网白名单失败：', e)
+  }
 }
 
 /** 取 URL 的 host（不含端口）；解析失败返回 '' */
