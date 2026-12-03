@@ -85,16 +85,16 @@ Tauri 2 + Vue 3 + TypeScript，安装包随带 Python 运行时，双击即用�
 
 ## 下载与安装
 
-当前最新版 **v1.0.50**，安装包在 [Release v1.0.50](https://github.com/kk-7797/kkquant-desktop/releases/tag/v1.0.50) 直接下载：
+当前最新版 **v1.0.53**，安装包在 [Release v1.0.53](https://gitee.com/qink3636/kkquant-desktop/releases/tag/v1.0.53) 直接下载：
 
 | 平台 | 文件 | 说明 |
 | --- | --- | --- |
-| Windows x64 | [`KKQuant_1.0.50_x64-setup.exe`](https://github.com/kk-7797/kkquant-desktop/releases/download/v1.0.50/KKQuant_1.0.50_x64-setup.exe) | 推荐，双击安装，装到当前用户目录，无需管理员权限 |
-| Windows x64 | [`KKQuant_1.0.50_x64_zh-CN.msi`](https://github.com/kk-7797/kkquant-desktop/releases/download/v1.0.50/KKQuant_1.0.50_x64_zh-CN.msi) | 批量分发 / 静默安装（`msiexec /i ... /qn`） |
+| Windows x64 | [`KKQuant_1.0.53_x64-setup.exe`](https://gitee.com/qink3636/kkquant-desktop/releases/download/v1.0.53/KKQuant_1.0.53_x64-setup.exe) | 推荐，双击安装，装到当前用户目录，无需管理员权限 |
+| Windows x64 | [`KKQuant_1.0.53_x64_zh-CN.msi`](https://gitee.com/qink3636/kkquant-desktop/releases/download/v1.0.53/KKQuant_1.0.53_x64_zh-CN.msi) | 批量分发 / 静默安装（`msiexec /i ... /qn`） |
 
-国内访问 GitHub 慢时，同一版本（含 v1.0.45 及更早的历史版本）在 [Gitee Releases](https://gitee.com/qink3636/kkquant-desktop/releases) 也提供下载。
+Gitee 为当前主发布渠道，全部历史版本都在 [Gitee Releases](https://gitee.com/qink3636/kkquant-desktop/releases)；GitHub 侧同 tag 的 Release 页面会滞后，需要时以 Gitee 的产物为准。
 
-安装包大小与 SHA256 随 [Release v1.0.50](https://github.com/kk-7797/kkquant-desktop/releases/tag/v1.0.50) 说明公布（不在仓库里重复记录，避免与产物不一致）。
+安装包大小与 SHA256 随 [Release v1.0.53](https://gitee.com/qink3636/kkquant-desktop/releases/tag/v1.0.53) 说明公布（不在仓库里重复记录，避免与产物不一致）。
 
 **系统要求**：Windows 10 1809 及以上（x64），WebView2 运行时（Win10/11 一般已自带）。首次启动会初始化本地量化引擎运行时，需要网络可用。
 
