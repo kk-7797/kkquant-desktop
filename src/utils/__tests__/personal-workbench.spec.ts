@@ -244,7 +244,7 @@ function overview(partial: Partial<LocalRiskOverview> = {}): LocalRiskOverview {
       basis_note: '缺少部分现价，按成本价占比计算（非实时市值）',
       top: [],
     },
-    today_pnl: { value: null, pct: null, covered: 0, total: 2, reason: '行情不可用，无法计算今日浮亏' },
+    today_pnl: { value: null, pct: null, covered: 0, total: 2, reason: '行情不可用，无法计算今日盈亏' },
     daily_quota: {
       dry_run: true,
       cap: null,
@@ -260,9 +260,9 @@ function overview(partial: Partial<LocalRiskOverview> = {}): LocalRiskOverview {
 }
 
 describe('riskOverviewView', () => {
-  it('行情不可用时今日浮亏显示"不可用"，且不出现任何金额数字', () => {
+  it('行情不可用时今日盈亏显示"不可用"，且不出现任何金额数字', () => {
     const v = riskOverviewView(overview())!
-    const pnl = v.metrics.find((m) => m.label === '今日浮亏')!
+    const pnl = v.metrics.find((m) => m.label === '今日盈亏')!
     expect(pnl.value).toBe('不可用')
     expect(pnl.tone).toBe('muted')
     expect(pnl.value).not.toMatch(/\d/)
@@ -294,17 +294,33 @@ describe('riskOverviewView', () => {
     const v = riskOverviewView(overview({
       today_pnl: { value: -1250.5, pct: -0.72, covered: 2, total: 2, reason: null },
     }))!
-    const pnl = v.metrics.find((m) => m.label === '今日浮亏')!
+    const pnl = v.metrics.find((m) => m.label === '今日盈亏')!
     expect(pnl.value).toContain('-1,250.50')
     expect(pnl.value).toContain('-0.7%')
-    expect(pnl.tone).toBe('error')
+  })
+
+  it('收益色按 A 股口径：亏绿（down）、赚红（up），亏损不落成 error', () => {
+    const negative = riskOverviewView(overview({
+      today_pnl: { value: -460, pct: -0.54, covered: 1, total: 1, reason: null },
+    }))!.metrics.find((m) => m.label === '今日盈亏')!
+    expect(negative.tone).toBe('down')
+
+    const positive = riskOverviewView(overview({
+      today_pnl: { value: 460, pct: 0.54, covered: 1, total: 1, reason: null },
+    }))!.metrics.find((m) => m.label === '今日盈亏')!
+    expect(positive.tone).toBe('up')
+
+    const flat = riskOverviewView(overview({
+      today_pnl: { value: 0, pct: 0, covered: 1, total: 1, reason: null },
+    }))!.metrics.find((m) => m.label === '今日盈亏')!
+    expect(flat.tone).toBe('flat')
   })
 
   it('大额用"万"压缩但保留符号', () => {
     const v = riskOverviewView(overview({
       today_pnl: { value: 12345.6, pct: 1.2, covered: 2, total: 2, reason: null },
     }))!
-    expect(v.metrics.find((m) => m.label === '今日浮亏')!.value).toContain('+1.23 万')
+    expect(v.metrics.find((m) => m.label === '今日盈亏')!.value).toContain('+1.23 万')
   })
 
   it('实盘不可用回落模拟盘时，note 必须说明原因', () => {

@@ -986,7 +986,12 @@ onMounted(() => {
         <div class="live-grid">
           <div v-for="f in LIVE_MONEY_FIELDS" :key="f.key" class="field">
             <label>{{ f.label }}</label>
-            <b :class="{ 'money-neg': (liveAccount.account[f.key] ?? 0) < 0 }">
+            <b
+              :class="{
+                'money-up': (f.key === 'dayProfit' || f.key === 'totalProfit') && (liveAccount.account[f.key] ?? 0) > 0,
+                'money-down': (f.key === 'dayProfit' || f.key === 'totalProfit') && (liveAccount.account[f.key] ?? 0) < 0,
+              }"
+            >
               {{ fmtMoney(liveAccount.account[f.key]) }}
             </b>
           </div>
@@ -1579,8 +1584,12 @@ onMounted(() => {
   color: var(--kk-text-faint);
 }
 
-.live-panel .money-neg {
-  color: var(--el-color-success);
+.live-panel .money-up {
+  color: var(--kk-finance-up);
+}
+
+.live-panel .money-down {
+  color: var(--kk-finance-down);
 }
 
 .live-panel .hint {

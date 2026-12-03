@@ -20,14 +20,14 @@
           <el-table-column prop="businessDate" label="业务日期" width="120" />
           <el-table-column prop="dailyPnl" label="当日盈亏" width="120" align="right">
             <template #default="{ row }">
-              <span :class="row.dailyPnl >= 0 ? 'text-success' : 'text-danger'">
+              <span :class="row.dailyPnl > 0 ? 'pnl-up' : row.dailyPnl < 0 ? 'pnl-down' : ''">
                 {{ row.dailyPnl != null ? Number(row.dailyPnl).toFixed(2) : '-' }}
               </span>
             </template>
           </el-table-column>
           <el-table-column prop="totalPnl" label="累计盈亏" width="120" align="right">
             <template #default="{ row }">
-              <span :class="row.totalPnl >= 0 ? 'text-success' : 'text-danger'">
+              <span :class="row.totalPnl > 0 ? 'pnl-up' : row.totalPnl < 0 ? 'pnl-down' : ''">
                 {{ row.totalPnl != null ? Number(row.totalPnl).toFixed(2) : '-' }}
               </span>
             </template>
@@ -137,6 +137,7 @@ onMounted(() => loadData())
 <style scoped>
 .risk-monitor { padding: 16px }
 .risk-load-error { margin-bottom: 12px }
-.text-success { color: var(--el-color-success) }
+.pnl-up { color: var(--kk-finance-up) }
+.pnl-down { color: var(--kk-finance-down) }
 .text-danger { color: var(--el-color-danger) }
 </style>

@@ -942,6 +942,13 @@ function pctText(v: unknown): string {
   return n === null ? '—' : `${n > 0 ? '+' : ''}${n.toFixed(2)}%`
 }
 
+/** 收益色：A 股口径，赚红亏绿，0/缺值保持中性 */
+function pnlTone(v: unknown): string {
+  const n = numOf(v)
+  if (n === null || n === 0) return ''
+  return n > 0 ? 'pnl-up' : 'pnl-down'
+}
+
 /** 最大回撤在库里是正数幅度，展示成 -x.xx% 才是回撤的读法 */
 function drawdownText(v: unknown): string {
   const n = numOf(v)
@@ -1443,7 +1450,9 @@ onMounted(load)
                 <template #default="{ row }">{{ btBars(asBacktest(row)) }}</template>
               </el-table-column>
               <el-table-column label="总收益" width="110">
-                <template #default="{ row }">{{ pctText(row.result?.return_pct) }}</template>
+                <template #default="{ row }">
+                  <span :class="pnlTone(row.result?.return_pct)">{{ pctText(row.result?.return_pct) }}</span>
+                </template>
               </el-table-column>
               <el-table-column label="最大回撤" width="110">
                 <template #default="{ row }">{{ drawdownText(row.result?.max_drawdown_pct) }}</template>
@@ -1515,7 +1524,7 @@ onMounted(load)
         <div class="sd-meta">
           <div><span>策略</span><b>{{ reproName }}</b></div>
           <div><span>K 线</span><b class="font-numeric">{{ reproResult.bars }}</b></div>
-          <div><span>总收益</span><b class="font-numeric">{{ pctText(reproResult.return_pct) }}</b></div>
+          <div><span>总收益</span><b class="font-numeric" :class="pnlTone(reproResult.return_pct)">{{ pctText(reproResult.return_pct) }}</b></div>
           <div><span>最大回撤</span><b class="font-numeric">{{ drawdownText(reproResult.max_drawdown_pct) }}</b></div>
           <div><span>胜率</span><b class="font-numeric">{{ winRateText(reproResult.trades?.win_rate) }}</b></div>
           <div><span>交易笔数</span><b class="font-numeric">{{ reproResult.trades?.total ?? '—' }}</b></div>
@@ -1818,4 +1827,7 @@ onMounted(load)
   border: 1px solid var(--kk-border-card);
   border-radius: var(--kk-radius-md);
 }
+
+.pnl-up { color: var(--kk-finance-up); }
+.pnl-down { color: var(--kk-finance-down); }
 </style>

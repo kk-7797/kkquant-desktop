@@ -27,7 +27,8 @@ function cellStyle(v: number | null) {
   const abs = Math.abs(v)
   // 分档而不是连续渐变：色阶太多时"深一点浅一点"读不出强弱，读者会误判
   const alpha = abs < 1 ? 0.16 : abs < 3 ? 0.3 : abs < 6 ? 0.44 : abs < 10 ? 0.56 : 0.68
-  const rgb = v >= 0 ? '34, 139, 94' : '214, 69, 69'
+  // A 股口径：盈利/上涨红，亏损/下跌绿
+  const rgb = v >= 0 ? '229, 72, 77' : '46, 158, 107'
   return {
     background: `rgba(${rgb}, ${alpha})`,
     color: alpha >= 0.44 ? '#ffffff' : 'var(--kk-text-primary)',
@@ -173,13 +174,13 @@ const totalMonths = computed(() =>
   display: inline-block;
 }
 .sw-up {
-  background: rgba(34, 139, 94, 0.5);
+  background: rgba(229, 72, 77, 0.5);
 }
 .sw-flat {
-  background: rgba(34, 139, 94, 0.16);
+  background: rgba(148, 163, 184, 0.24);
 }
 .sw-down {
-  background: rgba(214, 69, 69, 0.5);
+  background: rgba(46, 158, 107, 0.5);
 }
 .lg-note {
   color: var(--kk-text-muted);

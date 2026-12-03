@@ -1,4 +1,4 @@
-"""风险三指标：集中度 / 今日浮亏 / 日内额度（W1-4）。
+"""风险三指标：集中度 / 今日盈亏 / 日内额度（W1-4）。
 
 **为什么要服务端算**：三项都依赖同一份持仓快照与同一批现价。让前端分别打
 `/api/trader/position`、`/api/paper-trading/summary`、`/api/health` 再自己拼，
@@ -8,7 +8,7 @@
 三条口径（与设计文档红线一致）：
 
 1. **行情不可用就不给数字**。缺现价时集中度退回成本价并在 ``basis_note``
-   里写明「按成本价计算，非实时市值」；今日浮亏直接 `None` + 原因，
+   里写明「按成本价计算，非实时市值」；今日盈亏直接 `None` + 原因，
    绝不用 0 或负数伪装成「今天没亏」。
 2. **算不出就说算不出**。没有昨收就报「缺少昨日收盘价」，不拿成本价冒充昨收。
 3. **日内额度只认风控闸门的当日累计**，不另建计数器。
@@ -204,7 +204,7 @@ def build_risk_overview(
     """由一份持仓快照 + 一次行情快照算出三项指标。
 
     :param source: ``live``（券商受控端）/ ``paper``（模拟盘）/ ``none``
-    :param quotes_online: 行情链路是否可用（决定今日浮亏能不能算）
+    :param quotes_online: 行情链路是否可用（决定今日盈亏能不能算）
     """
     ts = (now or datetime.now()).isoformat(timespec="seconds")
     covered = [r for r in rows if r.price is not None]
@@ -237,7 +237,7 @@ def build_risk_overview(
     else:
         basis_note = "当前没有持仓"
 
-    # --- 今日浮亏 -----------------------------------------------------------
+    # --- 今日盈亏 -----------------------------------------------------------
     # 判断顺序很重要：券商快照自带 price / prev_close 时，即使 FQGate 没连上
     # 也能算——不能因为行情链路断开就把已经拿到的真数字丢掉。
     pnl_rows = [r for r in rows if r.price is not None and r.prev_close is not None]
@@ -247,11 +247,11 @@ def build_risk_overview(
     elif not pnl_rows and not quotes_online:
         pnl = {
             "value": None, "pct": None, "covered": 0, "total": len(rows),
-            "reason": f"行情不可用，无法计算今日浮亏（{quotes_error or '行情链路未连接'}）",
+            "reason": f"行情不可用，无法计算今日盈亏（{quotes_error or '行情链路未连接'}）",
         }
     elif not pnl_rows:
         pnl = {"value": None, "pct": None, "covered": 0, "total": len(rows),
-               "reason": "行情已连接，但持仓缺少现价或昨日收盘价，无法计算今日浮亏"}
+               "reason": "行情已连接，但持仓缺少现价或昨日收盘价，无法计算今日盈亏"}
     else:
         pnl_value = sum((r.price - r.prev_close) * r.qty for r in pnl_rows)  # type: ignore[operator]
         base = sum(r.prev_close * r.qty for r in pnl_rows)  # type: ignore[operator]
@@ -277,9 +277,40 @@ def build_risk_overview(
     if risk.get("dry_run"):
         quota_note += "；当前 dry_run，下单只会被审计，不会真正提交"
 
+    # 模拟盘账户摘要：工作台首屏要同时看到「现金 / 持仓市值 / 总资产 / 今日浮动」。
+    # 现金来自本机纸面账本，市值只能按本次行情快照算；缺任一持仓现价时 market_value
+    # 返回 None，让界面显示「不可用」，绝不拿成本价冒充市值。
+    paper_raw = (extras or {}).get("paper_account")
+    paper_account: dict[str, Any] | None = None
+    if isinstance(paper_raw, dict):
+        cash = _num(paper_raw.get("cash"))
+        initial_cash = _num(paper_raw.get("initial_cash"))
+        cost_values = [r.cost_value for r in rows if r.cost_value is not None]
+        market_values = [r.market_calc_value for r in rows if r.market_calc_value is not None]
+        position_cost = (_round(sum(cost_values))
+                         if len(cost_values) == len(rows) else None)
+        market_value = (_round(sum(market_values))
+                        if len(market_values) == len(rows) else None)
+        total_asset = (_round(cash + market_value)
+                       if cash is not None and market_value is not None else None)
+        total_pnl = (_round(total_asset - initial_cash)
+                     if total_asset is not None and initial_cash is not None else None)
+        paper_account = {
+            "cash": _round(cash),
+            "initial_cash": _round(initial_cash),
+            "position_cost": position_cost,
+            "market_value": market_value,
+            "total_asset": total_asset,
+            "total_pnl": total_pnl,
+            "today_pnl": pnl["value"],
+            "today_pnl_pct": pnl["pct"],
+            "quote_complete": len(market_values) == len(rows),
+            "position_count": len(rows),
+        }
+
     return {
         "as_of": ts,
-        "source": source if rows else "none",
+        "source": source if (rows or paper_account is not None) else "none",
         "position_count": len(rows),
         "concentration": {
             "max_symbol": max_symbol,
@@ -300,4 +331,5 @@ def build_risk_overview(
         },
         "quotes": {"online": bool(quotes_online), "error": quotes_error},
         **(extras or {}),
+        **({"paper_account": paper_account} if paper_account is not None else {}),
     }

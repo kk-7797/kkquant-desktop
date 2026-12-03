@@ -1053,9 +1053,14 @@ class RunManager:
             selected = [it for it in top if float(it.get("price") or 0) > 0]
             scanned = len(top)
             errors = 0
+            blocked = 0
         else:
+            # 涨停/停牌标的买不进，先过滤再跑日线信号；否则会先占一个自动选股
+            # 名额，再在 _exec_buy 里被交易规则拒绝，既浪费扫描也可能反复报错。
+            pool = [it for it in top if not self._auto_buy_blocked(it)]
+            blocked = len(top) - len(pool)
             selected, scanned, errors = await self._scan_entry_signals(
-                run, strategy, top)
+                run, strategy, pool)
 
         # 已有持仓必须保留（策略要靠它出卖出信号），不参与“前 50”名额竞争
         held = [s for s in run.symbols
@@ -1094,14 +1099,19 @@ class RunManager:
                         f"{affordable} 只")
         elif not selected:
             note = (f"自动选股：候选 {len(top)} 只（全A成交额前 "
-                    f"{_AUTO_UNIVERSE_TOP_N}），今日无买入信号")
+                    f"{_AUTO_UNIVERSE_TOP_N}）"
+                    + (f"，涨停/不可买过滤 {blocked} 只" if blocked else "")
+                    + "，今日无买入信号")
         elif affordable == 0:
             budget = float(run.capital) / max(1, len(selected) + len(held))
-            note = (f"自动选股：{len(selected)} 只出买入信号，但单标的预算 "
-                    f"{budget:.2f} 元不足一手，已全部跳过（提高资金或减少标的数）")
+            note = (f"自动选股：{len(selected)} 只出买入信号"
+                    + (f"，涨停/不可买过滤 {blocked} 只" if blocked else "")
+                    + f"，但单标的预算 {budget:.2f} 元不足一手，已全部跳过"
+                    "（提高资金或减少标的数）")
         else:
-            note = (f"自动选股：候选 {len(top)} 只，信号 {len(selected)} 只，"
-                    f"选中 {len(chosen)} 只")
+            note = (f"自动选股：候选 {len(top)} 只"
+                    + (f"，涨停/不可买过滤 {blocked} 只" if blocked else "")
+                    + f"，信号 {len(selected)} 只，选中 {len(chosen)} 只")
         self._auto_note[run.id] = note
         self.store.add_event(
             run.id, "info",
@@ -1111,9 +1121,31 @@ class RunManager:
                     "scanned": scanned,
                     "scanErrors": errors,
                     "signals": 0 if manifest.get("crossSection") else len(selected),
+                    "filtered": blocked,
                     "selected": new_symbols,
                     "affordable": affordable,
                     "note": note})
+
+    def _auto_buy_blocked(self, item: dict[str, Any]) -> bool:
+        """自动选股阶段先判一次「买入规则」：涨停等不可买标的不占名额。
+
+        用快照里的 ``price/prev_close`` 调同一个 ``TradingRules.can_buy``，
+        避免这里一套口径、执行时又一套口径。缺价/缺昨收时不在选股阶段拦，
+        交给执行阶段按真实 K 线再判。
+        """
+        rules = self.trading_rules
+        if rules is None or not getattr(rules, "enable_price_limit", False):
+            return False
+        code = str(item.get("code") or "").strip()
+        try:
+            price = float(item.get("price") or 0)
+            prev_close = float(item.get("prev_close") or 0)
+        except (TypeError, ValueError):
+            return False
+        if not code or price <= 0 or prev_close <= 0:
+            return False
+        return not rules.can_buy(
+            code, price, 100, bar={"prev_close": prev_close}).ok
 
     async def _turnover_top(self) -> list[dict[str, Any]]:
         """全 A 成交额榜前 N（按日缓存，多个运行实例共用一次扫描）。"""

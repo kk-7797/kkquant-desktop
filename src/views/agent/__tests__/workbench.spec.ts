@@ -2,7 +2,7 @@
  * 今日工作台「持仓风险」卡片组件测试（W1-4）。
  *
  * 锁两件事：
- * 1. 服务端 `/api/risk/overview` 说「今日浮亏不可用」时，界面必须显示"不可用"
+ * 1. 服务端 `/api/risk/overview` 说「今日盈亏不可用」时，界面必须显示"不可用"
  *    + 原因，**不出现任何金额数字**；
  * 2. 指标接口挂掉时退回前端估算，但 note 必须写明"指标接口不可用"，
  *    不能装作是服务端口径。
@@ -131,7 +131,7 @@ function overview(overrides: Record<string, unknown> = {}) {  return {
       pct: null,
       covered: 0,
       total: 2,
-      reason: '行情不可用，无法计算今日浮亏（FQGate 不可达）',
+      reason: '行情不可用，无法计算今日盈亏（FQGate 不可达）',
     },
     daily_quota: {
       dry_run: true,
@@ -281,7 +281,7 @@ describe('Workbench 持仓风险', () => {
     wrapper.unmount()
   })
 
-  it('今日浮亏不可用时显示"不可用"与原因，且不出现金额数字', async () => {
+  it('今日盈亏不可用时显示"不可用"与原因，且不出现金额数字', async () => {
     getLocalRiskOverview.mockResolvedValue(overview())
 
     const wrapper = mount(Workbench, { global: { stubs } })
@@ -289,11 +289,39 @@ describe('Workbench 持仓风险', () => {
 
     const text = wrapper.text()
     expect(text).toContain('不可用')
-    expect(text).toContain('行情不可用，无法计算今日浮亏')
+    expect(text).toContain('行情不可用，无法计算今日盈亏')
     expect(text).toContain('93.2%')
     expect(text).toContain('成本价')
     expect(text).not.toMatch(/[+-]\d[\d,]*\.\d{2}\s*元/)
     wrapper.unmount()
+  })
+
+  it('风险卡收益色按 A 股口径：亏损 tone-down（绿），盈利 tone-up（红），不落成 danger', async () => {
+    getLocalRiskOverview.mockResolvedValue(overview({
+      today_pnl: { value: -460, pct: -0.54, covered: 1, total: 1, reason: null },
+    }))
+    const loss = mount(Workbench, { global: { stubs } })
+    await flushPromises()
+    const lossMetric = loss
+      .findAll('.wb-metric')
+      .find((m) => m.text().includes('今日盈亏'))!
+    const lossValue = lossMetric.find('.wb-metric-value')
+    expect(lossValue.text()).toContain('-460.00')
+    expect(lossValue.classes()).toContain('tone-down')
+    expect(lossValue.classes()).not.toContain('tone-error')
+    loss.unmount()
+
+    getLocalRiskOverview.mockResolvedValue(overview({
+      today_pnl: { value: 460, pct: 0.54, covered: 1, total: 1, reason: null },
+    }))
+    const gain = mount(Workbench, { global: { stubs } })
+    await flushPromises()
+    const gainValue = gain
+      .findAll('.wb-metric')
+      .find((m) => m.text().includes('今日盈亏'))!
+      .find('.wb-metric-value')
+    expect(gainValue.classes()).toContain('tone-up')
+    gain.unmount()
   })
 
   it('指标接口不可用时退回估算，并写明接口不可用', async () => {
@@ -575,6 +603,85 @@ describe('Workbench 模拟/实盘互斥视图', () => {
     expect(text).not.toContain('券商持仓')
     expect(text).not.toContain('实盘操作入口')
     expect(getLocalChannelAccount).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('模拟资金概览直接给出余额、持仓市值与今日浮动，且不再展示回测数据', async () => {
+    getLocalRiskOverview.mockResolvedValue(overview({
+      position_count: 1,
+      paper_account: {
+        cash: 880_000,
+        initial_cash: 1_000_000,
+        position_cost: 170_000,
+        market_value: 175_000,
+        total_asset: 1_055_000,
+        total_pnl: 55_000,
+        today_pnl: 1_000,
+        today_pnl_pct: 0.57,
+        quote_complete: true,
+        position_count: 1,
+      },
+    }))
+    getLocalPaperSummaryTyped.mockResolvedValue({
+      initial_cash: 1_000_000,
+      cash: 880_000,
+      positions: { '600519': { qty: 100, avg_cost: 1_700 } },
+      trades: 1,
+      trading_days: 1,
+      started_at: '2026-11-09T09:00:00',
+    })
+
+    const wrapper = mount(Workbench, { global: { stubs } })
+    await flushPromises()
+
+    const values = wrapper.findAll('.wb-account .wb-metric-value').map((v) => v.text())
+    expect(values).toEqual([
+      '¥ 1,055,000.00',
+      '¥ 880,000.00',
+      '¥ 175,000.00',
+      '¥ 1,000.00',
+      '¥ 55,000.00',
+      '1',
+    ])
+    // hero 与资金概览必须同一个总资产口径，不能一个市值、一个成本价
+    expect(wrapper.find('.wb-hero-kpi').text()).toBe('¥ 1,055,000.00')
+    expect(wrapper.find('.wb-account .wb-metric-value.up').text()).toBe('¥ 1,000.00')
+    expect(wrapper.text()).not.toContain('回测概览')
+    expect(wrapper.text()).not.toContain('最近回测')
+    expect(wrapper.text()).not.toContain('去回测页看明细')
+    wrapper.unmount()
+  })
+
+  it('模拟持仓缺现价时 hero 与资金概览一起显示「—」，不回退成本价', async () => {
+    getLocalRiskOverview.mockResolvedValue(overview({
+      paper_account: {
+        cash: 880_000,
+        initial_cash: 1_000_000,
+        position_cost: 170_000,
+        market_value: null,
+        total_asset: null,
+        total_pnl: null,
+        today_pnl: null,
+        today_pnl_pct: null,
+        quote_complete: false,
+        position_count: 1,
+      },
+    }))
+    getLocalPaperSummaryTyped.mockResolvedValue({
+      initial_cash: 1_000_000,
+      cash: 880_000,
+      positions: { '600519': { qty: 100, avg_cost: 1_700 } },
+      trades: 1,
+      trading_days: 1,
+      started_at: '2026-11-09T09:00:00',
+    })
+
+    const wrapper = mount(Workbench, { global: { stubs } })
+    await flushPromises()
+
+    expect(wrapper.find('.wb-hero-kpi').text()).toBe('—')
+    expect(wrapper.findAll('.wb-account .wb-metric-value')[0].text()).toBe('—')
+    expect(wrapper.text()).toContain('持仓市值不可用，总资产暂不可计算')
     wrapper.unmount()
   })
 

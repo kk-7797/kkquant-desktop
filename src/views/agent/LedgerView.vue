@@ -638,11 +638,11 @@ onMounted(() => {
 }
 
 .buy {
-  color: var(--kk-color-danger);
+  color: var(--kk-finance-up);
 }
 
 .sell {
-  color: var(--kk-color-success);
+  color: var(--kk-finance-down);
 }
 
 .ld-tag {
@@ -672,7 +672,11 @@ onMounted(() => {
 }
 
 .settle .win {
-  color: var(--kk-color-danger);
+  color: var(--kk-finance-up);
+}
+
+.settle .loss {
+  color: var(--kk-finance-down);
 }
 
 .ld-outcome {

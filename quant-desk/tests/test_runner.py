@@ -118,6 +118,17 @@ class FakeMarket:
         ]
 
 
+class LimitUpMarket(FakeMarket):
+    """把 600036 的现价抬到涨停，用来验证自动选股阶段先过滤。"""
+
+    async def quote_snapshots(self, symbols, **kw) -> list[dict]:
+        rows = await super().quote_snapshots(symbols, **kw)
+        for row in rows:
+            if row.get("code") == "600036":
+                row["price"] = 11.0
+        return rows
+
+
 class FakePregateResult:
     def __init__(self, ready: bool, reason: str = "") -> None:
         self.status = "ready" if ready else "blocked"
@@ -464,6 +475,23 @@ async def test_auto_universe_scans_and_trades(manager, svc, paper):
     # 同日不重复扫，也不重复成交（同一根 bar 去重）
     second = await manager.manual_tick(run.id)
     assert second["executed"] == []
+
+
+async def test_auto_universe_filters_limit_up_candidates(manager, svc, paper):
+    """涨停票在自动选股阶段就过滤，不占名额、不生成注定被拒的买单。"""
+    manager.market = LimitUpMarket()
+    manager.trading_rules = TradingRules()
+    sid = await _create_strategy(svc)
+    run = await manager.start_run(strategy_id=sid, mode="sim", symbols=[],
+                                  capital=300_000)
+
+    result = await manager.manual_tick(run.id)
+    assert len(result["executed"]) == 2, result
+    refreshed = manager.store.get(run.id)
+    assert refreshed is not None
+    assert set(refreshed.symbols) == {"USHA600000", "USHA601318"}
+    assert any('"filtered": 1' in str(e["detail"])
+               for e in manager.store.list_events(run.id))
 
 
 async def test_start_run_live_uses_channel_funds(svc, run_store, paper):

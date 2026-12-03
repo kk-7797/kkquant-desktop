@@ -24,7 +24,7 @@
 
       <div class="ow-hero-body">
         <div class="ow-equity">
-          <span class="ow-equity-label">总资产</span>
+          <span class="ow-equity-label">账户总资产</span>
           <div class="ow-equity-value font-numeric" :class="{ 'is-empty': !inUseAccounts.length }">
             {{ equityText }}
           </div>
@@ -52,6 +52,35 @@
             <b class="font-numeric" :class="{ 'is-zero': !tape.length }">{{ tapeCountText }}</b>
             <em v-if="!tape.length">暂无委托</em>
           </div>
+        </div>
+      </div>
+
+      <!-- 资金概览：首屏直接回答「余额多少、持仓市值多少、今天浮盈浮亏多少」 -->
+      <div class="ow-money">
+        <div class="ow-money-item">
+          <span>可用资金</span>
+          <b class="font-numeric">{{ money(cashTotal) }}</b>
+          <em>可立即用于买入</em>
+        </div>
+        <div class="ow-money-item">
+          <span>持仓市值</span>
+          <b class="font-numeric">{{ money(marketTotal) }}</b>
+          <em>按账户现价市值汇总</em>
+        </div>
+        <div class="ow-money-item" :class="todayFloatTone">
+          <span>今日浮动收益</span>
+          <b class="font-numeric">{{ todayFloatText }}</b>
+          <em>{{ todayFloatBreakdown }}</em>
+        </div>
+        <div class="ow-money-item" :class="totalPnlTone">
+          <span>累计盈亏</span>
+          <b class="font-numeric">{{ totalPnlText }}</b>
+          <em>{{ totalPnlBreakdown }}</em>
+        </div>
+        <div class="ow-money-item">
+          <span>持仓数量</span>
+          <b class="font-numeric">{{ positionCountText }}</b>
+          <em>实盘 + 模拟账户</em>
         </div>
       </div>
     </section>
@@ -207,8 +236,10 @@ import { useRouter } from 'vue-router'
 import { Refresh } from '@element-plus/icons-vue'
 import { quantAccountApi, type ServerQuantAccount } from '@/api/modules/quantAccount'
 import {
+  getDashboard,
   getInstanceList,
   getStrategyList,
+  type QuantDashboard,
   type QuantInstance,
   type QuantStrategy,
 } from '@/api/modules/quant'
@@ -261,6 +292,7 @@ interface UnifiedInstance {
 const loading = ref(false)
 const errors = ref<string[]>([])
 const accounts = ref<ServerQuantAccount[]>([])
+const dashboards = ref<Record<'LIVE' | 'SIM', QuantDashboard | null>>({ LIVE: null, SIM: null })
 const liveInstances = ref<UnifiedInstance[]>([])
 const simInstances = ref<UnifiedInstance[]>([])
 const strategies = ref<QuantStrategy[]>([])
@@ -279,6 +311,7 @@ function listOf(res: unknown): unknown[] {
 }
 
 function num(v: unknown): number | null {
+  if (v === null || v === undefined || v === '') return null
   const n = Number(v)
   return Number.isFinite(n) ? n : null
 }
@@ -286,6 +319,12 @@ function num(v: unknown): number | null {
 function money(v: unknown): string {
   const n = num(v)
   return n === null ? '—' : n.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+}
+
+function signedMoney(v: number | null): string {
+  if (v === null) return '—'
+  const text = money(v)
+  return v > 0 ? `+${text}` : text
 }
 
 function normStatus(v: unknown): string {
@@ -383,14 +422,98 @@ const totalAsset = computed<number | null>(() => {
   return inUseAccounts.value.reduce((sum, a) => sum + accountEquity(a), 0)
 })
 
-const cashTotal = computed<number | null>(() => {
+function sumAccountField(pick: (a: ServerQuantAccount) => number | null): number | null {
   if (!inUseAccounts.value.length) return null
-  return inUseAccounts.value.reduce((sum, a) => sum + (num(a.cashAvailable) ?? 0), 0)
+  let total = 0
+  for (const account of inUseAccounts.value) {
+    const value = pick(account)
+    // 任一账户缺字段就整体显示「—」：把未知当 0 会让首屏看起来像「余额为零」
+    if (value === null) return null
+    total += value
+  }
+  return total
+}
+
+const cashTotal = computed<number | null>(() => sumAccountField((a) => num(a.cashAvailable)))
+const marketTotal = computed<number | null>(() => sumAccountField((a) => num(a.marketValue)))
+
+/**
+ * 今日浮动收益 / 累计盈亏只在云端看板有权威口径：
+ * 账户行上的 unrealizedPnl 是累计浮动，不是今日；不能拿它冒充「今天赚了多少」。
+ * 看板按 mode 返回该类型全部 ACTIVE 账户的合并值，这里把实盘 + 模拟各自加总，
+ * 并保留拆分说明，避免一个总数把两类资金混在一起。
+ */
+function dashboardOf(res: unknown): QuantDashboard | null {
+  const raw = (res as { data?: unknown } | undefined)?.data
+  const body = (raw as { data?: unknown } | undefined)?.data ?? raw ?? res
+  return body && typeof body === 'object' ? (body as QuantDashboard) : null
+}
+
+const dashboardParts = computed(() => {
+  const out: Array<{ type: 'LIVE' | 'SIM'; data: QuantDashboard }> = []
+  for (const type of ['LIVE', 'SIM'] as const) {
+    const data = dashboards.value[type]
+    if (data && (num(data.accountCount) ?? 0) > 0) out.push({ type, data })
+  }
+  return out
 })
 
-const marketTotal = computed<number | null>(() => {
-  if (!inUseAccounts.value.length) return null
-  return inUseAccounts.value.reduce((sum, a) => sum + (num(a.marketValue) ?? 0), 0)
+const missingDashboardLabels = computed(() => {
+  const labels: string[] = []
+  for (const type of ['LIVE', 'SIM'] as const) {
+    const hasAccount = inUseAccounts.value.some((a) => String(a.accountType || '').toUpperCase() === type)
+    const hasDashboard = dashboardParts.value.some((p) => p.type === type)
+    if (hasAccount && !hasDashboard) labels.push(type === 'LIVE' ? '实盘' : '模拟')
+  }
+  return labels
+})
+
+function sumDashboard(key: keyof QuantDashboard): number | null {
+  const parts = dashboardParts.value
+  if (!parts.length) return null
+  const values = parts.map((p) => num(p.data[key]))
+  if (values.some((v) => v === null)) return null
+  return values.reduce<number>((sum, v) => sum + (v as number), 0)
+}
+
+const todayFloatTotal = computed(() => sumDashboard('todayFloatPnl'))
+const todayFloatText = computed(() => signedMoney(todayFloatTotal.value))
+const todayFloatTone = computed(() => {
+  const v = todayFloatTotal.value
+  return v === null ? 'muted' : v > 0 ? 'up' : v < 0 ? 'down' : 'muted'
+})
+const todayFloatBreakdown = computed(() => {
+  if (!dashboardParts.value.length) return '云端看板尚未返回今日浮动数据'
+  const text = dashboardParts.value
+    .map((p) => `${p.type === 'LIVE' ? '实盘' : '模拟'} ${signedMoney(num(p.data.todayFloatPnl))}`)
+    .join(' · ')
+  return missingDashboardLabels.value.length
+    ? `${text} · ${missingDashboardLabels.value.join('、')}看板未返回`
+    : text
+})
+
+const totalPnlText = computed(() => {
+  const v = sumDashboard('totalPnl')
+  if (v === null) return '—'
+  return signedMoney(v)
+})
+const totalPnlTone = computed(() => {
+  const v = sumDashboard('totalPnl')
+  return v === null ? 'muted' : v > 0 ? 'up' : v < 0 ? 'down' : 'muted'
+})
+const totalPnlBreakdown = computed(() => {
+  if (!dashboardParts.value.length) return '云端看板尚未返回累计盈亏'
+  const text = dashboardParts.value
+    .map((p) => `${p.type === 'LIVE' ? '实盘' : '模拟'} ${signedMoney(num(p.data.totalPnl))}`)
+    .join(' · ')
+  return missingDashboardLabels.value.length
+    ? `${text} · ${missingDashboardLabels.value.join('、')}看板未返回`
+    : text
+})
+
+const positionCountText = computed(() => {
+  const v = sumDashboard('positionCount')
+  return v === null ? '—' : String(Math.round(v))
 })
 
 const allInstances = computed(() => [...liveInstances.value, ...simInstances.value])
@@ -471,11 +594,29 @@ async function loadStrategies(): Promise<void> {
   }
 }
 
+async function loadDashboards(): Promise<void> {
+  try {
+    const [live, sim] = await Promise.allSettled([
+      getDashboard('LIVE'),
+      getDashboard('SIM'),
+    ])
+    dashboards.value = {
+      LIVE: live.status === 'fulfilled' ? dashboardOf(live.value) : null,
+      SIM: sim.status === 'fulfilled' ? dashboardOf(sim.value) : null,
+    }
+  } catch {
+    dashboards.value = { LIVE: null, SIM: null }
+  }
+}
+
 async function load(): Promise<void> {
   loading.value = true
   errors.value = []
+  dashboards.value = { LIVE: null, SIM: null }
   // 策略列表可能较慢，单独异步拉，先让账户/实例/委托出来
   void loadStrategies()
+  // 今日浮动/累计盈亏以云端看板为准；失败只弱化为「—」，不把整个工作台拖成错误页
+  void loadDashboards()
   const results = await Promise.allSettled([
     quantAccountApi.list({ pageSize: 50 }),
     getInstanceList({ pageSize: 100 }),
@@ -852,6 +993,49 @@ onMounted(() => { void load(); void ensureCaps() })
   font-weight: 500;
   color: var(--kk-text-muted);
 }
+.ow-money {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(128px, 1fr));
+  gap: 8px;
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--kk-border);
+}
+.ow-money-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 8px 11px;
+  border: 1px solid var(--kk-border);
+  border-radius: 9px;
+  background: var(--kk-bg-hover, rgba(127, 127, 127, 0.06));
+}
+.ow-money-item span {
+  font-size: 10.5px;
+  color: var(--kk-text-muted);
+}
+.ow-money-item b {
+  overflow: hidden;
+  font-size: 18px;
+  font-weight: 650;
+  line-height: 1.2;
+  color: var(--kk-text-primary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ow-money-item em {
+  overflow: hidden;
+  font-size: 10.5px;
+  font-style: normal;
+  color: var(--kk-text-tertiary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ow-money-item.up b { color: var(--kk-finance-up, #e45656); }
+.ow-money-item.down b { color: var(--kk-finance-down, #2f9e44); }
+.ow-money-item.muted b { color: var(--kk-text-muted); }
+
 .ow-pulse { margin: 12px 0 16px; }
 .ow-pulse-head {
   display: flex;

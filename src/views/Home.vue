@@ -508,8 +508,8 @@ usePolling(refreshAll, { intervalMs: 5_000 })
 }
 .metric-change {
   font-weight: 500;
-  &.up { color: var(--kk-up); }
-  &.down { color: var(--kk-down); }
+  &.up { color: var(--kk-finance-up); }
+  &.down { color: var(--kk-finance-down); }
 }
 .metric-sub {
   display: flex;
@@ -547,8 +547,8 @@ usePolling(refreshAll, { intervalMs: 5_000 })
   }
   .pnl {
     font-weight: 500;
-    &.buy { color: var(--kk-up); }
-    &.sell { color: var(--kk-down); }
+    &.buy { color: var(--kk-finance-up); }
+    &.sell { color: var(--kk-finance-down); }
   }
 }
 .list-footer {
@@ -564,8 +564,8 @@ usePolling(refreshAll, { intervalMs: 5_000 })
   text-align: center;
 }
 
-/* 涨跌色通用 */
-.up { color: var(--kk-up); }
-.down { color: var(--kk-down); }
+/* 涨跌色通用：A 股口径，涨红跌绿 */
+.up { color: var(--kk-finance-up); }
+.down { color: var(--kk-finance-down); }
 .warning { color: var(--kk-warning); }
 </style>

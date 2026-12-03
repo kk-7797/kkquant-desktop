@@ -32,7 +32,11 @@
         <el-table-column prop="id" label="ID" width="80" />
         <el-table-column prop="strategyId" label="策略ID" width="100" align="center" />
         <el-table-column prop="totalClosedTrades" label="平仓笔数" width="110" align="center" />
-        <el-table-column prop="totalPnlAmount" label="累计盈亏" width="130" align="right" />
+        <el-table-column prop="totalPnlAmount" label="累计盈亏" width="130" align="right">
+          <template #default="{ row }">
+            <span :style="{ color: pctColor(row.totalPnlAmount) }">{{ fmt(row.totalPnlAmount) }}</span>
+          </template>
+        </el-table-column>
         <el-table-column prop="returnRate" label="收益率" width="110" align="right">
           <template #default="{ row }">
             <span :style="{ color: pctColor(row.returnRate) }">
@@ -50,7 +54,11 @@
           <template #default="{ row }"><PlaceholderText :value="row.sharpeRatio ?? null" kind="metric" /></template>
         </el-table-column>
         <el-table-column prop="annualizedReturn" label="年化" width="100" align="right">
-          <template #default="{ row }"><PlaceholderText :value="pctValue(row.annualizedReturn)" kind="metric" /></template>
+          <template #default="{ row }">
+            <span :style="{ color: pctColor(row.annualizedReturn) }">
+              <PlaceholderText :value="pctValue(row.annualizedReturn)" kind="metric" />
+            </span>
+          </template>
         </el-table-column>
         <el-table-column prop="statisticTime" label="统计时间" width="180" />
       </DataTable>
@@ -103,12 +111,12 @@ async function load() {
     total.value = data?.total ?? list.value.length
     const s = (sum as any)?.data?.data || {}
     summary.value = [
-      { label: '累计盈亏', value: fmt(s.totalPnlAmount), color: 'var(--el-text-color-primary)' },
+      { label: '累计盈亏', value: fmt(s.totalPnlAmount), color: pctColor(s.totalPnlAmount) },
       { label: '收益率', value: pct(s.returnRate), color: pctColor(s.returnRate) },
       { label: '胜率', value: pct(s.winRatio), color: 'var(--el-color-warning)' },
       { label: '最大回撤', value: s.maxDrawdown ?? '—', color: 'var(--el-color-danger)' },
       { label: '夏普比率', value: s.sharpeRatio ?? '—', color: 'var(--el-color-success)' },
-      { label: '年化收益', value: pct(s.annualizedReturn), color: 'var(--el-text-color-primary)' }
+      { label: '年化收益', value: pct(s.annualizedReturn), color: pctColor(s.annualizedReturn) }
     ]
   } catch (e) {
     list.value = []
@@ -124,7 +132,10 @@ function pct(v: any) { return v == null ? '—' : (Number(v) * 100).toFixed(2) +
 function pctValue(v: any, digits = 2): string | null {
   return v == null ? null : (Number(v) * 100).toFixed(digits) + '%'
 }
-function pctColor(v: any) { return (v ?? 0) >= 0 ? 'var(--finance-up)' : 'var(--finance-down)' }
+function pctColor(v: any) {
+  if (v == null || !Number.isFinite(Number(v)) || Number(v) === 0) return 'inherit'
+  return Number(v) > 0 ? 'var(--finance-up)' : 'var(--finance-down)'
+}
 
 onMounted(() => { strategyId.value = '1'; load() })
 </script>

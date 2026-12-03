@@ -1047,8 +1047,8 @@ function handleShortcut(e: KeyboardEvent) {
 .dot-offline { background: var(--kk-color-danger); }
 .metric-stale { color: var(--kk-color-warning); }
 .metric-sub { font-size: 11px; opacity: 0.8; }
-.metric-positive { color: var(--kk-color-success); }
-.metric-negative { color: var(--kk-color-danger); }
+.metric-positive { color: var(--kk-finance-up); }
+.metric-negative { color: var(--kk-finance-down); }
 .detail-btn { margin-left: 4px; color: var(--kk-text-secondary); }
 .detail-btn:hover { color: var(--kk-color-primary); }
 
@@ -1178,8 +1178,8 @@ function handleShortcut(e: KeyboardEvent) {
 }
 .sig-time, .log-time { color: var(--kk-text-tertiary); min-width: 96px; flex-shrink: 0; }
 .sig-action { font-weight: 600; min-width: 50px; }
-.sig-BUY .sig-action { color: var(--kk-color-success); }
-.sig-SELL .sig-action { color: var(--kk-color-danger); }
+.sig-BUY .sig-action { color: var(--kk-finance-up); }
+.sig-SELL .sig-action { color: var(--kk-finance-down); }
 .sig-symbol { color: var(--kk-color-primary); min-width: 80px; }
 .sig-price, .sig-qty { color: var(--kk-text-secondary); }
 .log-level { min-width: 50px; font-weight: 600; flex-shrink: 0; }
@@ -1225,8 +1225,8 @@ function handleShortcut(e: KeyboardEvent) {
 .detail-value { color: var(--kk-text-primary); font-size: 13px; text-align: right; word-break: break-all; }
 .detail-value.highlight { color: var(--kk-color-warning); font-weight: 600; }
 .detail-value.warn { color: var(--kk-color-warning); }
-.detail-value.positive { color: var(--kk-color-success); }
-.detail-value.negative { color: var(--kk-color-danger); }
+.detail-value.positive { color: var(--kk-finance-up); }
+.detail-value.negative { color: var(--kk-finance-down); }
 .detail-section { margin-top: 8px; }
 .detail-section-title { color: var(--kk-color-primary); font-size: 13px; font-weight: 600; margin-bottom: 4px; }
 </style>

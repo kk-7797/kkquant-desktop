@@ -29,6 +29,7 @@ vi.mock('vue-router', () => ({
 const acctList = vi.fn()
 const getInstanceList = vi.fn()
 const getStrategyList = vi.fn()
+const getDashboard = vi.fn()
 const listInstances = vi.fn()
 const getTape = vi.fn()
 
@@ -36,6 +37,7 @@ vi.mock('@/api/modules/quantAccount', () => ({
   quantAccountApi: { list: (...a: unknown[]) => acctList(...a) },
 }))
 vi.mock('@/api/modules/quant', () => ({
+  getDashboard: (...a: unknown[]) => getDashboard(...a),
   getInstanceList: (...a: unknown[]) => getInstanceList(...a),
   getStrategyList: (...a: unknown[]) => getStrategyList(...a),
 }))
@@ -59,6 +61,7 @@ beforeEach(() => {
   acctList.mockResolvedValue({ records: [] })
   getInstanceList.mockResolvedValue({ data: { records: [] } })
   getStrategyList.mockResolvedValue({ data: { data: { records: [] } } })
+  getDashboard.mockResolvedValue({ data: { data: { accountCount: 0 } } })
   listInstances.mockResolvedValue({ data: { records: [] } })
   getTape.mockResolvedValue({ items: [] })
 })
@@ -151,6 +154,37 @@ describe('在线工作台 · 首屏', () => {
     const tapeValue = wrapper.findAll('.ow-stat b')[2]
     expect(tapeValue.text()).toBe('1')
     expect(tapeValue.classes()).not.toContain('is-zero')
+    wrapper.unmount()
+  })
+
+  it('首屏资金概览直接给出可用、持仓市值、今日浮动与累计盈亏', async () => {
+    acctList.mockResolvedValue({
+      records: [
+        {
+          id: 1, accountName: '主账户', accountType: 'LIVE', totalAsset: 200000,
+          cashAvailable: 120000, cashFrozen: 5000, marketValue: 75000,
+        },
+        {
+          id: 2, accountName: '模拟账户', accountType: 'SIM', totalAsset: 50000,
+          cashAvailable: 48000, cashFrozen: 0, marketValue: 2000,
+        },
+      ],
+    })
+    getDashboard.mockImplementation((mode: 'LIVE' | 'SIM') => Promise.resolve({
+      data: {
+        data: mode === 'LIVE'
+          ? { accountCount: 1, todayFloatPnl: 1200, totalPnl: 5000, positionCount: 3 }
+          : { accountCount: 1, todayFloatPnl: -300, totalPnl: 1000, positionCount: 2 },
+      },
+    }))
+
+    const wrapper = mountPage()
+    await flushPromises()
+
+    const values = wrapper.findAll('.ow-money-item b').map((b) => b.text())
+    expect(values).toEqual(['168,000.00', '77,000.00', '+900.00', '+6,000.00', '5'])
+    expect(wrapper.find('.ow-money-item.up').text()).toContain('实盘 +1,200.00')
+    expect(wrapper.find('.ow-money-item.up').text()).toContain('模拟 -300.00')
     wrapper.unmount()
   })
 

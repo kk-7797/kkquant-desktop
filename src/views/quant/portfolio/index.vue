@@ -12,7 +12,11 @@
         <el-table-column prop="name" label="组合名称" min-width="150" />
         <el-table-column prop="benchmark" label="基准" width="120" />
         <el-table-column prop="nav" label="最新净值" width="120" />
-        <el-table-column prop="dailyReturn" label="日收益" width="100" />
+        <el-table-column prop="dailyReturn" label="日收益" width="100">
+          <template #default="{ row }">
+            <span :style="{ color: pnlColor(row.dailyReturn) }">{{ row.dailyReturn ?? '—' }}</span>
+          </template>
+        </el-table-column>
         <el-table-column prop="createTime" label="创建时间" width="180" />
       </el-table>
     </el-card>
@@ -88,6 +92,12 @@ echarts.use([LineChart, BarChart, GridComponent, TooltipComponent, LegendCompone
 
 interface Portfolio { id?: number; name?: string; benchmark?: string; nav?: number; dailyReturn?: number; createTime?: string }
 interface Holding { symbol: string; weight: number }
+
+/** 收益色：A 股口径，赚红亏绿，0/缺值保持中性 */
+function pnlColor(v?: number): string {
+  if (v == null || !Number.isFinite(v) || v === 0) return 'inherit'
+  return v > 0 ? 'var(--finance-up)' : 'var(--finance-down)'
+}
 
 const loading = ref(false)
 const portfolioList = ref<Portfolio[]>([])

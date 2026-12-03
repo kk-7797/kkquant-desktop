@@ -515,46 +515,26 @@ def _read_client(app: FastAPI, channel: str | None) -> Any:
     raise HTTPException(400, f"未知通道 {channel!r}")
 
 
-# 全平取价时「最新价」可能出现的键（与 emergency._LAST_PRICE_KEYS 保持同口径）
-_LAST_PRICE_KEYS = ("last", "price", "close", "最新价", "现价", "收盘价")
-
 # 6 位 A 股代码（relay 侧的「证券代码」列按这个校验，避免把合同编号当代码）
 _SIX_DIGITS = re.compile(r"\d{6}")
-
-
-def _last_price_of(rows: list[dict[str, Any]], symbol: str) -> float | None:
-    """从归一化行情行里取某标的的最新价；取不到返回 None（不猜）。"""
-    want = (symbol or "").strip()
-    for row in rows:
-        sym = str(row.get("symbol") or row.get("code") or row.get("stock_no")
-                  or row.get("代码") or "").strip()
-        # 行情源可能给 USHA600000 / XSHG600000，只比 6 位代码
-        if sym and len(sym) > 6 and not sym.isdigit():
-            sym = sym[-6:]
-        if sym != want:
-            continue
-        for key in _LAST_PRICE_KEYS:
-            value = row.get(key)
-            if value is None:
-                continue
-            try:
-                price = float(value)
-            except (TypeError, ValueError):
-                continue
-            if price > 0:
-                return price
-    return None
 
 
 async def _quote_last_price(app: FastAPI, symbol: str) -> float | None:
     """全平取价：行情最新价。行情不可用/没有该标的时返回 None，由调用方拒发。"""
     market: MarketService = _state(app, "market")
     try:
-        _src, data = await market.quote([symbol], "cn")
+        snaps = await market.quote_snapshots([symbol])
     except Exception as exc:  # noqa: BLE001 - 取价失败只导致该标的跳过，不中断全平
         logger.warning("全平取价失败（%s）：%s", symbol, exc)
         return None
-    return _last_price_of(_quote_rows(data), symbol)
+    for snap in snaps:
+        try:
+            price = float(snap.get("price") or 0)
+        except (TypeError, ValueError):
+            continue
+        if price > 0:
+            return price
+    return None
 
 
 def _security_of_order(order: dict[str, Any]) -> dict[str, str] | None:
@@ -833,29 +813,6 @@ async def _settle_price_from_market(market: MarketService, symbol: str,
                 return value
         break
     return None
-
-
-def _quote_rows(data: Any) -> list[dict[str, Any]]:
-    """把行情返回归一化成 list[dict]（FQGate 与受控端兜底的形状不一致）。"""
-    if isinstance(data, list):
-        return [r for r in data if isinstance(r, dict)]
-    if isinstance(data, dict):
-        for key in ("quotes", "data", "items", "rows", "result", "list"):
-            value = data.get(key)
-            if isinstance(value, list):
-                return [r for r in value if isinstance(r, dict)]
-            if isinstance(value, dict) and value:
-                return [
-                    {"symbol": k, **v} if isinstance(v, dict) else {"symbol": k, "price": v}
-                    for k, v in value.items()
-                ]
-        if any(k in data for k in ("price", "现价", "symbol", "code", "stock_no")):
-            return [data]
-        return [
-            {"symbol": k, **v} if isinstance(v, dict) else {"symbol": k, "price": v}
-            for k, v in data.items() if isinstance(v, (dict, int, float))
-        ]
-    return []
 
 
 def _load_rules(engine: RuleEngine, path) -> None:
@@ -1525,10 +1482,10 @@ def create_app() -> FastAPI:
     @app.get("/api/risk/overview")
     async def risk_overview(request: Request,
                             channel: str = "guling") -> dict[str, Any]:
-        """风险三指标：集中度 / 今日浮亏 / 日内额度。
+        """风险三指标：集中度 / 今日盈亏 / 日内额度。
 
         三项出自同一份持仓快照（按 ``channel`` 取数：默认 guling/relay，可传 fqgate），
-        行情只取一次。行情不可用时今日浮亏返回 ``value=None`` + 原因——绝不写 0，
+        行情只取一次。行情不可用时今日盈亏返回 ``value=None`` + 原因——绝不写 0，
         界面据此显示「不可用」而不是「今天没亏」。
         """
         code_channel = (channel or "guling").strip().lower()
@@ -1562,16 +1519,27 @@ def create_app() -> FastAPI:
                 PositionRow(symbol=p.symbol, qty=p.qty, avg_cost=p.avg_cost)
                 for p in account.positions.values()
             ]
-            source = "paper" if rows else "none"
+            # 空仓也是有效的模拟账户：工作台仍要显示现金与总资产，
+            # 不能因为 rows 为空就把整个账户当成「不可用」。
+            source = "paper"
+            paper_account = {"cash": account.cash, "initial_cash": account.initial_cash}
+        else:
+            paper_account = None
 
         quotes_online = False
         quotes_error: str | None = None
         if rows:
             market: MarketService = _state(app, "market")
             try:
-                _src, data = await market.quote([r.symbol for r in rows][:20], "cn")
-                apply_quotes(rows, _quote_rows(data))
-                quotes_online = True
+                # 必须走 quote_snapshots：它会把 FQGate 的 data.records /
+                # 字段编号（5/6/10）归一成 symbol/price/prev_close。
+                # 直接解析原始响应，会得到「行情在线但没有持仓报价」。
+                snaps = await market.quote_snapshots(
+                    [r.symbol for r in rows][:20], strict=True)
+                apply_quotes(rows, snaps)
+                quotes_online = bool(snaps)
+                if not snaps:
+                    quotes_error = "行情接口未返回持仓报价"
             except MarketUnavailable as exc:
                 quotes_error = str(exc)
             except Exception as exc:   # noqa: BLE001  行情失败不该让整张卡片 500
@@ -1583,7 +1551,8 @@ def create_app() -> FastAPI:
             quotes_online=quotes_online,
             quotes_error=quotes_error,
             risk_summary=_state(app, "risk").summary(),
-            extras={"live_error": live_error or None, "channel": code_channel},
+            extras={"live_error": live_error or None, "channel": code_channel,
+                    "paper_account": paper_account},
         )
         # 明确回报本次读的是哪条通道的持仓：切通道后"数字没变"不该被当成"一切正常"
         if isinstance(overview, dict):

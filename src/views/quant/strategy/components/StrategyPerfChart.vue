@@ -61,7 +61,7 @@
             </div>
             <div class="metric-item">
               <span class="metric-label">最大回撤</span>
-              <span class="metric-value text-danger">{{ fmtPct(currentMetrics.maxDrawdown) }}</span>
+              <span class="metric-value text-down">{{ fmtPct(currentMetrics.maxDrawdown) }}</span>
             </div>
             <div class="metric-item">
               <span class="metric-label">卡玛比率</span>
@@ -333,8 +333,8 @@ function fmtNum(v?: number): string {
   return v.toFixed(3)
 }
 function metricClass(v?: number): string {
-  if (v == null) return ''
-  return v > 0 ? 'text-success' : v < 0 ? 'text-danger' : ''
+  if (v == null || v === 0) return ''
+  return v > 0 ? 'text-up' : 'text-down'
 }
 </script>
 
@@ -405,6 +405,6 @@ function metricClass(v?: number): string {
   font-weight: 700;
   color: #303133;
 }
-.text-success { color: #67c23a; }
-.text-danger { color: #f56c6c; }
+.text-up { color: var(--kk-finance-up); }
+.text-down { color: var(--kk-finance-down); }
 </style>

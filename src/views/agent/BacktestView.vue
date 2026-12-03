@@ -153,6 +153,12 @@ function pct(v: number | null | undefined): string {
   return `${sign}${v.toFixed(2)}%`
 }
 
+/** 收益色：A 股口径，赚红亏绿，0/缺值保持中性 */
+function retTone(v: number | null | undefined): string {
+  if (v === null || v === undefined || !Number.isFinite(v) || v === 0) return ''
+  return v > 0 ? 'up' : 'down'
+}
+
 async function loadStrategies() {
   try {
     strategies.value = (await listLocalStrategies()).items
@@ -747,7 +753,9 @@ onMounted(async () => {
             <el-table-column prop="period" label="区间" width="100" />
             <el-table-column prop="bars" label="K 线" width="90" />
             <el-table-column label="收益" width="110">
-              <template #default="{ row }">{{ pct(row.return_pct) }}</template>
+              <template #default="{ row }">
+                <span :class="retTone(row.return_pct)">{{ pct(row.return_pct) }}</span>
+              </template>
             </el-table-column>
             <el-table-column label="最大回撤" width="120">
               <template #default="{ row }">
@@ -770,7 +778,9 @@ onMounted(async () => {
             <template #default="{ row }">{{ paramText(row.params) }}</template>
           </el-table-column>
           <el-table-column label="收益" width="100">
-            <template #default="{ row }">{{ pct(row.return_pct) }}</template>
+            <template #default="{ row }">
+              <span :class="retTone(row.return_pct)">{{ pct(row.return_pct) }}</span>
+            </template>
           </el-table-column>
           <el-table-column label="最大回撤" width="110">
             <template #default="{ row }">
@@ -813,7 +823,9 @@ onMounted(async () => {
             <template #default="{ row }">{{ portfolio.weights[row.code] ?? '—' }}%</template>
           </el-table-column>
           <el-table-column label="收益" width="110">
-            <template #default="{ row }">{{ pct(row.return_pct) }}</template>
+            <template #default="{ row }">
+              <span :class="retTone(row.return_pct)">{{ pct(row.return_pct) }}</span>
+            </template>
           </el-table-column>
           <el-table-column label="最大回撤" width="120">
             <template #default="{ row }">
@@ -885,7 +897,7 @@ onMounted(async () => {
         </div>
         <div class="kpi" title="折算成一年的收益，方便不同区间对比">
           <span class="k">年化</span>
-          <b>{{ pct(report.annualized_return ?? null) }}</b>
+          <b :class="retTone(report.annualized_return)">{{ pct(report.annualized_return ?? null) }}</b>
         </div>
         <div class="kpi" title="每承担一份风险换来多少收益，越高越好；小于 1 通常不算理想">
           <span class="k">夏普</span>

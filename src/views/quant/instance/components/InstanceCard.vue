@@ -140,7 +140,7 @@
         <span>{{ pos.quantity }}</span>
         <span>¥{{ pos.cost.toFixed(2) }}</span>
         <span>¥{{ pos.marketValue.toFixed(2) }}</span>
-        <span :style="{ color: pos.pnl >= 0 ? '#67c23a' : '#f56c6c' }">
+        <span :style="{ color: pos.pnl >= 0 ? 'var(--kk-finance-up)' : 'var(--kk-finance-down)' }">
           {{ pos.pnl >= 0 ? '+' : '' }}{{ pos.pnlRate.toFixed(2) }}%
         </span>
       </div>

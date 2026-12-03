@@ -179,11 +179,14 @@ class MarketService:
     async def quote_snapshots(
         self, symbols: Iterable[str], *,
         batch_size: int = 100, concurrency: int = 8,
+        strict: bool = False,
     ) -> list[dict[str, Any]]:
         """批量实时快照，统一成 ``symbol/price/prev_close/amount/volume``。
 
         FQGate 限制单次 100 个，这里按批并发；单批失败只跳过该批，不拖垮整轮选股。
-        返回顺序不保证，调用方按成交额自行排序。
+        返回顺序不保证，调用方按成交额自行排序。``strict=True`` 时若所有批次都失败，
+        抛 ``MarketUnavailable`` 并带上首批错误，避免调用方把「行情挂了」误报成
+        「行情在线但没有报价」。
         """
         pending = [str(s).strip().upper() for s in symbols if str(s).strip()]
         if not pending:
@@ -201,6 +204,7 @@ class MarketService:
                    for i in range(0, len(group), batch_size)]
         sem = asyncio.Semaphore(max(1, int(concurrency)))
         out: list[dict[str, Any]] = []
+        errors: list[str] = []
 
         async def run(batch: list[str]) -> None:
             async with sem:
@@ -209,6 +213,8 @@ class MarketService:
                     _, data = await self.quote(batch)
                 except (MarketUnavailable, ValueError) as exc:
                     logger.warning("批量行情失败（%d 个）：%s", len(batch), exc)
+                    if strict:
+                        errors.append(str(exc))
                     return
                 for row in _hx_records(data):
                     snap = _quote_snapshot(row)
@@ -216,6 +222,8 @@ class MarketService:
                         out.append(snap)
 
         await asyncio.gather(*(run(b) for b in batches))
+        if strict and not out and errors:
+            raise MarketUnavailable("批量行情失败：" + "；".join(dict.fromkeys(errors)))
         return out
 
     async def _direct(self, coro: Any, label: str) -> tuple[str, Any]:

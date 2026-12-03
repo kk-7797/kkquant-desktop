@@ -102,6 +102,40 @@ describe('实时净值与委托 · 双数据源', () => {
     wrapper.unmount()
   })
 
+  it('收益率四舍五入为负零时显示 0.00%，不出现 -0.00%', async () => {
+    localCurve.mockResolvedValue({
+      ...curve,
+      metrics: { ...curve.metrics, cumReturn: -0.001 },
+    })
+    const wrapper = mountPanel('local')
+    await flushPromises()
+
+    expect(wrapper.find('.lp-badge').text()).toBe('0.00%')
+    expect(wrapper.text()).not.toContain('-0.00%')
+    wrapper.unmount()
+  })
+
+  it('归零的收益率不套涨跌色，真实涨跌仍带色', async () => {
+    localCurve.mockResolvedValue({
+      ...curve,
+      metrics: { ...curve.metrics, cumReturn: -0.001 },
+    })
+    const zero = mountPanel('local')
+    await flushPromises()
+    expect(zero.find('.lp-badge').classes()).not.toContain('down')
+    expect(zero.find('.lp-badge').classes()).not.toContain('up')
+    zero.unmount()
+
+    localCurve.mockResolvedValue({
+      ...curve,
+      metrics: { ...curve.metrics, cumReturn: 0.012 },
+    })
+    const up = mountPanel('local')
+    await flushPromises()
+    expect(up.find('.lp-badge').classes()).toContain('up')
+    up.unmount()
+  })
+
   it('单机模式云端面板不发请求，提示需要在线模式', async () => {
     const wrapper = mountPanel('cloud')
     await flushPromises()

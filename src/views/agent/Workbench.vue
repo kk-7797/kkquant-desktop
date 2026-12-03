@@ -10,6 +10,7 @@
             {{ isLive ? `实盘 · ${liveChannelLabel} 快照` : '模拟盘 · 纸面账本' }}
           </b>
         </div>
+        <div class="wb-hero-label">账户总资产</div>
         <div class="wb-hero-kpi font-numeric">
           {{ heroEquityText }}
         </div>
@@ -103,6 +104,45 @@
       有 {{ p0Alerts.length }} 条行情告警已恢复（行情现在可用），已从首屏收起；记录保留在告警中心。
     </p>
 
+    <!-- 资金概览：首屏先回答「账户余额、持仓市值、今天浮动收益」，不再让回测数据抢位置 -->
+    <section class="wb-card wb-account">
+      <header class="wb-card-head">
+        <span class="wb-card-title">资金概览</span>
+        <span class="wb-card-hint">{{ isLive ? '实盘 · 券商只读快照' : '模拟 · 本机纸面账本' }}</span>
+      </header>
+      <div class="wb-metrics">
+        <div class="wb-metric">
+          <span class="wb-metric-value font-numeric">{{ fmtMoney(accountOverview.totalAsset) }}</span>
+          <span class="wb-metric-label">总资产</span>
+        </div>
+        <div class="wb-metric">
+          <span class="wb-metric-value font-numeric">{{ fmtMoney(accountOverview.cash) }}</span>
+          <span class="wb-metric-label">可用资金</span>
+        </div>
+        <div class="wb-metric">
+          <span class="wb-metric-value font-numeric">{{ accountOverview.marketValueText }}</span>
+          <span class="wb-metric-label">持仓市值</span>
+        </div>
+        <div class="wb-metric">
+          <span class="wb-metric-value font-numeric" :class="accountOverview.todayTone">
+            {{ accountOverview.todayText }}
+          </span>
+          <span class="wb-metric-label">今日浮动收益</span>
+        </div>
+        <div class="wb-metric">
+          <span class="wb-metric-value font-numeric" :class="accountOverview.totalPnlTone">
+            {{ accountOverview.totalPnlText }}
+          </span>
+          <span class="wb-metric-label">累计盈亏</span>
+        </div>
+        <div class="wb-metric">
+          <span class="wb-metric-value font-numeric">{{ accountOverview.positionCountText }}</span>
+          <span class="wb-metric-label">持仓数量</span>
+        </div>
+      </div>
+      <p class="wb-note">{{ accountOverview.note }}</p>
+    </section>
+
     <!-- 本机脉搏：本机账本聚合的净值 + 今天的委托分布（单机模式只读本机，不连云端） -->
     <div class="wb-pulse">
       <div class="wb-pulse-head">
@@ -174,38 +214,6 @@
 
       <section class="wb-card">
         <header class="wb-card-head">
-          <span class="wb-card-title">实盘账户明细</span>
-          <span class="wb-card-hint">券商只读快照 · 无下单入口</span>
-        </header>
-        <div class="wb-metrics">
-          <div class="wb-metric">
-            <span class="wb-metric-value font-numeric">{{ fmtMoney(liveField('totalAsset')) }}</span>
-            <span class="wb-metric-label">总资产</span>
-          </div>
-          <div class="wb-metric">
-            <span class="wb-metric-value font-numeric">{{ fmtMoney(liveField('availableAmount')) }}</span>
-            <span class="wb-metric-label">可用资金</span>
-          </div>
-          <div class="wb-metric">
-            <span class="wb-metric-value font-numeric">{{ fmtMoney(liveField('marketValue')) }}</span>
-            <span class="wb-metric-label">持仓市值</span>
-          </div>
-          <div class="wb-metric">
-            <span class="wb-metric-value font-numeric">{{ fmtMoney(liveField('dayProfit')) }}</span>
-            <span class="wb-metric-label">当日盈亏</span>
-          </div>
-          <div class="wb-metric">
-            <span class="wb-metric-value font-numeric">{{ fmtMoney(liveField('totalProfit')) }}</span>
-            <span class="wb-metric-label">累计盈亏</span>
-          </div>
-        </div>
-        <p v-if="liveAccount?.account.partial" class="wb-note">
-          券商快照字段不完整：{{ (liveAccount.account.missingFields || []).join('、') || '部分指标不可用' }}
-        </p>
-      </section>
-
-      <section class="wb-card">
-        <header class="wb-card-head">
           <span class="wb-card-title">实盘持仓风险</span>
           <span class="wb-card-hint">仅券商快照口径</span>
         </header>
@@ -239,7 +247,7 @@
         :closable="false"
         show-icon
         title="当前只展示实盘数据"
-        description="模拟账本、模拟建议、策略信任与历史回测收益在实盘视图下不加载、不显示；读不到券商数据时显示「不可用」，不用其他账户的数字补位。"
+        description="模拟账本、模拟建议、策略信任与回测明细在实盘视图下不加载、不显示；回测数据统一在回测页查看。读不到券商数据时显示「不可用」，不用其他账户的数字补位。"
       />
     </template>
 
@@ -302,158 +310,6 @@
       </section>
     </div>
 
-    <!-- demo 净值曲线 + 回测概览（真实数据：本机策略最近一次成功回测）
-         回测收益属于模拟口径，实盘视图不展示，避免与实盘快照混看 -->
-    <div v-if="!isLive" class="wb-demo-grid2">
-      <section class="wb-card wb-chart-card">
-        <header class="wb-card-head">
-          <div class="wb-chart-title">
-            <span class="wb-card-title">净值曲线</span>
-            <span v-if="latestBacktest" class="wb-chart-sub">
-              {{ latestBacktest.strategyName }} · {{ shortDate(latestBacktest.record.created_at) }}
-              <template v-if="latestBacktest.record.market_source"> · {{ marketSourceText(latestBacktest.record.market_source) }}</template>
-            </span>
-          </div>
-          <span v-if="latestResult" class="wb-chart-badge" :class="signClass(curveChangePct)">
-            {{ fmtPct(curveChangePct) }}
-          </span>
-        </header>
-
-        <div v-if="latestResult" class="wb-chart-kpis">
-          <div class="wb-chart-kpi">
-            <em>回测收益</em>
-            <b class="font-numeric" :class="signClass(latestResult.return_pct)">{{ fmtPct(latestResult.return_pct) }}</b>
-          </div>
-          <div class="wb-chart-kpi">
-            <em>最大回撤</em>
-            <b class="font-numeric down">{{ curveDrawdownPct === null ? '—' : `-${curveDrawdownPct.toFixed(2)}%` }}</b>
-          </div>
-          <div class="wb-chart-kpi">
-            <em>年化</em>
-            <b class="font-numeric" :class="signClass(latestResult.annualized_return)">{{ fmtPct(latestResult.annualized_return) }}</b>
-          </div>
-          <div class="wb-chart-kpi">
-            <em>夏普</em>
-            <b class="font-numeric">{{ fmtRatio(latestResult.sharpe_ratio) }}</b>
-          </div>
-          <div class="wb-chart-kpi">
-            <em>胜率</em>
-            <b class="font-numeric">{{ winRatePct(latestResult.trades?.win_rate) === null ? '—' : `${winRatePct(latestResult.trades?.win_rate)!.toFixed(1)}%` }}</b>
-          </div>
-        </div>
-
-        <div v-if="curvePoints.length >= 2" class="wb-chart">
-          <div class="wb-chart-axis-y font-numeric">
-            <span v-for="g in [...curveGrid].reverse()" :key="`y-${g.y}`">{{ fmtCompact(g.value) }}</span>
-          </div>
-          <div class="wb-chart-plot" @mousemove="onCurveMove" @mouseleave="curveHover = null">
-            <svg class="wb-curve" viewBox="0 0 620 132" preserveAspectRatio="none">
-              <defs>
-                <linearGradient id="wbCurveFill" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stop-color="var(--kk-brand)" stop-opacity="0.30" />
-                  <stop offset="100%" stop-color="var(--kk-brand)" stop-opacity="0.02" />
-                </linearGradient>
-              </defs>
-              <line
-                v-for="g in curveGrid"
-                :key="`g-${g.y}`"
-                x1="0"
-                :y1="g.y"
-                x2="620"
-                :y2="g.y"
-                class="wb-curve-grid"
-              />
-              <polygon :points="curveAreaPoints" fill="url(#wbCurveFill)" />
-              <polyline :points="curvePolyline" class="wb-curve-line" />
-              <line v-if="curveHover" :x1="curveHover.x" y1="0" :x2="curveHover.x" :y2="132" class="wb-curve-hline" />
-              <circle v-if="curveHover" :cx="curveHover.x" :cy="curveHover.y" r="3.4" class="wb-curve-dot" />
-            </svg>
-            <div v-if="curveHover" class="wb-curve-tip" :style="{ left: `${curveHover.left}%` }">
-              <b class="font-numeric">{{ fmtMoney(curveHover.value) }}</b>
-              <span class="font-numeric">{{ curveHover.date }}</span>
-            </div>
-          </div>
-        </div>
-        <div v-else class="wb-empty">
-          还没有成功的回测记录，去策略页跑一次再回来
-        </div>
-
-        <div v-if="curvePoints.length >= 2" class="wb-chart-axis-x font-numeric">
-          <span>{{ curveSeries[0]?.date }}</span>
-          <span>{{ curveSeries[curveSeries.length - 1]?.date }}</span>
-        </div>
-        <div v-if="latestBacktest" class="wb-chart-foot">
-          <span class="font-numeric">{{ curveRangeLabel }}</span>
-          <button class="wb-link" type="button" @click="goBacktest(latestBacktest.record.strategy_id)">到回测页看明细 →</button>
-        </div>
-      </section>
-
-      <section class="wb-card">
-        <header class="wb-card-head">
-          <span class="wb-card-title">回测概览</span>
-          <span class="wb-card-hint">{{ latestBacktest ? relTime(latestBacktest.record.created_at) : '—' }}</span>
-        </header>
-        <div v-if="latestBacktest" class="wb-metric-grid">
-          <div class="wb-metric">
-            <em>年化收益</em>
-            <b class="font-numeric" :class="signClass(latestResult?.annualized_return)">{{ fmtPct(latestResult?.annualized_return) }}</b>
-          </div>
-          <div class="wb-metric">
-            <em>最大回撤</em>
-            <b class="font-numeric down">{{ latestResult?.max_drawdown_pct === undefined || latestResult?.max_drawdown_pct === null ? '—' : `-${Math.abs(Number(latestResult.max_drawdown_pct)).toFixed(2)}%` }}</b>
-          </div>
-          <div class="wb-metric">
-            <em>夏普 / 卡玛</em>
-            <b class="font-numeric">{{ fmtRatio(latestResult?.sharpe_ratio) }} / {{ fmtRatio(latestResult?.calmar_ratio) }}</b>
-          </div>
-          <div class="wb-metric">
-            <em>胜率</em>
-            <b class="font-numeric">{{ winRatePct(latestResult?.trades?.win_rate) === null ? '—' : `${winRatePct(latestResult?.trades?.win_rate)!.toFixed(1)}%` }}</b>
-          </div>
-        </div>
-        <div v-if="latestBacktest" class="wb-health"><span>策略</span><b>{{ latestBacktest.strategyName }}</b></div>
-        <div v-if="latestBacktest" class="wb-health"><span>回测区间</span><b class="font-numeric">{{ curveRangeLabel }}</b></div>
-        <div v-if="latestBacktest" class="wb-health"><span>成交笔数</span><b class="font-numeric">{{ latestResult?.trades?.total ?? '—' }}</b></div>
-        <div v-if="!latestBacktest" class="wb-empty">暂无数据</div>
-      </section>
-    </div>
-
-    <section class="wb-card">
-      <header class="wb-card-head">
-        <span class="wb-card-title">最近回测</span>
-        <span class="wb-card-hint">本机运行 · {{ recentBacktests.length }} 条</span>
-      </header>
-      <table v-if="recentBacktests.length" class="wb-table wb-table-bt">
-        <thead>
-          <tr>
-            <th>策略</th>
-            <th>回测时间</th>
-            <th class="r">收益</th>
-            <th class="r">最大回撤</th>
-            <th class="r">夏普</th>
-            <th class="r">胜率</th>
-            <th class="r"></th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr
-            v-for="b in recentBacktests"
-            :key="b.record.id"
-            class="wb-row-clickable"
-            @click="goBacktest(b.record.strategy_id)"
-          >
-            <td class="wb-cell-name">{{ b.strategyName }}</td>
-            <td class="font-numeric muted">{{ relTime(b.record.created_at) }}</td>
-            <td class="r font-numeric" :class="signClass(b.result.return_pct)">{{ fmtPct(b.result.return_pct) }}</td>
-            <td class="r font-numeric down">{{ b.result.max_drawdown_pct === undefined || b.result.max_drawdown_pct === null ? '—' : `-${Math.abs(Number(b.result.max_drawdown_pct)).toFixed(2)}%` }}</td>
-            <td class="r font-numeric">{{ fmtRatio(b.result.sharpe_ratio) }}</td>
-            <td class="r font-numeric">{{ winRatePct(b.result.trades?.win_rate) === null ? '—' : `${winRatePct(b.result.trades?.win_rate)!.toFixed(1)}%` }}</td>
-            <td class="r wb-cell-go">明细 →</td>
-          </tr>
-        </tbody>
-      </table>
-      <div v-else class="wb-empty">还没有回测记录</div>
-    </section>
 
     <!-- demo 之外的决策区折叠在底部：待你处理/持仓风险/策略库/复盘仍在，不丢功能 -->
     <details
@@ -673,7 +529,7 @@
         </header>
 
         <!-- W1-4：三项指标由 quant-desk `/api/risk/overview` 用同一份持仓快照算，
-             前端只负责展示口径；今日浮亏在行情不可用时显示「不可用」，不补 0。 -->
+             前端只负责展示口径；今日盈亏在行情不可用时显示「不可用」，不补 0。 -->
         <div
           v-if="riskView"
           class="wb-metrics"
@@ -874,7 +730,7 @@
       :closable="false"
       show-icon
       title="当前只展示模拟盘数据"
-      description="建议、策略、持仓与复盘读的是本机 quant-desk 的纸面账本与本机回测；券商账户、实盘委托与实盘持仓在模拟视图下不加载、不显示。行情不可用时只显示「不可用」。"
+      description="建议、策略、持仓与复盘读的是本机 quant-desk 的纸面账本；回测明细统一在回测页查看。券商账户、实盘委托与实盘持仓在模拟视图下不加载、不显示。行情不可用时只显示「不可用」。"
     />
     </details>
     </template>
@@ -912,14 +768,12 @@ import {
   getLocalTrust,
   listLocalAdvice,
   listLocalRuns,
-  listLocalStrategyBacktests,
   reviseLocalAdvice,
   type LocalAdvice,
   type LocalAdviceStats,
-  type LocalBacktestRecord,
-  type LocalBacktestResult,
   type LocalChannelAccount,
   type LocalPaperSummary,
+  type LocalRiskOverview,
   type LocalTradeChannel,
   type LocalReceipt,
   type LocalRun,
@@ -1110,12 +964,12 @@ function liveField(key: 'totalAsset' | 'availableAmount' | 'marketValue' | 'dayP
 
 /** 模拟盘账户摘要：hero 权益、持仓卡共用同一份，不重复请求 */
 const paperSummary = ref<LocalPaperSummary | null>(null)
+/** 原样保留风险接口，资金概览与 hero 共用 paper_account（现金/市值/今日浮动） */
+const riskOverviewRaw = ref<LocalRiskOverview | null>(null)
+const riskFallbackReason = ref('')
 /** 运行中的策略（/api/runs） */
 const runs = ref<LocalRun[]>([])
 const runsError = ref('')
-/** 最近回测：每个本机策略取最近一条成功记录，跨策略按时间倒序 */
-const backtests = ref<Array<{ strategyName: string; record: LocalBacktestRecord; result: LocalBacktestResult }>>([])
-const backtestError = ref('')
 
 const runningRuns = computed(() =>
   runs.value.filter((r) => {
@@ -1176,9 +1030,18 @@ const liveTotalAsset = computed<number | null>(() => {
   return typeof n === 'number' && Number.isFinite(n) ? n : null
 })
 
-/** 模拟按成本价口径（现金 + 持仓成本），实盘按券商 totalAsset；都没有就显示「—」，不补 0 */
+/** 新版引擎的模拟总资产（现金 + 现价市值）；没有 paper_account 的旧引擎返回 undefined */
+const paperMarketTotal = computed<number | null | undefined>(() => {
+  const paper = riskOverviewRaw.value?.paper_account
+  if (!paper) return undefined
+  const total = paper.total_asset
+  return typeof total === 'number' && Number.isFinite(total) ? total : null
+})
+
+/** 模拟盘优先按市值口径；缺现价时与资金概览一起显示「—」，不再退回成本价制造两套总资产 */
 const heroEquity = computed<number | null>(() => {
   if (isLive.value) return liveTotalAsset.value
+  if (paperMarketTotal.value !== undefined) return paperMarketTotal.value
   const s = paperSummary.value
   if (!s) return null
   const cash = Number(s.cash)
@@ -1200,7 +1063,9 @@ const heroSub = computed(() => {
   }
   const s = paperSummary.value
   if (!s) return '模拟账户读取中…'
-  return `初始资金 ${fmtMoney(Number(s.initial_cash))} · 持仓 ${paperPositionCount.value} 只 · 交易日 ${s.trading_days ?? 0}`
+  const base = `初始资金 ${fmtMoney(Number(s.initial_cash))} · 持仓 ${paperPositionCount.value} 只 · 交易日 ${s.trading_days ?? 0}`
+  if (paperMarketTotal.value === null) return `${base} · 持仓市值不可用，总资产暂不可计算`
+  return base
 })
 const maxWeightText = computed(() => {
   const fromView = riskView.value?.metrics?.find((m) => m.label.includes('集中度'))
@@ -1208,168 +1073,15 @@ const maxWeightText = computed(() => {
   return risk.value.maxWeightPct === null ? '—' : `${risk.value.maxWeightPct.toFixed(1)}%`
 })
 
-const recentBacktests = computed(() => backtests.value.slice(0, 5))
-const latestBacktest = computed(() => backtests.value[0] ?? null)
-
-/** 从工作台点回测行进「回测」页，带着策略 id 预选 */
-function goBacktest(strategyId?: string) {
-  if (!strategyId) return
-  void router.push({ path: '/agent/backtest', query: { strategyId } })
-}
-const latestResult = computed(() => latestBacktest.value?.result ?? null)
-
-/** 净值曲线：取最近一次成功回测的 equity_curve，抽稀到 60 点后压进 620×132 视图 */
-const curveSeries = computed(() => {
-  const raw = (latestResult.value as Record<string, unknown> | null)?.['equity_curve']
-  if (!Array.isArray(raw)) return [] as Array<{ date: string; value: number }>
-  const rows = raw
-    .map((r) => ({ date: String((r as { date?: unknown }).date ?? ''), value: Number((r as { value?: unknown }).value) }))
-    .filter((r) => Number.isFinite(r.value))
-  if (rows.length < 2) return []
-  const step = Math.max(1, Math.ceil(rows.length / 60))
-  return rows.filter((_, i) => i % step === 0 || i === rows.length - 1)
-})
-
-/** 绘图区：顶部留 8、底部留 10，给网格线和端点留出余量 */
-const CURVE_TOP = 8
-const CURVE_BOTTOM = 122
-const CURVE_MAX_Y = 132
-const curveBounds = computed<{ min: number; max: number; span: number }>(() => {
-  const rows = curveSeries.value
-  if (rows.length < 2) return { min: 0, max: 0, span: 1 }
-  const min = Math.min(...rows.map((r) => r.value))
-  const max = Math.max(...rows.map((r) => r.value))
-  return { min, max, span: max - min || Math.abs(max) * 0.01 || 1 }
-})
-const curvePoints = computed(() => {
-  const rows = curveSeries.value
-  if (rows.length < 2) return [] as Array<{ x: number; y: number; date: string; value: number }>
-  const { min, span } = curveBounds.value
-  return rows.map((r, i) => ({
-    x: 1 + (i / (rows.length - 1)) * 618,
-    y: CURVE_BOTTOM - ((r.value - min) / span) * (CURVE_BOTTOM - CURVE_TOP),
-    date: r.date,
-    value: r.value,
-  }))
-})
-const curvePolyline = computed(() => curvePoints.value.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' '))
-/** 面积填充：沿曲线走一遍，再贴底折回起点，给曲线一点体积感 */
-const curveAreaPoints = computed(() => {
-  const pts = curvePoints.value
-  if (!pts.length) return ''
-  const line = pts.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ')
-  return `${line} ${pts[pts.length - 1].x.toFixed(1)},${CURVE_MAX_Y} ${pts[0].x.toFixed(1)},${CURVE_MAX_Y}`
-})
-/** 四条水平网格线：min / 1/3 / 2/3 / max */
-const curveGrid = computed(() => {
-  const { min, span } = curveBounds.value
-  return [0, 0.33, 0.66, 1].map((t) => {
-    const value = min + span * t
-    return { y: CURVE_BOTTOM - t * (CURVE_BOTTOM - CURVE_TOP), value }
-  })
-})
-const curveFirstValue = computed(() => curveSeries.value[0]?.value ?? null)
-const curveLastValue = computed(() => curveSeries.value[curveSeries.value.length - 1]?.value ?? null)
-const curveRangeLabel = computed(() => {
-  const rows = curveSeries.value
-  if (!rows.length) return '—'
-  return `${rows[0].date} → ${rows[rows.length - 1].date}`
-})
-/** 区间收益：优先用回测给的 return_pct（全量曲线口径），没有才用抽稀后的首末值现算 */
-const curveChangePct = computed<number | null>(() => {
-  const pct = latestResult.value?.return_pct
-  if (typeof pct === 'number' && Number.isFinite(pct)) return pct
-  const first = curveFirstValue.value
-  const last = curveLastValue.value
-  if (first === null || last === null || first === 0) return null
-  return (last / first - 1) * 100
-})
-/** 曲线内最大回撤（只看抽稀后的点，用作图上辅助值；正式数字仍用回测给的 max_drawdown_pct） */
-const curveDrawdownPct = computed<number | null>(() => {
-  const dd = latestResult.value?.max_drawdown_pct
-  if (typeof dd === 'number' && Number.isFinite(dd)) return Math.abs(dd)
-  const rows = curveSeries.value
-  if (rows.length < 2) return null
-  let peak = rows[0].value
-  let worst = 0
-  for (const r of rows) {
-    peak = Math.max(peak, r.value)
-    if (peak > 0) worst = Math.min(worst, (r.value / peak - 1) * 100)
-  }
-  return Math.abs(worst)
-})
-/** 悬停：鼠标位置换算成最近的点，图上画十字线 + 浮层显示该点日期与权益 */
-const curveHover = ref<{ x: number; y: number; left: number; date: string; value: number } | null>(null)
-function onCurveMove(e: MouseEvent) {
-  const pts = curvePoints.value
-  if (pts.length < 2) return
-  const rect = (e.currentTarget as HTMLElement).getBoundingClientRect()
-  const ratio = Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width))
-  const idx = Math.round(ratio * (pts.length - 1))
-  const p = pts[idx]
-  curveHover.value = { x: p.x, y: p.y, left: ratio * 100, date: p.date, value: p.value }
-}
-
 function fmtMoney(v: number | null | undefined): string {
   if (v === null || v === undefined || !Number.isFinite(Number(v))) return '—'
   return `¥ ${Number(v).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 }
-function fmtPct(v: number | null | undefined): string {
-  if (v === null || v === undefined || !Number.isFinite(Number(v))) return '—'
-  const n = Number(v)
-  return `${n > 0 ? '+' : ''}${n.toFixed(2)}%`
-}
-function fmtRatio(v: number | null | undefined): string {
-  if (v === null || v === undefined || !Number.isFinite(Number(v))) return '—'
-  return Number(v).toFixed(2)
-}
-/** 纵轴刻度用紧凑写法：几十万写成「12.5万」，避免坐标轴被一长串数字撑爆 */
-function fmtCompact(v: number | null | undefined): string {
-  if (v === null || v === undefined || !Number.isFinite(Number(v))) return '—'
-  const n = Number(v)
-  const abs = Math.abs(n)
-  if (abs >= 1e8) return `${(n / 1e8).toFixed(2)}亿`
-  if (abs >= 1e4) return `${(n / 1e4).toFixed(1)}万`
-  return n.toFixed(0)
-}
-/** 回测/运行的相对时间：今天/昨天说人话，更早给日期 */
-function relTime(iso: string): string {
-  if (!iso) return '—'
-  const d = new Date(iso)
-  if (Number.isNaN(d.getTime())) return iso.slice(0, 10)
-  const now = new Date()
-  const startOfDay = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime()
-  const days = Math.round((startOfDay(now) - startOfDay(d)) / 86_400_000)
-  if (days <= 0) return `今天 ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
-  if (days === 1) return '昨天'
-  if (days < 7) return `${days} 天前`
-  return shortDate(iso)
-}
-/** 涨跌语义色：正数走 finance-up，负数走 finance-down（跟表格与曲线同一套口径） */
+
+/** 涨跌语义色：正数走 finance-up，负数走 finance-down（跟表格与曲线同一套口径）；0 不借占位灰 */
 function signClass(v: number | null | undefined): string {
   if (v === null || v === undefined || !Number.isFinite(Number(v))) return 'muted'
-  return Number(v) > 0 ? 'up' : Number(v) < 0 ? 'down' : 'muted'
-}
-/** 单条回测的胜率：trades.win_rate 可能是 0~1 也可能是百分比，统一成 0~100 */
-function winRatePct(v: number | null | undefined): number | null {
-  if (v === null || v === undefined || !Number.isFinite(Number(v))) return null
-  const n = Number(v)
-  return n > 0 && n <= 1 ? n * 100 : n
-}
-function shortDate(iso: string): string {
-  if (!iso) return '—'
-  const d = new Date(iso)
-  if (Number.isNaN(d.getTime())) return iso.slice(0, 10)
-  const pad = (n: number) => String(n).padStart(2, '0')
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
-}
-function marketSourceText(src: string | null | undefined): string {
-  if (!src) return ''
-  if (src === 'offline_sample') return '离线样例'
-  if (src === 'local_store') return '本地缓存日线'
-  if (src === 'local_store_fallback') return '本地缓存（网关不可用）'
-  if (src === 'trader_fallback') return '受控端兜底'
-  return src
+  return Number(v) > 0 ? 'up' : Number(v) < 0 ? 'down' : 'flat'
 }
 function runPhaseText(r: LocalRun): string {
   if (r.phase === 'waiting_open') return '等开盘'
@@ -1418,29 +1130,6 @@ async function loadRuns(generation = loadGeneration) {
   }
 }
 
-/** 历史回测只属于模拟视图：实盘态不请求、不展示，避免被读成实盘收益 */
-async function loadBacktests(generation = loadGeneration) {
-  const locals = strategies.value.filter((s) => s.origin === 'local' && s.local?.id).slice(0, 8)
-  backtests.value = []
-  backtestError.value = ''
-  if (!locals.length) return
-  const settled = await Promise.allSettled(locals.map((s) => listLocalStrategyBacktests(s.local!.id)))
-  if (generation !== loadGeneration) return
-  const rows: Array<{ strategyName: string; record: LocalBacktestRecord; result: LocalBacktestResult }> = []
-  settled.forEach((res, i) => {
-    if (res.status !== 'fulfilled') return
-    const hit = (res.value.items ?? []).find((it) => {
-      const r = it.result as LocalBacktestResult | undefined
-      return r && !r.error && (r.status ?? 'ok') === 'ok'
-    })
-    if (hit) rows.push({ strategyName: locals[i].name, record: hit, result: hit.result })
-  })
-  rows.sort((a, b) => (b.record.created_at || '').localeCompare(a.record.created_at || ''))
-  backtests.value = rows
-  if (!rows.length && settled.some((s) => s.status === 'rejected')) {
-    backtestError.value = '回测历史读取失败（引擎可能未启动）'
-  }
-}
 
 const dateLine = computed(() => {
   const now = new Date()
@@ -1457,12 +1146,113 @@ const engineHelp = computed(
 )
 const risk = ref<PositionRisk>({ source: 'none', count: 0, maxWeightPct: null, note: '尚未读取持仓' })
 const riskView = ref<RiskOverviewView | null>(null)
-const riskFallbackReason = ref('')
 /** 实盘风险只在服务端明确返回 live 快照时才出数；否则显示原因，不退回模拟口径 */
 const liveRiskView = computed(() => (liveRiskReady.value ? riskView.value : null))
 const liveRiskEmpty = computed(
   () => riskFallbackReason.value || '券商未返回实盘持仓，风险指标不可用（不显示模拟盘数据）'
 )
+
+interface AccountOverview {
+  totalAsset: number | null
+  cash: number | null
+  marketValue: number | null
+  marketValueText: string
+  todayPnl: number | null
+  todayText: string
+  totalPnl: number | null
+  totalPnlText: string
+  positionCount: number | null
+  positionCountText: string
+  todayTone: string
+  totalPnlTone: string
+  note: string
+}
+
+/**
+ * 首屏资金概览的唯一口径：
+ * - 实盘：券商快照的 totalAsset / availableAmount / marketValue / dayProfit / totalProfit；
+ * - 模拟：风险接口的 paper_account（现金 + 本次行情快照市值），今日浮动与风险卡同源。
+ * 市值缺现价时返回 null，界面显示「不可用」，不拿持仓成本冒充市值。
+ */
+const accountOverview = computed<AccountOverview>(() => {
+  if (isLive.value) {
+    const totalAsset = liveField('totalAsset')
+    const cash = liveField('availableAmount')
+    const marketValue = liveField('marketValue')
+    const todayPnl = liveField('dayProfit')
+    const totalPnl = liveField('totalProfit')
+    const positionCount = liveAccount.value?.account ? livePositions.value.length : null
+    const partial = liveAccount.value?.account.partial
+    const missing = (liveAccount.value?.account.missingFields || []).join('、')
+    const notes: string[] = []
+    if (liveLoading.value) notes.push('券商账户读取中…')
+    else if (liveError.value) notes.push(liveError.value)
+    else if (!liveAccount.value?.account) notes.push('未读到券商账户')
+    else {
+      notes.push(`券商只读快照 · 快照 ${liveSnapshotTime.value} · 本页不下单`)
+      if (partial) notes.push(`快照字段不完整：${missing || '部分指标不可用'}`)
+    }
+    return {
+      totalAsset,
+      cash,
+      marketValue,
+      marketValueText: fmtMoney(marketValue),
+      todayPnl,
+      todayText: todayPnl === null ? '不可用' : fmtMoney(todayPnl),
+      totalPnl,
+      totalPnlText: fmtMoney(totalPnl),
+      positionCount,
+      positionCountText: positionCount === null ? '—' : String(positionCount),
+      todayTone: signClass(todayPnl),
+      totalPnlTone: signClass(totalPnl),
+      note: notes.join('；'),
+    }
+  }
+
+  const paper = riskOverviewRaw.value?.paper_account ?? null
+  const summary = paperSummary.value
+  const initialCash = paper?.initial_cash
+    ?? (summary && Number.isFinite(Number(summary.initial_cash)) ? Number(summary.initial_cash) : null)
+  const cash = paper?.cash
+    ?? (summary && Number.isFinite(Number(summary.cash)) ? Number(summary.cash) : null)
+  // 只有拿到完整行情快照才算市值/总资产；旧引擎没有 paper_account 时才退回 hero 成本口径
+  const totalAsset = paper ? paper.total_asset : heroEquity.value
+  const marketValue = paper?.market_value ?? null
+  const todayPnl = paper?.today_pnl ?? riskOverviewRaw.value?.today_pnl?.value ?? null
+  const totalPnl = paper
+    ? paper.total_pnl
+    : (totalAsset !== null && initialCash !== null ? totalAsset - initialCash : null)
+  const positionCount = paper?.position_count ?? (summary ? paperPositionCount.value : null)
+
+  const notes: string[] = []
+  if (!summary && !paper) notes.push('模拟账户读取中…')
+  else if (paper && !paper.quote_complete) {
+    notes.push('部分持仓缺现价：持仓市值与总资产显示「不可用」，不按成本价冒充')
+    if (paper.today_pnl !== null) notes.push('今日浮动只覆盖有现价的持仓')
+  } else if (paper) {
+    const pct = paper.today_pnl_pct
+    notes.push(`本机模拟账本 · 初始资金 ${fmtMoney(initialCash)} · 按现价估值${pct === null ? '' : ` · 今日 ${pct.toFixed(2)}%`}`)
+  } else {
+    notes.push('本机模拟账本 · 本机引擎未返回市值口径，持仓市值暂不可用')
+  }
+  if (riskFallbackReason.value) notes.push(riskFallbackReason.value)
+
+  return {
+    totalAsset,
+    cash,
+    marketValue,
+    marketValueText: paper && !paper.quote_complete ? '不可用' : fmtMoney(marketValue),
+    todayPnl,
+    todayText: todayPnl === null ? '不可用' : fmtMoney(todayPnl),
+    totalPnl,
+    totalPnlText: fmtMoney(totalPnl),
+    positionCount,
+    positionCountText: positionCount === null ? '—' : String(positionCount),
+    todayTone: signClass(todayPnl),
+    totalPnlTone: signClass(totalPnl),
+    note: notes.join('；'),
+  }
+})
 /** 确认卡上下文：账户（模拟盘台账）+ 风控闸门配置 */
 const confirmAccount = ref<ConfirmCardAccount | null>(null)
 const confirmLimits = ref<ConfirmCardLimits | null>(null)
@@ -1587,12 +1377,14 @@ function errorText(reason: unknown): string {
  */
 async function loadRisk(generation = loadGeneration) {
   riskView.value = null
+  riskOverviewRaw.value = null
   liveRiskReady.value = false
   riskFallbackReason.value = ''
 
   try {
     const raw = await getLocalRiskOverview()
     if (generation !== loadGeneration) return
+    riskOverviewRaw.value = raw
     const source = String(raw?.source ?? 'none')
     const expected = isLive.value ? 'live' : 'paper'
     if (source !== expected) {
@@ -1682,8 +1474,6 @@ function clearSimData() {
   sharedStrategyCount.value = 0
   stats.value = null
   trust.value = null
-  backtests.value = []
-  backtestError.value = ''
   rejected.value = []
   rejectError.value = ''
   receipt.value = null
@@ -1741,7 +1531,6 @@ async function loadSimData(generation = loadGeneration) {
   }
 
   trust.value = trustRes.status === 'fulfilled' ? trustRes.value : null
-  void loadBacktests(generation)
 }
 
 /**
@@ -2094,8 +1883,14 @@ onUnmounted(() => {
   margin-top: 10px;
 }
 
+.wb-hero-label {
+  margin-top: 4px;
+  font-size: 11px;
+  color: var(--kk-text-muted);
+}
+
 .wb-hero-kpi {
-  margin: 6px 0 4px;
+  margin: 2px 0 4px;
   font-size: 36px;
   font-weight: 700;
   letter-spacing: -0.5px;
@@ -2383,7 +2178,8 @@ onUnmounted(() => {
     color: var(--kk-text-primary);
   }
 
-  b.ok { color: var(--kk-finance-down); }
+  /* 状态绿走 success，不借「跌」色：否则以后加「红涨绿跌」开关会把「已连接」一起翻红 */
+  b.ok { color: var(--el-color-success); }
   b.muted { color: var(--kk-text-muted); }
   b.warn { color: var(--el-color-warning); }
   b.err { color: var(--el-color-danger); }
@@ -2854,6 +2650,15 @@ onUnmounted(() => {
   padding: 6px 0 2px;
 }
 
+.wb-account .wb-metrics {
+  flex-wrap: wrap;
+  gap: 16px 30px;
+}
+
+.wb-account .wb-metric {
+  min-width: 118px;
+}
+
 .wb-metric {
   display: flex;
   flex-direction: column;
@@ -2869,6 +2674,15 @@ onUnmounted(() => {
   &.tone-warn { color: var(--el-color-warning); }
   &.tone-error { color: var(--el-color-danger); }
   &.tone-muted { color: var(--kk-text-muted); font-size: 16px; font-weight: 500; }
+
+  /* 收益语义色：A 股「赚红亏绿」，与上面的状态色是两套口径，亏损不能落成 danger 红 */
+  &.tone-up { color: var(--kk-finance-up); }
+  &.tone-down { color: var(--kk-finance-down); }
+  &.tone-flat { color: var(--kk-text-primary); }
+  &.up { color: var(--kk-finance-up); }
+  &.down { color: var(--kk-finance-down); }
+  &.flat { color: var(--kk-text-primary); }
+  &.muted { color: var(--kk-text-muted); font-size: 16px; font-weight: 500; }
 }
 
 .wb-metric-label {

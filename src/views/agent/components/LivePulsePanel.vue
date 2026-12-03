@@ -9,9 +9,9 @@
         <span
           v-if="curve && curve.hasData && metrics.cumReturn != null"
           class="lp-badge font-numeric"
-          :class="metrics.cumReturn >= 0 ? 'up' : 'down'"
+          :class="pctTone(metrics.cumReturn)"
         >
-          {{ metrics.cumReturn >= 0 ? '+' : '' }}{{ metrics.cumReturn.toFixed(2) }}%
+          {{ pctText(metrics.cumReturn) }}
         </span>
       </header>
 
@@ -201,6 +201,17 @@ const distError = ref('')
 
 const modeLabel = computed(() => (props.mode === 'LIVE' ? '实盘' : '模拟盘'))
 const metrics = computed<EquityCurveMetrics>(() => curve.value?.metrics ?? {})
+/** 收益率归一：-0.001% 四舍五入后是 -0.00%，统一收成 0.00%，不把负零显示给用户 */
+function pctText(v: number | null | undefined): string {
+  if (v == null || !Number.isFinite(v)) return '—'
+  const rounded = Math.abs(v) < 0.005 ? 0 : v
+  return `${rounded > 0 ? '+' : ''}${rounded.toFixed(2)}%`
+}
+/** 颜色与文字同源：四舍五入到 0.00% 的收益不再套涨跌色 */
+function pctTone(v: number | null | undefined): string {
+  if (v == null || !Number.isFinite(v) || Math.abs(v) < 0.005) return ''
+  return v > 0 ? 'up' : 'down'
+}
 const baseCapitalText = computed(() =>
   curve.value?.baseCapital == null ? '—' : money(curve.value.baseCapital)
 )

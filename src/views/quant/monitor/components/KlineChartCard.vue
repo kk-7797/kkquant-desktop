@@ -105,7 +105,7 @@ function openDetached() {
   createDetachedWindow(route, 'K线监控').catch(() => {})
 }
 
-/** 读取 CSS 设计令牌（theme/vars.css --up/--down），保证图表与页面涨跌色同源 */
+/** 读取 CSS 设计令牌（--finance-up/--finance-down），保证图表与页面涨跌色同源 */
 function cssVar(name: string, fallback: string): string {
   if (typeof getComputedStyle === 'undefined') return fallback
   const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim()
@@ -146,8 +146,8 @@ function renderKline(symbol: string, bars: KlineBar[], marks: KlineMark[]) {
     klineChart = echarts.init(klineRef.value)
   }
   // 涨红跌绿：与 CSS 令牌同源（亮/暗主题加载时重新渲染即可跟随切换）
-  const up = cssVar('--up', '#d63031')
-  const down = cssVar('--down', '#1a9c6b')
+  const up = cssVar('--finance-up', '#d63031')
+  const down = cssVar('--finance-down', '#1a9c6b')
   const dates = bars.map((b) => b.date ?? b.ts ?? '')
   const ohlc = bars.map((b) => [b.open, b.close, b.low, b.high].map((v) => Number(v)))
   const volumes = bars.map((b) => ({

@@ -119,7 +119,9 @@
           <template #default="{ row }">{{ formatMetric(row.calmarRatio) }}</template>
         </el-table-column>
         <el-table-column label="年化收益" width="100" align="right">
-          <template #default="{ row }">{{ formatMetric(row.annualizedReturn) }}</template>
+          <template #default="{ row }">
+            <span :style="{ color: pnlColor(row.annualizedReturn) }">{{ formatMetric(row.annualizedReturn) }}</span>
+          </template>
         </el-table-column>
         <el-table-column label="最大回撤" width="100" align="right">
           <template #default="{ row }">{{ formatMetric(row.maxDrawdown) }}</template>
@@ -160,7 +162,9 @@
           <el-descriptions-item label="夏普">{{ formatMetric(detail.sharpeRatio) }}</el-descriptions-item>
           <el-descriptions-item label="索提诺">{{ formatMetric(detail.sortinoRatio) }}</el-descriptions-item>
           <el-descriptions-item label="卡玛">{{ formatMetric(detail.calmarRatio) }}</el-descriptions-item>
-          <el-descriptions-item label="年化收益">{{ formatMetric(detail.annualizedReturn) }}</el-descriptions-item>
+          <el-descriptions-item label="年化收益">
+            <span :style="{ color: pnlColor(detail.annualizedReturn) }">{{ formatMetric(detail.annualizedReturn) }}</span>
+          </el-descriptions-item>
           <el-descriptions-item label="最大回撤">{{ formatMetric(detail.maxDrawdown) }}</el-descriptions-item>
           <el-descriptions-item label="上架时间">{{ detail.createTime || '-' }}</el-descriptions-item>
         </el-descriptions>
@@ -297,6 +301,12 @@ const gateActionText = computed(() => {
 
 function backToLocal() {
   router.push('/standalone').catch(() => {})
+}
+
+/** 收益色：A 股口径，赚红亏绿，0/缺值保持中性 */
+function pnlColor(v: unknown): string {
+  if (v == null || !Number.isFinite(Number(v)) || Number(v) === 0) return 'inherit'
+  return Number(v) > 0 ? 'var(--finance-up)' : 'var(--finance-down)'
 }
 
 function handleGateAction() {

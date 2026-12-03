@@ -170,7 +170,14 @@ onMounted(() => {
         <div class="lv-kpis">
           <div v-for="k in kpis" :key="k.key" class="lv-kpi">
             <span class="lv-kpi-label">{{ k.label }}</span>
-            <b class="lv-kpi-value font-numeric" :class="{ 'is-pnl': k.key === 'day' || k.key === 'total-pnl', ok: (k.value ?? 0) > 0, bad: (k.value ?? 0) < 0 }">
+            <b
+              class="lv-kpi-value font-numeric"
+              :class="{
+                'is-pnl': k.key === 'day' || k.key === 'total-pnl',
+                'pnl-up': (k.key === 'day' || k.key === 'total-pnl') && (k.value ?? 0) > 0,
+                'pnl-down': (k.key === 'day' || k.key === 'total-pnl') && (k.value ?? 0) < 0,
+              }"
+            >
               {{ money(k.value) }}
             </b>
           </div>
@@ -198,7 +205,7 @@ onMounted(() => {
           </el-table-column>
           <el-table-column prop="pnl" label="浮动盈亏" width="130" align="right">
             <template #default="{ row }">
-              <span class="font-numeric" :class="{ ok: (row.pnl ?? 0) > 0, bad: (row.pnl ?? 0) < 0 }">{{ money(row.pnl) }}</span>
+              <span class="font-numeric" :class="{ 'pnl-up': (row.pnl ?? 0) > 0, 'pnl-down': (row.pnl ?? 0) < 0 }">{{ money(row.pnl) }}</span>
             </template>
           </el-table-column>
         </el-table>
@@ -348,5 +355,14 @@ onMounted(() => {
 
 .bad {
   color: var(--el-color-danger);
+}
+
+/* 盈亏按 A 股口径：赚红、亏绿 */
+.pnl-up {
+  color: var(--kk-finance-up);
+}
+
+.pnl-down {
+  color: var(--kk-finance-down);
 }
 </style>

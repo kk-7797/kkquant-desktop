@@ -37,6 +37,7 @@ import { OfficeBuilding, DataAnalysis, TrendCharts } from '@element-plus/icons-v
 import '@/config/echarts'
 import VChart from 'vue-echarts'
 import { chartColors } from '@/config/echarts'
+import { FINANCE_COLORS } from '@/utils/tradingTheme'
 import StateBlock from '@/components/common/StateBlock.vue'
 
 interface ScreenItem {
@@ -165,7 +166,7 @@ const changePctBarOption = computed(() => {
       data: sorted.map(d => ({
         value: d.changePct,
         itemStyle: {
-          color: d.changePct >= 0 ? '#67c23a' : '#f56c6c',
+          color: d.changePct >= 0 ? FINANCE_COLORS.up : FINANCE_COLORS.down,
           borderRadius: d.changePct >= 0 ? [0, 4, 4, 0] : [4, 0, 0, 4],
         },
       })),

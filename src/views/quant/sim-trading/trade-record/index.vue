@@ -34,7 +34,7 @@
         <el-table-column prop="quantity" label="数量" width="90" align="right" />
         <el-table-column prop="returnRate" label="收益率" width="100" align="right">
           <template #default="{ row }">
-            <span :style="{ color: (row.returnRate ?? 0) >= 0 ? 'var(--el-color-danger)' : 'var(--el-color-success)' }">
+            <span :style="{ color: (row.returnRate ?? 0) >= 0 ? 'var(--finance-up)' : 'var(--finance-down)' }">
               {{ row.returnRate != null ? (row.returnRate * 100).toFixed(2) + '%' : '—' }}
             </span>
           </template>

@@ -720,7 +720,7 @@ export interface LocalBacktestRecord {
 }
 
 // --- 风险三指标（W1-4）------------------------------------------------------
-// 三项出自服务端同一份持仓快照；今日浮亏在行情不可用时 value 为 null
+// 三项出自服务端同一份持仓快照；今日盈亏在行情不可用时 value 为 null
 // 且带 reason，前端据此显示「不可用」，绝不自行补 0 或用成本价推算。
 
 export interface LocalRiskOverview {
@@ -750,11 +750,24 @@ export interface LocalRiskOverview {
     orders: number
     note: string
   }
+  /** 模拟盘账户摘要：现金 / 持仓市值 / 总资产 / 今日浮动；行情缺现价时 market_value 为 null */
+  paper_account?: {
+    cash: number | null
+    initial_cash: number | null
+    position_cost: number | null
+    market_value: number | null
+    total_asset: number | null
+    total_pnl: number | null
+    today_pnl: number | null
+    today_pnl_pct: number | null
+    quote_complete: boolean
+    position_count: number
+  } | null
   quotes: { online: boolean; error: string | null }
   live_error?: string | null
 }
 
-/** 集中度 / 今日浮亏 / 日内额度（服务端算，前端只展示） */
+/** 集中度 / 今日盈亏 / 日内额度（服务端算，前端只展示） */
 export function getLocalRiskOverview() {
   return localJson<LocalRiskOverview>('/api/risk/overview')
 }

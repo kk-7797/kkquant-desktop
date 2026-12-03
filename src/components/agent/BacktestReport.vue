@@ -74,7 +74,7 @@ const sampleOutRatio = computed(() => {
           </div>
           <div class="metric">
             <span class="k">年化</span>
-            <span class="v">{{ (m.annualReturn * 100).toFixed(1) }}%</span>
+            <span class="v" :class="m.annualReturn >= 0 ? 'up' : 'down'">{{ (m.annualReturn * 100).toFixed(1) }}%</span>
             <span class="hint">折算成一年的收益，方便不同区间对比</span>
           </div>
         </div>

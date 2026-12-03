@@ -22,7 +22,7 @@ from quant_desk.risk.overview import (
 
 
 def _overview(rows, *, source="live", quotes_online=False, quotes_error=None,
-              risk=None):
+              risk=None, extras=None):
     return build_risk_overview(
         rows,
         source=source,
@@ -30,6 +30,7 @@ def _overview(rows, *, source="live", quotes_online=False, quotes_error=None,
         quotes_error=quotes_error,
         risk_summary=risk or {"dry_run": True, "daily_cap": None, "used_value": 0,
                              "orders": 0},
+        extras=extras,
     )
 
 
@@ -174,3 +175,51 @@ class TestDailyQuota:
         assert quota["remaining"] is None
         assert quota["used_pct"] is None
         assert "未配置日内上限" in quota["note"]
+
+
+class TestPaperAccount:
+    def test_cash_market_value_and_today_pnl_use_same_snapshot(self):
+        rows = [PositionRow("600519", 100, avg_cost=1700, price=1750, prev_close=1740)]
+        out = _overview(
+            rows,
+            source="paper",
+            quotes_online=True,
+            extras={"paper_account": {"cash": 880_000, "initial_cash": 1_000_000}},
+        )
+        account = out["paper_account"]
+        assert out["source"] == "paper"
+        assert account["cash"] == 880_000
+        assert account["market_value"] == 175_000
+        assert account["total_asset"] == 1_055_000
+        assert account["total_pnl"] == 55_000
+        assert account["today_pnl"] == 1_000
+        assert account["quote_complete"] is True
+
+    def test_missing_quote_does_not_fake_market_value_with_cost(self):
+        rows = [PositionRow("600519", 100, avg_cost=1700)]
+        out = _overview(
+            rows,
+            source="paper",
+            quotes_online=False,
+            quotes_error="FQGate 不可达",
+            extras={"paper_account": {"cash": 880_000, "initial_cash": 1_000_000}},
+        )
+        account = out["paper_account"]
+        assert account["market_value"] is None
+        assert account["total_asset"] is None
+        assert account["quote_complete"] is False
+        assert account["today_pnl"] is None
+
+    def test_empty_paper_account_still_reports_cash(self):
+        out = _overview(
+            [],
+            source="paper",
+            quotes_online=False,
+            extras={"paper_account": {"cash": 1_000_000, "initial_cash": 1_000_000}},
+        )
+        account = out["paper_account"]
+        assert out["source"] == "paper"
+        assert account["cash"] == 1_000_000
+        assert account["market_value"] == 0
+        assert account["total_asset"] == 1_000_000
+        assert account["total_pnl"] == 0

@@ -17,6 +17,12 @@ import type {
 
 export type Tone = 'ok' | 'warn' | 'error' | 'muted'
 
+/**
+ * 收益语义色（A 股口径：赚红亏绿），与状态色是两套东西。
+ * 亏损不是「故障」，不能落成 error/danger 红；零收益也不该借 muted 缩小字号。
+ */
+export type FinanceTone = 'up' | 'down' | 'flat'
+
 export interface StatusText {
   label: string
   tone: Tone
@@ -298,7 +304,8 @@ function round1(n: number): number {
 export interface RiskMetricView {
   label: string
   value: string
-  tone: Tone
+  /** 状态类指标走 Tone；收益类指标（今日盈亏）走 FinanceTone，赚红亏绿 */
+  tone: Tone | FinanceTone
   /** 口径说明：必须展示，不能只给一个数字 */
   hint: string
 }
@@ -326,10 +333,10 @@ export function formatMoney(value: number): string {
 }
 
 /**
- * 风险三指标展示：集中度 / 今日浮亏 / 日内额度。
+ * 风险三指标展示：集中度 / 今日盈亏 / 日内额度。
  *
  * 硬规则：`value === null` 一律显示「不可用」，不补 0、不用成本价推盈亏——
- * 「今日浮亏 +0.00」和「算不出来」是两件完全不同的事。
+ * 「今日盈亏 +0.00」和「算不出来」是两件完全不同的事。
  */
 export function riskOverviewView(overview?: LocalRiskOverview | null): RiskOverviewView | null {
   if (!overview) return null
@@ -350,9 +357,10 @@ export function riskOverviewView(overview?: LocalRiskOverview | null): RiskOverv
       ? '不可用'
       : `${formatMoney(pnl.value)}${pnl.pct === null ? '' : `（${pnl.pct >= 0 ? '+' : ''}${round1(pnl.pct)}%）`}`
   const todayPnl: RiskMetricView = {
-    label: '今日浮亏',
+    label: '今日盈亏',
     value: pnlValue,
-    tone: pnl.value === null ? 'muted' : pnl.value < 0 ? 'error' : 'ok',
+    // 赚红亏绿：盈利 up（红）、亏损 down（绿）、0 用 flat 保持普通字号，都不借状态色
+    tone: pnl.value === null ? 'muted' : pnl.value > 0 ? 'up' : pnl.value < 0 ? 'down' : 'flat',
     hint: pnl.reason || `按 ${pnl.covered}/${pnl.total} 只持仓的现价与昨收计算`,
   }
 

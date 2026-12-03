@@ -154,7 +154,7 @@ async function loadPaper() {
         <div><span>最大回撤</span><b>{{ btResult.max_drawdown_pct }}%</b></div>
         <div><span>成交笔数</span><b>{{ btResult.trades?.total ?? 0 }}</b></div>
         <div><span>胜率</span><b>{{ btResult.trades?.win_rate ?? 0 }}%</b></div>
-        <div><span>年化</span><b>{{ fmtMetric(btResult.annualized_return, '%') }}</b></div>
+        <div><span>年化</span><b :class="(btResult.annualized_return ?? 0) > 0 ? 'up' : (btResult.annualized_return ?? 0) < 0 ? 'down' : ''">{{ fmtMetric(btResult.annualized_return, '%') }}</b></div>
         <div><span>夏普</span><b>{{ fmtMetric(btResult.sharpe_ratio) }}</b></div>
         <div><span>卡玛</span><b>{{ fmtMetric(btResult.calmar_ratio) }}</b></div>
         <div v-if="metricsUnavailable" class="aa-note">— 表示本次回测没算出该指标（净值曲线不足或没有波动/回撤），不是 0</div>
@@ -200,7 +200,7 @@ async function loadPaper() {
 .aa-warn { color: #e0a23a; font-size: 12px; margin-top: 6px; }
 .aa-metrics { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px 14px; margin-top: 12px; font-size: 13px; color: #9aa0a6; }
 .aa-metrics b { color: #e6e6e6; margin-left: 4px; }
-.aa-metrics b.up { color: #4caf50; }
-.aa-metrics b.down { color: #ff6b6b; }
+.aa-metrics b.up { color: var(--kk-finance-up); }
+.aa-metrics b.down { color: var(--kk-finance-down); }
 .aa-json { max-height: 200px; overflow: auto; background: #111; border: 1px solid #2a2a2a; border-radius: 10px; padding: 8px; font-size: 11px; color: #b8bdc4; margin-top: 10px; }
 </style>

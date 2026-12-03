@@ -355,12 +355,12 @@ const scatterOption = computed(() => {
       {
         name: '买入', type: 'scatter', data: buyPoints,
         symbolSize: (val: any[]) => Math.max(8, Math.min(24, Math.sqrt(val[2] ?? 1) * 3)),
-        itemStyle: { color: 'rgba(103,194,58,0.8)', borderColor: '#67c23a', borderWidth: 1 }
+        itemStyle: { color: 'rgba(229,72,77,0.8)', borderColor: FINANCE_COLORS.up, borderWidth: 1 }
       },
       {
         name: '卖出', type: 'scatter', data: sellPoints,
         symbolSize: (val: any[]) => Math.max(8, Math.min(24, Math.sqrt(val[2] ?? 1) * 3)),
-        itemStyle: { color: 'rgba(245,108,108,0.8)', borderColor: '#f56c6c', borderWidth: 1 }
+        itemStyle: { color: 'rgba(46,158,107,0.8)', borderColor: FINANCE_COLORS.down, borderWidth: 1 }
       }
     ]
   }

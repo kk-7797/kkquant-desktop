@@ -494,6 +494,28 @@ export const getEngineLogs = (params: { lastId?: number; level?: string; limit?:
 
 // ==================== 监控大盘（M3 T3-1） ====================
 
+/**
+ * 建议式看板：账户组合口径。
+ *
+ * 后端 `/quant/dashboard` 会按 mode 聚合该用户全部 ACTIVE 账户：
+ * 总资产 = 可用现金 + 冻结现金 + 持仓市值，todayFloatPnl 为今日浮动盈亏变化，
+ * todayPnl = 今日已实现 + 今日浮动。工作台首屏直接读这一份，避免前端自己拼口径。
+ */
+export interface QuantDashboard {
+  todayPnl?: number | null
+  totalPnl?: number | null
+  equity?: number | null
+  todayFloatPnl?: number | null
+  todayRealizedPnl?: number | null
+  marketValue?: number | null
+  cashAvailable?: number | null
+  positionCount?: number | null
+  accountCount?: number | null
+}
+
+export const getDashboard = (mode: 'SIM' | 'LIVE') =>
+  request.get<QuantDashboard>('/quant/dashboard', { params: { mode } })
+
 /** 实时净值与持仓视图：{source, timestamp, balance, positions, totalAsset, available, marketValue, fallback?} */
 export const getMonitorPortfolio = () =>
   request.get<Record<string, unknown>>('/quant/monitor/portfolio')

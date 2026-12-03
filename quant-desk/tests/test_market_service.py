@@ -220,6 +220,28 @@ async def test_quote_snapshots_splits_by_market():
 
 
 @pytest.mark.asyncio
+async def test_quote_snapshots_split_preserves_prev_close():
+    """归一化必须带昨收：风险接口算今日浮动靠它，不能只剩最新价。"""
+    fqgate = _RecordingQuoteFQGate()
+    market = MarketService(fqgate, TraderClient(TraderHub()))
+    rows = await market.quote_snapshots(["USZA300750"])
+    assert rows == [{
+        "symbol": "USZA300750", "market": "USZA", "code": "300750",
+        "name": "USZA300750", "price": 10.5, "prev_close": 10.0,
+        "volume": 100000.0, "amount": 1050000.0,
+    }]
+
+
+@pytest.mark.asyncio
+async def test_quote_snapshots_strict_raises_when_all_batches_fail():
+    """strict=True 时全批失败要抛错，调用方才能把「行情挂了」和「没报价」分开。"""
+    market = MarketService(
+        FakeFQGate(error=FQGateUnavailable("down")), TraderClient(TraderHub()))
+    with pytest.raises(MarketUnavailable, match="批量行情失败"):
+        await market.quote_snapshots(["USHA600519"], strict=True)
+
+
+@pytest.mark.asyncio
 async def test_quote_snapshots_constrained_to_cn_endpoint():
     """接口分组固定 cn：不能用市场前缀当 path（/realtime/USHA 会 404）。"""
     fqgate = _RecordingQuoteFQGate()
