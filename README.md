@@ -3,14 +3,14 @@
 ![KK 量化](docs/brand/repo-cover.png)
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
-[![Version](https://img.shields.io/badge/version-1.0.50-blue.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-2.0.1-blue.svg)](CHANGELOG.md)
 [![Tauri](https://img.shields.io/badge/Tauri-2.x-24C8DB.svg)](https://v2.tauri.app/)
 [![Vue](https://img.shields.io/badge/Vue-3-42B883.svg)](https://vuejs.org/)
 [![Platform](https://img.shields.io/badge/platform-Windows%20x64-lightgrey.svg)](#下载与安装)
 
 **本地优先的量化交易终端。** 策略开发 → 回测 → 模拟盘 → 实盘 → 复盘台账，在同一个窗口里走完。
 
-行情与插件交易走本机 **FQGate**，券商通道走 **guling-trader**，回测内核是 **backtrader** —— 三者都是本机进程，不经过任何中转服务。
+2.0.1 起职责拆成三份：客户端只负责**策略运行**，行情统一走本机 **kkdate**（默认 `:8787`），实盘下单统一走本机 **kktrade**（默认 `:17800`），回测内核是 **backtrader** —— 都是本机进程，不经过任何中转服务。
 
 默认 **单机模式业务数据不出网**：策略、行情、回测、账本全部留在本机文件库，断网照常可用。客户端仅在启动时请求一次固定版本清单用于更新检查，不携带账号或业务数据。需要策略转存云端、云端托管实例、手机远程时，再切到在线模式。
 
@@ -57,7 +57,7 @@ Tauri 2 + Vue 3 + TypeScript，安装包随带 Python 运行时，双击即用�
 | 策略开发 | 一句话生成草稿或从模板起步，发布 / 回滚 / 状态机集中管理 |
 | 回测 | 本机 backtrader，收益 / 回撤 / 夏普 / 胜率与逐笔明细，另有参数扫描、组合回测、过拟合检测 |
 | 模拟盘 | 本地纸面账本，20 个交易日 + 回测胜率双门槛才允许转实盘 |
-| 实盘运行 | 白名单通道（FQGate / guling-trader），通道未就绪即拒绝启动 |
+| 实盘运行 | 唯一实盘通道 KKTrade（kktrade 本机网关），通道/账户未就绪即拒绝启动 |
 | 云端运行 | 策略一键转存云端，运行位置可选「本机 / 云端托管实例」；云端只跑模拟，实盘仍留本机通道 |
 | 风控强平 | 限额、兜底强平、三档告警（P0 打断 / P1 进中心 / P2 进简报）前置拦截 |
 | 复盘台账 | 每条建议的去向与 T+5 结算可追溯，没结算就显示「待结算」 |
@@ -65,23 +65,26 @@ Tauri 2 + Vue 3 + TypeScript，安装包随带 Python 运行时，双击即用�
 
 完整的 14 个模块逐页说明（左侧 7 项并列导航 + 页签聚合的完整映射表）、网页控制台与移动端截图，见 [docs/features.md](docs/features.md)。
 
-## 它接什么：FQGate、guling-trader、backtrader
+## 它接什么：kkdate、kktrade、backtrader
 
-这套东西不自己造行情、也不自己造券商接口，而是把三个成熟件拼成一条可下单的链路，缺口由本机引擎补齐：
+这套东西不自己造行情、也不自己造券商接口，而是把三件各司其职的本机服务拼成一条可下单的链路：
 
 | 角色 | 用的什么 | 谁提供 | 在这套东西里的职责 |
 | --- | --- | --- | --- |
-| 行情数据 | **FQGate** | 本机进程（默认 `:17281`） | K 线与实时行情直连，断线可由引擎兜底取数 |
-| 插件交易通道 | **FQGate**（`clients/fqgate_trade`） | 同上，同一进程 | 同一进程内的插件交易通道，**只接受限价单**，撤单需带 `security{market,code}`；实盘发包要显式打开 `QD_FQGATE_TRADE_ALLOW_LIVE`，程序化入口还要 `QD_CHANNEL_TOKEN` |
-| 券商执行 | **guling-trader** | 本机进程（券商账号序号 slot） | 真实下单与撤单，自带幂等台账（委托号 `entrust_no`）；不直接对外暴露 |
+| 行情数据 | **kkdate** | `D:\IdeaProjects\kkdate`（默认 `:8787`） | 快照、K 线、分时、五档；行情不可用就明确报错，**不再回退 FQGate 或 guling** |
+| 实盘下单 | **kktrade** | `D:\IdeaProjects\kktrade`（默认 `:17800`） | 通道编排、账户/资金/持仓、下单/撤单/查单；本机鉴权头 `X-KK-Local-Token` |
 | 回测内核 | **backtrader** | 随安装包分发的 Python 运行时 | 本机回测：收益、回撤、夏普、胜率与逐笔明细 |
 | 编排与风控 | **quant-desk 引擎** | 本仓库 `quant-desk/` | 统一接口、风控闸门、告警、台账，并在通道未就绪时 fail-closed |
 
-所以 FQGate 是**一个进程两个角色**：行情源 + 插件交易通道（限价单），并不是"只做行情"。两种下单出口（FQGate 插件 / guling-trader 券商）都要过同一道风控闸门与 PreGate，任何一项前置没到位就是 fail-closed，不会退化成"看起来成功"的假成交。
+职责边界：
 
-真正的边界只有一条：**AI 只做诊断与起草，不碰下单**——它没有下单工具，只能给出建议，落单必须走人工或程序化入口并过闸门。三者互不越界，所以任何一段挂掉，引擎都能明确告诉你断在哪一段，而不是整条链路一起"看起来正常"。
+- **客户端**只负责策略开发、回测、模拟盘、实盘运行编排与复盘，不再直接连接 FQGate，也不再拉起 guling-trader。
+- **kkdate** 只负责行情取数。它目前不提供 A 股证券目录、逐笔、除权除息、交易日历、登录态等 FQGate 扩展能力，客户端会明确提示「暂不支持」，不会静默换源。
+- **kktrade** 只负责实盘执行。客户端内部仍保留历史通道码 `fqgate` 作为兼容别名，UI 与文档统一显示 **KKTrade**；`guling` 通道自 2.0.1 起停用。
 
-首次使用需要先在本机把 FQGate 与 guling-trader 跑起来，客户端「渠道管理」页会逐条显示就绪状态与阻断原因（如"交易端未登录""PreGate 未就绪""QD_FQGATE_TRADE_ALLOW_LIVE=false：只预演不发包"）。
+两种开关必须同时打开才会真实写单：客户端侧 `QD_KKTRADE_ALLOW_LIVE=1`，网关侧 `KKTRADE_ALLOW_LIVE=1`。任一未开都只做 dry-run，且 dry-run 不会被当成成功回执。
+
+首次使用需要先启动 kkdate 与 kktrade，客户端「渠道管理」页会逐条显示就绪状态与阻断原因（如"kkdate 不可达""KKTrade 通道未就绪""QD_KKTRADE_ALLOW_LIVE=false：只预演不下发"）。
 
 ## 下载与安装
 
@@ -124,7 +127,7 @@ macOS / Linux 目前没有官方签名包，可按 [构建安装包](#构建安�
 
 实盘和强平是这套东西里风险最高的部分，所以设计上是收紧而不是放松：
 
-- **通道白名单**：桌面端只暴露 `FQGate` 与 `guling-trader` 两个 `desktop_supported` 通道；`qmt` / `paper` 在协议表里已定义但桌面端不可选（`desktop_supported=False`），不在白名单的一律不放行。
+- **通道白名单**：桌面端只暴露 `KKTrade`（兼容码 `fqgate`）一个实盘通道；`qmt` / `paper` 在协议表里已定义但桌面端不可选（`desktop_supported=False`），不在白名单的一律不放行。
 - **fail-closed**：通道未就绪、策略不存在、重复运行时，引擎侧直接拒绝启动，不会退化成"假装成交"。
 - **二次确认 + 审计**：一键全停 / 全平 / 全部撤单都要二次确认，操作留审计记录。
 - **模拟门槛**：模拟盘满 20 个交易日且回测胜率达标，才允许转实盘，两个条件写在页面上。
@@ -144,7 +147,7 @@ macOS / Linux 目前没有官方签名包，可按 [构建安装包](#构建安�
 | 构建 | Vite 5 |
 | UI | Element Plus + 设计令牌（亮 / 暗双主题） |
 | 图表 | ECharts / vue-echarts |
-| 本机引擎 | Python + backtrader + FQGate（随安装包分发） |
+| 本机引擎 | Python + backtrader（随安装包分发），行情接 kkdate、交易接 kktrade |
 | 测试 | Vitest + @vue/test-utils |
 | 本地智能体 | `packages/agent-core`（源码引入，无构建步骤） |
 
@@ -262,7 +265,7 @@ pnpm build:tauri   # Windows: msi / nsis；macOS: dmg / app
 
 **策略会上传到云端吗？** 不会自动上传。在线模式下也需要显式点「转存到云端」并二次确认。
 
-**支持哪些行情与交易通道？** 目前是 FQGate（行情 + 交易）与 guling-trader（交易）两类本机通道，其余通道欢迎提 Issue 讨论。
+**支持哪些行情与交易通道？** 2.0.1 起行情统一走 kkdate、实盘统一走 kktrade；guling 已停用，其余通道欢迎提 Issue 讨论。
 
 **数据存在哪？升级会清空吗？** 单机模式在本机 `.quant-desk` 文件数据库，位于用户目录、不在安装目录内。安装包只替换程序文件，不会清理该目录；Rust 侧在下载前还会校验数据目录位置，若被 `QD_DATA_DIR` 指到安装目录内会拒绝更新。在线模式可选转存云端，也可只留本机。
 
@@ -294,4 +297,6 @@ pnpm build:tauri   # Windows: msi / nsis；macOS: dmg / app
 - `packages/agent-core/`：本地包，`@kk/agent-core` 别名直接指向源码
 
 构建：`pnpm install` → `pnpm build` → `pnpm build:tauri`（Windows 需 Rust 工具链与 NSIS）。
+
+
 

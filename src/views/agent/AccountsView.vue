@@ -88,6 +88,11 @@ interface AcctRow {
   total?: number | string
   /** 单机账户的分配资金（元） */
   capital?: number
+  /** 单机账户费率（小数） */
+  commissionRate?: number
+  minCommission?: number
+  stampDutyRate?: number
+  transferFeeRate?: number
   /** 在线模式：该云端账户已认领的本机 slot（P0-2 映射），未认领为 undefined */
   localSlot?: number
 }
@@ -121,7 +126,11 @@ const rows = computed<AcctRow[]>(() => {
     broker: a.broker || '未填',
     accountNo: a.account_no || '未填',
     active: a.enabled,
-    capital: Number(a.capital ?? 0)
+    capital: Number(a.capital ?? 0),
+    commissionRate: Number(a.commission_rate ?? 0.0003),
+    minCommission: Number(a.min_commission ?? 5),
+    stampDutyRate: Number(a.stamp_duty_rate ?? 0.001),
+    transferFeeRate: Number(a.transfer_fee_rate ?? 0.00001)
   }))
 })
 
@@ -195,7 +204,12 @@ const form = reactive({
   accountType: 'SIM',
   initialCapital: 1000000,
   /** 单机账户的分配资金 */
-  capital: 0
+  capital: 0,
+  /** 费率按「万分之」展示，保存时换算成小数；印花税/过户费同理 */
+  commissionWan: 3,
+  minCommission: 5,
+  stampWan: 10,
+  transferWan: 0.1
 })
 
 async function load() {
@@ -437,6 +451,10 @@ function openCreate() {
   form.accountType = 'SIM'
   form.initialCapital = 1000000
   form.capital = 100000
+  form.commissionWan = 3
+  form.minCommission = 5
+  form.stampWan = 10
+  form.transferWan = 0.1
   dialogVisible.value = true
 }
 
@@ -450,6 +468,10 @@ function openEdit(row: AcctRow) {
   form.enabled = row.active
   form.accountType = row.accountType || 'SIM'
   form.capital = Number(row.capital ?? 0)
+  form.commissionWan = Number(row.commissionRate ?? 0.0003) * 10000
+  form.minCommission = Number(row.minCommission ?? 5)
+  form.stampWan = Number(row.stampDutyRate ?? 0.001) * 10000
+  form.transferWan = Number(row.transferFeeRate ?? 0.00001) * 10000
   dialogVisible.value = true
 }
 
@@ -471,13 +493,20 @@ async function submit() {
         saving.value = false
         return
       }
+      const feePayload = {
+        commission_rate: Number(form.commissionWan) / 10000,
+        min_commission: Number(form.minCommission) || 0,
+        stamp_duty_rate: Number(form.stampWan) / 10000,
+        transfer_fee_rate: Number(form.transferWan) / 10000
+      }
       if (editing.value) {
         await updateLocalAccount(form.slot, {
           name: form.name.trim(),
           broker: form.broker.trim(),
           account_no: form.account_no.trim(),
           enabled: form.enabled,
-          capital: Number(form.capital) || 0
+          capital: Number(form.capital) || 0,
+          ...feePayload
         })
         ElMessage.success('账户已更新')
       } else {
@@ -487,7 +516,8 @@ async function submit() {
           broker: form.broker.trim(),
           account_no: form.account_no.trim(),
           enabled: form.enabled,
-          capital: Number(form.capital) || 0
+          capital: Number(form.capital) || 0,
+          ...feePayload
         })
         ElMessage.success('账户已添加')
       }
@@ -1133,6 +1163,15 @@ onMounted(() => {
         <el-table-column label="账户分配额度" width="130">
           <template #default="{ row }">{{ money(row.capital) }}</template>
         </el-table-column>
+        <el-table-column v-if="!narrow" label="费率" width="230" show-overflow-tooltip>
+          <template #default="{ row }">
+            <span class="acct-fee">
+              佣金万{{ Number(row.commissionRate * 10000).toFixed(2) }} / 最低 {{ money(row.minCommission) }}
+              · 印花万{{ Number(row.stampDutyRate * 10000).toFixed(2) }}
+              · 过户万{{ Number(row.transferFeeRate * 10000).toFixed(4) }}
+            </span>
+          </template>
+        </el-table-column>
         <el-table-column label="启用" width="90">
           <template #default="{ row }">
             <el-switch
@@ -1198,7 +1237,7 @@ onMounted(() => {
         在线模式的数据来源是服务端 <code>/quant/account</code>，与网页端同一套接口与同一张台账表；新增/编辑/销户都直接写服务端，不会在本机另记一份。
       </template>
       <template v-else>
-        单机模式的账户是"本机侧的元数据"，真正的资金与持仓由交易通道（guling-trader / FQGate 插件）返回；通道是否就绪请到「渠道管理」查看。
+        单机模式的账户是"本机侧的元数据"，真正的资金与持仓由 KKTrade 本机交易网关返回；通道是否就绪请到「渠道管理」查看。
       </template>
     </p>
 
@@ -1231,6 +1270,24 @@ onMounted(() => {
         <el-form-item v-if="source !== 'server'" label="资金账号">
           <el-input v-model="form.account_no" placeholder="券商资金账号（可留空）" maxlength="64" />
         </el-form-item>
+        <template v-if="source !== 'server'">
+          <el-form-item label="佣金费率">
+            <el-input-number v-model="form.commissionWan" :min="0" :max="100" :step="0.1" :precision="4" />
+            <span class="hint">万分之；例如 3 = 万三</span>
+          </el-form-item>
+          <el-form-item label="最低佣金">
+            <el-input-number v-model="form.minCommission" :min="0" :max="100" :step="1" :precision="2" />
+            <span class="hint">元/笔；不足按最低收</span>
+          </el-form-item>
+          <el-form-item label="印花税">
+            <el-input-number v-model="form.stampWan" :min="0" :max="100" :step="0.1" :precision="4" />
+            <span class="hint">万分之，仅卖出；当前 A 股为万 5</span>
+          </el-form-item>
+          <el-form-item label="过户费">
+            <el-input-number v-model="form.transferWan" :min="0" :max="100" :step="0.1" :precision="4" />
+            <span class="hint">万分之，买卖双边</span>
+          </el-form-item>
+        </template>
         <el-form-item :label="source === 'server' ? '启用' : '启用'">
           <el-switch v-model="form.enabled" />
           <span class="hint">{{ source === 'server' ? '关闭 = 状态置 FROZEN' : '停用后不可切换为当前账户' }}</span>
@@ -1645,6 +1702,12 @@ onMounted(() => {
   margin-right: 6px;
 }
 
+.acct-fee {
+  font-size: 11px;
+  color: var(--kk-text-muted);
+  white-space: nowrap;
+}
+
 .cur-tag {
   margin-left: 2px;
 }
@@ -1668,4 +1731,5 @@ onMounted(() => {
   color: var(--kk-text-faint);
 }
 </style>
+
 

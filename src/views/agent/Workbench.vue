@@ -202,7 +202,7 @@
             <span class="wb-strategy-tag" :class="liveChannelReady ? 'ok' : 'warn'">{{ liveChannelText }}</span>
           </header>
           <div class="wb-health"><span>本机引擎</span><b :class="engineOnline ? 'ok' : 'muted'">{{ engineOnline ? '已连接' : engineWarming ? '启动中' : '未连接' }}</b></div>
-          <div class="wb-health"><span>行情源</span><b class="font-numeric" :class="marketOnline ? 'ok' : 'muted'">{{ marketOnline ? 'FQGate 在线' : '不可用' }}</b></div>
+          <div class="wb-health"><span>行情源</span><b class="font-numeric" :class="marketOnline ? 'ok' : 'muted'">{{ marketOnline ? 'kkdate 在线' : '不可用' }}</b></div>
           <div class="wb-health wb-health--link" :title="capsChipHint" @click="openDataCapabilities">
             <span>数据能力</span>
             <b class="font-numeric" :class="capsChipTone">{{ capsChipText }}</b>
@@ -300,7 +300,7 @@
             {{ engineOnline ? '运行中' : engineIdle ? '待启动' : engineWarming ? '启动中' : '未连接' }}
           </span>
         </header>
-        <div class="wb-health"><span>行情源</span><b class="font-numeric" :class="marketOnline ? 'ok' : 'muted'">{{ marketOnline ? 'FQGate 在线' : '不可用' }}</b></div>
+        <div class="wb-health"><span>行情源</span><b class="font-numeric" :class="marketOnline ? 'ok' : 'muted'">{{ marketOnline ? 'kkdate 在线' : '不可用' }}</b></div>
         <div class="wb-health wb-health--link" :title="capsChipHint" @click="openDataCapabilities">
           <span>数据能力</span>
           <b class="font-numeric" :class="capsChipTone">{{ capsChipText }}</b>
@@ -920,7 +920,7 @@ watch(
     engineOnline.value = h !== null
     marketOnline.value = Boolean(h?.market?.online)
     if (h?.market?.base_url) marketBase.value = String(h.market.base_url).replace(/^http:\/\//, '')
-    traderSessions.value = Array.isArray(h?.trader?.sessions) ? h.trader.sessions.length : 0
+    traderSessions.value = h?.trader?.online && h?.trader?.channel_healthy ? 1 : 0
   }
 )
 const engineOnline = ref(false)
@@ -967,6 +967,8 @@ const paperSummary = ref<LocalPaperSummary | null>(null)
 /** 原样保留风险接口，资金概览与 hero 共用 paper_account（现金/市值/今日浮动） */
 const riskOverviewRaw = ref<LocalRiskOverview | null>(null)
 const riskFallbackReason = ref('')
+/** 行情缺现价时的自动重试状态：retrying=还在补行情，exhausted=本轮重试用完 */
+const riskRetryState = ref<'idle' | 'retrying' | 'exhausted'>('idle')
 /** 运行中的策略（/api/runs） */
 const runs = ref<LocalRun[]>([])
 const runsError = ref('')
@@ -1064,7 +1066,14 @@ const heroSub = computed(() => {
   const s = paperSummary.value
   if (!s) return '模拟账户读取中…'
   const base = `初始资金 ${fmtMoney(Number(s.initial_cash))} · 持仓 ${paperPositionCount.value} 只 · 交易日 ${s.trading_days ?? 0}`
-  if (paperMarketTotal.value === null) return `${base} · 持仓市值不可用，总资产暂不可计算`
+  if (paperMarketTotal.value === null) {
+    const retry = riskRetryState.value === 'retrying'
+      ? ' · 行情恢复中，正在自动重试'
+      : riskRetryState.value === 'exhausted'
+        ? ' · 行情仍未恢复，可点刷新重试'
+        : ''
+    return `${base} · 持仓市值不可用，总资产暂不可计算${retry}`
+  }
   return base
 })
 const maxWeightText = computed(() => {
@@ -1142,7 +1151,7 @@ const dateLine = computed(() => {
  * "未连接"，是因为这两个都是 quant-desk 的上游，中间这层没起来就读不到任何数据。
  */
 const engineHelp = computed(
-  () => `${engineError.value} —— FQGate 与 guling-trader 是本机引擎的上游：只启动它们、不启动 quant-desk，前端读不到行情与账户。`
+  () => `${engineError.value} —— kkdate 与 kktrade 是本机引擎的上游：只启动它们、不启动 quant-desk，前端读不到行情与账户。`
 )
 const risk = ref<PositionRisk>({ source: 'none', count: 0, maxWeightPct: null, note: '尚未读取持仓' })
 const riskView = ref<RiskOverviewView | null>(null)
@@ -1427,6 +1436,46 @@ async function loadRisk(generation = loadGeneration) {
   risk.value.note = `${riskFallbackReason.value}；${risk.value.note}`
 }
 
+/**
+ * 行情冷启动/策略批量扫描时，持仓报价可能先失败一次，后端会记住「行情不可用」60 秒。
+ * 之前页面只在进入时取一次，失败后总资产就一直显示「—」，其实行情几十秒后就恢复了。
+ * 这里在缺现价时自动重试，恢复后把总资产补上；手动刷新会重置重试计数。
+ */
+const RISK_QUOTE_RETRY_MS = 10_000
+const RISK_QUOTE_RETRY_MAX = 8
+let riskRetryTimer: ReturnType<typeof setTimeout> | null = null
+let riskRetryCount = 0
+
+function clearRiskRetry() {
+  if (riskRetryTimer) {
+    clearTimeout(riskRetryTimer)
+    riskRetryTimer = null
+  }
+  riskRetryCount = 0
+}
+
+function scheduleRiskQuoteRetry(generation: number) {
+  if (generation !== loadGeneration) return
+  const paper = riskOverviewRaw.value?.paper_account
+  if (isLive.value || !paper || paper.quote_complete) {
+    riskRetryState.value = 'idle'
+    return
+  }
+  if (riskRetryCount >= RISK_QUOTE_RETRY_MAX) {
+    riskRetryState.value = 'exhausted'
+    return
+  }
+  if (riskRetryTimer) return
+  riskRetryState.value = 'retrying'
+  riskRetryTimer = setTimeout(async () => {
+    riskRetryTimer = null
+    riskRetryCount += 1
+    await loadRisk(generation)
+    if (generation !== loadGeneration) return
+    scheduleRiskQuoteRetry(generation)
+  }, RISK_QUOTE_RETRY_MS)
+}
+
 /** 拒绝记录筛选（W2-2）：三个用户原因 + 系统原因（改量作废） */
 const rejectChips: Array<{ label: string; value: string }> = [
   { label: '全部', value: '' },
@@ -1542,6 +1591,8 @@ let loadGeneration = 0
 async function load() {
   const generation = ++loadGeneration
   const fresh = () => generation === loadGeneration
+  clearRiskRetry()
+  riskRetryState.value = 'idle'
   loading.value = true
   engineError.value = ''
   todoError.value = ''
@@ -1556,14 +1607,15 @@ async function load() {
     loadRuns(generation),
   ])
   if (!fresh()) return
+  scheduleRiskQuoteRetry(generation)
   if (healthRes.status === 'fulfilled') {
     const h = healthRes.value
-    // 引擎活着才谈得上"行情/执行通道"；引擎没起来时上游 FQGate/guling 启动了也读不到，
+    // 引擎活着才谈得上"行情/执行通道"；引擎没起来时上游 kkdate/kktrade 启动了也读不到，
     // chips 必须说"引擎未连接"，否则用户会以为是自己那两个软件没被识别
     engineOnline.value = true
     marketOnline.value = Boolean(h.market?.online)
     marketBase.value = String(h.market?.base_url ?? '').replace(/^http:\/\//, '')
-    traderSessions.value = Array.isArray(h.trader?.sessions) ? h.trader.sessions.length : 0
+    traderSessions.value = h.trader?.online && h.trader?.channel_healthy ? 1 : 0
     // B5：行情预热的自动补查改由全局单例的 10s 刷新接管，本页不再单独起定时器
   } else {
     engineOnline.value = false
@@ -1803,6 +1855,7 @@ watch(liveChannel, () => {
 })
 
 onUnmounted(() => {
+  clearRiskRetry()
   engine.dispose()
 })
 </script>
@@ -2873,3 +2926,5 @@ onUnmounted(() => {
   }
 }
 </style>
+
+

@@ -188,13 +188,55 @@ def _strategy_factory(name: str) -> Callable[..., Any]:
         "sma_cross": _sma_cross,
         "buy_and_hold": _buy_and_hold,
         "rsi_reversal": _rsi_reversal,
+        "kdj_reversal": _kdj_reversal,
     }
     if name not in table:
         raise ValueError(f"未知策略 '{name}'，可选：{', '.join(sorted(table))}")
     return table[name]
 
 
-STRATEGIES = ("sma_cross", "buy_and_hold", "rsi_reversal")
+def _kdj_reversal(bt: Any, period: int = 9, k_smooth: int = 3,
+                  d_smooth: int = 3, j_buy: float = 5.0,
+                  j_sell: float = 80.0, ratio: float = 0.95) -> Any:
+    """内置 KDJ 反转：J 值低于买入线买入、高于卖出线卖出（用于回测/参数扫描）。"""
+    base = _equity_mixin(bt)
+
+    class KDJ(bt.Indicator):
+        lines = ("k", "d", "j")
+        params = dict(period=period, k_smooth=k_smooth, d_smooth=d_smooth)
+
+        def __init__(self) -> None:
+            hh = bt.ind.Highest(self.data.high, period=self.p.period)
+            ll = bt.ind.Lowest(self.data.low, period=self.p.period)
+            rsv = (self.data.close - ll) / (hh - ll) * 100.0
+            self.l.k = bt.ind.SMMA(rsv, period=self.p.k_smooth)
+            self.l.d = bt.ind.SMMA(self.l.k, period=self.p.d_smooth)
+            self.l.j = 3.0 * self.l.k - 2.0 * self.l.d
+
+    class KdjReversal(base):  # type: ignore[misc,valid-type]
+        params = dict(period=period, k_smooth=k_smooth, d_smooth=d_smooth,
+                      j_buy=j_buy, j_sell=j_sell, ratio=ratio)
+
+        def __init__(self) -> None:
+            super().__init__()
+            self.kdj = KDJ(self.data, period=self.p.period,
+                           k_smooth=self.p.k_smooth, d_smooth=self.p.d_smooth)
+
+        def next(self) -> None:
+            if not self.position:
+                if self.kdj.j[0] < self.p.j_buy:
+                    size = _target_size(self.broker.getcash(),
+                                        self.data.close[0], self.p.ratio)
+                    if size > 0:
+                        self.buy(size=size)
+            elif self.kdj.j[0] > self.p.j_sell:
+                self.close()
+            self._record_equity()
+
+    return KdjReversal
+
+
+STRATEGIES = ("sma_cross", "buy_and_hold", "rsi_reversal", "kdj_reversal")
 
 
 def _normalize_frame(pd: Any, klines: list[dict[str, Any]]) -> Any:
@@ -244,6 +286,22 @@ def _pandas_feed(bt: Any) -> Any:
         params = tuple((col, -1) for col in _DERIVED_COLUMNS)
 
     return DerivedPandasData
+
+
+def _price_curve(df: Any) -> list[dict[str, Any]]:
+    """回测行情价格序列：给前端画「行情折线」，不是账户净值。
+
+    分钟线保留到分钟（同一交易日会有多根 bar），日线只到日期。
+    """
+    rows: list[dict[str, Any]] = []
+    for idx, row in df.iterrows():
+        stamp = str(idx)
+        if " " in stamp:
+            label = stamp[:10] if stamp.split(" ", 1)[1].startswith("00:00:00") else stamp[:16]
+        else:
+            label = stamp[:10]
+        rows.append({"date": label, "close": round(float(row["close"]), 4)})
+    return rows
 
 
 def _bars_of(data: Any) -> list[dict[str, Any]]:
@@ -368,6 +426,7 @@ def _run_backtest_with_factory(
                    "win_rate": round(won / total * 100, 2) if total else 0.0},
         "fills": fills[-100:],
         "equity_curve": equity,
+        "price_curve": _price_curve(df),
         "bars": len(df),
         # 前端两张新图需要的聚合结果。fills 上面只回最后 100 笔，这里的统计
         # 用**全量** fills 与整条净值曲线算，避免"图对数不对"。
@@ -806,7 +865,12 @@ def run_param_sweep(klines: list[dict[str, Any]], *,
                     ) -> list[dict[str, Any]]:
     """参数扫描：对关键参数做网格搜索，展示参数敏感性（方案 4.5.4）。"""
     if not param_grid:
-        param_grid = {"fast": [5, 10, 15], "slow": [20, 30, 40]}
+        if strategy == "kdj_reversal":
+            # J 值会超出 0–100，买入线给负值也有意义；网格按收益降序回传，前端直接看最优一组
+            param_grid = {"j_buy": [-10.0, 0.0, 5.0, 10.0],
+                          "j_sell": [70.0, 80.0, 90.0, 100.0]}
+        else:
+            param_grid = {"fast": [5, 10, 15], "slow": [20, 30, 40]}
     import itertools
     keys = list(param_grid.keys())
     results: list[dict[str, Any]] = []

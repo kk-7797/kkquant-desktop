@@ -80,7 +80,7 @@ describe('PersonalStatusBar', () => {
   it('行情不可用时只显示"不可用"，不显示任何价格', async () => {
     getLocalHealth.mockResolvedValue({
       ok: true,
-      market: { online: false, error: 'FQGate 不可达（未安装/未启动）' },
+      market: { online: false, error: 'kkdate 不可达（未安装/未启动）' },
       trader: { online: false, sessions: [] },
     })
     getLocalTrust.mockResolvedValue({
@@ -103,7 +103,7 @@ describe('PersonalStatusBar', () => {
 
     const text = wrapper.text()
     expect(text).toContain('行情不可用')
-    expect(text).toContain('执行通道未连接')
+    expect(text).toContain('KKTrade 未就绪')
     expect(text).toContain('L2 → L3')
     // 没有价格：不出现小数/货币数字（时间 HH:MM:SS 允许）
     expect(text).not.toMatch(/¥|￥|\d+\.\d/)
@@ -126,7 +126,7 @@ describe('PersonalStatusBar', () => {
   it('状态项不是死文字：行情/通道去渠道管理，信任去工作台', async () => {
     getLocalHealth.mockResolvedValue({
       ok: true,
-      market: { online: false, error: 'FQGate 不可达' },
+      market: { online: false, error: 'kkdate 不可达' },
       trader: { online: false, sessions: [] },
     })
     getLocalTrust.mockResolvedValue({ current_level: 'L2', target_level: 'L3', blockers: [] })
@@ -138,7 +138,7 @@ describe('PersonalStatusBar', () => {
     expect(buttons.length).toBeGreaterThanOrEqual(3)
 
     const marketBtn = buttons.find((b) => b.text().includes('行情不可用'))
-    const channelBtn = buttons.find((b) => b.text().includes('执行通道'))
+    const channelBtn = buttons.find((b) => b.text().includes('KKTrade'))
     const trustBtn = buttons.find((b) => b.text().includes('信任'))
     expect(marketBtn && channelBtn && trustBtn).toBeTruthy()
 
@@ -240,3 +240,4 @@ describe('PersonalNav', () => {
     wrapper.unmount()
   })
 })
+

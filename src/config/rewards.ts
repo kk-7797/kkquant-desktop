@@ -23,7 +23,7 @@ export const REWARD_FEATURE_META: Record<RewardFeature, RewardFeatureMeta> = {
     key: 'live_trading',
     name: '实盘交易',
     reason: '实盘会向真实通道发送委托，属于高风险能力；通道未就绪时引擎仍拒绝启动',
-    benefit: '可在策略运行页启动实盘运行（FQGate / guling-trader 通道）'
+    benefit: '可在策略运行页启动实盘运行（KKTrade 本机交易网关）'
   },
   risk_control: {
     key: 'risk_control',
@@ -54,3 +54,4 @@ export function cachedRewardUnlocked(_feature?: RewardFeature): boolean {
 export async function fetchRewardStatus(): Promise<RewardStatus> {
   return unlockedAll()
 }
+

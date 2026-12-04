@@ -37,7 +37,7 @@ import {
   type LocalVersionDiff
 } from '@/api/modules/local'
 
-const EXAMPLES = ['5 日 20 日均线金叉买入', 'RSI 超卖 25 买入', '布林上轨突破', 'MACD 金叉']
+const EXAMPLES = ['5 日 20 日均线金叉买入', 'RSI 超卖 25 买入', '布林上轨突破', 'MACD 金叉', 'KDJ 的 J 值小于 5 买入、大于 80 卖出']
 
 const prompt = ref(EXAMPLES[0])
 const draft = ref<LocalDraft | null>(null)

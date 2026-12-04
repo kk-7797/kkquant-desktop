@@ -60,8 +60,12 @@ async function enterStandalone() {
       return // 用户取消：保持在线，什么都不动
     }
   }
+  await userStore.refreshModeGuard()
+  if (!userStore.switchMode('STANDALONE')) {
+    ElMessage.warning(userStore.modeGuardRejection || '请先停止 LIVE 运行实例')
+    return
+  }
   userStore.confirmModeChoice()
-  userStore.switchMode('STANDALONE')
   router.replace('/standalone')
 }
 

@@ -15,6 +15,8 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
+from .fees import FeeProfile
+
 logger = logging.getLogger(__name__)
 
 __all__ = ["AccountService", "Account", "SwitchBlockedError"]
@@ -30,6 +32,21 @@ class Account:
     # 该账户的分配资金（元）：新建账户时填的初始额度；启动策略时默认带出，
     # 也可在启动弹窗里逐次改。0 表示"未分配"。
     capital: float = 0.0
+    # 交易费用口径：不同券商/资金账户费率不同，信号台账与模拟盘都按这里的口径算。
+    # 默认沿用系统此前的账本口径：佣金万三、最低 5 元、印花税千一（卖出）、
+    # 过户费十万分之一（双边）；用户可在账户编辑里改成自己券商的真实费率。
+    commission_rate: float = 0.0003
+    min_commission: float = 5.0
+    stamp_duty_rate: float = 0.001
+    transfer_fee_rate: float = 0.00001
+
+    def fee_profile(self) -> FeeProfile:
+        return FeeProfile(
+            commission_rate=self.commission_rate,
+            min_commission=self.min_commission,
+            stamp_duty_rate=self.stamp_duty_rate,
+            transfer_fee_rate=self.transfer_fee_rate,
+        ).normalized()
 
 
 @dataclass
@@ -105,9 +122,22 @@ class AccountService:
         account = self.get(slot)
         if account is None:
             return None
+        fee_fields = {"commission_rate", "min_commission",
+                      "stamp_duty_rate", "transfer_fee_rate"}
         for k, v in fields.items():
-            if hasattr(account, k):
-                setattr(account, k, v)
+            if not hasattr(account, k):
+                continue
+            if k in fee_fields:
+                try:
+                    v = float(v)
+                except (TypeError, ValueError):
+                    continue
+                if k == "min_commission":
+                    v = max(0.0, v)
+                elif v < 0 or v > 0.01:
+                    # 负费率或超过 1% 视为填错：跳过，保留原值，不能清零当免费
+                    continue
+            setattr(account, k, v)
         self._save()
         return account
 

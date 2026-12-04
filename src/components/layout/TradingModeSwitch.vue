@@ -63,7 +63,7 @@ const forcedChannels = ref<LocalTradeChannel[] | null>(null)
 const liveChannels = computed(() => forcedChannels.value ?? (engine.channels.value as LocalTradeChannel[]))
 const channelProbed = computed(() => forcedChannels.value !== null || engine.lastUpdatedAt.value !== null)
 const channelError = ref('')
-/** force 探测期间按钮置灰：FQGate 侧可能要 1~3 秒，避免用户以为点击没反应 */
+/** force 探测期间按钮置灰：KKTrade 侧可能要 1~3 秒，避免用户以为点击没反应 */
 const probing = ref(false)
 /** 切换流程进行中（含确认框）：防止连点重复弹框 */
 const switching = ref(false)
@@ -73,8 +73,8 @@ const channelReady = (c: LocalTradeChannel) =>
 
 function channelCode(c: LocalTradeChannel) {
   const code = c.spec?.code || ''
-  if (code === 'fqgate') return 'FQGate'
-  if (code === 'guling') return 'guling-trader'
+  if (code === 'fqgate') return 'KKTrade'
+  if (code === 'guling') return 'guling（已停用）'
   return code || '通道'
 }
 
@@ -89,9 +89,9 @@ function channelReason(c: LocalTradeChannel) {
  */
 function channelStateText(c: LocalTradeChannel) {
   const status = c.pregate?.status || ''
-  if (status === 'login_required') return '交易客户端未登录'
-  if (status === 'query_blocked') return '交易端查询被卡住'
-  if (status === 'not_available') return '通道未实现'
+  if (status === 'login_required') return 'KKTrade 尚未连接账户'
+  if (status === 'query_blocked') return 'KKTrade 通道/写单开关未就绪'
+  if (status === 'not_available') return 'KKTrade 网关未启动'
   const codes = c.enablement?.blocker_codes || []
   if (codes.includes('token_missing')) return '下单令牌未配置'
   if (codes.includes('allow_live_off')) return '只预演不发包'
@@ -99,9 +99,9 @@ function channelStateText(c: LocalTradeChannel) {
   return raw.length > 22 ? `${raw.slice(0, 22)}…` : raw
 }
 
-/** 只显示桌面端支持的通道（qmt / paper 这类"规划中"不参与实盘状态判断） */
+/** 只显示桌面端支持、且 2.0.1 仍参与实盘的通道（guling 已停用，不参与状态判断） */
 const desktopChannels = computed(() =>
-  liveChannels.value.filter((c) => c.spec?.desktop_supported !== false)
+  liveChannels.value.filter((c) => c.spec?.desktop_supported !== false && c.spec?.code !== 'guling')
 )
 
 /** 就绪的通道 / 未就绪的通道（含原因） */

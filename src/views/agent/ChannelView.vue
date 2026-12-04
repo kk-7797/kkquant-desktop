@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // 渠道管理 —— 数据源跟随会话模式（在线模式走服务端，与网页端同一套探测结果）：
-//   · 单机：/api/health（行情 FQGate + 本机交易端）+ /api/trade-channels（各通道 PreGate 与启用前置）
+//   · 单机：/api/health（行情 kkdate + 交易 kktrade）+ /api/trade-channels（各通道 PreGate 与启用前置）
 //   · 在线：/quant/broker/channels（各券商适配器健康）+ /quant/broker/trade-channels（服务端透传引擎就绪明细）
 //   · 在线但服务端不可达：回退本机探测，并在页头标注"未与服务端同步"及原因
 // 界面上仍只做"看得见 + 看得懂"：每条阻断原因配可执行的修法。
@@ -9,12 +9,10 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   getLocalTradeChannels,
   getLocalTradeConfig,
-  getLocalFqgateStatus,
-  launchLocalFqgate,
+  localJson,
   setLocalTradeConfig,
   type LocalHealth,
-  type LocalChannelEnablement,
-  type LocalFqgateStatus
+  type LocalChannelEnablement
 } from '@/api/modules/local'
 import { brokerApi } from '@/api/modules/broker'
 import { useUserStore } from '@/stores/user'
@@ -112,18 +110,47 @@ const marketError = computed(() => {
 })
 const marketBase = computed(() => String(health.value?.market?.base_url ?? ''))
 const traderOnline = computed(() => Boolean(health.value?.trader?.online))
-const traderSessions = computed(() => {
-  const s = health.value?.trader?.sessions
-  return Array.isArray(s) ? s.length : 0
-})
-const localTraderConnected = computed(() => Boolean(health.value?.local_trader?.connected))
-const localTraderProcess = computed(() => Boolean(health.value?.local_trader?.process_running))
+
+// 网关地址可配置：默认回环，后端只接受 127.0.0.1 / localhost / ::1
+const endpointDraft = ref({ kkdateUrl: '', kktradeUrl: '' })
+const endpointSaving = ref(false)
+async function loadEndpoints() {
+  try {
+    const body = await localJson<{ kkdate_url: string; kktrade_url: string }>(
+      '/api/runtime/endpoints'
+    )
+    endpointDraft.value = {
+      kkdateUrl: String(body.kkdate_url || ''),
+      kktradeUrl: String(body.kktrade_url || ''),
+    }
+  } catch {
+    // 引擎未起：保留空草稿，不阻塞页面
+  }
+}
+async function saveEndpoints() {
+  endpointSaving.value = true
+  try {
+    await localJson('/api/runtime/endpoints', {
+      method: 'POST',
+      body: JSON.stringify({
+        kkdate_url: endpointDraft.value.kkdateUrl,
+        kktrade_url: endpointDraft.value.kktradeUrl,
+      }),
+    })
+    ElMessage.success('网关地址已保存')
+    await load()
+  } catch (e) {
+    ElMessage.error(`保存失败：${(e as Error)?.message || e}`)
+  } finally {
+    endpointSaving.value = false
+  }
+}
 const availableBrokerChannels = computed(() => (serverProbe.value?.brokerChannels ?? []).filter((c) => c.available).length)
 
 const BLOCKER_HINTS: Record<string, string> = {
   token_missing:
     '程序化下单入口需要 QD_CHANNEL_TOKEN；没配时 /api/order/channel 一律 503（人工下单不受影响）。本客户端会自动生成令牌，出现此提示说明引擎未经桌面壳启动',
-  allow_live_off: 'FQGate 通道默认只预演：在本卡片打开「实盘发包」开关后才会真正发包',
+  allow_live_off: 'KKTrade 通道默认只预演：在本卡片打开「实盘发包」开关后才会真正发包',
   pregate_blocked: '先把交易客户端登录好并确认它能查询；PreGate 查不到委托/持仓时通道不会放行'
 }
 
@@ -202,7 +229,7 @@ function channelConclusion(c: ChannelRow): { tone: 'ok' | 'warn' | 'bad'; title:
     return {
       tone: 'warn',
       title: '桌面端还没接入这个通道',
-      action: '现在能用的是 FQGate 插件交易和 guling-trader 主通道；这个通道接入后才会出现在可选列表里',
+      action: '2.0.1 起实盘统一走 KKTrade 本机交易网关；其它通道接入后才会出现在可选列表里',
     }
   }
   if (c.enablement?.ready) {
@@ -221,7 +248,7 @@ function channelConclusion(c: ChannelRow): { tone: 'ok' | 'warn' | 'bad'; title:
     }
   }
   if (status === 'not_available') {
-    return { tone: 'bad', title: '这个通道暂时不可用', action: '换用 FQGate 插件或 guling-trader 通道' }
+    return { tone: 'bad', title: '这个通道暂时不可用', action: '换用 KKTrade 本机交易网关' }
   }
   if (codes.includes('token_missing')) {
     return {
@@ -258,90 +285,23 @@ async function loadTradeConfig() {
   }
 }
 
-// --- FQGate 一键启动（仅单机模式；FQGate 是外部网关，引擎不会替它自动启动） ---
-const fqgateStatus = ref<LocalFqgateStatus | null>(null)
-const launchingFqgate = ref(false)
-const fqgateNotice = ref('')
-
-/** 进程态优先用状态接口的实时值，health 里的那份是随 10s 轮询刷新的兜底 */
-const fqgateProcess = computed(
-  () => Boolean(fqgateStatus.value?.process_running ?? health.value?.local_fqgate?.process_running)
-)
-const fqgateExePath = computed(() => fqgateStatus.value?.exe_path || health.value?.local_fqgate?.exe_path || '')
-
-async function loadFqgateStatus() {
-  try {
-    fqgateStatus.value = await getLocalFqgateStatus()
-  } catch {
-    // 旧引擎没有这个端点：按钮照常可用，失败时再提示
-    fqgateStatus.value = null
-  }
-}
-
-/** 拉起后轮询行情：FQGate 冷启动 + 人工登录后健康端点才会 200，一步到位不现实 */
-async function waitMarketAfterLaunch() {
-  for (let i = 0; i < 6; i += 1) {
-    await new Promise((resolve) => setTimeout(resolve, 3000))
-    await loadFqgateStatus()
-    await engine.refreshNow()
-    health.value = engine.health.value
-    if (health.value?.market?.online) {
-      ElMessage.success('行情已连接')
-      fqgateNotice.value = ''
-      return
-    }
-  }
-  fqgateNotice.value = 'FQGate 已启动，但行情仍未连上：请在它的窗口里完成同花顺登录后点「重新探测」'
-}
-
-async function startFqgate() {
-  if (launchingFqgate.value) return
-  launchingFqgate.value = true
-  fqgateNotice.value = ''
-  try {
-    const r = await launchLocalFqgate()
-    fqgateStatus.value = {
-      ok: r.ok,
-      exe_path: r.exe_path ?? fqgateStatus.value?.exe_path ?? null,
-      process_running: r.reason === 'already_running' ? true : Boolean(r.running),
-      last_action: r.message || ''
-    }
-    if (r.reason === 'exe_not_found') {
-      fqgateNotice.value = '没找到 FQGate.exe：先安装本体，或用环境变量 QD_FQGATE_EXE_PATH 指定 exe 路径'
-      ElMessage.warning(fqgateNotice.value)
-      return
-    }
-    if (r.reason === 'already_running') {
-      fqgateNotice.value = 'FQGate 进程已在运行；行情没连上通常是还没登录同花顺账号'
-      ElMessage.info(fqgateNotice.value)
-      return
-    }
-    if (!r.ok) {
-      fqgateNotice.value = r.message || 'FQGate 启动失败'
-      ElMessage.error(fqgateNotice.value)
-      return
-    }
-    fqgateNotice.value = '已启动 FQGate，请在弹出的窗口登录同花顺；登录后行情约 10–20 秒连上'
-    ElMessage.success('已启动 FQGate.exe')
-    await waitMarketAfterLaunch()
-  } catch (e) {
-    fqgateNotice.value = (e as Error)?.message || '启动失败，请确认本机引擎已启动'
-    ElMessage.error(fqgateNotice.value)
-  } finally {
-    launchingFqgate.value = false
-  }
-}
+// --- 2.0.1：行情与交易都由独立网关提供，客户端不再拉起或登录外部软件 ---
+const gatewayHint = computed(() => {
+  if (marketOnline.value) return ''
+  const base = marketBase.value || 'http://127.0.0.1:8787'
+  return `行情由 kkdate 提供：请先在 D:\\IdeaProjects\\kkdate 启动服务（当前期望 ${base}），启动后点「重新探测」。`
+})
 
 async function onToggleAllowLive(next: boolean) {
   if (allowLiveEnvLocked.value) {
     allowLive.value = !next
-    ElMessage.warning('引擎被环境变量 QD_FQGATE_TRADE_ALLOW_LIVE 钉住，界面开关不生效；如需改动请先移除该环境变量')
+    ElMessage.warning('引擎被环境变量 QD_KKTRADE_ALLOW_LIVE 钉住，界面开关不生效；如需改动请先移除该环境变量')
     return
   }
   if (next) {
     try {
       await ElMessageBox.confirm(
-        '打开后，FQGate 通道的策略运行与下单请求会提交到真实券商账户，使用真实资金，成交不可撤销。确认继续？',
+        '打开后，KKTrade 通道的策略运行与下单请求会提交到真实券商账户，使用真实资金，成交不可撤销。确认继续？',
         '开启实盘发包',
         { type: 'warning', confirmButtonText: '确认开启', cancelButtonText: '先用预演', confirmButtonClass: 'el-button--danger' }
       )
@@ -493,7 +453,7 @@ watch(
 onMounted(() => {
   void load()
   void loadTradeConfig()
-  if (userStore.isStandalone) void loadFqgateStatus()
+  void loadEndpoints()
 })
 
 onUnmounted(() => {
@@ -513,7 +473,7 @@ onUnmounted(() => {
           {{
             source === 'server'
               ? '在线模式：通道能力与阻断原因由服务端 /quant/broker 下发（与网页端同一套结果），桌面端不再单独探测，避免两端说法不一致。'
-              : '单机模式：行情走 FQGate，交易走 guling-trader / FQGate 插件。不可用时给的是能照着做的修法，不是一句"不可用"。'
+              : '单机模式：行情走 kkdate 本机行情网关，实盘走 KKTrade 本机交易网关。不可用时给的是能照着做的修法，不是一句"不可用"。'
           }}
         </p>
       </div>
@@ -568,21 +528,24 @@ onUnmounted(() => {
       </div>
 
       <div v-else class="kv-grid">
-        <div class="kv"><label>行情服务</label><b>FQGate</b></div>
+        <div class="kv"><label>行情服务</label><b>kkdate</b></div>
         <div class="kv"><label>地址</label><b>{{ marketBase || '—' }}</b></div>
         <div class="kv"><label>状态</label><b>{{ marketOnline ? '在线' : '离线' }}</b></div>
-        <div class="kv"><label>FQGate 进程</label><b>{{ fqgateProcess ? '运行中' : '未运行' }}</b></div>
-        <div class="kv"><label>本机交易端进程</label><b>{{ localTraderProcess ? '运行中' : '未运行' }}</b></div>
-        <div class="kv"><label>交易端连接</label><b>{{ localTraderConnected ? '已连接' : '未连接' }}</b></div>
-        <div class="kv"><label>受控端会话</label><b>{{ traderOnline ? `在线 ${traderSessions} 个` : '离线' }}</b></div>
+        <div class="kv"><label>下单网关</label><b>KKTrade</b></div>
+        <div class="kv"><label>通道状态</label><b>{{ health?.trader?.channel_healthy ? '就绪' : '未就绪' }}</b></div>
+        <div class="kv"><label>账户状态</label><b>{{ health?.trader?.account_ready ? '可交易' : '未登录/未就绪' }}</b></div>
+        <div class="kv"><label>网关连接</label><b>{{ traderOnline ? '在线' : '离线' }}</b></div>
       </div>
 
-      <div v-if="source !== 'server' && !marketOnline" class="fqgate-start">
-        <el-button size="small" type="primary" plain :loading="launchingFqgate" @click="startFqgate">
-          启动 FQGate.exe
-        </el-button>
-        <span class="fqgate-path">{{ fqgateExePath ? `已定位：${fqgateExePath}` : '未定位到 FQGate.exe' }}</span>
-        <span v-if="fqgateNotice" class="fqgate-notice">{{ fqgateNotice }}</span>
+      <div v-if="source !== 'server'" style="display:flex;gap:8px;align-items:center;margin-top:8px;flex-wrap:wrap">
+        <span style="font-size:12px;opacity:.75">网关地址</span>
+        <el-input v-model="endpointDraft.kkdateUrl" size="small" placeholder="行情 http://127.0.0.1:8787" style="width:220px" />
+        <el-input v-model="endpointDraft.kktradeUrl" size="small" placeholder="下单 http://127.0.0.1:17800" style="width:220px" />
+        <el-button size="small" :loading="endpointSaving" @click="saveEndpoints">保存并重新探测</el-button>
+      </div>
+
+      <div v-if="source !== 'server' && !marketOnline && gatewayHint" class="fqgate-start">
+        <span class="fqgate-notice">{{ gatewayHint }}</span>
       </div>
 
       <div v-if="source === 'server' && (serverProbe?.blockers.length || serverProbe?.brokerChannels.length)" class="blockers">
@@ -609,7 +572,7 @@ onUnmounted(() => {
 
       <div v-if="source !== 'server' && marketError" class="blockers">
         <span class="blocker-line">· {{ marketError }}</span>
-        <span class="hint-line">修法：点上方「启动 FQGate.exe」直接拉起（客户端不会替你启动它），再在它的窗口里登录同花顺，然后点「重新探测」</span>
+        <span class="hint-line">修法：到 D:\IdeaProjects\kkdate 启动行情网关（默认 127.0.0.1:8787），确认 /v1/health 正常后点「重新探测」。</span>
       </div>
       <div v-else-if="source === 'server' && marketError && marketState !== 'degraded'" class="blockers">
         <span class="blocker-line">· {{ marketError }}</span>
@@ -668,7 +631,7 @@ onUnmounted(() => {
               <b>实盘发包</b>
               <span>
                 guling 是受控端真实通道，不由本页开关控制（dry_run 在受控端配置）；
-                只要 PreGate 就绪即可作为实盘通道，与 FQGate 二选一使用。
+                2.0.1 起实盘只认 KKTrade 本机交易网关，其它通道不参与实盘。
               </span>
             </div>
           </div>
@@ -1112,3 +1075,4 @@ onUnmounted(() => {
   line-height: 1.7;
 }
 </style>
+

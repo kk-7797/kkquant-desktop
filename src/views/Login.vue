@@ -229,7 +229,11 @@ async function useStandalone() {
       return // 取消：留在登录页，什么都不动
     }
   }
-  userStore.switchMode('STANDALONE')
+  await userStore.refreshModeGuard()
+  if (!userStore.switchMode('STANDALONE')) {
+    ElMessage.warning(userStore.modeGuardRejection || '请先停止 LIVE 运行实例')
+    return
+  }
   router.replace('/standalone').catch(() => {})
 }
 

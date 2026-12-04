@@ -767,7 +767,7 @@ async function unlinkFromCloud(row: LocalStrategy) {
 // --- 新增策略（一句话生成）----------------------------------------------------
 // 本机确定性解析：认不出信号只反问、不编策略；假设补齐 + 过沙箱才允许保存。
 
-const EXAMPLES = ['5 日 20 日均线金叉买入', 'RSI 超卖 25 买入', '布林上轨突破', 'MACD 金叉']
+const EXAMPLES = ['5 日 20 日均线金叉买入', 'RSI 超卖 25 买入', '布林上轨突破', 'MACD 金叉', 'KDJ 的 J 值小于 5 买入、大于 80 卖出']
 
 const createVisible = ref(false)
 const prompt = ref(EXAMPLES[0])

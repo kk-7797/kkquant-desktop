@@ -24,7 +24,7 @@ const relayOk = {
 
 function fqgateItem(patch: Partial<TradeChannelItem> = {}, codes: string[] = [], blockers: string[] = []): TradeChannelItem {
   return {
-    spec: { code: 'fqgate', name: 'FQGate 直连' },
+    spec: { code: 'fqgate', name: 'KKTrade 本机交易网关' },
     enablement: { ready: codes.length === 0, blockers, blocker_codes: codes },
     pregate: { status: codes.includes('pregate_blocked') ? 'blocked' : 'ready' },
     contract_gate_ready: true,
@@ -44,7 +44,7 @@ describe('channelCodeOf / title', () => {
 
   it('清单标题按通道切换', () => {
     expect(channelChecklistTitle('relay')).toContain('guling 中继')
-    expect(channelChecklistTitle('quantdesk-fqgate')).toContain('FQGate')
+    expect(channelChecklistTitle('quantdesk-fqgate')).toContain('KKTrade')
     expect(channelChecklistTitle('demo')).toContain('演示撮合')
   })
 })
@@ -76,7 +76,7 @@ describe('guling 中继：沿用原 5 项口径', () => {
   })
 })
 
-describe('FQGate 直连：走通道/引擎/令牌/PreGate/allow_live/合约闸门', () => {
+describe('KKTrade 本机交易网关：走通道/引擎/令牌/PreGate/allow_live/合约闸门', () => {
   it('全部满足 → 6 项且可启动', () => {
     const items = buildChannelItems({
       channel: 'quantdesk-fqgate',
@@ -160,3 +160,4 @@ describe('其它直连与 demo', () => {
     expect(isChannelReady(items)).toBe(true)
   })
 })
+

@@ -76,11 +76,11 @@ async function tick(): Promise<void> {
     engineError.value = ''
     lastUpdatedAt.value = Date.now()
     warming.value = false
-    // B8：引擎健康、行情也已就绪，只有交易端 session 还在建链时才算「检测中」；
+    // B8：引擎健康、行情也已就绪，只有 KKTrade 通道还在建链时才算「检测中」；
     // 行情都没连上就降级为「未连接」，避免把真正的离线误报成"正在连接"。
-    const sessionCount = h.value.trader?.sessions?.length ?? 0
+    const traderReady = Boolean(h.value.trader?.online && h.value.trader?.channel_healthy)
     const marketReady = Boolean(h.value.market?.online)
-    detecting.value = marketReady && (!h.value.trader?.online || sessionCount === 0)
+    detecting.value = marketReady && !traderReady
   } else {
     health.value = null
     engineError.value = h.reason instanceof Error ? h.reason.message : String(h.reason ?? '本机引擎未响应')
@@ -153,7 +153,10 @@ async function refreshNow(): Promise<void> {
   await tick()
 }
 
-const sessions = computed(() => health.value?.trader?.sessions?.length ?? 0)
+/** 2.0.1 起没有「受控端会话」概念：通道+账户就绪折算成 1 个可下单通道。 */
+const sessions = computed(() =>
+  health.value?.trader?.online && health.value?.trader?.channel_healthy ? 1 : 0
+)
 const engineOnline = computed(() => health.value !== null)
 const channelOnline = computed(() => Boolean(health.value?.trader?.online) && sessions.value > 0)
 

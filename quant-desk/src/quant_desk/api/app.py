@@ -28,6 +28,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from ..accounts import Account, AccountService, SwitchBlockedError
+from ..fees import FeeProfile
 from ..advice import (
     AdviceCreate,
     AdviceDecide,
@@ -48,15 +49,16 @@ from ..backtest import (
     sample_klines,
 )
 from ..clients import (
-    FQGateClient,
-    FQGateTradeClient,
     FQGateUnavailable,
+    KKDateClient,
+    KKTradeClient,
     MarketService,
     MarketUnavailable,
     TraderClient,
     new_client_order_id,
 )
 from ..clients.fqgate_trade import infer_market, security_from_order_row
+from ..clients.kktrade import KKTradeConfig
 from ..config import get_settings
 from ..data import (
     DataRegistry,
@@ -107,9 +109,10 @@ from ..monitor import (
     sync_stop_loss_rules,
 )
 from ..paper_trading import PaperAccountBook, PaperTradingAccount
+from ..presence import PresenceReporter, register_presence_api
 from ..relay import READONLY_METHODS, TraderHub, ws_router
-from ..relay import local_fqgate as lf
-from ..relay import local_trader as lt
+from ..relay import local_fqgate as lf  # noqa: F401  legacy 兼容：部分历史接口仍引用该模块
+from ..relay import local_trader as lt  # noqa: F401  legacy 兼容：部分历史接口仍引用该模块
 from ..relay.hub import TraderOffline, TraderTimeout
 from ..rewards import RewardError, RewardStore
 from ..risk import RiskControlService, RiskGate
@@ -497,14 +500,14 @@ def _norm_guling_position(row: dict[str, Any]) -> dict[str, Any]:
 def _read_client(app: FastAPI, channel: str | None) -> Any:
     """按通道解析**只读**客户端（资金 / 持仓 / 委托查询 / 回执对账）。
 
-    ``fqgate`` → ``FQGateTradeClient``（已实现 TraderClient 兼容只读接口
-    ``balance/position/orders_active/orders_filled/settlement/query_order``）；
-    ``guling`` / ``relay`` / 空 → ``TraderClient``（relay 通道）。
+    ``fqgate``（历史键，语义已是 KKTrade）→ ``KKTradeClient``（实现 TraderClient
+    兼容只读接口 ``balance/position/orders_active/orders_filled/settlement/query_order``）；
+    ``guling`` / ``relay`` / 空 → ``TraderClient``（legacy relay，仅历史数据回看）。
 
     未知或尚未实现只读的通道直接 400：宁可报"这接口不支持该通道"，
-    也不要拿 relay 的持仓去冒充 fqgate 的持仓。
+    也不要拿 relay 的持仓去冒充 KKTrade 的持仓。
     """
-    code = (channel or "guling").strip().lower()
+    code = (channel or "fqgate").strip().lower()
     if code == "fqgate":
         return _state(app, "fqgate_trade")
     if code in ("guling", "relay"):
@@ -615,7 +618,7 @@ def _channel_enablement(settings: Any, fqgate_trade: Any | None,
             codes.append("token_missing")
         cfg = getattr(fqgate_trade, "cfg", None)
         if cfg is not None and not bool(getattr(cfg, "allow_live", False)):
-            blockers.append("QD_FQGATE_TRADE_ALLOW_LIVE=false：只预演不发包")
+            blockers.append("QD_KKTRADE_ALLOW_LIVE=false：客户端只预演，不下发到 kktrade")
             codes.append("allow_live_off")
         if pregate.get("status") != "ready":
             reason = pregate.get("block_reason") or "PreGate 未就绪"
@@ -851,8 +854,8 @@ async def _warm_market_route(market: MarketService) -> None:
         return
 
 
-async def _warm_data_capabilities(registry: DataRegistry, client: FQGateClient) -> None:
-    """启动时后台探一遍 FQGate 能力，让设置页首屏直接有结论。
+async def _warm_data_capabilities(registry: DataRegistry, client: KKDateClient) -> None:
+    """启动时后台探一遍 kkdate 能力，让设置页首屏直接有结论。
 
     与行情预热同理：探测本身有 8 秒总预算，不能挡在 lifespan 里；失败吞掉，
     ``data_probe_run`` 里会留下逐项结果，用户点「重新探测」可再来一次。
@@ -873,10 +876,10 @@ async def lifespan(app: FastAPI):
         call_timeout_secs=settings.relay.call_timeout_secs,
         pair_code_ttl_secs=settings.relay.pair_code_ttl_secs,
     )
-    fqgate = FQGateClient(settings.fqgate.base_url, settings.fqgate.timeout_secs)
+    kkdate = KKDateClient(settings.kkdate.base_url, settings.kkdate.timeout_secs)
     risk = RiskGate(settings.risk, settings.data_dir / "risk_state.json")
     trader = TraderClient(hub, risk)
-    market = MarketService(fqgate, trader)
+    market = MarketService(kkdate)
     ai_engine = AIEngine(settings.ai, market)
     if settings.ai.enabled:
         ai_engine.load_default_model()
@@ -952,16 +955,18 @@ async def lifespan(app: FastAPI):
     async def _collect_snapshot():
         from ..monitor import MarketSnapshot, QuoteData
         snap = MarketSnapshot()
-        snap.trader_online = hub.online
-        # 单机模式不接实盘执行端：此时受控端离线属常态，不按 P0「通道掉线」告警。
-        # 只有真正绑定过的实盘账户 / 有本地交易端 exe / 当前有会话，才期望它在线。
-        # 注意不能用 account_service.list() 判空：新建账户默认 enabled、account_no
-        # 为空，占位账户会让纯模拟的机器永久被判成"应该有受控端"。
-        lt_status = lt.get_status()
-        snap.trader_expected = bool(
-            hub.sessions or account_service.has_live_account() or lt_status.exe_path)
+        snap.trader_online = False
+        # 单机模式不依赖 guling 中继：实盘健康看 kktrade 网关是否可达。
         try:
-            await fqgate.health()
+            await kktrade_trade.health()
+            snap.trader_online = True
+        except Exception:
+            snap.trader_online = False
+        snap.trader_expected = bool(
+            account_service.has_live_account()
+            or any(getattr(r, "mode", "") == "live" for r in run_store.list()))
+        try:
+            await kkdate.health()
             snap.market_online = True
         except Exception:
             snap.market_online = False
@@ -1013,7 +1018,8 @@ async def lifespan(app: FastAPI):
 
     app.state.settings = settings
     app.state.hub = hub
-    app.state.fqgate = fqgate
+    app.state.fqgate = kkdate  # 兼容旧读取点：语义已是 kkdate
+    app.state.kkdate = kkdate
     app.state.risk = risk
     app.state.trader = trader
     app.state.market = market
@@ -1046,21 +1052,36 @@ async def lifespan(app: FastAPI):
     app.state.monitor = monitor
     app.state.ai = ai_engine
 
-    # 通道协议注册表：注入已创建的客户端，供 PreGate 探测
-    # 不替换默认 trader（仍为 guling），仅为 /api/trade-channels 提供探测能力
-    fqgate_trade = FQGateTradeClient(risk=risk)
+    # 通道协议注册表：注入 kktrade 客户端，供 PreGate 探测。
+    # 通道 code 仍是历史键 ``fqgate``，但实际发包与只读查询只走 kktrade。
+    kktrade_cfg = KKTradeConfig(
+        base_url=settings.kktrade.base_url,
+        timeout_secs=settings.kktrade.timeout_secs,
+        token=settings.kktrade.token,
+        token_file=settings.kktrade.token_file,
+        account_id=settings.kktrade.account_id,
+        allow_live=settings.kktrade.allow_live,
+    )
+    kktrade_trade = KKTradeClient(kktrade_cfg, risk=risk)
     registry = get_registry()
-    registry.configure(fqgate_client=fqgate_trade, guling_trader=trader)
+    registry.configure(fqgate_client=kktrade_trade, guling_trader=trader)
     app.state.channel_registry = registry
-    app.state.fqgate_trade = fqgate_trade
+    app.state.kktrade = kktrade_trade
+    # 兼容旧读取点：``fqgate_trade`` 现在就是 kktrade 客户端
+    app.state.fqgate_trade = kktrade_trade
 
     # 实盘发包开关恢复：env 未显式设置时以 trade_config.json 为准（UI 开关写的）。
-    # 显式设置了 env 则 env 优先——运维可强行覆盖用户偏好。
-    if os.environ.get("QD_FQGATE_TRADE_ALLOW_LIVE") is None:
-        saved_allow = bool(_load_trade_config(settings).get("allow_live", False))
-        if saved_allow:
-            fqgate_trade.cfg.allow_live = True
-            logger.info("已从 trade_config.json 恢复 fqgate 实盘发包开关（allow_live=True）")
+    # 2.0.1 新键是 QD_KKTRADE_ALLOW_LIVE；旧键 QD_FQGATE_TRADE_ALLOW_LIVE 仍兼容读取。
+    if os.environ.get("QD_KKTRADE_ALLOW_LIVE") is None:
+        if os.environ.get("QD_FQGATE_TRADE_ALLOW_LIVE") is not None:
+            kktrade_trade.cfg.allow_live = str(
+                os.environ["QD_FQGATE_TRADE_ALLOW_LIVE"]).strip().lower() in (
+                    "1", "true", "yes", "on")
+        else:
+            saved_allow = bool(_load_trade_config(settings).get("allow_live", False))
+            kktrade_trade.cfg.allow_live = saved_allow
+        if kktrade_trade.cfg.allow_live:
+            logger.info("已恢复 KKTrade 实盘发包开关（allow_live=True）")
 
     # 策略运行管理器：单机模式「运行策略」闭环（sim/live，通道白名单 fqgate/guling）
     run_store = RunStore(settings.data_dir / "quant_desk.sqlite3")
@@ -1073,11 +1094,11 @@ async def lifespan(app: FastAPI):
         reward_store)
     run_manager = RunManager(
         store=run_store, strategy_service=strategy_service, market=market,
-        paper_account=paper_account, fqgate_trade=fqgate_trade,
+        paper_account=paper_account, fqgate_trade=kktrade_trade,
         trader=trader, registry=registry, rewards=reward_store,
         trading_rules=trading_rules, risk_control=risk_control,
         advice=advice_service, paper_book=paper_book,
-        data_store=data_store)
+        data_store=data_store, accounts=account_service)
     # 实盘兜底强平要读 run 的成本价并走同一条下单/风控链路，创建后回注
     risk_control.attach_runs(run_manager)
     app.state.runs = run_manager
@@ -1085,13 +1106,22 @@ async def lifespan(app: FastAPI):
     app.state.rewards = reward_store
     app.state.risk_control = risk_control
 
-    # 本地 guling-trader 自动监测与拉起：quant-desk 启动即确保本机受控端连接
-    await lt.ensure_local_trader(hub)
-    app.state.local_trader = lt.get_status()
-    lt_task = asyncio.create_task(lt.monitor_loop(hub))
-    # FQGate 只登记状态、不随引擎启动：它是外部网关且需人工登录，
-    # 拉起只由用户点「启动 FQGate.exe」触发（见 relay/local_fqgate.py 注释）
-    app.state.local_fqgate = lf.get_status()
+    # 2.0.1 三端拆分：客户端不再自动拉起 guling-trader / FQGate。
+    # 行情由 kkdate 负责、实盘由 kktrade 负责，二者由用户/安装器独立管理；
+    # 客户端只连接并展示状态，避免「策略软件偷偷启动交易软件」的边界混乱。
+    app.state.local_trader = {
+        "enabled": False, "running": False,
+        "reason": "2.0.1 起实盘统一走 kktrade，客户端不再拉起 guling-trader",
+    }
+    app.state.local_fqgate = {
+        "enabled": False, "running": False,
+        "reason": "2.0.1 起行情统一走 kkdate，客户端不再拉起 FQGate",
+        "base_url": settings.kkdate.base_url,
+    }
+    app.state.local_kktrade = {
+        "enabled": True, "base_url": settings.kktrade.base_url,
+        "reason": "kktrade 由用户独立启动；客户端只连接",
+    }
 
     logger.info("QuantDesk 已启动：relay=ws://%s:%s/api/trader-tunnel，API=: %s，dry_run=%s",
                 settings.relay.host, settings.relay.port,
@@ -1135,7 +1165,7 @@ async def lifespan(app: FastAPI):
         # 只放后台；设置页关掉 data.probe.auto（或 QD_DATA_PROBE_AUTO=0）就不跑。
         if _probe_auto_enabled(settings):
             data_warm_task = asyncio.create_task(
-                _warm_data_capabilities(data_registry, fqgate))
+                _warm_data_capabilities(data_registry, kkdate))
         settle_task = asyncio.create_task(_settle_loop())
         yield
     finally:
@@ -1151,11 +1181,9 @@ async def lifespan(app: FastAPI):
             await asyncio.gather(settle_task, return_exceptions=True)
         await risk_control.stop()
         run_manager.shutdown()
-        lt_task.cancel()
-        with suppress(asyncio.CancelledError):
-            await lt_task
         await monitor.stop()
-        await fqgate.aclose()
+        await kkdate.aclose()
+        await kktrade_trade.aclose()
         advice_store.close()
         strategy_store.close()
         memory_store.close()
@@ -1239,6 +1267,12 @@ def create_app() -> FastAPI:
     )
     app.include_router(ws_router)
 
+    # P2b-2：网关自报凭证注入（仅回环，token 只在内存；缺失期间不上报）
+    presence_reporter = PresenceReporter()
+    register_presence_api(app, presence_reporter)
+    presence_reporter.start()
+    app.state.presence_reporter = presence_reporter
+
     # --- 系统状态 -----------------------------------------------------------
 
     @app.get("/api/health")
@@ -1250,21 +1284,45 @@ def create_app() -> FastAPI:
         now = time.monotonic()
         if not force and cache["value"] is not None and now - cache["ts"] < 5.0:
             return cache["value"]
-        fqgate: FQGateClient = _state(app, "fqgate")
-        hub: TraderHub = _state(app, "hub")
-        try:
-            await fqgate.health()
-            market_ok = True
-            market_err = None
-        except FQGateUnavailable as exc:
-            market_ok = False
-            market_err = str(exc)
-        lt_status = _state(app, "local_trader")
-        lt_status.connected = hub.online
-        lt_status.process_running = await asyncio.to_thread(lt.is_trader_process_running)
-        # FQGate 进程态：界面据此区分「没装/没启动」与「进程在但行情没连」（需登录）
-        lf_status = _state(app, "local_fqgate")
-        lf_status.process_running = await asyncio.to_thread(lf.is_fqgate_process_running)
+        fqgate: KKDateClient = _state(app, "fqgate")
+        kktrade: KKTradeClient = _state(app, "kktrade")
+
+        # 并发探，且每项都封顶 3.5s：/api/health 被桌面壳按 6s 超时读取，
+        # kktrade 的默认 15s 业务超时若直接套在这里，网关半死不活时引擎会被误杀重启。
+        market_res, th_res, state_res = await asyncio.gather(
+            asyncio.wait_for(fqgate.health(), timeout=3.0),
+            asyncio.wait_for(kktrade.health(), timeout=3.0),
+            asyncio.wait_for(kktrade.client_state(), timeout=3.5),
+            return_exceptions=True,
+        )
+        if isinstance(market_res, Exception):
+            market_ok, market_err = False, (str(market_res) or "kkdate 健康探测超时")[:200]
+        else:
+            market_ok, market_err = True, None
+
+        trader_ok = False
+        trader_err = None
+        channel_state: dict[str, Any] = {}
+        if isinstance(th_res, Exception):
+            trader_err = str(th_res)[:200]
+        else:
+            trader_ok = True
+            state = state_res
+            if isinstance(state, Exception):
+                trader_err = str(state)[:200]
+            elif getattr(state, "ok", False) and isinstance(state.data, dict):
+                # /api/health 被前端高频轮询：只带判活用的小字段，不能把 kktrade
+                # /v1/status 的整包（含 channels 列表）塞进来，否则每次 10s 轮询都传几十 KB。
+                src = state.data
+                channel_state = {
+                    key: src.get(key) for key in (
+                        "running", "loggedIn", "selectedAccountName",
+                        "selectedAccountId", "tradingMode", "allowLive",
+                        "liveReady", "blockedReason",
+                    )
+                }
+            elif getattr(state, "error", None):
+                trader_err = str(state.error)[:200]
         payload = {
             "ok": True,
             # 能力契约版本：打包运行时包与源码不一致时（D-03），客户端据此提示
@@ -1277,10 +1335,22 @@ def create_app() -> FastAPI:
             # 源码变了，桌面壳凭它识别并替换仍在跑旧代码的实例，而不是盲目复用。
             "engine_fp": os.environ.get("KK_ENGINE_FP", ""),
             "market": {"online": market_ok, "error": market_err,
-                       "base_url": fqgate.base_url},
-            "trader": {"online": hub.online, "sessions": hub.snapshot()},
-            "local_trader": asdict(lt_status),
-            "local_fqgate": asdict(lf_status),
+                       "base_url": fqgate.base_url, "provider": "kkdate"},
+            "trader": {
+                "online": trader_ok, "error": trader_err,
+                "provider": "kktrade", "base_url": kktrade.cfg.base_url,
+                "channel_healthy": bool(channel_state.get("running")),
+                "account_ready": bool(channel_state.get("loggedIn")),
+                "live_ready": bool(channel_state.get("liveReady")),
+                "blocked_reason": channel_state.get("blockedReason"),
+            },
+            # 旧字段保留形状，前端存量只读点不至于 KeyError；语义已切到新网关
+            "local_trader": dict(_state(app, "local_trader")),
+            "local_fqgate": {**dict(_state(app, "local_fqgate")),
+                             "process_running": market_ok},
+            "kkdate": {"online": market_ok, "base_url": fqgate.base_url},
+            "kktrade": {"online": trader_ok, "base_url": kktrade.cfg.base_url,
+                        "channel_state": channel_state},
             "risk": _state(app, "risk").summary(),
         }
         cache["ts"] = time.monotonic()
@@ -1383,15 +1453,15 @@ def create_app() -> FastAPI:
         return {
             "ok": True,
             "allowLive": bool(getattr(fqgate_trade.cfg, "allow_live", False)),
-            "envOverride": os.environ.get("QD_FQGATE_TRADE_ALLOW_LIVE") is not None,
+            "envOverride": os.environ.get("QD_KKTRADE_ALLOW_LIVE") is not None,
         }
 
     @app.post("/api/trade-config")
     async def update_trade_config(req: TradeConfigUpdate, request: Request) -> dict[str, Any]:
-        """运行时翻转 fqgate 实盘发包开关并持久化。
+        """运行时翻转 KKTrade 实盘发包开关并持久化。
 
-        仅限本机调用：与 /api/local/chat 同一令牌校验（X-KK-Local-Token）。
-        翻转即时生效（_channel_enablement 每次请求现读 cfg.allow_live），无需重启。
+        这是客户端侧的第二道开关；kktrade 自身的 ``KKTRADE_ALLOW_LIVE`` 没开时，
+        写单仍会被网关 dry-run 拒绝。仅限本机调用（X-KK-Local-Token）。
         """
         expected = os.environ.get("KK_LOCAL_TOKEN")
         if expected:
@@ -1407,88 +1477,71 @@ def create_app() -> FastAPI:
                     target="on" if req.allowLive else "off")
         return {"ok": True, "allowLive": req.allowLive}
 
+    async def _gateway_status() -> dict[str, Any]:
+        kkdate: KKDateClient = _state(app, "kkdate")
+        kktrade: KKTradeClient = _state(app, "kktrade")
+        market_ok = False
+        market_error = None
+        try:
+            await kkdate.health()
+            market_ok = True
+        except Exception as exc:
+            market_error = str(exc)[:200]
+        trade_ok = False
+        trade_error = None
+        try:
+            await kktrade.health()
+            trade_ok = True
+        except Exception as exc:
+            trade_error = str(exc)[:200]
+        return {
+            "kkdate": {"online": market_ok, "base_url": kkdate.base_url,
+                       "error": market_error, "role": "行情取数"},
+            "kktrade": {"online": trade_ok, "base_url": kktrade.cfg.base_url,
+                        "error": trade_error, "role": "实盘下单"},
+            "legacy": {
+                "fqgate": {"enabled": False,
+                           "reason": "2.0.1 起行情走 kkdate，客户端不再连接/拉起 FQGate"},
+                "guling": {"enabled": False,
+                           "reason": "2.0.1 起实盘走 kktrade，客户端不再连接/拉起 guling-trader"},
+            },
+        }
+
+    @app.get("/api/local-gateways/status")
+    async def local_gateways_status() -> dict[str, Any]:
+        return {"ok": True, **(await _gateway_status())}
+
     @app.get("/api/local-fqgate/status")
     async def local_fqgate_status() -> dict[str, Any]:
-        """FQGate 本机进程态与发现的 exe 路径（只读，不触发启动）。"""
-        status = _state(app, "local_fqgate")
-        status.process_running = await asyncio.to_thread(lf.is_fqgate_process_running)
-        if not status.exe_path:
-            discovered = await asyncio.to_thread(lf.discover_exe)
-            status.exe_path = discovered
-            if discovered and status.last_action == "init":
-                status.last_action = "已定位 exe，等待用户启动"
-        return {"ok": True, **asdict(status)}
+        """兼容旧路径：返回 kkdate / kktrade 网关状态，不再返回 FQGate 进程。"""
+        data = await _gateway_status()
+        return {"ok": True, **data, "deprecated": True}
 
     @app.post("/api/local-fqgate/launch")
     async def local_fqgate_launch(request: Request) -> dict[str, Any]:
-        """用户点「启动 FQGate.exe」时拉起外部网关（不自动、不监护）。
-
-        与 /api/trade-config 同一令牌校验；只拉起 ``FQGate*.exe``，找不到就明确
-        返回 ``exe_not_found``，让界面提示去装或设 ``QD_FQGATE_EXE_PATH``，
-        而不是抛 500 或悄悄什么都不做。
-        """
+        """2.0.1 起不再由客户端拉起 FQGate；保留路径给出明确迁移提示。"""
         expected = os.environ.get("KK_LOCAL_TOKEN")
         if expected:
             provided = request.headers.get("X-KK-Local-Token", "")
             if not hmac.compare_digest(provided, expected):
                 raise HTTPException(status_code=401, detail="invalid local token")
-
-        status = _state(app, "local_fqgate")
-        running = await asyncio.to_thread(lf.is_fqgate_process_running)
-        status.process_running = running
-        if running:
-            status.last_action = "已在运行（不会重复拉起）"
-            return {
-                "ok": True, "launched": False, "running": True,
-                "exe_path": status.exe_path, "reason": "already_running",
-                "message": "FQGate 进程已在运行；行情仍不可用时请确认已登录同花顺账号",
-            }
-
-        exe = status.exe_path or await asyncio.to_thread(lf.discover_exe)
-        status.exe_path = exe
-        if not exe:
-            status.last_action = "exe 未找到"
-            status.last_error = "未找到 FQGate*.exe"
-            return {
-                "ok": False, "launched": False, "running": False,
-                "exe_path": None, "reason": "exe_not_found",
-                "message": "没找到 FQGate.exe；请先安装，或用环境变量 QD_FQGATE_EXE_PATH 指定路径",
-            }
-
-        launched = await asyncio.to_thread(lf.launch_fqgate, exe)
-        if launched:
-            # 给主程序 2 秒把进程名顶出来，界面据此显示「已启动，等待登录」
-            for _ in range(4):
-                await asyncio.sleep(0.5)
-                if await asyncio.to_thread(lf.is_fqgate_process_running):
-                    break
-            status.process_running = await asyncio.to_thread(lf.is_fqgate_process_running)
-            status.last_action = "已启动，等待登录与行情连接"
-        else:
-            status.process_running = False
-            status.last_action = "启动失败"
-            status.last_error = "Popen 拉起失败"
-
-        write_audit(_state(app, "settings").data_dir / "quant_desk.sqlite3",
-                    actor="standalone", action="local_fqgate.launch",
-                    target=str(exe))
         return {
-            "ok": bool(launched), "launched": bool(launched),
-            "running": bool(status.process_running), "exe_path": exe,
-            "reason": None if launched else "launch_failed",
-            "message": "已启动 FQGate，请在弹出的窗口登录同花顺账号" if launched else "FQGate 启动失败，请查看日志",
+            "ok": False, "launched": False, "running": False,
+            "reason": "deprecated",
+            "message": "2.0.1 起行情由 kkdate 负责、实盘由 kktrade 负责；"
+                       "请启动这两个网关，客户端不再拉起 FQGate。",
         }
 
     @app.get("/api/risk/overview")
     async def risk_overview(request: Request,
-                            channel: str = "guling") -> dict[str, Any]:
+                            channel: str = "fqgate") -> dict[str, Any]:
         """风险三指标：集中度 / 今日盈亏 / 日内额度。
 
-        三项出自同一份持仓快照（按 ``channel`` 取数：默认 guling/relay，可传 fqgate），
+        三项出自同一份持仓快照（按 ``channel`` 取数：默认 fqgate / KKTrade，可传其他已注册通道），
         行情只取一次。行情不可用时今日盈亏返回 ``value=None`` + 原因——绝不写 0，
         界面据此显示「不可用」而不是「今天没亏」。
         """
-        code_channel = (channel or "guling").strip().lower()
+        code_channel = (channel or "fqgate").strip().lower()
         rows: list[PositionRow] = []
         source = "none"
         live_error = ""
@@ -1753,7 +1806,7 @@ def create_app() -> FastAPI:
         Internal Server Error，既分不清是引擎挂了还是行情源没启动，
         也容易让调用方回退到演示数据。
         """
-        fqgate: FQGateClient = _state(app, "fqgate")
+        fqgate: KKDateClient = _state(app, "fqgate")
         try:
             data = await fqgate.health()
         except FQGateUnavailable as exc:
@@ -1763,6 +1816,114 @@ def create_app() -> FastAPI:
         data.setdefault("online", True)
         data.setdefault("base_url", fqgate.base_url)
         return data
+
+    @app.get("/api/runtime/providers")
+    async def runtime_providers(
+        owner: OwnerContext = Depends(get_owner_context),
+    ) -> dict[str, Any]:
+        """本机 Provider 可用性快照：前端状态栏与 P2b 代报心跳统一消费。
+
+        探测失败不是接口失败：始终 200，状态里如实写 UNAVAILABLE / SIM_ONLY，
+        页面不得把「探测不到」显示成「在线」。
+        """
+        market: MarketService = _state(app, "market")
+        if not market.availability().get("checked_at"):
+            await market.probe()
+        execution: dict[str, Any] = {
+            "status": "UNAVAILABLE", "detail": "", "checked_at": None,
+        }
+        try:
+            kktrade: KKTradeClient = _state(app, "kktrade")
+            health = await kktrade.health()
+            state = str(health.get("status") or health.get("code") or "").lower()
+            execution = {
+                "status": "LIVE_READY" if state in ("ok", "healthy", "ready") else "SIM_ONLY",
+                "detail": str(health.get("status") or state or "unknown"),
+                "checked_at": time.time(),
+            }
+        except Exception as exc:  # noqa: BLE001 - 探测失败必须如实降级
+            execution["detail"] = str(exc)
+
+        # 模式切换守卫（AC-12）：只查本机，不依赖云端
+        live_runs: list = []
+        unconfirmed_orders: list = []
+        try:
+            run_store: RunStore = _state(app, "run_store")
+            live_runs = [
+                r for r in run_store.list(
+                    owner_scope=owner.owner_scope, owner_id=owner.owner_id
+                )
+                if str(getattr(r, "mode", "")).lower() == "live"
+            ]
+            if live_runs:
+                rows = run_store.list_orders([r.id for r in live_runs])
+                unconfirmed_orders = [
+                    o for o in rows
+                    if str(o.get("state") or o.get("status") or "").lower()
+                    in ("submitted_unconfirmed", "unknown", "pending")
+                ]
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("模式切换守卫查询失败: %s", exc)
+        guard = {
+            "can_switch_to_standalone": not live_runs and not unconfirmed_orders,
+            "live_run_count": len(live_runs),
+            "unconfirmed_order_count": len(unconfirmed_orders),
+            "reason": (
+                "存在 LIVE 运行实例" if live_runs
+                else ("存在未确认资金动作" if unconfirmed_orders else "")
+            ),
+        }
+        return {
+            "market": market.availability(),
+            "execution": execution,
+            "mode_guard": guard,
+        }
+
+    def _endpoints_file() -> Path:
+        return _state(app, "settings").data_dir / "runtime_endpoints.json"
+
+    def _saved_endpoints() -> dict[str, str]:
+        try:
+            raw = json.loads(_endpoints_file().read_text(encoding="utf-8"))
+            return raw if isinstance(raw, dict) else {}
+        except Exception:  # noqa: BLE001 - 配置文件不存在/损坏都按空处理
+            return {}
+
+    def _loopback_url(url: str) -> str:
+        value = url.strip().rstrip("/")
+        if not value.startswith(("http://127.0.0.1:", "http://localhost:", "http://[::1]:")):
+            raise HTTPException(400, "仅允许本机回环地址（127.0.0.1 / localhost / ::1）")
+        return value
+
+    @app.get("/api/runtime/endpoints")
+    async def runtime_endpoints_get() -> dict[str, Any]:
+        kkdate: KKDateClient = _state(app, "kkdate")
+        kktrade: KKTradeClient = _state(app, "kktrade")
+        saved = _saved_endpoints()
+        return {
+            "kkdate_url": saved.get("kkdate_url") or kkdate.base_url,
+            "kktrade_url": saved.get("kktrade_url") or kktrade.cfg.base_url,
+            "defaults": {
+                "kkdate_url": "http://127.0.0.1:8787",
+                "kktrade_url": "http://127.0.0.1:17800",
+            },
+        }
+
+    @app.post("/api/runtime/endpoints")
+    async def runtime_endpoints_set(patch: dict[str, Any]) -> dict[str, Any]:
+        saved = _saved_endpoints()
+        if patch.get("kkdate_url") is not None:
+            saved["kkdate_url"] = _loopback_url(str(patch["kkdate_url"]))
+            _state(app, "kkdate").base_url = saved["kkdate_url"]
+        if patch.get("kktrade_url") is not None:
+            saved["kktrade_url"] = _loopback_url(str(patch["kktrade_url"]))
+            kktrade: KKTradeClient = _state(app, "kktrade")
+            kktrade.cfg.base_url = saved["kktrade_url"]
+            await kktrade.aclose()  # base_url 变了必须重建 httpx client
+        _endpoints_file().write_text(
+            json.dumps(saved, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
+        return await runtime_endpoints_get()
 
     @app.post("/api/market/quote")
     async def market_quote(req: QuoteRequest) -> dict[str, Any]:
@@ -1917,7 +2078,7 @@ def create_app() -> FastAPI:
 
     @app.post("/api/market/trading-days")
     async def market_trading_days(req: TradingDaysRequest) -> dict[str, Any]:
-        fqgate: FQGateClient = _state(app, "fqgate")
+        fqgate: KKDateClient = _state(app, "fqgate")
         try:
             return await fqgate.trading_days(req.start_date, req.end_date)
         except FQGateUnavailable as exc:
@@ -1927,7 +2088,7 @@ def create_app() -> FastAPI:
 
     @app.post("/api/market/search-symbols")
     async def market_search_symbols(req: SearchSymbolsRequest) -> dict[str, Any]:
-        fqgate: FQGateClient = _state(app, "fqgate")
+        fqgate: KKDateClient = _state(app, "fqgate")
         try:
             return await fqgate.search_symbols(req.pattern, req.need_market)
         except FQGateUnavailable as exc:
@@ -1937,7 +2098,7 @@ def create_app() -> FastAPI:
 
     @app.post("/api/market/complete-code")
     async def market_complete_code(req: CompleteCodeRequest) -> dict[str, Any]:
-        fqgate: FQGateClient = _state(app, "fqgate")
+        fqgate: KKDateClient = _state(app, "fqgate")
         try:
             if req.codes is not None:
                 return await fqgate.complete_codes(req.codes)
@@ -1951,7 +2112,7 @@ def create_app() -> FastAPI:
 
     @app.post("/api/market/stock-cn")
     async def market_stock_cn(req: CatalogPageRequest) -> dict[str, Any]:
-        fqgate: FQGateClient = _state(app, "fqgate")
+        fqgate: KKDateClient = _state(app, "fqgate")
         try:
             return await fqgate.stock_cn(req.limit, req.offset)
         except FQGateUnavailable as exc:
@@ -1963,7 +2124,7 @@ def create_app() -> FastAPI:
 
     @app.post("/api/market/login")
     async def market_login(req: LoginRequest) -> dict[str, Any]:
-        fqgate: FQGateClient = _state(app, "fqgate")
+        fqgate: KKDateClient = _state(app, "fqgate")
         try:
             return await fqgate.login(req.username, req.password)
         except FQGateUnavailable as exc:
@@ -1971,7 +2132,7 @@ def create_app() -> FastAPI:
 
     @app.post("/api/market/cached-login")
     async def market_cached_login(req: CachedLoginRequest) -> dict[str, Any]:
-        fqgate: FQGateClient = _state(app, "fqgate")
+        fqgate: KKDateClient = _state(app, "fqgate")
         try:
             return await fqgate.cached_login(req.client_path)
         except FQGateUnavailable as exc:
@@ -1979,7 +2140,7 @@ def create_app() -> FastAPI:
 
     @app.post("/api/market/qr/begin")
     async def market_qr_begin() -> dict[str, Any]:
-        fqgate: FQGateClient = _state(app, "fqgate")
+        fqgate: KKDateClient = _state(app, "fqgate")
         try:
             return await fqgate.qr_begin()
         except FQGateUnavailable as exc:
@@ -1987,7 +2148,7 @@ def create_app() -> FastAPI:
 
     @app.post("/api/market/qr/poll")
     async def market_qr_poll(req: QrPollRequest) -> dict[str, Any]:
-        fqgate: FQGateClient = _state(app, "fqgate")
+        fqgate: KKDateClient = _state(app, "fqgate")
         try:
             return await fqgate.qr_poll(req.flow_id)
         except FQGateUnavailable as exc:
@@ -1995,7 +2156,7 @@ def create_app() -> FastAPI:
 
     @app.delete("/api/market/session")
     async def market_logout() -> dict[str, Any]:
-        fqgate: FQGateClient = _state(app, "fqgate")
+        fqgate: KKDateClient = _state(app, "fqgate")
         try:
             return await fqgate.logout()
         except FQGateUnavailable as exc:
@@ -2014,39 +2175,39 @@ def create_app() -> FastAPI:
         return result.as_dict()
 
     @app.get("/api/trader/balance")
-    async def trader_balance(channel: str = "guling") -> dict[str, Any]:
+    async def trader_balance(channel: str = "fqgate") -> dict[str, Any]:
         return await _query(_read_client(app, channel).balance)
 
     @app.get("/api/trader/position")
-    async def trader_position(channel: str = "guling") -> dict[str, Any]:
+    async def trader_position(channel: str = "fqgate") -> dict[str, Any]:
         return await _query(_read_client(app, channel).position)
 
     @app.get("/api/trader/orders-active")
-    async def trader_orders_active(channel: str = "guling") -> dict[str, Any]:
+    async def trader_orders_active(channel: str = "fqgate") -> dict[str, Any]:
         return await _query(_read_client(app, channel).orders_active)
 
     @app.get("/api/trader/orders-filled")
-    async def trader_orders_filled(channel: str = "guling") -> dict[str, Any]:
+    async def trader_orders_filled(channel: str = "fqgate") -> dict[str, Any]:
         return await _query(_read_client(app, channel).orders_filled)
 
     @app.get("/api/trader/watchlist")
-    async def trader_watchlist(channel: str = "guling") -> dict[str, Any]:
+    async def trader_watchlist(channel: str = "fqgate") -> dict[str, Any]:
         # fqgate 侧自选股属于行情账号（明确 unsupported），传 channel 就能看到真实原因，
         # 而不是继续拿 relay 的自选股冒充
         return await _query(_read_client(app, channel).watchlist)
 
     @app.get("/api/trader/accounts")
-    async def trader_accounts(channel: str = "guling") -> dict[str, Any]:
+    async def trader_accounts(channel: str = "fqgate") -> dict[str, Any]:
         # fqgate 的 list_accounts 走插件交易通道的账户查询
         return await _query(_read_client(app, channel).list_accounts)
 
     @app.get("/api/trader/settlement")
-    async def trader_settlement(date_range: str = "", channel: str = "guling") -> dict[str, Any]:
+    async def trader_settlement(date_range: str = "", channel: str = "fqgate") -> dict[str, Any]:
         # fqgate 侧 settlement 明确不支持（返回 failed + 原因），不做隐式兜底
         return await _query(lambda: _read_client(app, channel).settlement(date_range))
 
     @app.post("/api/trader/query-order")
-    async def trader_query_order(req: QueryOrderRequest, channel: str = "guling") -> dict[str, Any]:
+    async def trader_query_order(req: QueryOrderRequest, channel: str = "fqgate") -> dict[str, Any]:
         if not req.client_order_id and not req.entrust_no:
             raise HTTPException(400, "client_order_id 与 entrust_no 至少给一个")
         return await _query(lambda: _read_client(app, channel).query_order(
@@ -2054,7 +2215,7 @@ def create_app() -> FastAPI:
             device_id=req.device_id))
 
     @app.get("/api/trader/tools")
-    async def trader_tools(channel: str = "guling") -> dict[str, Any]:
+    async def trader_tools(channel: str = "fqgate") -> dict[str, Any]:
         # fqgate 有自己的工具清单（只读查询命令 + 写操作），传 channel 才能看到对应后端能力
         return await _query(_read_client(app, channel).tools)
 
@@ -2102,7 +2263,7 @@ def create_app() -> FastAPI:
 
         # 通道解析：默认 guling 与既有行为完全一致；fqgate 走插件交易并强制契约校验
         registry: ChannelRegistry = _state(app, "channel_registry")
-        code_channel = (req.channel or "guling").strip().lower()
+        code_channel = (req.channel or "fqgate").strip().lower()
         entry = registry.get(code_channel)
         if entry is None:
             _audit("order_blocked_unknown_channel",
@@ -2142,7 +2303,9 @@ def create_app() -> FastAPI:
             verdict = entry.contract_gate.check_order(
                 operation=req.side, idempotency_key=coid,
                 market=infer_market(req.stock_no) or None,
-                code=req.stock_no, price=price_arg, amount=str(int(req.amount)))
+                code=req.stock_no, price=price_arg,
+                amount=int(req.amount) if entry.spec.amount_type == "int"
+                else str(int(req.amount)))
             if not verdict.ok:
                 _audit("order_blocked_contract",
                        f"channel={code_channel} advice={req.advice_id or '-'} "
@@ -2244,7 +2407,7 @@ def create_app() -> FastAPI:
                    f"channel={req.channel} {req.side} {req.stock_no} x{req.amount}")
             raise HTTPException(decision.status, decision.to_detail())
 
-        client: FQGateTradeClient = _state(app, "fqgate_trade")
+        client: KKTradeClient = _state(app, "fqgate_trade")
         coid = (req.client_order_id or "").strip() or new_client_order_id()
         # 契约校验（F3 修复）：不再只对外报 contract_gate_ready，下单前真跑一遍该通道契约。
         # price / amount 按通道要求的类型喂（fqgate 要 ASCII 十进制字符串）。
@@ -2258,7 +2421,9 @@ def create_app() -> FastAPI:
             verdict = entry.contract_gate.check_order(
                 operation=req.side, idempotency_key=coid,
                 market=infer_market(req.stock_no) or None,
-                code=req.stock_no, price=price_arg, amount=str(int(req.amount)))
+                code=req.stock_no, price=price_arg,
+                amount=int(req.amount) if entry.spec.amount_type == "int"
+                else str(int(req.amount)))
             if not verdict.ok:
                 _audit("channel_order_blocked_contract",
                        f"channel={req.channel} {req.side} {req.stock_no} x{req.amount} "
@@ -2305,7 +2470,7 @@ def create_app() -> FastAPI:
         """
         settings = _state(app, "settings")
         registry: ChannelRegistry = _state(app, "channel_registry")
-        code_channel = (req.channel or "guling").strip().lower()
+        code_channel = (req.channel or "fqgate").strip().lower()
         entry = registry.get(code_channel)
         if entry is None:
             raise HTTPException(400, f"未知通道 {req.channel!r}；可用："
@@ -2335,7 +2500,7 @@ def create_app() -> FastAPI:
             })
 
         if code_channel == "fqgate":
-            client: FQGateTradeClient = _state(app, "fqgate_trade")
+            client: KKTradeClient = _state(app, "fqgate_trade")
             result = await client.cancel(req.entrust_no,
                                         client_order_id=req.client_order_id,
                                         device_id=req.device_id, security=security)
@@ -2416,7 +2581,11 @@ def create_app() -> FastAPI:
                 broker=str(req.get("broker", "")),
                 account_no=str(req.get("account_no", "")),
                 enabled=bool(req.get("enabled", True)),
-                capital=float(req.get("capital", 0.0) or 0.0))
+                capital=float(req.get("capital", 0.0) or 0.0),
+                commission_rate=float(req.get("commission_rate", 0.0003)),
+                min_commission=float(req.get("min_commission", 5.0)),
+                stamp_duty_rate=float(req.get("stamp_duty_rate", 0.001)),
+                transfer_fee_rate=float(req.get("transfer_fee_rate", 0.00001)))
         except (KeyError, ValueError, TypeError) as exc:
             raise HTTPException(400, f"参数错误：{exc}") from exc
         try:
@@ -2593,7 +2762,7 @@ def create_app() -> FastAPI:
             logger.warning("回执快照读取失败（%s）：%s", advice_id, exc)
         outcome = await service.get_outcome(advice_id)
         code_channel = (channel or (placement or {}).get("channel")
-                        or "guling").strip().lower()
+                        or "fqgate").strip().lower()
 
         broker_payload: Any = None
         broker_error: str | None = None
@@ -2725,7 +2894,32 @@ def create_app() -> FastAPI:
             strategy_id=strategy_id, symbol=symbol,
             conflict_status=conflict_status, is_paper=is_paper,
             owner_scope=owner.owner_scope, owner_id=owner.owner_id)
-        return {"count": len(items), "items": [s.model_dump() for s in items]}
+        accounts = _state(app, "accounts")
+        out: list[dict[str, Any]] = []
+        for sig in items:
+            data = sig.model_dump()
+            account = accounts.get(sig.account_slot) if sig.account_slot else None
+            if not data.get("account_name") and account is not None:
+                data["account_name"] = account.name or f"账户 {account.slot}"
+            # 历史信号只有 price_ref：executed 的把参考价当成交价补上；未成交的
+            # 仍保留"参考价"语义，金额只作预估。
+            price = data.get("fill_price")
+            if price is None and data.get("conflict_status") == "executed":
+                price = data.get("price_ref")
+                data["fill_price"] = price
+            if data.get("amount") is None and price and sig.qty:
+                data["amount"] = round(float(price) * int(sig.qty), 2)
+            profile = FeeProfile(**data["fee_profile"]) if data.get("fee_profile") else (
+                account.fee_profile() if account is not None else FeeProfile())
+            data["fee_profile"] = profile.to_dict()
+            if data.get("total_fee") is None and data.get("amount"):
+                fee = profile.compute(float(data["amount"]), sig.side)
+                data.update(fee.to_dict())
+                data["fee_source"] = "estimated"
+            elif data.get("total_fee") is not None and not data.get("fee_source"):
+                data["fee_source"] = "paper" if sig.is_paper else "estimated"
+            out.append(data)
+        return {"count": len(out), "items": out}
 
     @app.post("/api/signals/{signal_id}/resolve")
     async def signal_resolve(signal_id: str, body: dict[str, Any],
@@ -3207,7 +3401,7 @@ def create_app() -> FastAPI:
             "all_stop", _state(app, "emergency").all_stop(_state(app, "strategy")))
 
     @app.post("/api/emergency/all-close")
-    async def emergency_all_close(channel: str = "guling",
+    async def emergency_all_close(channel: str = "fqgate",
                                   price_source: str | None = None) -> dict[str, Any]:
         """一键全平。
 
@@ -3222,7 +3416,7 @@ def create_app() -> FastAPI:
                 quote_last=lambda symbol: _quote_last_price(app, symbol)))
 
     @app.post("/api/emergency/cancel")
-    async def emergency_cancel(channel: str = "guling") -> dict[str, Any]:
+    async def emergency_cancel(channel: str = "fqgate") -> dict[str, Any]:
         client = _read_client(app, channel)
         return await _run_emergency(
             "cancel",
@@ -3465,7 +3659,54 @@ def create_app() -> FastAPI:
             "note": note,
         }
 
-    def _sim_curve(account: PaperTradingAccount) -> dict[str, Any]:
+    async def _quote_map(symbols: list[str]) -> dict[str, float]:
+        """持仓最新价；行情不可用就返回空，让曲线退回成本法而不是整条失败。"""
+        pending = [s for s in symbols if s]
+        if not pending:
+            return {}
+        market = getattr(app.state, "market", None)
+        if market is None:
+            return {}
+        try:
+            snaps = await asyncio.wait_for(
+                market.quote_snapshots(pending), timeout=5.0)
+        except Exception as exc:  # noqa: BLE001 - 取价失败只能降级，不能打断账本
+            logger.warning("本机净值最新价获取失败，按成本价展示：%s", exc)
+            return {}
+        quotes: dict[str, float] = {}
+        for snap in snaps or []:
+            symbol = str(snap.get("symbol") or "")
+            try:
+                price = float(snap.get("price") or 0.0)
+            except (TypeError, ValueError):
+                continue
+            if symbol and price > 0:
+                quotes[symbol] = price
+        return quotes
+
+    def _mark_latest(points: list[dict[str, Any]], cash: float,
+                     positions: dict[str, float], quotes: dict[str, float],
+                     base_capital: float) -> bool:
+        """把最后一点换成「现金 + 持仓 × 最新价」；缺价时不改，保持成本法。"""
+        held = {s: float(q) for s, q in positions.items() if float(q) > 1e-9}
+        if not points or not held or not quotes:
+            return False
+        if any(s not in quotes for s in held):
+            return False
+        market_value = sum(qty * quotes[sym] for sym, qty in held.items())
+        base = float(base_capital or 0.0)
+        if market_value <= 0 or base <= 1e-9:
+            return False
+        nav = (float(cash) + market_value) / base
+        today = datetime.now().strftime("%Y-%m-%d")
+        point = {"date": today, "nav": round(nav, 6)}
+        if points[-1].get("date") == today:
+            points[-1] = point
+        else:
+            points.append(point)
+        return True
+
+    async def _sim_curve(account: PaperTradingAccount) -> dict[str, Any]:
         trades = list(account.trades)
         flows = list(account.cash_flows)
         note = "本机模拟账本按成交日重放，持仓按成本价计（不含浮动盈亏）"
@@ -3494,7 +3735,13 @@ def create_app() -> FastAPI:
             events.append({"ts": t.timestamp, "kind": t.side,
                            "symbol": t.symbol, "qty": t.qty,
                            "value": t.value, "fee": t.cost})
-        return _curve_payload(_replay_equity(events), account.initial_cash,
+        points = _replay_equity(events)
+        positions = {str(s): float(p.qty) for s, p in account.positions.items()}
+        quotes = await _quote_map(list(positions))
+        if _mark_latest(points, account.cash, positions, quotes,
+                        account.initial_cash):
+            note = "本机模拟账本：历史按成交日成本法，最新点按持仓现价估值（60 秒刷新）"
+        return _curve_payload(points, account.initial_cash,
                               len(trades), "sim", note)
 
     def _live_runs(owner: OwnerContext) -> list:
@@ -3510,7 +3757,7 @@ def create_app() -> FastAPI:
         return [o for o in store.list_orders([r.id for r in runs])
                 if int(o.get("filled_qty") or 0) > 0]
 
-    def _live_curve(owner: OwnerContext) -> dict[str, Any]:
+    async def _live_curve(owner: OwnerContext) -> dict[str, Any]:
         runs = _live_runs(owner)
         base_capital = sum(float(r.capital or 0.0) for r in runs)
         note = "本机实盘运行按成交日重放，持仓按成本价计（不含手续费与浮动盈亏）"
@@ -3521,17 +3768,31 @@ def create_app() -> FastAPI:
         events: list[dict[str, Any]] = [
             {"ts": r.created_at, "kind": "deposit",
              "amount": float(r.capital or 0.0)} for r in runs]
-        for o in filled:
-            qty = int(o.get("filled_qty") or 0)
+        positions: dict[str, float] = {}
+        cash = float(base_capital)
+        for o in sorted(filled, key=lambda x: str(x.get("created_at") or "")):
+            qty = float(o.get("filled_qty") or 0)
+            value = qty * float(o.get("price") or 0.0)
+            symbol = str(o.get("symbol") or "")
             events.append({
                 "ts": o.get("created_at") or "",
                 "kind": "buy" if o.get("side") == "buy" else "sell",
-                "symbol": o.get("symbol") or "",
+                "symbol": symbol,
                 "qty": qty,
-                "value": qty * float(o.get("price") or 0.0),
+                "value": value,
                 "fee": 0.0,
             })
-        return _curve_payload(_replay_equity(events), base_capital,
+            if o.get("side") == "buy":
+                cash -= value
+                positions[symbol] = positions.get(symbol, 0.0) + qty
+            else:
+                cash += value
+                positions[symbol] = max(0.0, positions.get(symbol, 0.0) - qty)
+        points = _replay_equity(events)
+        quotes = await _quote_map([s for s, q in positions.items() if q > 0])
+        if _mark_latest(points, cash, positions, quotes, base_capital):
+            note = "本机实盘运行：历史按成交日成本法，最新点按持仓现价估值（60 秒刷新）"
+        return _curve_payload(points, base_capital,
                               len(filled), "live", note)
 
     def _pulse_order_dist(entries: list[dict[str, Any]],
@@ -3588,8 +3849,8 @@ def create_app() -> FastAPI:
     async def local_pulse_equity_curve(request: Request,
                                        mode: str = "SIM") -> dict[str, Any]:
         if mode.upper() == "LIVE":
-            return _live_curve(get_owner_context(request))
-        return _sim_curve(_paper_account_for(request))
+            return await _live_curve(get_owner_context(request))
+        return await _sim_curve(_paper_account_for(request))
 
     @app.get("/api/local-pulse/order-dist")
     async def local_pulse_order_dist(request: Request, mode: str = "SIM",
@@ -3701,3 +3962,5 @@ def create_app() -> FastAPI:
 
 
 app = create_app()
+
+

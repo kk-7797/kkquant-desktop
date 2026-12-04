@@ -13,6 +13,7 @@ from quant_desk.trading import (
     ChannelRegistry,
     ContractGate,
     FQGatePreGate,
+    KKTradePreGate,
     GulingPreGate,
     desktop_specs,
     get_registry,
@@ -28,14 +29,14 @@ class TestSpecs:
 
     def test_desktop_only_fqgate_guling(self):
         codes = [s.code for s in desktop_specs()]
-        assert codes == ["fqgate", "guling"]
+        assert codes == ["fqgate"]
 
     def test_get_spec(self):
         assert get_spec("fqgate") is FQGATE_SPEC
         assert get_spec("nonexistent") is None
 
     def test_fqgate_market_codes(self):
-        assert FQGATE_SPEC.market_codes["北"] == "XBSE"
+        assert FQGATE_SPEC.market_codes["北"] == "XBEI"
         assert FQGATE_SPEC.market_codes != GULING_SPEC.market_codes
 
     def test_spec_to_dict(self):
@@ -55,7 +56,7 @@ class TestContractGate:
             operation="buy",
             idempotency_key="kk-abc12345",
             market="XSHG", code="600000",
-            price="10.50", amount="100",
+            price="10.50", amount=100,
         )
         assert r.ok
         assert r.code == "ok"
@@ -76,17 +77,16 @@ class TestContractGate:
         r = cg.check_order(
             operation="buy",
             idempotency_key="kk-abc12345",
-            market="XBEI", code="600000",  # XBEI is market side, not trade side
+            market="USHA", code="600000",  # USHA 不是交易侧市场码
             price="10.5", amount="100",
         )
         assert not r.ok
         assert any("invalid_market" in v for v in r.violations)
 
-    def test_fqgate_cancel_requires_security(self):
+    def test_fqgate_cancel_without_security_is_ok(self):
         cg = ContractGate(FQGATE_SPEC)
         r = cg.check_cancel(order_ref="CN123", security=None)
-        assert not r.ok
-        assert r.code == "security_required"
+        assert r.ok
 
     def test_fqgate_cancel_with_security(self):
         cg = ContractGate(FQGATE_SPEC)
@@ -104,10 +104,11 @@ class TestContractGate:
         assert not r.ok
         assert r.code == "not_supported"
 
-    def test_fqgate_modify_supported(self):
+    def test_fqgate_modify_not_supported(self):
         cg = ContractGate(FQGATE_SPEC)
         r = cg.check_capability("modify")
-        assert r.ok
+        assert not r.ok
+        assert r.code == "not_supported"
 
     def test_guling_buy_float_price_ok(self):
         cg = ContractGate(GULING_SPEC)
@@ -230,7 +231,7 @@ class TestChannelRegistry:
     def test_registry_desktop_only(self):
         reg = ChannelRegistry()
         entries = reg.desktop_entries()
-        assert [e.spec.code for e in entries] == ["fqgate", "guling"]
+        assert [e.spec.code for e in entries] == ["fqgate"]
 
     def test_registry_get(self):
         reg = ChannelRegistry()
@@ -245,7 +246,7 @@ class TestChannelRegistry:
         reg.configure(fqgate_client=client, guling_trader=None)
         entry = reg.get("fqgate")
         assert entry.pregate is not None
-        assert isinstance(entry.pregate, FQGatePreGate)
+        assert isinstance(entry.pregate, KKTradePreGate)
 
     def test_registry_probe_all_not_available(self):
         reg = ChannelRegistry()
@@ -258,3 +259,4 @@ class TestChannelRegistry:
         r1 = get_registry()
         r2 = get_registry()
         assert r1 is r2
+

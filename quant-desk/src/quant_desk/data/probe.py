@@ -172,15 +172,12 @@ async def _pb02_quote(client: Any) -> str:
 
 
 async def _pb03_mixed_market(client: Any) -> str:
-    """沪+深混批应被网关拒绝（400）。若通过，说明契约变了，要人工确认。"""
-    try:
-        await client.quote(["USHA600519", "USZA000001"])
-    except Exception as exc:  # noqa: BLE001
-        text = str(exc)
-        if "400" in text or "不完整" in text:
-            return "混市场请求按预期被拒（400）"
-        raise
-    raise RuntimeError("混市场请求未被拒绝：FQGate 契约可能已变化，需复核分组规则")
+    """沪+深混批：kkdate 支持同一批查询，返回行数即可。"""
+    data = await client.quote(["USHA600519", "USZA000001"])
+    rows = _records(data)
+    if len(rows) < 2:
+        raise ProbeEmpty(f"混市场批量只返回 {len(rows)} 条")
+    return f"混市场批量返回 {len(rows)} 条（kkdate 支持混批）"
 
 
 async def _pb04_klines_daily(client: Any) -> str:
@@ -277,33 +274,34 @@ PROBE_CASES: tuple[tuple[str, str | None, float, CaseFn], ...] = (
 
 
 async def _run_case(client: Any, case: tuple[str, str | None, float, CaseFn],
-                    timeout: float) -> ProbeResult:
+                    timeout: float, provider: str = "kkdate") -> ProbeResult:
     case_id, capability, _, fn = case
     started = time.perf_counter()
     try:
         detail = await asyncio.wait_for(fn(client), timeout=max(0.1, timeout))
-        return ProbeResult(case=case_id, capability=capability, provider="fqgate",
+        return ProbeResult(case=case_id, capability=capability, provider=provider,
                            status=STATUS_OK,
                            latency_ms=int((time.perf_counter() - started) * 1000),
                            detail=detail)
     except TimeoutError:
-        return ProbeResult(case=case_id, capability=capability, provider="fqgate",
+        return ProbeResult(case=case_id, capability=capability, provider=provider,
                            status=STATUS_TIMEOUT,
                            latency_ms=int((time.perf_counter() - started) * 1000),
                            error_class="timeout",
                            error_msg=f"超过 {timeout:.1f}s 预算")
     except Exception as exc:  # noqa: BLE001 - 单例失败不影响其余用例
         status, err = classify_exception(exc)
-        return ProbeResult(case=case_id, capability=capability, provider="fqgate",
+        return ProbeResult(case=case_id, capability=capability, provider=provider,
                            status=status,
                            latency_ms=int((time.perf_counter() - started) * 1000),
                            error_class=err,
                            error_msg=str(exc)[:500])
 
 
-async def probe_fqgate(client: Any, *,
-                       budget_secs: float = _DEFAULT_BUDGET_SECS) -> list[ProbeResult]:
-    """探测 FQGate 的 12 项能力，返回按用例顺序排列的结果。
+async def probe_market_gateway(client: Any, *,
+                               budget_secs: float = _DEFAULT_BUDGET_SECS,
+                               provider: str = "kkdate") -> list[ProbeResult]:
+    """探测行情网关的 12 项能力，返回按用例顺序排列的结果。
 
     ``client`` 只要求有 ``health/quote/klines/depth/tick/corporate_action/
     intraday/trading_days/stock_cn/trading_status`` 这些异步方法——单测直接传
@@ -322,12 +320,12 @@ async def probe_fqgate(client: Any, *,
     results.append(health)
 
     if health.status in (STATUS_ABSENT, STATUS_TIMEOUT):
-        note = ("网关未响应（健康检查超时），本次未逐项探测（检查 FQGate 是否卡住）"
+        note = ("网关未响应（健康检查超时），本次未逐项探测（检查 kkdate 是否卡住）"
                 if health.status == STATUS_TIMEOUT
-                else "网关未就绪，本次未逐项探测（启动 FQGate 后重试）")
+                else "网关未就绪，本次未逐项探测（启动 kkdate 后重试）")
         for case in PROBE_CASES[1:]:
             results.append(ProbeResult(
-                case=case[0], capability=case[1], provider="fqgate",
+                case=case[0], capability=case[1], provider=provider,
                 status=health.status, error_class=health.error_class,
                 error_msg=note,
             ))
@@ -342,7 +340,7 @@ async def probe_fqgate(client: Any, *,
         remaining = deadline - loop.time()
         if remaining <= 0.2:
             return ProbeResult(case=case_id, capability=capability,
-                               provider="fqgate", status=STATUS_UNKNOWN,
+                               provider=provider, status=STATUS_UNKNOWN,
                                error_class="budget_exhausted",
                                error_msg="本次探测总预算耗尽，未执行")
         async with sem:
@@ -355,7 +353,7 @@ async def probe_fqgate(client: Any, *,
             remaining = deadline - loop.time()
             if remaining <= 0.1:
                 return ProbeResult(case=case_id, capability=capability,
-                                   provider="fqgate", status=STATUS_UNKNOWN,
+                                   provider=provider, status=STATUS_UNKNOWN,
                                    error_class="budget_exhausted",
                                    error_msg="本次探测总预算耗尽，未执行")
             return await _run_case(client, case, min(budget, remaining))
@@ -363,3 +361,8 @@ async def probe_fqgate(client: Any, *,
     tail = await asyncio.gather(*(run(c) for c in PROBE_CASES[1:]))
     results.extend(tail)
     return results
+
+
+# 兼容旧导入名：语义已是 kkdate 行情网关
+probe_fqgate = probe_market_gateway
+

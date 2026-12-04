@@ -70,6 +70,19 @@ TEMPLATES: dict[str, TemplateMeta] = {
             "ratio": {"type": "float", "default": 0.95, "min": 0.1, "max": 1.0, "label": "仓位比例"},
         },
     ),
+    "kdj_reversal": TemplateMeta(
+        name="kdj_reversal",
+        label="KDJ 反转",
+        description="J 值低于买入线买入，高于卖出线卖出。赌超买超卖后的均值回归。",
+        params={
+            "period": {"type": "int", "default": 9, "min": 3, "max": 60, "label": "KDJ 周期"},
+            "k_smooth": {"type": "int", "default": 3, "min": 1, "max": 10, "label": "K 平滑"},
+            "d_smooth": {"type": "int", "default": 3, "min": 1, "max": 10, "label": "D 平滑"},
+            "j_buy": {"type": "float", "default": 5.0, "min": -50.0, "max": 50.0, "label": "J 买入线"},
+            "j_sell": {"type": "float", "default": 80.0, "min": 50.0, "max": 150.0, "label": "J 卖出线"},
+            "ratio": {"type": "float", "default": 0.95, "min": 0.1, "max": 1.0, "label": "仓位比例"},
+        },
+    ),
 }
 
 
@@ -95,6 +108,7 @@ def generate_from_template(template_name: str,
         "rsi_reversal": _gen_rsi_reversal,
         "boll_breakout": _gen_boll_breakout,
         "macd_cross": _gen_macd_cross,
+        "kdj_reversal": _gen_kdj_reversal,
     }
     code = generators[template_name](**p)
     explanation = f"{meta.description}（参数：{', '.join(f'{k}={v}' for k, v in p.items())}）"
@@ -188,5 +202,40 @@ class MacdCross(bt.Strategy):
                 if size > 0:
                     self.buy(size=size)
         elif self.macd.macd[0] < self.macd.signal[0] and self.macd.macd[-1] >= self.macd.signal[-1]:
+            self.close()
+'''
+
+
+def _gen_kdj_reversal(period=9, k_smooth=3, d_smooth=3,
+                      j_buy=5.0, j_sell=80.0, ratio=0.95) -> str:
+    return f'''{_target_size_code()}
+
+class KDJ(bt.Indicator):
+    lines = ('k', 'd', 'j')
+    params = dict(period={period}, k_smooth={k_smooth}, d_smooth={d_smooth})
+
+    def __init__(self):
+        hh = bt.ind.Highest(self.data.high, period=self.p.period)
+        ll = bt.ind.Lowest(self.data.low, period=self.p.period)
+        rsv = (self.data.close - ll) / (hh - ll) * 100.0
+        self.l.k = bt.ind.SMMA(rsv, period=self.p.k_smooth)
+        self.l.d = bt.ind.SMMA(self.l.k, period=self.p.d_smooth)
+        self.l.j = 3.0 * self.l.k - 2.0 * self.l.d
+
+class KdjReversal(bt.Strategy):
+    params = dict(period={period}, k_smooth={k_smooth}, d_smooth={d_smooth},
+                  j_buy={j_buy}, j_sell={j_sell}, ratio={ratio})
+
+    def __init__(self):
+        self.kdj = KDJ(self.data, period=self.p.period,
+                       k_smooth=self.p.k_smooth, d_smooth=self.p.d_smooth)
+
+    def next(self):
+        if not self.position:
+            if self.kdj.j[0] < self.p.j_buy:
+                size = _target_size(self.broker.getcash(), self.data.close[0], self.p.ratio)
+                if size > 0:
+                    self.buy(size=size)
+        elif self.kdj.j[0] > self.p.j_sell:
             self.close()
 '''

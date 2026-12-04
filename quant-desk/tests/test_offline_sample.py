@@ -140,12 +140,14 @@ def test_sample_source_helper_is_exact():
     assert not is_sample_source(None)
 
 
-@pytest.mark.parametrize("template", ["sma_cross", "rsi_reversal", "macd_cross"])
+@pytest.mark.parametrize("template", ["sma_cross", "rsi_reversal", "macd_cross", "kdj_reversal"])
 def test_sample_data_can_exercise_each_template(template: str):
-    """断网可跑"这三个技能要能真的跑出报告，不能只是不报错。"""
+    """断网可跑"这几个技能要能真的跑出报告，不能只是不报错。"""
     params = {"sma_cross": {"fast": 5, "slow": 20},
               "rsi_reversal": {"period": 14, "oversold": 25, "overbought": 70, "ratio": 0.95},
-              "macd_cross": {"fast": 12, "slow": 26, "signal": 9}}[template]
+              "macd_cross": {"fast": 12, "slow": 26, "signal": 9},
+              "kdj_reversal": {"period": 9, "j_buy": 5, "j_sell": 80,
+                               "ratio": 0.95}}[template]
     code, _ = generate_from_template(template, params)
     report = run_backtest_with_factory(
         sample_klines("USHA", "600000", 250), make_strategy_factory(code),

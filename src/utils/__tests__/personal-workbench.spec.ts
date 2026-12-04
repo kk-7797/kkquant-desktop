@@ -23,7 +23,7 @@ import type {
 function health(partial: Partial<LocalHealth> = {}): LocalHealth {
   return {
     ok: true,
-    market: { online: false, error: 'FQGate 不可达' },
+    market: { online: false, error: 'kkdate 不可达' },
     trader: { online: false, sessions: [] },
     ...partial,
   } as LocalHealth
@@ -62,7 +62,7 @@ describe('marketStatusText', () => {
   it('行情不可用时只说"不可用"，不出现任何数字', () => {
     const r = marketStatusText(health())
     expect(r.label).toBe('行情不可用')
-    expect(r.tip).toContain('FQGate')
+    expect(r.tip).toContain('kkdate')
     expect(r.label).not.toMatch(/\d/)
     expect(r.tip).not.toMatch(/\d/)
   })
@@ -77,13 +77,13 @@ describe('marketStatusText', () => {
 describe('channelStatusText', () => {
   it('无受控端时说明下单会被拒绝', () => {
     const r = channelStatusText(health())
-    expect(r.label).toBe('执行通道未连接')
+    expect(r.label).toBe('KKTrade 未就绪')
     expect(r.tip).toContain('下单会被拒绝')
   })
 
-  it('有在线会话时显示数量', () => {
-    const r = channelStatusText(health({ trader: { online: true, sessions: [{}, {}] } }))
-    expect(r.label).toContain('2')
+  it('kktrade 通道与账户就绪时显示已连接', () => {
+    const r = channelStatusText(health({ trader: { online: true, channel_healthy: true, account_ready: true } }))
+    expect(r.label).toContain('已连接')
     expect(r.tone).toBe('ok')
   })
 })
@@ -254,7 +254,7 @@ function overview(partial: Partial<LocalRiskOverview> = {}): LocalRiskOverview {
       orders: 0,
       note: '未配置日内上限（QD_RISK_DAILY_CAP 为空）',
     },
-    quotes: { online: false, error: 'FQGate 不可达' },
+    quotes: { online: false, error: 'kkdate 不可达' },
     ...partial,
   }
 }
@@ -358,3 +358,4 @@ describe('misc', () => {
     expect(clockText(new Date(2026, 10, 9, 8, 5, 3))).toBe('08:05:03')
   })
 })
+

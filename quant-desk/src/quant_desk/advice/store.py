@@ -82,6 +82,16 @@ CREATE TABLE IF NOT EXISTS strategy_signal (
     conflict_status   TEXT NOT NULL DEFAULT 'pending',
     conflict_with     TEXT,
     is_paper          INTEGER NOT NULL DEFAULT 0,
+    account_slot      INTEGER NOT NULL DEFAULT 0,
+    account_name      TEXT NOT NULL DEFAULT '',
+    fill_price        REAL,
+    amount            REAL,
+    commission        REAL,
+    stamp_duty        REAL,
+    transfer_fee      REAL,
+    total_fee         REAL,
+    fee_source        TEXT NOT NULL DEFAULT '',
+    fee_profile_json  TEXT NOT NULL DEFAULT '',
     created_at        TEXT NOT NULL,
     owner_scope       TEXT NOT NULL DEFAULT 'GUEST',
     owner_id          TEXT NOT NULL DEFAULT ''
@@ -427,16 +437,32 @@ class AdviceStore:
                       stop_loss: float | None, reason: str,
                       is_paper: bool,
                       owner_scope: str = "GUEST",
-                      owner_id: str = "") -> str:
+                      owner_id: str = "",
+                      *,
+                      account_slot: int = 0,
+                      account_name: str = "",
+                      fill_price: float | None = None,
+                      amount: float | None = None,
+                      commission: float | None = None,
+                      stamp_duty: float | None = None,
+                      transfer_fee: float | None = None,
+                      total_fee: float | None = None,
+                      fee_source: str = "",
+                      fee_profile: dict[str, float] | None = None) -> str:
         sid = f"sig-{uuid.uuid4().hex[:12]}"
         self._conn.execute(
             "INSERT INTO strategy_signal "
             "(id,strategy_id,symbol,market,side,qty,price_ref,stop_loss,"
-            "reason,conflict_status,is_paper,created_at,owner_scope,owner_id) "
-            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "reason,conflict_status,is_paper,created_at,owner_scope,owner_id,"
+            "account_slot,account_name,fill_price,amount,commission,stamp_duty,"
+            "transfer_fee,total_fee,fee_source,fee_profile_json) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (sid, strategy_id, symbol, market, side, qty, price_ref,
              stop_loss, reason, "pending", int(is_paper), _now_iso(),
-             owner_scope, owner_id))
+             owner_scope, owner_id, int(account_slot or 0), account_name or "",
+             fill_price, amount, commission, stamp_duty, transfer_fee,
+             total_fee, fee_source or "",
+             json.dumps(fee_profile, ensure_ascii=False) if fee_profile else ""))
         self._conn.commit()
         return sid
 
@@ -601,6 +627,17 @@ def _row_to_alert(row: sqlite3.Row) -> Alert:
 
 def _row_to_signal(row: sqlite3.Row):
     from .signal_models import StrategySignal
+    keys = row.keys()
+    profile: dict[str, float] | None = None
+    raw_profile = row["fee_profile_json"] if "fee_profile_json" in keys else ""
+    if raw_profile:
+        try:
+            parsed = json.loads(raw_profile)
+            if isinstance(parsed, dict):
+                profile = {k: float(v) for k, v in parsed.items()
+                           if isinstance(v, (int, float))}
+        except (TypeError, ValueError, json.JSONDecodeError):
+            profile = None
     return StrategySignal(
         id=row["id"], strategy_id=row["strategy_id"],
         advice_id=row["advice_id"], symbol=row["symbol"],
@@ -608,4 +645,15 @@ def _row_to_signal(row: sqlite3.Row):
         price_ref=row["price_ref"], stop_loss=row["stop_loss"],
         reason=row["reason"] or "", conflict_status=row["conflict_status"],
         conflict_with=row["conflict_with"],
-        is_paper=bool(row["is_paper"]), created_at=row["created_at"])
+        is_paper=bool(row["is_paper"]),
+        account_slot=int(row["account_slot"]) if "account_slot" in keys else 0,
+        account_name=(row["account_name"] or "") if "account_name" in keys else "",
+        fill_price=row["fill_price"] if "fill_price" in keys else None,
+        amount=row["amount"] if "amount" in keys else None,
+        commission=row["commission"] if "commission" in keys else None,
+        stamp_duty=row["stamp_duty"] if "stamp_duty" in keys else None,
+        transfer_fee=row["transfer_fee"] if "transfer_fee" in keys else None,
+        total_fee=row["total_fee"] if "total_fee" in keys else None,
+        fee_source=(row["fee_source"] or "") if "fee_source" in keys else "",
+        fee_profile=profile,
+        created_at=row["created_at"])

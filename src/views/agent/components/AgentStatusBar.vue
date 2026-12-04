@@ -49,7 +49,7 @@ const relayTip = computed(() => {
   if (!hasRealLogin()) return '登录后显示真实行情通道状态'
   if (relay.value.connected) return '行情通道（云端中继）已连接'
   const parts = [relay.value.message, relay.value.suggestion].filter(Boolean)
-  const base = '这是云端行情中继（kk-relay）通道，和底部状态条的「本机行情源」（FQGate）是两条链路：它离线只影响云端推送与手机远程，本机行情与回测不受影响'
+  const base = '这是云端行情中继（kk-relay）通道，和底部状态条的「本机行情源」（kkdate）是两条链路：它离线只影响云端推送与手机远程，本机行情与回测不受影响'
   return parts.length ? `${parts.join('；')}。${base}` : base
 })
 

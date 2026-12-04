@@ -25,7 +25,7 @@ import { syncMcpMode, mcpClient } from '@/agent/runtime'
 import { hasRealLogin } from '@/agent/auth-bridge'
 import { advancedSectionHint, describeCloudLoadError, mcpFailureHint, mcpSuccessLabel, type CloudLoadError } from '@/utils/settings-advanced'
 import { getBaseURL } from '@/api/base'
-import { getLocalHealth, getLocalTrust, getPythonChoice, launchLocalFqgate, purgeAllLocalData, type LocalHealth, type PythonChoiceInfo } from '@/api/modules/local'
+import { getLocalHealth, getLocalTrust, getPythonChoice, purgeAllLocalData, type LocalHealth, type PythonChoiceInfo } from '@/api/modules/local'
 import {
   getDataCapabilities,
   getDataQuality,
@@ -297,9 +297,9 @@ const dataCapsHint = computed(() => {
   const caps = dataCaps.value
   if (!caps) return ''
   const statuses = caps.capabilities.flatMap((cap) => cap.providers.map((p) => p.status))
-  if (statuses.includes('absent')) return 'FQGate 未启动：启动本机 FQGate 后点「重新探测」。'
-  if (statuses.includes('auth')) return 'FQGate 未登录或已到期：完成登录/续期后点「重新探测」。'
-  if (statuses.includes('unsupported')) return '部分接口该版本 FQGate 不提供，会在策略运行前被拦下。'
+  if (statuses.includes('absent')) return 'kkdate 未启动：先启动本机 kkdate（默认 127.0.0.1:8787）后点「重新探测」。'
+  if (statuses.includes('auth')) return 'kkdate 无账号体系；若显示未授权，请检查网关配置。'
+  if (statuses.includes('unsupported')) return 'kkdate 暂不提供部分扩展接口，会在策略运行前被拦下；不再回退 FQGate。'
   return ''
 })
 
@@ -358,12 +358,16 @@ interface CapAction {
 function capAction(cap: CapabilityItem): CapAction | null {
   if (cap.planned) return null
   if (cap.status === 'absent') {
-    return { label: '启动 FQGate', run: () => void launchFqGateThenProbe() }
+    return {
+      label: '怎么启动 kkdate',
+      run: () => ElMessage.info(
+        'kkdate 由独立网关提供：在 D:\\IdeaProjects\\kkdate 下启动服务（默认 127.0.0.1:8787），再点「重新探测」。')
+    }
   }
   if (cap.status === 'auth') {
     return {
-      label: '怎么登录',
-      run: () => ElMessage.info('在 FQGate 窗口完成登录或续期后，点「重新探测」即可')
+      label: '检查配置',
+      run: () => ElMessage.info('kkdate 无账号登录；请检查网关 API Key/网络配置后点「重新探测」。')
     }
   }
   if (cap.status === 'empty' && cap.id === 'limit.pool') {
@@ -379,26 +383,6 @@ function capAction(cap: CapabilityItem): CapAction | null {
     return { label: '导入文件', run: () => openDataImport(cap.id) }
   }
   return null
-}
-
-async function launchFqGateThenProbe() {
-  try {
-    const r = await launchLocalFqgate()
-    if (r.reason === 'exe_not_found') {
-      ElMessage.warning('没找到 FQGate.exe：先在「本机环境」里配置路径')
-      return
-    }
-    if (!r.running) {
-      ElMessage.warning(r.message || 'FQGate 启动未成功，请手动启动后再探测')
-      return
-    }
-    ElMessage.success('FQGate 已启动，正在探测…')
-    // 网关起进程后要先连行情，2.5 秒后再探，避免立刻探测拿到"进程在但未连接"
-    await new Promise((resolve) => setTimeout(resolve, 2500))
-    await reprobeDataCaps()
-  } catch (e) {
-    ElMessage.error(`启动 FQGate 失败：${(e as Error)?.message || '接口异常'}`)
-  }
 }
 
 // 从工作台 chip 跳过来：滚到能力卡片并短暂高亮，避免用户落地后找不到
@@ -1021,7 +1005,7 @@ onMounted(() => {
             <template v-else-if="!dataCaps">正在读取本机能力…</template>
             <template v-else>
               可用 {{ dataCaps.summary.ok }} 项 · 缺失 {{ dataCaps.summary.missing }} 项 · 规划中
-              {{ dataCaps.summary.planned }} 项。实时行情仍只来自 FQGate；回测可优先读本地仓。缺失项不会被静默替代；{{ dataCaps.gateEnabled ? '数据门禁已开启，依赖缺失能力的策略会在运行前被拦下。' : '数据门禁未开启（下方开关或 QD_DATA_GATE=1 可开启），缺失只在回测/启动前提示。' }}
+              {{ dataCaps.summary.planned }} 项。实时行情统一来自 kkdate；回测可优先读本地仓。缺失项不会被静默替代；{{ dataCaps.gateEnabled ? '数据门禁已开启，依赖缺失能力的策略会在运行前被拦下。' : '数据门禁未开启（下方开关或 QD_DATA_GATE=1 可开启），缺失只在回测/启动前提示。' }}
             </template>
           </div>
           <div v-if="dataCapsHint" class="row-desc dc-hint">{{ dataCapsHint }}</div>
@@ -1061,7 +1045,7 @@ onMounted(() => {
         <div class="row-main">
           <div class="row-title">启动时自动探测数据源</div>
           <div class="row-desc">
-            每次启动引擎顺手探一轮 FQGate（约 8 秒，后台跑），首屏能力清单直接有结论；
+            每次启动引擎顺手探一轮 kkdate（约 8 秒，后台跑），首屏能力清单直接有结论；
             关掉后要手动点「重新探测」。
           </div>
         </div>
@@ -1161,7 +1145,7 @@ onMounted(() => {
             <template v-else>
               已缓存 {{ dataStoreInfo.summary.bars }} 根日线（各复权口径合计，{{ dataStoreInfo.summary.startDate }} ~
               {{ dataStoreInfo.summary.endDate }}），最近写入
-              {{ (dataStoreInfo.summary.lastIngested || '').replace('T', ' ') || '—' }}。回测优先读本地，不再依赖 FQGate。
+              {{ (dataStoreInfo.summary.lastIngested || '').replace('T', ' ') || '—' }}。回测优先读本地，不再依赖 FQGate/kkdate 在线。
             </template>
           </div>
         </div>
@@ -2365,3 +2349,4 @@ onMounted(() => {
   }
 }
 </style>
+

@@ -81,7 +81,7 @@ export function channelLabel(name: string | undefined | null): string {
     case RELAY_CHANNEL:
       return 'guling 中继（同花顺）'
     case FQGATE_CHANNEL:
-      return 'FQGate 直连（本机引擎）'
+      return 'KKTrade 本机交易网关'
     case FUTU_CHANNEL:
       return '富途直连（Futu）'
     case DEMO_CHANNEL:
@@ -98,7 +98,7 @@ export function channelChecklistTitle(name: string | undefined | null): string {
     case RELAY_CHANNEL:
       return 'guling 中继通道准备度清单'
     case FQGATE_CHANNEL:
-      return 'FQGate 直连通道准备度清单'
+      return 'KKTrade 本机交易网关准备度清单'
     case FUTU_CHANNEL:
       return '富途直连通道准备度清单'
     case DEMO_CHANNEL:
@@ -390,15 +390,15 @@ function buildFqgateItems(input: ChannelReadinessInput): ChannelCheckItem[] {
     const preStatus = (item.pregate?.status ?? '').trim()
     const blocked = codes.includes('pregate_blocked') || pregateReady(item) === false
     if (blocked) {
-      // 区分 FQGate.exe 未启动 / 未登录 / 查询不可用，避免统一显示“通道不可达”
+      // 区分 kktrade 未启动 / 未登录 / 查询不可用，避免统一显示“通道不可达”
       let desc = `PreGate 未通过，通道不可达：${item.pregate?.detail ?? '引擎未给出详情'}。`
       let action = '按 PreGate 详情修复上游（网关地址 / 会话 / 插件状态），并在引擎侧复核 /api/trade-channels。'
       if (preStatus === 'not_available') {
-        desc = 'FQGate.exe 未运行或交易网关端口不可达，PreGate 无法连接。'
-        action = '启动 FQGate.exe 并确认交易网关端口可访问后刷新。'
+        desc = 'kktrade 未启动或本机交易网关端口不可达，PreGate 无法连接。'
+        action = '到 D:\IdeaProjects\kktrade 启动服务（默认 127.0.0.1:17800）后刷新。'
       } else if (preStatus === 'login_required') {
-        desc = 'FQGate.exe 已运行，但交易账号未登录。'
-        action = '在 FQGate / 交易客户端登录账号后刷新。'
+        desc = 'kktrade 已运行，但交易账号未登录/未就绪。'
+        action = '在券商客户端登录账号，或调用 kktrade 的账户选择接口后刷新。'
       } else if (preStatus === 'query_blocked') {
         desc = `交易查询不可用：${item.pregate?.detail ?? '引擎未给出详情'}。`
         action = '检查交易插件与查询权限，修复后在引擎侧复核 /api/trade-channels。'
@@ -431,7 +431,7 @@ function buildFqgateItems(input: ChannelReadinessInput): ChannelCheckItem[] {
         title: 'allow_live 开关',
         desc: 'allow_live 未开启：实例可启动、可预演，但不会发真实委托（仅预演不发包）。',
         status: 'warn',
-        action: '确认是预演验证就无需处理；要真实下单，到「渠道管理」页在 FQGate 卡片打开「实盘发包」开关。',
+        action: '确认是预演验证就无需处理；要真实下单，到「渠道管理」页在 KKTrade 卡片打开「实盘发包」开关。',
         badge: 'allow_live_off',
       }
     }
@@ -569,3 +569,5 @@ export function isChannelReady(items: ChannelCheckItem[]): boolean {
 export function blockedItems(items: ChannelCheckItem[]): ChannelCheckItem[] {
   return (items ?? []).filter((it) => it.status === 'error')
 }
+
+

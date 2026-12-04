@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from datetime import datetime
 
 import pytest
 from fastapi.testclient import TestClient
@@ -17,11 +18,21 @@ from quant_desk.paper_trading import PaperAccountBook
 from quant_desk.runner.store import RunInstance, RunStore
 
 
+class _FakeMarket:
+    def __init__(self, prices: dict[str, float]) -> None:
+        self.prices = prices
+
+    async def quote_snapshots(self, symbols, **_kw):
+        return [{"symbol": s, "price": self.prices[s]}
+                for s in symbols if s in self.prices]
+
+
 @pytest.fixture
 def client(tmp_path: Path) -> TestClient:
     app = create_app()
     app.state.paper_book = PaperAccountBook(tmp_path)
     app.state.run_store = RunStore(tmp_path / "runs.db")
+    app.state.market = None  # 单测默认不碰真实行情；需要估值的用例单独注入
     # 不进入 with：跳过 lifespan，避免测试里拉起巡检/受控端
     return TestClient(app)
 
@@ -67,6 +78,21 @@ def test_sim_curve_replays_local_paper_trades(client: TestClient) -> None:
     assert body["points"][-1]["nav"] > 1.0
     assert body["metrics"]["cumReturn"] > 0
     assert body["startDate"] <= body["endDate"]
+
+
+def test_sim_curve_marks_latest_position_to_market(client: TestClient) -> None:
+    client.app.state.market = _FakeMarket({"600000": 12.0})
+    acct = client.app.state.paper_book.default
+    acct.buy("600000", 1_000, 10.0)
+
+    body = client.get("/api/local-pulse/equity-curve",
+                      params={"mode": "SIM"}).json()
+    assert body["hasData"] is True
+    last = body["points"][-1]
+    assert last["date"] == datetime.now().strftime("%Y-%m-%d")
+    # 成本 10 元、现价 12 元，1 万持仓浮盈约 2 千，净值应从 1.0 抬到约 1.002
+    assert last["nav"] > 1.001
+    assert "最新点按持仓现价估值" in body["note"]
 
 
 def test_sim_order_dist_uses_same_day_paper_fills(client: TestClient) -> None:

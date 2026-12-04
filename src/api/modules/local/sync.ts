@@ -672,7 +672,7 @@ export function resetLocalPaper(initial_cash: number, note = '') {
 }
 
 /**
- * 本机净值曲线：模拟盘取 paper_account.json 成交，实盘取本机 live 运行委托成交。
+ * 本机净值曲线：模拟盘取 paper_account.json 成交 + 最新持仓价估值，实盘取本机 live 运行委托成交。
  * 与云端 /quant/monitor/equity-curve 返回同构，前端可共用一套渲染。
  */
 export function getLocalPulseEquityCurve(mode: 'SIM' | 'LIVE' = 'SIM') {
@@ -714,6 +714,10 @@ export function listLocalStrategyBacktests(id: string) {
 export interface LocalBacktestRecord {
   id: string
   strategy_id: string
+  /** 后端落库时记录的标的与根数：老记录补画行情折线要用 */
+  market?: string
+  code?: string
+  count?: number
   created_at: string
   market_source?: string | null
   result: LocalBacktestResult
@@ -1056,6 +1060,11 @@ export interface LocalAccount {
   enabled: boolean
   /** 该账户的分配资金（元）：新建时填的初始额度，启动策略时默认带出；0=未分配 */
   capital?: number
+  /** 交易费用口径：不同账户可不同；缺省沿用系统默认 */
+  commission_rate?: number
+  min_commission?: number
+  stamp_duty_rate?: number
+  transfer_fee_rate?: number
 }
 
 export interface LocalAccountsState {
@@ -1245,6 +1254,25 @@ export interface LocalSignal {
   side: 'buy' | 'sell' | string
   qty: number
   price_ref: number | null
+  /** 成交价：executed 有值；未成交为空 */
+  fill_price?: number | null
+  /** 成交金额 = 成交价/参考价 × 数量 */
+  amount?: number | null
+  commission?: number | null
+  stamp_duty?: number | null
+  transfer_fee?: number | null
+  total_fee?: number | null
+  /** paper=模拟盘实扣；estimated=按账户费率估算 */
+  fee_source?: string
+  /** 执行账户与费率快照：不同账户费率不同 */
+  account_slot?: number
+  account_name?: string
+  fee_profile?: {
+    commission_rate?: number
+    min_commission?: number
+    stamp_duty_rate?: number
+    transfer_fee_rate?: number
+  } | null
   stop_loss: number | null
   reason: string
   conflict_status: LocalSignalStatus

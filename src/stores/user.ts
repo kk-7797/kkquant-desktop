@@ -33,6 +33,14 @@ interface UserInfo {
   tenantId: string
 }
 
+/** 本机模式切换守卫快照（由 /api/runtime/providers 刷新，AC-12） */
+interface ModeGuardState {
+  canSwitchToStandalone: boolean
+  liveRunCount: number
+  unconfirmedOrderCount: number
+  reason: string
+}
+
 /**
  * 读取会话模式：兼容旧值，并把结果写回新值。
  *
@@ -128,6 +136,15 @@ export const useUserStore = defineStore('user', {
     redirectPath: '' as string,
     // 会话两态：STANDALONE（单机，无账号）/ ONLINE（在线，已登录接云侧）
     sessionMode: readSessionMode(),
+    // 守卫默认放行：只有明确探测到 LIVE 实例/未确认资金动作才拒绝切换。
+    // 探测不到本机引擎时保持上次结果，不擅自放行新的 LIVE 实例。
+    modeGuard: {
+      canSwitchToStandalone: true,
+      liveRunCount: 0,
+      unconfirmedOrderCount: 0,
+      reason: '',
+    } as ModeGuardState,
+    modeGuardRejection: '',
     /**
      * 本次启动是否还没选过模式。
      *
@@ -197,7 +214,39 @@ export const useUserStore = defineStore('user', {
      *
      * `ONLINE` 只是"进入在线模式"，登录成功后 `setToken` 才真正完成身份切换。
      */
-    switchMode(next: SessionMode) {
+    /** 刷新本机模式切换守卫；失败时保持上次结果（不擅自放行）。 */
+    async refreshModeGuard() {
+      try {
+        const { localJson } = await import('@/api/modules/local/http')
+        const body = await localJson<{
+          mode_guard?: {
+            can_switch_to_standalone?: boolean
+            live_run_count?: number
+            unconfirmed_order_count?: number
+            reason?: string
+          }
+        }>('/api/runtime/providers')
+        const g = body?.mode_guard
+        if (g) {
+          this.modeGuard = {
+            canSwitchToStandalone: g.can_switch_to_standalone !== false,
+            liveRunCount: Number(g.live_run_count || 0),
+            unconfirmedOrderCount: Number(g.unconfirmed_order_count || 0),
+            reason: String(g.reason || ''),
+          }
+        }
+      } catch {
+        // 本机引擎未起：保持上次结果，不擅自放行新的 LIVE 实例
+      }
+    },
+    switchMode(next: SessionMode): boolean {
+      if (this.sessionMode === 'ONLINE' && next === 'STANDALONE'
+          && !this.modeGuard.canSwitchToStandalone) {
+        this.modeGuardRejection =
+          this.modeGuard.reason || '请先停止 LIVE 运行实例并确认资金动作'
+        return false
+      }
+      this.modeGuardRejection = ''
       if (next === 'STANDALONE') {
         this.token = ''
         this.userId = ''
@@ -224,6 +273,7 @@ export const useUserStore = defineStore('user', {
       secureStorage.set('session_mode', next)
       this.syncOwnerContext()
       syncEngineIntent(next)
+      return true
     },
     /** @deprecated 用 `switchMode`；保留一版兼容旧调用（旧值自动映射） */
     setSessionMode(mode: SessionMode | 'GUEST' | 'SIGNED_IN') {

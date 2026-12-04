@@ -39,7 +39,7 @@ __all__ = [
     "validate_assumptions",
 ]
 
-Intent = Literal["sma_cross", "rsi_reversal", "boll_breakout", "macd_cross"]
+Intent = Literal["sma_cross", "rsi_reversal", "boll_breakout", "macd_cross", "kdj_reversal"]
 
 # --- 假设清单 -------------------------------------------------------------
 # required=True 的含义是"没有值就不许保存"，不是"必须有默认值"。
@@ -102,6 +102,7 @@ class BacktestHint(BaseModel):
     market: str
     code: str
     count: int = 250
+    interval: str = "day"
 
 
 class AssumptionsMissing(ValueError):
@@ -148,6 +149,7 @@ class DraftResponse(BaseModel):
 
 _INTENT_RULES: tuple[tuple[Intent, tuple[str, ...], str], ...] = (
     ("rsi_reversal", (r"rsi", "超卖", "超买", "均值回归", "反转"), "RSI 反转"),
+    ("kdj_reversal", (r"kdj", "j值", "j 值", "随机指标", "kdj指标"), "KDJ 反转"),
     # "MA" 用词边界，否则 "MACD" 会被当成均线信号，抢在 MACD 前面命中
     ("sma_cross", ("均线", "日线", "金叉", "死叉", "上穿", "下穿", r"ma\d+", r"\bma\b"), "双均线交叉"),
     ("boll_breakout", ("布林", "boll", "上轨", "下轨"), "布林带突破"),
@@ -286,8 +288,61 @@ def parse_prompt(prompt: str, params_in: dict[str, Any] | None = None) -> dict[s
             params["fast"], params["slow"], params["signal"] = (
                 int(nums[0]), int(nums[1]), int(nums[2]))
 
+    elif intent == "kdj_reversal":
+        triple = re.search(
+            r"kdj\s*[（(]?\s*" + _NUM + r"\s*[,，/ ]\s*" + _NUM
+            + r"\s*[,，/ ]\s*" + _NUM, low)
+        if triple:
+            params["period"] = int(float(triple.group(1)))
+            params["k_smooth"] = int(float(triple.group(2)))
+            params["d_smooth"] = int(float(triple.group(3)))
+        else:
+            period = _num(low, r"kdj\s*[（(]?\s*" + _NUM)
+            if period:
+                params["period"] = int(period)
+        j_buy = (
+            _num(low, r"j\s*值?\s*(?:小于等于|小于|低于|≤|<)\s*" + _NUM)
+            or _num(low, r"j\s*值?\s*(?:在)?\s*" + _NUM + r"\s*(?:以下|之下)")
+            or _num(low, r"(?:小于等于|小于|低于)\s*" + _NUM + r"[^\d]{0,6}(?:买入|买)")
+        )
+        j_sell = (
+            _num(low, r"j\s*值?\s*(?:大于等于|大于|高于|≥|>)\s*" + _NUM)
+            or _num(low, r"j\s*值?\s*(?:在)?\s*" + _NUM + r"\s*(?:以上|之上)")
+            or _num(low, r"(?:大于等于|大于|高于)\s*" + _NUM + r"[^\d]{0,6}(?:卖出|卖)")
+        )
+        if j_buy is not None:
+            params["j_buy"] = float(j_buy)
+        if j_sell is not None:
+            params["j_sell"] = float(j_sell)
+        spec = TEMPLATES["kdj_reversal"].params
+        for key in ("period", "k_smooth", "d_smooth", "j_buy", "j_sell"):
+            if key in params:
+                v, clamped = _clamp(
+                    float(params[key]), spec[key]["min"], spec[key]["max"])
+                params[key] = v
+                if spec[key]["type"] == "int":
+                    params[key] = int(v)
+                if clamped:
+                    notes.append(f"{spec[key]['label']} {params[key]} 超出范围，已取边界值")
+        if ("j_buy" in params and "j_sell" in params
+                and params["j_buy"] >= params["j_sell"]):
+            params["j_buy"], params["j_sell"] = (
+                spec["j_buy"]["default"], spec["j_sell"]["default"])
+            notes.append("J 买入线不低于卖出线，已回退为默认 5 / 80")
+
     # 用户显式传的 params 优先于文本解析（前端表单改过的值不能被重新解析覆盖）
     params.update({k: v for k, v in params_in.items() if k in TEMPLATES[intent].params})
+
+    # 跨标的口径必须说清楚：现有单标的模板只能拿「交易标的自身」的 K 线算指标。
+    if ("上证指数" in low and any(w in low for w in ("沪深300", "etf", "ETF"))):
+        notes.append(
+            "本机单标的模板按交易标的自身 K 线计算 KDJ：会买入沪深300ETF，"
+            "但暂时不能把上证指数的 K 线作为第二个数据源驱动它；"
+            "如果必须用指数信号，需要双标的回测/运行，当前草稿不冒充已支持。")
+    if intent == "kdj_reversal" and any(w in low for w in ("调优", "优化", "自动", "回测")):
+        notes.append(
+            "J 买入/卖出线已参数化为 j_buy / j_sell，可在回测页选「KDJ 反转」做参数扫描；"
+            "生成草稿时不会自动改参数，避免拿未来数据调参。")
 
     low_all = text.lower()
     for kw, note in _UNSUPPORTED_NOTES:
@@ -298,9 +353,49 @@ def parse_prompt(prompt: str, params_in: dict[str, Any] | None = None) -> dict[s
 
 # --- 假设 ----------------------------------------------------------------
 
+_SYMBOL_ALIASES: tuple[tuple[str, str], ...] = (
+    ("沪深300etf", "510300"),
+    ("沪深300", "510300"),
+    ("沪深300etf基金", "510300"),
+    ("上证50etf", "510050"),
+    ("中证500etf", "510500"),
+    ("创业板etf", "159915"),
+    ("科创50etf", "588000"),
+    ("红利etf", "510880"),
+)
+
+
+def _symbol_from_prompt(prompt: str) -> str:
+    """从原话里取交易标的：优先 6 位代码，其次常见 ETF 中文简称。
+
+    上证指数只作为参考信号时不能当成交易标的，所以不放进别名表；
+    否则用户说「上证指数判断、买沪深300ETF」会被错误地拿指数去下单。
+    """
+    code = re.search(r"(?<!\d)(\d{6})(?!\d)", prompt)
+    if code:
+        return code.group(1)
+    low = prompt.lower()
+    for alias, symbol in _SYMBOL_ALIASES:
+        if alias in low:
+            return symbol
+    return ""
+
+
+def _timeframe_from_prompt(prompt: str) -> str:
+    """识别 5分钟 / 60分钟 / 日线 / 周线；认不出就返回空串交给默认值。"""
+    m = re.search(r"(\d+)\s*(?:分钟|min)", prompt, flags=re.IGNORECASE)
+    if m:
+        return f"{int(m.group(1))}分钟"
+    for word in ("周线", "月线", "日线"):
+        if word in prompt:
+            return word
+    return ""
+
+
 def _build_assumptions(req: DraftRequest, prompt: str) -> list[AssumptionItem]:
     explicit = {k: str(v).strip() for k, v in (req.assumptions or {}).items() if str(v).strip()}
-    symbol_from_prompt = re.search(r"(?<!\d)(\d{6})(?!\d)", prompt)
+    symbol_from_prompt = _symbol_from_prompt(prompt)
+    timeframe_from_prompt = _timeframe_from_prompt(prompt)
     items: list[AssumptionItem] = []
     for spec in ASSUMPTION_SPECS:
         key = spec["key"]
@@ -316,7 +411,9 @@ def _build_assumptions(req: DraftRequest, prompt: str) -> list[AssumptionItem]:
         elif key == "timeframe" and req.timeframe:
             value, source = req.timeframe, "user"
         elif key == "symbol" and symbol_from_prompt:
-            value, source = symbol_from_prompt.group(1), "user"
+            value, source = symbol_from_prompt, "user"
+        elif key == "timeframe" and timeframe_from_prompt:
+            value, source = timeframe_from_prompt, "user"
         elif spec["default"]:
             value, source = str(spec["default"]), "inferred"
         else:
@@ -367,6 +464,12 @@ def build_draft(req: DraftRequest) -> DraftResponse:
     for a in assumptions:
         if a.key == "market" and a.value:
             backtest_market = {"A股": "USHA", "港股": "HKEX", "美股": "US"}.get(a.value, "USHA")
+    timeframe_value = next(
+        (a.value for a in assumptions if a.key == "timeframe"), "日线")
+    backtest_interval = {
+        "5分钟": "5m", "15分钟": "15m", "30分钟": "30m",
+        "60分钟": "60m", "周线": "week", "月线": "month",
+    }.get(timeframe_value, "day")
 
     return DraftResponse(
         ok=True,
@@ -381,7 +484,8 @@ def build_draft(req: DraftRequest) -> DraftResponse:
         assumptions=assumptions,
         missing=missing,
         notes=list(parsed["notes"]),
-        backtest=BacktestHint(market=backtest_market, code=backtest_code, count=250),
+        backtest=BacktestHint(market=backtest_market, code=backtest_code,
+                              count=250, interval=backtest_interval),
     )
 
 

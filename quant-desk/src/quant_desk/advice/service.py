@@ -276,7 +276,12 @@ class AdviceService:
             self.store.create_signal,
             req.strategy_id, req.symbol, req.market, req.side, req.qty,
             req.price_ref, req.stop_loss, req.reason, req.is_paper,
-            owner_scope=owner_scope, owner_id=owner_id)
+            owner_scope=owner_scope, owner_id=owner_id,
+            account_slot=req.account_slot, account_name=req.account_name,
+            fill_price=req.fill_price, amount=req.amount,
+            commission=req.commission, stamp_duty=req.stamp_duty,
+            transfer_fee=req.transfer_fee, total_fee=req.total_fee,
+            fee_source=req.fee_source, fee_profile=req.fee_profile)
 
         if req.auto_executed:
             # 运行实例已经真实成交：只留信号审计记录，绝不生成可确认建议，

@@ -4,13 +4,13 @@
  *
  * 2026-11-18 重做：以前这里的「实时连接」取自 Rust 的 `emit_tray_status` 事件，
  * 而那个命令全仓没有任何调用方 —— 小窗口拿不到数据，它既不反映本机引擎，
- * 更不反映 FQGate，用户看到"已连接"时本机 FQGate 可能根本没启动。
+ * 更不反映 kkdate / kktrade，用户看到"已连接"时本机网关可能根本没启动。
  *
  * 现在所有状态都来自 `dependency_snapshot`（Rust 侧探 quant-desk 的 /api/health），
  * 也就是和主界面、底部状态条用的是同一份判据：
  *   - 本机引擎：/api/health 是否可答，附带实测往返耗时；
- *   - 外部依赖 · 行情软件 FQGate：health.market.online（引擎已真去探 17281）；
- *   - 外部依赖 · 下单软件 guling-trader：health.trader.online + 受控端数量；
+ *   - 外部依赖 · 行情网关 kkdate：health.market.online（引擎已真去探 8787）；
+ *   - 外部依赖 · 下单网关 kktrade：health.trader.online + 通道就绪；
  *   - 网络状态：webview 的 navigator.onLine（断网/离线模式）。
  * `null` 一律表示"未知"（引擎没连上就谈不上上游），绝不写成绿点。
  */
@@ -164,17 +164,16 @@ const netState = computed(() =>
     : { label: '离线模式', tone: 'warn' as Tone }
 )
 
-/** 外部依赖 · 行情软件：只认引擎对 FQGate 的真实探测结果，未知不涂绿 */
+/** 外部依赖 · 行情网关：只认引擎对 kkdate 的真实探测结果，未知不涂绿 */
 const marketState = computed(() => {
   const s = snapshot.value
   if (!s || !s.engine.online) return { label: '未知', tone: 'muted' as Tone, sub: '本机引擎未连接' }
-  const host = (s.market.base_url || '').replace(/^http:\/\//, '') || '17281'
-  const account = s.market.account ? `账号 ${s.market.account}` : ''
+  const host = (s.market.base_url || '').replace(/^http:\/\//, '') || '8787'
   if (s.market.online === false) {
     return {
       label: '未启动',
       tone: 'error' as Tone,
-      sub: s.market.error || `FQGate 健康端点不可达（${host}）`,
+      sub: s.market.error || `kkdate 健康端点不可达（${host}）`,
     }
   }
   // 网关在跑但行情没连上：这是最容易骗人的"假绿"，必须单独说清楚
@@ -182,47 +181,45 @@ const marketState = computed(() => {
     return {
       label: '网关在线 · 行情未连',
       tone: 'warn' as Tone,
-      sub: `FQGate 在跑（${account || host}），主行情未连接`,
+      sub: `kkdate 在跑（${host}），行情未就绪`,
     }
   }
   if (s.market.online === true) {
     return {
       label: '在线',
       tone: 'ok' as Tone,
-      sub: [account || `FQGate 行情网关 ${host}`, s.market.quotes_connected ? '主行情已连' : '']
-        .filter(Boolean)
-        .join(' · '),
+      sub: `kkdate 行情网关 ${host}`,
     }
   }
   return { label: '未知', tone: 'muted' as Tone, sub: '引擎未返回行情状态' }
 })
 
-/** 外部依赖 · 下单软件：受控端数量区分"没连上"和"连上但无受控端" */
+/** 外部依赖 · 下单网关：区分"网关没连上"和"网关了但通道未就绪" */
 const traderState = computed(() => {
   const s = snapshot.value
   if (!s || !s.engine.online) return { label: '未知', tone: 'muted' as Tone, sub: '本机引擎未连接' }
   if (s.trader.online === true && s.trader.sessions > 0) {
-    return { label: `在线 · ${s.trader.sessions} 个受控端`, tone: 'ok' as Tone, sub: 'guling-trader 可接受下单' }
+    return { label: 'KKTrade 在线', tone: 'ok' as Tone, sub: 'kktrade 可接受下单' }
   }
   if (s.trader.online === true) {
     return {
-      label: '已连接，无受控端',
+      label: 'KKTrade 通道未就绪',
       tone: 'warn' as Tone,
-      sub: 'guling-trader 在跑，但交易客户端未连入',
+      sub: 'kktrade 网关在线，但通道/账户未就绪',
     }
   }
   if (s.trader.online === false) {
-    return { label: '未连接', tone: 'error' as Tone, sub: '没有在线的 guling-trader 受控端' }
+    return { label: '未连接', tone: 'error' as Tone, sub: 'kktrade 网关未启动' }
   }
   return { label: '未知', tone: 'muted' as Tone, sub: '引擎未返回交易通道状态' }
 })
 
-/** 本机交易端进程：把"软件开了但没连上"与"压根没开"分开说 */
+/** 本机交易网关：把"网关在线但通道未就绪"与"网关压根没开"分开说 */
 const traderProcessText = computed(() => {
   const s = snapshot.value
   if (!s || !s.engine.online) return ''
-  if (s.local_trader.process_running === true) return '本机交易端进程：运行中'
-  if (s.local_trader.process_running === false) return '本机交易端进程：未启动'
+  if (s.trader.online === true) return '本机交易网关：kktrade 在线'
+  if (s.trader.online === false) return '本机交易网关：kktrade 未启动'
   return ''
 })
 
@@ -274,7 +271,7 @@ const footerText = computed(() => {
       <div class="tray-popover__section">外部依赖</div>
 
       <div class="tray-popover__row">
-        <span class="tray-popover__label">行情软件 · FQGate</span>
+        <span class="tray-popover__label">行情网关 · kkdate</span>
         <span class="tray-popover__value">
           <i class="tray-popover__dot" :class="`tray-popover__dot--${marketState.tone}`" />
           {{ marketState.label }}
@@ -283,7 +280,7 @@ const footerText = computed(() => {
       <div class="tray-popover__sub" :title="marketState.sub">{{ marketState.sub }}</div>
 
       <div class="tray-popover__row">
-        <span class="tray-popover__label">下单软件 · guling</span>
+        <span class="tray-popover__label">下单网关 · KKTrade</span>
         <span class="tray-popover__value">
           <i class="tray-popover__dot" :class="`tray-popover__dot--${traderState.tone}`" />
           {{ traderState.label }}
@@ -434,3 +431,4 @@ const footerText = computed(() => {
   }
 }
 </style>
+

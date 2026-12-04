@@ -479,6 +479,7 @@ async def backtest(market: str, code: str, strategy: str = "sma_cross",
     """对单标的跑一次回测（backtrader，事件驱动，与实盘语义一致）。
 
     strategy: sma_cross（双均线）| buy_and_hold（买入持有）| rsi_reversal（RSI 反转）
+              | kdj_reversal（KDJ 的 J 值反转）
     interval: day / 1m / 5m
     adjust: ""=不复权 / forward=前复权 / backward=后复权
     commission: 单边手续费率，默认 0.0003（万三）

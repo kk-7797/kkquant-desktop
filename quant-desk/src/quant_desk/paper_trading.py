@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any
 
 from .trading_calendar import load_holidays
+from .fees import FeeProfile, TradeFee
 
 logger = logging.getLogger(__name__)
 
@@ -110,7 +111,7 @@ class PaperPosition:
     # 否则可用量永远停在建仓日算出来的 0（历史缺陷：settle 只在手动接口里调）。
     locked_qty: int = 0
     last_buy_date: str = ""
-    # 累计买入费用（佣金）。avg_cost 仍是不含费用的成交均价（风控/展示沿用），
+    # 累计买入费用（佣金 + 过户费）。avg_cost 仍是不含费用的成交均价（风控/展示沿用），
     # 卖出算已实现盈亏时按卖出比例摊销这部分，否则「现金只多了 280 元、pnl 却记
     # 307 元」——多出来的正是买入佣金。旧账本没有该字段时按 0 处理。
     buy_fees: float = 0.0
@@ -128,6 +129,10 @@ class PaperTrade:
     # 卖出时的已实现盈亏（扣除佣金与印花税后）；买入为 None。
     # 旧账本没有这个字段，「模拟胜率」据此判「判不了」，不拿 0 或恒真顶替。
     pnl: float | None = None
+    # 费用拆分：旧账本只有 cost 合计，拆分字段默认 0；新成交会写全。
+    commission: float = 0.0
+    stamp_duty: float = 0.0
+    transfer_fee: float = 0.0
 
 
 @dataclass
@@ -174,6 +179,8 @@ class PaperTradingAccount:
     cash: float | None = None
     commission_rate: float = 0.0003
     stamp_duty_rate: float = 0.001
+    transfer_fee_rate: float = 0.00001
+    min_commission: float = 5.0
     positions: dict[str, PaperPosition] = field(default_factory=dict)
     trades: list[PaperTrade] = field(default_factory=list)
     cash_flows: list[PaperCashFlow] = field(default_factory=list)
@@ -198,6 +205,15 @@ class PaperTradingAccount:
             # 不必等手动 settle 就能卖（并在文件中写回正确值）。
             self.refresh_availability()
 
+    def fee_profile(self) -> FeeProfile:
+        """账本自带的默认费率；运行实例有账户费率时由调用方传入覆盖。"""
+        return FeeProfile(
+            commission_rate=self.commission_rate,
+            min_commission=self.min_commission,
+            stamp_duty_rate=self.stamp_duty_rate,
+            transfer_fee_rate=self.transfer_fee_rate,
+        ).normalized()
+
     # --- 持久化 -------------------------------------------------------------
 
     def _load(self) -> None:
@@ -213,6 +229,14 @@ class PaperTradingAccount:
             self.initial_cash = float(data.get("initial_cash", self.initial_cash))
             self.trading_days = int(data.get("trading_days", 0))
             self.started_at = data.get("started_at") or self.started_at
+            self.commission_rate = float(
+                data.get("commission_rate", self.commission_rate))
+            self.stamp_duty_rate = float(
+                data.get("stamp_duty_rate", self.stamp_duty_rate))
+            self.transfer_fee_rate = float(
+                data.get("transfer_fee_rate", self.transfer_fee_rate))
+            self.min_commission = float(
+                data.get("min_commission", self.min_commission))
             self.positions = {}
             for sym, raw in (data.get("positions") or {}).items():
                 if not isinstance(raw, dict):
@@ -261,6 +285,10 @@ class PaperTradingAccount:
                 "cash": self.cash,
                 "trading_days": self.trading_days,
                 "started_at": self.started_at,
+                "commission_rate": self.commission_rate,
+                "stamp_duty_rate": self.stamp_duty_rate,
+                "transfer_fee_rate": self.transfer_fee_rate,
+                "min_commission": self.min_commission,
                 "positions": {s: asdict(p) for s, p in self.positions.items()},
                 "trades": [asdict(t) for t in self.trades],
                 "cash_flows": [asdict(f) for f in self.cash_flows],
@@ -310,7 +338,8 @@ class PaperTradingAccount:
         if changed:
             self._save()
 
-    def buy(self, symbol: str, qty: int, price: float) -> dict[str, Any]:
+    def buy(self, symbol: str, qty: int, price: float,
+            fee_profile: FeeProfile | None = None) -> dict[str, Any]:
         # 数量/价格必须为正：负数会让 total_cost 变负，绕过「资金不足」检查
         # 反而给账户加钱，并在账本里留下负持仓（实测 -100 股 → 现金 +995）。
         try:
@@ -324,8 +353,9 @@ class PaperTradingAccount:
             return {"ok": False, "reason": "买入价格必须是大于 0 的有效数字"}
         self.refresh_availability()
         value = qty * price
-        commission = max(value * self.commission_rate, 5.0)
-        total_cost = value + commission
+        profile = (fee_profile or self.fee_profile()).normalized()
+        fee = profile.compute(value, "buy")
+        total_cost = value + fee.total
         if total_cost > self.cash:
             return {"ok": False, "reason": f"资金不足：需要 {total_cost:.0f} > 可用 {self.cash:.0f}"}
         self.cash -= total_cost
@@ -336,7 +366,7 @@ class PaperTradingAccount:
             pos.avg_cost = (pos.avg_cost * pos.qty + value) / new_qty
             pos.qty = new_qty
             pos.highest_price = max(pos.highest_price, price)
-            pos.buy_fees = float(pos.buy_fees or 0) + commission
+            pos.buy_fees = float(pos.buy_fees or 0) + fee.total
             pos.locked_qty = (int(pos.locked_qty or 0) + qty
                               if pos.last_buy_date == today else qty)
             pos.last_buy_date = today
@@ -346,13 +376,19 @@ class PaperTradingAccount:
                 symbol=symbol, qty=qty, avg_cost=price, highest_price=price,
                 opened_at=datetime.now().isoformat(timespec="seconds"),
                 locked_qty=qty, last_buy_date=today, available_qty=0,
-                buy_fees=commission)
-        self.trades.append(PaperTrade(symbol, "buy", qty, price, value, commission,
-                                      datetime.now().isoformat(timespec="seconds")))
+                buy_fees=fee.total)
+        self.trades.append(PaperTrade(
+            symbol, "buy", qty, price, value, fee.total,
+            datetime.now().isoformat(timespec="seconds"),
+            commission=fee.commission,
+            stamp_duty=fee.stamp_duty,
+            transfer_fee=fee.transfer_fee))
         self._save()
-        return {"ok": True, "value": value, "commission": commission}
+        return {"ok": True, "value": value, "price": price,
+                "cost": fee.total, **fee.to_dict()}
 
-    def sell(self, symbol: str, qty: int, price: float) -> dict[str, Any]:
+    def sell(self, symbol: str, qty: int, price: float,
+             fee_profile: FeeProfile | None = None) -> dict[str, Any]:
         # 与 buy 同理：sell(-50) 会走「可用量 0 < -50 为假」的检查，凭空加仓、
         # 并把现金扣掉一笔根本不存在的成交。
         try:
@@ -366,14 +402,14 @@ class PaperTradingAccount:
             return {"ok": False, "reason": "卖出价格必须是大于 0 的有效数字"}
         self.refresh_availability()
         value = qty * price
-        commission = max(value * self.commission_rate, 5.0)
-        stamp = value * self.stamp_duty_rate
-        net = value - commission - stamp
+        profile = (fee_profile or self.fee_profile()).normalized()
+        fee = profile.compute(value, "sell")
+        net = value - fee.total
         pos = self.positions.get(symbol)
         if not pos or pos.available_qty < qty:
             avail = pos.available_qty if pos else 0
             return {"ok": False, "reason": f"T+1：可用 {avail} < 卖出 {qty}"}
-        # 已实现盈亏必须与现金变动一致：卖出净额 − 卖出成本 − 摊销到本笔的买入佣金
+        # 已实现盈亏必须与现金变动一致：卖出净额 − 卖出成本 − 摊销到本笔的买入费用
         before_qty = pos.qty
         fee_alloc = (float(pos.buy_fees or 0) * qty / before_qty
                      if before_qty else 0.0)
@@ -381,15 +417,19 @@ class PaperTradingAccount:
         pos.available_qty -= qty
         pos.buy_fees = max(0.0, float(pos.buy_fees or 0) - fee_alloc)
         self.cash += net
-        realized = (price - pos.avg_cost) * qty - commission - stamp - fee_alloc
+        realized = (price - pos.avg_cost) * qty - fee.total - fee_alloc
         if pos.qty <= 0:
             del self.positions[symbol]
-        self.trades.append(PaperTrade(symbol, "sell", qty, price, value,
-                                      commission + stamp,
-                                      datetime.now().isoformat(timespec="seconds"),
-                                      pnl=round(realized, 4)))
+        self.trades.append(PaperTrade(
+            symbol, "sell", qty, price, value, fee.total,
+            datetime.now().isoformat(timespec="seconds"),
+            pnl=round(realized, 4),
+            commission=fee.commission,
+            stamp_duty=fee.stamp_duty,
+            transfer_fee=fee.transfer_fee))
         self._save()
-        return {"ok": True, "value": value, "cost": commission + stamp}
+        return {"ok": True, "value": value, "price": price,
+                "cost": fee.total, **fee.to_dict()}
 
     # --- 资金入口 / 出口 -----------------------------------------------------
 
@@ -531,6 +571,7 @@ class PaperTradingAccount:
             "trades": len(self.trades),
             "trading_days": self.trading_days,
             "started_at": self.started_at,
+            "fee_profile": self.fee_profile().to_dict(),
             # 最近 50 条资金流水（新→旧）：让「现金为什么变了」可追溯
             "cash_flows": [asdict(f) for f in self.cash_flows[-50:]][::-1],
         }

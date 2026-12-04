@@ -1,4 +1,7 @@
-"""Layer 3 客户端：行情（FQGate）与执行（guling-trader）。
+"""Layer 3 客户端：行情（kkdate）与执行（kktrade）。
+
+2.0.1 起客户端不再直连 FQGate / guling-trader：行情走 kkdate 本机网关，
+实盘走 kktrade 本机网关。旧客户端模块保留仅用于历史数据/测试兼容。
 
 懒加载说明（PEP 562）
 --------------------
@@ -19,8 +22,10 @@ from typing import Any
 
 __all__ = [
     "FQGateClient", "FQGateUnavailable",
+    "KKDateClient", "KKDateUnavailable",
     "MarketService", "MarketUnavailable",
     "TraderClient", "TraderOffline", "new_client_order_id",
+    "KKTradeClient", "KKTradeConfig", "KKTradeError", "KKTradeTimeout",
     "FQGateTradeClient", "FQGateTradeConfig", "FQGateTradeError",
 ]
 
@@ -28,11 +33,17 @@ __all__ = [
 _LAZY: dict[str, tuple[str, str]] = {
     "FQGateClient": ("fqgate", "FQGateClient"),
     "FQGateUnavailable": ("fqgate", "FQGateUnavailable"),
+    "KKDateClient": ("kkdate", "KKDateClient"),
+    "KKDateUnavailable": ("kkdate", "KKDateUnavailable"),
     "MarketService": ("market", "MarketService"),
     "MarketUnavailable": ("market", "MarketUnavailable"),
     "TraderClient": ("trader", "TraderClient"),
     "TraderOffline": ("trader", "TraderOffline"),
     "new_client_order_id": ("trader", "new_client_order_id"),
+    "KKTradeClient": ("kktrade", "KKTradeClient"),
+    "KKTradeConfig": ("kktrade", "KKTradeConfig"),
+    "KKTradeError": ("kktrade", "KKTradeError"),
+    "KKTradeTimeout": ("kktrade", "KKTradeTimeout"),
     "FQGateTradeClient": ("fqgate_trade", "FQGateTradeClient"),
     "FQGateTradeConfig": ("fqgate_trade", "FQGateTradeConfig"),
     "FQGateTradeError": ("fqgate_trade", "FQGateTradeError"),

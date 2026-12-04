@@ -529,15 +529,15 @@ async def test_live_fqgate_unreadable_funds_fail_closed(svc, run_store, paper):
         mgr.shutdown()
 
 
-async def test_live_guling_unreadable_funds_fail_closed(svc, run_store, paper):
-    """guling 同样 fail-closed（2026-11-20 修：此前只有 fqgate 校验资金）。"""
+async def test_live_guling_rejected_after_channel_split(svc, run_store, paper):
+    """2.0.1 起 guling 不再允许实盘：启动前就按白名单拒绝。"""
     sid = await _create_strategy(svc)
     mgr = RunManager(
         store=run_store, strategy_service=svc, market=FakeMarket(),
         paper_account=paper, fqgate_trade=FakeOrderClient(),
         trader=FailingFundsClient(), registry=FakeRegistry(ready=True))
     try:
-        with pytest.raises(ValueError, match="读不到受控端可用资金"):
+        with pytest.raises(ValueError, match="实盘通道只支持 KKTrade"):
             await mgr.start_run(strategy_id=sid, mode="live", channel="guling",
                                 symbols=["600000"], capital=100_000)
         assert run_store.list(status="running") == []
@@ -1132,6 +1132,13 @@ async def test_executed_signal_writes_strategy_ledger(manager, svc, paper):
         assert req.side == "buy" and req.is_paper is True
         assert req.qty == result["executed"][0]["qty"] > 0
         assert "自动执行" in req.reason
+        assert req.fill_price == result["executed"][0]["fill_price"]
+        assert req.amount == pytest.approx(req.fill_price * req.qty)
+        assert req.commission > 0
+        assert req.total_fee == pytest.approx(
+            req.commission + req.stamp_duty + req.transfer_fee)
+        assert req.fee_source == "paper"
+        assert req.fee_profile is not None
         assert kwargs["owner_scope"] == "GUEST"
     finally:
         mgr.shutdown()

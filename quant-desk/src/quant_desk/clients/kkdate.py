@@ -1,0 +1,406 @@
+"""kkdate 本机行情网关客户端（2.0.1 起客户端唯一行情源）。
+
+kkdate 的职责是「取数」：实时快照、历史 K 线、批量 K 线。它**不提供** FQGate 的
+目录、逐笔、除权除息、交易日历、登录态等扩展接口。本模块把它们如实标成
+``UNSUPPORTED``，绝不再偷偷回退到 FQGate 或受控端——这是 2.0.1 三端职责拆分
+的硬约束。
+
+为了少改存量行情消费方（``MarketService`` / 数据能力探测），``quote`` 仍返回
+FQGate hxfile 形状的 ``records``（数字字段码），但数据完全来自 kkdate。
+"""
+from __future__ import annotations
+
+import logging
+from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo
+from typing import Any
+
+import httpx
+
+from .fqgate import FQGateUnavailable
+
+logger = logging.getLogger(__name__)
+
+__all__ = ["KKDateClient", "KKDateUnavailable", "UNSUPPORTED_MESSAGE"]
+
+UNSUPPORTED_MESSAGE = "kkdate 行情网关暂不提供该能力"
+
+# FQGate hxfile 行情字段码（只用于兼容存量解析，不改变数据来源）
+_Q_SYMBOL = "5"
+_Q_PRE_CLOSE = "6"
+_Q_LAST = "10"
+_Q_VOLUME = "13"
+_Q_AMOUNT = "19"
+_Q_NAME = "55"
+
+_MARKET_TO_PREFIX = {
+    "XSHG": "USHA", "SH": "USHA", "USHA": "USHA",
+    "XSHE": "USZA", "SZ": "USZA", "USZA": "USZA",
+    "XBEI": "USHB", "BJ": "USHB", "USHB": "USHB",
+}
+_PREFIX_TO_MARKET = {
+    "USHA": "XSHG", "SH": "XSHG", "XSHG": "XSHG",
+    "USZA": "XSHE", "SZ": "XSHE", "XSHE": "XSHE",
+    "USHB": "XBEI", "BJ": "XBEI", "XBEI": "XBEI",
+}
+
+_INTERVAL_MAP = {
+    "1": "1m", "1m": "1m", "5": "5m", "5m": "5m",
+    "15": "15m", "15m": "15m", "30": "30m", "30m": "30m",
+    "60": "60m", "60m": "60m",
+    "day": "day", "1d": "day", "d": "day",
+    "week": "week", "1w": "week", "w": "week",
+    "month": "month", "1M": "month", "M": "month",
+}
+_ADJUST_MAP = {
+    "": "forward", "none": "none", "None": "none", "NONE": "none",
+    "forward": "forward", "qfq": "forward",
+    "backward": "backward", "hfq": "backward",
+}
+_MINUTE_INTERVALS = {"1m", "5m", "15m", "30m", "60m"}
+
+
+class KKDateUnavailable(FQGateUnavailable):
+    """kkdate 未启动、拒绝连接、超时或返回不可解析内容。"""
+
+
+def _cell(value: Any) -> dict[str, Any]:
+    return {"type": "string", "value": value}
+
+
+def _num(value: Any) -> float:
+    try:
+        return float(value or 0)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def _split_security(item: str) -> tuple[str, str]:
+    """``USHA600519`` / ``SH600519`` / ``600519`` → (kkdate market, code)。"""
+    text = str(item or "").strip().upper()
+    if len(text) > 6 and text[:4] in _PREFIX_TO_MARKET:
+        return _PREFIX_TO_MARKET[text[:4]], text[4:]
+    if len(text) > 6 and text[:2] in _PREFIX_TO_MARKET:
+        return _PREFIX_TO_MARKET[text[:2]], text[2:]
+    digits = "".join(ch for ch in text if ch.isdigit())
+    if len(digits) != 6:
+        raise ValueError(f"无法解析证券代码：{item!r}")
+    if digits[0] in ("5", "6", "9"):
+        return "XSHG", digits
+    if digits[0] in ("4", "8"):
+        return "XBEI", digits
+    return "XSHE", digits
+
+
+def _prefix_symbol(market: str, code: str) -> str:
+    return f"{_MARKET_TO_PREFIX.get(str(market).upper(), 'USHA')}{code}"
+
+
+class KKDateClient:
+    """轻量异步行情客户端；失败统一抛 :class:`KKDateUnavailable`。"""
+
+    def __init__(self, base_url: str = "http://127.0.0.1:8787",
+                 timeout_secs: float = 8.0) -> None:
+        self.base_url = base_url.rstrip("/")
+        self.timeout_secs = timeout_secs
+        self._client: httpx.AsyncClient | None = None
+
+    async def _get_client(self) -> httpx.AsyncClient:
+        if self._client is None or self._client.is_closed:
+            self._client = httpx.AsyncClient(
+                base_url=self.base_url,
+                timeout=httpx.Timeout(self.timeout_secs, connect=0.8),
+                headers={"Accept": "application/json"},
+            )
+        return self._client
+
+    async def aclose(self) -> None:
+        if self._client is not None and not self._client.is_closed:
+            await self._client.aclose()
+
+    async def _post(self, path: str, payload: dict[str, Any]) -> dict[str, Any]:
+        client = await self._get_client()
+        try:
+            resp = await client.post(path, json=payload)
+        except httpx.TimeoutException as exc:
+            raise KKDateUnavailable(f"kkdate 请求超时（{self.timeout_secs}s）") from exc
+        except httpx.HTTPError as exc:
+            raise KKDateUnavailable(f"kkdate 不可达（{self.base_url}）：{exc}") from exc
+        try:
+            body = resp.json() if resp.content else {}
+        except ValueError as exc:
+            raise KKDateUnavailable(
+                f"kkdate 返回非 JSON（HTTP {resp.status_code}）：{resp.text[:200]}") from exc
+        if not isinstance(body, dict):
+            raise KKDateUnavailable(f"kkdate 返回结构异常：{type(body).__name__}")
+        if resp.status_code >= 400:
+            message = body.get("message") or body.get("detail") or resp.text[:200]
+            raise KKDateUnavailable(f"kkdate HTTP {resp.status_code}：{message}")
+        if body.get("code") not in (0, None, "0"):
+            raise KKDateUnavailable(
+                f"kkdate 业务失败 code={body.get('code')}：{body.get('message', '')}")
+        return body
+
+    async def _get(self, path: str) -> dict[str, Any]:
+        client = await self._get_client()
+        try:
+            resp = await client.get(path)
+        except httpx.TimeoutException as exc:
+            raise KKDateUnavailable(f"kkdate 请求超时（{self.timeout_secs}s）") from exc
+        except httpx.HTTPError as exc:
+            raise KKDateUnavailable(f"kkdate 不可达（{self.base_url}）：{exc}") from exc
+        try:
+            body = resp.json() if resp.content else {}
+        except ValueError as exc:
+            raise KKDateUnavailable(
+                f"kkdate 返回非 JSON（HTTP {resp.status_code}）：{resp.text[:200]}") from exc
+        if resp.status_code >= 400:
+            raise KKDateUnavailable(f"kkdate HTTP {resp.status_code}")
+        return body if isinstance(body, dict) else {"data": body}
+
+    # --- 健康 ---------------------------------------------------------------
+
+    async def health(self) -> dict[str, Any]:
+        data = await self._get("/v1/health")
+        data.setdefault("online", True)
+        data.setdefault("base_url", self.base_url)
+        # 兼容旧调用方读取的字段；kkdate 没有「行情连接」概念，用网关存活代替
+        data.setdefault("connected", True)
+        data.setdefault("quotes_connected", True)
+        return data
+
+    async def is_available(self) -> bool:
+        try:
+            data = await self.health()
+        except KKDateUnavailable:
+            return False
+        return str(data.get("status") or "") == "ok"
+
+    # --- 实时快照 -----------------------------------------------------------
+
+    async def quote(self, securities: list[str],
+                    market_group: str = "cn") -> dict[str, Any]:
+        if not securities:
+            return {"code": 0, "message": "ok", "data": {"records": []}}
+        items: list[dict[str, Any]] = []
+        for sec in securities:
+            market, code = _split_security(sec)
+            items.append({"market": market, "code": code})
+        body = await self._post("/v2/market/quote", {"securities": items})
+        payload = body.get("data") if isinstance(body.get("data"), dict) else {}
+        rows: list[dict[str, Any]] = []
+        for item in payload.get("items") or []:
+            if not isinstance(item, dict):
+                continue
+            market = str(item.get("market") or "")
+            code = str(item.get("code") or "")
+            if not code:
+                continue
+            last = _num(item.get("last") or item.get("last_price"))
+            if last <= 0:
+                continue
+            rows.append({
+                _Q_SYMBOL: _cell(_prefix_symbol(market, code)),
+                _Q_PRE_CLOSE: _cell(_num(item.get("pre_close"))),
+                _Q_LAST: _cell(last),
+                _Q_VOLUME: _cell(_num(item.get("volume"))),
+                _Q_AMOUNT: _cell(_num(item.get("transaction_amount"))),
+                _Q_NAME: _cell(str(item.get("name") or "")),
+            })
+        return {"code": 0, "message": "ok",
+                "data": {"records": [rows], "source": payload.get("source"),
+                         "dataState": payload.get("data_state")}}
+
+    # --- 历史 K 线 ----------------------------------------------------------
+
+    @staticmethod
+    def _interval(value: str | None) -> str:
+        raw = str(value or "day").strip()
+        return _INTERVAL_MAP.get(raw, _INTERVAL_MAP.get(raw.lower(), "day"))
+
+    @staticmethod
+    def _adjust(value: str | None) -> str:
+        raw = str(value or "forward").strip()
+        return _ADJUST_MAP.get(raw, "forward")
+
+    async def _bars_once(self, market: str, code: str, interval: str,
+                         start: date, end: date, adjustment: str) -> list[dict[str, Any]]:
+        body = await self._post("/v2/market/bars", {
+            "security": {"market": market, "code": code},
+            "interval": interval,
+            "range": {"start_date": start.isoformat(), "end_date": end.isoformat()},
+            "adjustment": adjustment,
+        })
+        payload = body.get("data") if isinstance(body.get("data"), dict) else {}
+        state = str(payload.get("data_state") or "")
+        rows = payload.get("items") or []
+        if state and state not in ("present", "partial"):
+            if state == "empty_indeterminate":
+                coverage = payload.get("coverage") or {}
+                raise KKDateUnavailable(
+                    "kkdate 无法确认该区间是否覆盖完整："
+                    f"{coverage.get('status') or coverage.get('limitation') or state}")
+            if state == "empty":
+                return []
+        return [r for r in rows if isinstance(r, dict)]
+
+    async def klines(self, market: str, code: str, *,
+                     count: int | None = None,
+                     start_date: str | None = None, end_date: str | None = None,
+                     interval: str = "day", adjust: str = "forward", **_: Any) -> list[dict[str, Any]]:
+        if not str(code or "").strip():
+            raise ValueError("code 不能为空")
+        market_code = _PREFIX_TO_MARKET.get(str(market or "").upper(), str(market or "").upper())
+        if market_code not in ("XSHG", "XSHE", "XBEI"):
+            raise ValueError(f"不支持的市场码：{market!r}")
+        freq = self._interval(interval)
+        adj = self._adjust(adjust)
+
+        if start_date and end_date:
+            start = datetime.strptime(start_date.replace("-", "")[:8], "%Y%m%d").date()
+            end = datetime.strptime(end_date.replace("-", "")[:8], "%Y%m%d").date()
+            rows = await self._bars_once(market_code, code, freq, start, end, adj)
+            return [self._bar_row(r, freq) for r in rows]
+
+        want = max(1, int(count or 1))
+        if freq in _MINUTE_INTERVALS:
+            # 分钟线按自然日估算：A 股每天约 240 分钟，节假日/停牌再留 3 倍余量
+            span_days = max(7, int(want / 240 * 3) + 5)
+        elif freq == "week":
+            span_days = max(30, want * 10)
+        elif freq == "month":
+            span_days = max(90, want * 45)
+        else:
+            span_days = max(14, want * 2)
+
+        end = date.today()
+        rows: list[dict[str, Any]] = []
+        for _ in range(6):
+            start = end - timedelta(days=span_days)
+            rows = await self._bars_once(market_code, code, freq, start, end, adj)
+            if len(rows) >= want:
+                break
+            span_days *= 2
+        out = [self._bar_row(r, freq) for r in rows]
+        return out[-want:] if len(out) > want else out
+
+    @staticmethod
+    def _bar_row(row: dict[str, Any], freq: str) -> dict[str, Any]:
+        trading_date = str(row.get("trading_date") or "")
+        if freq in _MINUTE_INTERVALS:
+            raw_time = str(row.get("start_time") or "")
+            stamp = raw_time
+            try:
+                stamp = (datetime.fromisoformat(raw_time.replace("Z", "+00:00"))
+                         .astimezone(ZoneInfo("Asia/Shanghai")).strftime("%Y-%m-%d %H:%M"))
+            except ValueError:
+                stamp = raw_time.replace("T", " ").replace("Z", "")[:16]
+            date_value = stamp or f"{trading_date} 09:30"
+        else:
+            date_value = trading_date
+        return {
+            "date": date_value,
+            "open": _num(row.get("open")),
+            "high": _num(row.get("high")),
+            "low": _num(row.get("low")),
+            "close": _num(row.get("close")),
+            "volume": _num(row.get("volume")),
+            "amount": _num(row.get("transaction_amount")),
+        }
+
+    # --- 盘口 / 分时 / 状态（能从 kkdate 现有数据派生） ----------------------
+
+    async def depth(self, securities: list[dict[str, str]] | list[str]) -> dict[str, Any]:
+        """五档盘口：kkdate 的 quote 已带 bids/asks，直接归一。"""
+        symbols: list[str] = []
+        for sec in securities:
+            if isinstance(sec, dict):
+                symbols.append(f"{sec.get('market') or 'USHA'}{sec.get('code') or ''}")
+            else:
+                symbols.append(str(sec))
+        items = []
+        for sec in symbols:
+            market, code = _split_security(sec)
+            body = await self._post("/v2/market/quote",
+                                    {"security": {"market": market, "code": code}})
+            payload = body.get("data") if isinstance(body.get("data"), dict) else {}
+            for item in payload.get("items") or []:
+                if isinstance(item, dict):
+                    items.append({
+                        "symbol": _prefix_symbol(item.get("market") or market,
+                                                 item.get("code") or code),
+                        "bids": item.get("bids") or [],
+                        "asks": item.get("asks") or [],
+                        "timestamp": item.get("timestamp"),
+                    })
+        return {"code": 0, "message": "ok", "data": {"items": items}}
+
+    async def intraday(self, market: str, code: str) -> dict[str, Any]:
+        """当日分时：用 kkdate 1 分钟线派生，取不到就返回空。"""
+        rows = await self.klines(market, code, count=240, interval="1m",
+                                 adjust="none")
+        today = date.today().isoformat()
+        points = [r for r in rows if str(r.get("date") or "").startswith(today)]
+        return {"code": 0, "message": "ok",
+                "data": {"items": points, "derived_from": "1m_bars"}}
+
+    async def trading_status(self, market: str, code: str) -> dict[str, Any]:
+        """交易状态：kkdate 只给 suspended，其余按有无报价近似。"""
+        market_code, digits = _split_security(f"{market}{code}")
+        body = await self._post("/v2/market/quote",
+                                {"security": {"market": market_code, "code": digits}})
+        payload = body.get("data") if isinstance(body.get("data"), dict) else {}
+        items = payload.get("items") or []
+        row = items[0] if items and isinstance(items[0], dict) else {}
+        suspended = bool(row.get("suspended"))
+        return {"code": 0, "message": "ok", "data": {
+            "market": market_code, "code": digits,
+            "suspended": suspended,
+            "status": "suspended" if suspended else "trading",
+            "timestamp": row.get("timestamp"),
+        }}
+
+    # --- 明确不支持（不再回退 FQGate） --------------------------------------
+
+    @staticmethod
+    def _unsupported(label: str):
+        raise KKDateUnavailable(f"{UNSUPPORTED_MESSAGE}：{label}")
+
+    async def tick(self, market: str, code: str) -> Any:
+        self._unsupported("逐笔成交")
+
+    async def corporate_action(self, market: str, code: str) -> Any:
+        self._unsupported("除权除息")
+
+    async def trading_days(self, start_date: str, end_date: str) -> Any:
+        self._unsupported("交易日历")
+
+    async def stock_cn(self, limit: int = 50, offset: int = 0) -> Any:
+        self._unsupported("A 股证券目录")
+
+    async def search_symbols(self, pattern: str, need_market: bool = False) -> Any:
+        self._unsupported("证券搜索")
+
+    async def complete_code(self, code: str) -> Any:
+        self._unsupported("代码补全")
+
+    async def complete_codes(self, codes: list[str]) -> Any:
+        self._unsupported("代码补全")
+
+    async def login(self, username: str, password: str) -> Any:
+        self._unsupported("登录（kkdate 无账号体系）")
+
+    async def cached_login(self, client_path: str | None = None) -> Any:
+        self._unsupported("缓存登录")
+
+    async def qr_begin(self) -> Any:
+        self._unsupported("扫码登录")
+
+    async def qr_poll(self, flow_id: str) -> Any:
+        self._unsupported("扫码登录")
+
+    async def logout(self) -> Any:
+        self._unsupported("登出")
+
+    async def watchlist(self, **_: Any) -> Any:
+        self._unsupported("自选股")

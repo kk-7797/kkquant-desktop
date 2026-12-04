@@ -44,6 +44,46 @@ class FQGateConfig:
 
 
 @dataclass
+class KKDateConfig:
+    """行情数据源：kkdate 本机行情网关（默认 8787）。
+
+    kkdate 只负责取数，不提供交易、目录、逐笔等扩展接口；客户端需要把
+    「网关有什么」如实暴露给用户，不能悄悄回退到 FQGate。
+    """
+
+    base_url: str = field(default_factory=lambda: _env(
+        "QD_KKDATE_URL", "http://127.0.0.1:8787"))
+    timeout_secs: float = field(default_factory=lambda: _env_float("QD_KKDATE_TIMEOUT", 8.0))
+
+
+def _default_kktrade_token_file() -> str:
+    """kktrade 本机令牌默认路径：Windows 优先 %LOCALAPPDATA%，其余走 ~/.kktrade。"""
+    local = os.environ.get("LOCALAPPDATA") or str(Path.home() / "AppData" / "Local")
+    windows = Path(local) / "KK" / "KKTrade" / "local_token"
+    if windows.exists():
+        return str(windows)
+    return str(Path.home() / ".kktrade" / "local_token")
+
+
+@dataclass
+class KKTradeConfig:
+    """实盘通道：kktrade 本机交易网关（默认 17800）。
+
+    ``allow_live`` 是客户端侧第二道开关；kktrade 自己的「允许写单」开关
+    没打开时，PreGate 仍会把它判为未就绪，绝不会绕过。
+    """
+
+    base_url: str = field(default_factory=lambda: _env(
+        "QD_KKTRADE_URL", "http://127.0.0.1:17800"))
+    timeout_secs: float = field(default_factory=lambda: _env_float("QD_KKTRADE_TIMEOUT", 15.0))
+    token: str = field(default_factory=lambda: _env("QD_KKTRADE_TOKEN", ""))
+    token_file: str = field(default_factory=lambda: _env(
+        "QD_KKTRADE_TOKEN_FILE", "") or _default_kktrade_token_file())
+    account_id: str = field(default_factory=lambda: _env("QD_KKTRADE_ACCOUNT_ID", ""))
+    allow_live: bool = field(default_factory=lambda: _env_bool("QD_KKTRADE_ALLOW_LIVE", False))
+
+
+@dataclass
 class RelayConfig:
     """内嵌 mini-relay：guling-trader 作为 WS 客户端连进来，本工程再反向调用它。
 
@@ -139,7 +179,10 @@ class DataConfig:
 
 @dataclass
 class Settings:
-    fqgate: FQGateConfig = field(default_factory=FQGateConfig)
+    # 历史字段名保留为 ``fqgate``，语义已切到 kkdate：避免一次性改动所有读取点，
+    # 新代码统一用下面的 ``kkdate`` 属性。
+    fqgate: KKDateConfig = field(default_factory=KKDateConfig)
+    kktrade: KKTradeConfig = field(default_factory=KKTradeConfig)
     relay: RelayConfig = field(default_factory=RelayConfig)
     risk: RiskConfig = field(default_factory=RiskConfig)
     api: ApiConfig = field(default_factory=ApiConfig)
@@ -147,6 +190,10 @@ class Settings:
     data: DataConfig = field(default_factory=DataConfig)
     data_dir: Path = field(default_factory=lambda: Path(_env(
         "QD_DATA_DIR", str(Path.home() / ".quant-desk"))))
+
+    @property
+    def kkdate(self) -> KKDateConfig:
+        return self.fqgate
 
     def ensure_dirs(self) -> Settings:
         self.data_dir.mkdir(parents=True, exist_ok=True)

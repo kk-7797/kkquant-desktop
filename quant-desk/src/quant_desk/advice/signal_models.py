@@ -30,6 +30,18 @@ class StrategySignalCreate(BaseModel):
     auto_executed: bool = Field(
         False,
         description="运行实例已自动成交：只记信号，不再转成可确认建议")
+    # 执行账户与费用快照：不同账户费率不同，必须随信号落库，不能事后拿
+    # 当前账户配置反推历史（用户可能已经改过费率或删过账户）。
+    account_slot: int = Field(0, description="执行账户 slot；0=未指定")
+    account_name: str = Field("", description="执行账户名称快照")
+    fill_price: float | None = Field(None, description="成交价；未成交为空")
+    amount: float | None = Field(None, description="成交金额 = 成交价 × 数量")
+    commission: float | None = Field(None, description="佣金")
+    stamp_duty: float | None = Field(None, description="印花税")
+    transfer_fee: float | None = Field(None, description="过户费")
+    total_fee: float | None = Field(None, description="费用合计")
+    fee_source: str = Field("", description="paper=模拟盘实扣；estimated=按账户费率估算")
+    fee_profile: dict[str, float] | None = Field(None, description="费率快照")
 
 
 class StrategySignal(BaseModel):
@@ -47,4 +59,14 @@ class StrategySignal(BaseModel):
     conflict_status: SignalStatus = "pending"
     conflict_with: str | None = Field(None, description="冲突的对方信号 id")
     is_paper: bool = False
+    account_slot: int = 0
+    account_name: str = ""
+    fill_price: float | None = None
+    amount: float | None = None
+    commission: float | None = None
+    stamp_duty: float | None = None
+    transfer_fee: float | None = None
+    total_fee: float | None = None
+    fee_source: str = ""
+    fee_profile: dict[str, float] | None = None
     created_at: str

@@ -66,9 +66,9 @@
 
     <CommandPalette />
     <NewUserTour />
-    <!-- 浮窗模式下用悬浮球再次打开面板；单机模式也要给入口，
-         否则用户一旦切过"浮窗"、关掉面板，就再也没有地方能打开 AI 了 -->
-    <AiFloatingButton v-if="!chatStore.docked" />
+    <!-- 面板收起后统一用悬浮球再次打开；停靠/浮窗只是展示形态。
+         以前停靠态不挂载悬浮球，而面板又因 docked 强制常显，关掉后没有任何重开入口。 -->
+    <AiFloatingButton />
     <RiskConfirmDialog ref="riskDialogRef" />
     <!-- T22：登录后发现单机模式下的数据就在这里提示，用户点「导入」才复制 -->
     <GuestDataAdoptDialog

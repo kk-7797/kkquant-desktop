@@ -19,16 +19,16 @@ def _ok_records(rows):
 
 
 class OkClient:
-    """按 FQGate 真实响应的最小形状返回，足够让 12 个用例全过。"""
+    """按 kkdate 最小响应形状返回，足够让 12 个用例全过。"""
 
     async def health(self):
         return {"connected": True}
 
     async def quote(self, symbols):
-        if any(s.startswith("USZA") for s in symbols) and \
-                any(s.startswith("USHA") for s in symbols):
-            raise RuntimeError("HTTP 400 请求内容不完整：market 分组不一致")
-        return _ok_records([[{"6": 9.8, "10": 10.2, "13": 1000, "19": 10200}]])
+        # kkdate 支持沪深混批，不再要求按市场分组；按请求数量返回，避免被当成空结果
+        rows = [{"5": s, "6": 9.8, "10": 10.2, "13": 1000, "19": 10200}
+                for s in symbols]
+        return _ok_records([rows])
 
     async def klines(self, market, code, count=5, interval="day"):
         return [{"date": "2026-11-27", "open": 10, "high": 10.5,

@@ -247,8 +247,9 @@ def test_paper_sell_records_realized_pnl():
     acct.settle_day()
     acct.sell("600000", 100, 9.0)
     trade = acct.trades[-1]
-    # 毛利 100 − 卖出佣金(最低 5) − 印花税 0.9 − 买入佣金(最低 5)
-    assert trade.pnl == pytest.approx(100 - 5 - 0.9 - 5, abs=0.01)
+    # 毛利 100 − 卖出佣金 5 − 印花税 0.9 − 卖出过户费 0.01
+    # − 买入佣金 5 − 买入过户费 0.01
+    assert trade.pnl == pytest.approx(89.08, abs=0.01)
 
 
 def test_paper_round_trip_pnl_matches_cash_delta():
@@ -265,18 +266,19 @@ def test_paper_round_trip_pnl_matches_cash_delta():
 def test_paper_partial_sell_amortizes_buy_fees():
     """分笔卖出按数量摊销买入佣金，剩余仓位的待摊费用不能丢。"""
     acct = PaperTradingAccount(initial_cash=100000)
-    acct.buy("600000", 1000, 8.0)  # 佣金 5（最低）
+    acct.buy("600000", 1000, 8.0)  # 佣金 5（最低）+ 过户费 0.08
     pos = acct.positions["600000"]
-    assert pos.buy_fees == pytest.approx(5.0)
+    assert pos.buy_fees == pytest.approx(5.08)
     acct.settle_day()
 
     cash_mid = acct.cash
     acct.sell("600000", 400, 9.0)
-    # 卖出 40% → 摊销 2 元买入佣金
+    # 卖出 40% → 摊销 40% 买入费用（2.032 元）
     assert acct.trades[-1].pnl == pytest.approx(
-        (9.0 - 8.0) * 400 - 5 - 3.6 - 2.0, abs=0.01)
-    assert acct.cash - cash_mid == pytest.approx(9.0 * 400 - 5 - 3.6, abs=0.01)
-    assert acct.positions["600000"].buy_fees == pytest.approx(3.0)
+        (9.0 - 8.0) * 400 - 5 - 3.6 - 0.04 - 2.032, abs=0.01)
+    assert acct.cash - cash_mid == pytest.approx(9.0 * 400 - 5 - 3.6 - 0.04,
+                                                 abs=0.01)
+    assert acct.positions["600000"].buy_fees == pytest.approx(3.048)
 
 
 def test_paper_can_go_live_win_rate_counts_realized_pnl():

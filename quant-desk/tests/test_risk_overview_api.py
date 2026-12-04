@@ -51,6 +51,8 @@ def client() -> TestClient:
     app = create_app()
     app.state.market = _Market()
     app.state.trader = _Trader()
+    # 2.0.1 起默认实盘通道是 fqgate（KKTrade 兼容别名），风险总览按它读持仓
+    app.state.fqgate_trade = _Trader()
     app.state.paper_book = _PaperBook()
     app.state.risk = _Risk()
     return TestClient(app)

@@ -12,6 +12,7 @@ declare module 'vue' {
     AiFloatingButton: typeof import('./components/ai-gen/AiFloatingButton.vue')['default']
     AiModelDialog: typeof import('./components/ai-gen/AiModelDialog.vue')['default']
     BacktestAnalytics: typeof import('./components/quant/BacktestAnalytics.vue')['default']
+    BacktestMarketChart: typeof import('./components/agent/BacktestMarketChart.vue')['default']
     BacktestReport: typeof import('./components/agent/BacktestReport.vue')['default']
     BootOverlay: typeof import('./components/common/BootOverlay.vue')['default']
     BreadcrumbNav: typeof import('./components/business/BreadcrumbNav.vue')['default']

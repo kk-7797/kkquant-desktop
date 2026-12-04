@@ -154,7 +154,7 @@ describe('实时净值与委托 · 双数据源', () => {
 
     expect(localCurve).toHaveBeenCalledTimes(1)
     expect(cloudCurve).toHaveBeenCalledTimes(1)
-    expect(local.text()).toContain('来源：本机模拟账本按成交日重放')
+    expect(local.text()).toContain('来源：本机模拟账本 + 最新持仓估值')
     expect(cloud.text()).toContain('来源：模拟盘成交/已实现盈亏按日聚合')
     local.unmount()
     cloud.unmount()

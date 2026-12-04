@@ -3,8 +3,8 @@
 //! 为什么用 Rust 命令而不是让 popover 自己 fetch：
 //! 1) tray-popover 是一个独立 webview，没有 capability，plugin-http 在它那边会被 ACL 拒掉；
 //! 2) 小窗口要回答的是「外部依赖在不在线」，判断口径必须和主窗口完全一致 ——
-//!    即 quant-desk 的 `/api/health`（只有它真的去探 FQGate(17281) 与 guling 受控端）。
-//!    若让小窗自己拼一套"端口能连上就算在线"，就会出现"FQGate 根本没启动却显示已连接"
+//!    即 quant-desk 的 `/api/health`（2.0.1 起它探 kkdate(8787) 与 kktrade(17800)）。
+//!    若让小窗自己拼一套"端口能连上就算在线"，就会出现"网关根本没启动却显示已连接"
 //!    这种和主界面互相打架的状态；
 //! 3) 该端点在行情上游没起时要 2.5s 左右才返回，在 Rust 侧带超时探，比前端
 //!    AbortController 更可控，也不会因为一次慢请求把小窗口卡住。
@@ -17,7 +17,7 @@ use tauri::State;
 
 use crate::runtime::LocalRuntime;
 
-/// 探活超时：/api/health 在 FQGate 不可达时实测 2.5–2.8s（服务端已 5s 缓存），
+/// 探活超时：/api/health 在两个网关不可达时约 2s（服务端已 5s 缓存），
 /// 给到 4s 既够它跑完一次真实探测，也不会让托盘悬停预览等太久。
 const PROBE_TIMEOUT: Duration = Duration::from_secs(4);
 
@@ -31,28 +31,27 @@ pub struct EnginePart {
 
 #[derive(Serialize)]
 pub struct MarketPart {
-    /// 行情软件（FQGate）健康端点是否可达；未知时为 None
+    /// 行情网关（kkdate）健康端点是否可达；未知时为 None
     pub online: Option<bool>,
     pub base_url: String,
     pub error: Option<String>,
-    /// 网关进程/端口活着（≠ 行情真的连上）
+    /// 网关进程/端口活着
     pub gateway_reachable: bool,
-    /// FQGate 自己回报的行情连接状态：/v1/market/health 的 data.connected 或 main_market_connected
+    /// kkdate 没有"行情账号"概念；保留字段给旧前端，恒为 true/None
     pub quotes_connected: Option<bool>,
-    /// 网关当前用的行情账号（如 thsguest_****3cfa），用于说明"是哪个通道在供数"
     pub account: Option<String>,
 }
 
 #[derive(Serialize)]
 pub struct TraderPart {
-    /// 下单软件（guling-trader）受控端是否在线；未知时为 None
+    /// 交易网关（kktrade）是否在线；未知时为 None
     pub online: Option<bool>,
     pub sessions: usize,
 }
 
 #[derive(Serialize)]
 pub struct LocalTraderPart {
-    /// 本机交易端进程是否在跑（在线但没进程 / 有进程但没连上 都能区分开）
+    /// 保留兼容字段：2.0.1 起客户端不再拉起 guling-trader
     pub process_running: Option<bool>,
 }
 
@@ -72,40 +71,21 @@ fn now_ms() -> u64 {
         .unwrap_or(0)
 }
 
-/// 探 FQGate 自己的行情健康：返回（行情是否真的连着，当前行情账号）。
-///
-/// 为什么要单独探一次：quant-desk 的 health 只把 `/v1/market/health` 的
-/// HTTP 状态码当判据，网关进程活着但行情上游没登录/断线时它仍判"在线"。
-/// 小窗口是给人看"外部依赖到底在不在线"的，必须读网关自己回报的 connected。
+/// 探 kkdate 自己的健康：返回（是否可用，账号恒为 None）。
 async fn probe_gateway(base_url: &str) -> Result<(Option<bool>, Option<String>), String> {
     let client = tauri_plugin_http::reqwest::Client::builder()
         .timeout(Duration::from_millis(1500))
         .build()
         .map_err(|e| e.to_string())?;
-    let url = format!("{}/v1/market/health", base_url.trim_end_matches('/'));
+    let url = format!("{}/v1/health", base_url.trim_end_matches('/'));
     let resp = client.get(&url).send().await.map_err(|e| e.to_string())?;
     if !resp.status().is_success() {
         return Err(format!("HTTP {}", resp.status().as_u16()));
     }
     let body = resp.text().await.map_err(|e| e.to_string())?;
     let json: serde_json::Value = serde_json::from_str(&body).map_err(|e| e.to_string())?;
-    let data = json.get("data").unwrap_or(&json);
-
-    // 主行情那条链路才是报价/下单实际依赖的：connected 与 main_market_connected
-    // 都有就要求同时为真，只有一个就以那个为准，都没有就交给调用方按"未知"处理。
-    let connected = data.get("connected").and_then(|v| v.as_bool());
-    let main_connected = data.get("main_market_connected").and_then(|v| v.as_bool());
-    let quotes = match (connected, main_connected) {
-        (Some(c), Some(m)) => Some(c && m),
-        (Some(c), None) => Some(c),
-        (None, Some(m)) => Some(m),
-        _ => None,
-    };
-    let account = data
-        .get("account")
-        .and_then(|v| v.as_str())
-        .map(|s| s.to_string());
-    Ok((quotes, account))
+    let status = json.get("status").and_then(|v| v.as_str());
+    Ok((Some(status == Some("ok")), None))
 }
 
 #[tauri::command]
@@ -198,20 +178,23 @@ pub async fn dependency_snapshot(state: State<'_, LocalRuntime>) -> Result<Depen
                 .get("trader")
                 .and_then(|t| t.get("online"))
                 .and_then(|v| v.as_bool());
-            trader.sessions = json
+            // 2.0.1：没有"受控端会话"概念，用通道健康 + 账户就绪折算成 1 个可下单通道
+            let channel_ready = json
                 .get("trader")
-                .and_then(|t| t.get("sessions"))
-                .and_then(|v| v.as_array())
-                .map(|a| a.len())
-                .unwrap_or(0);
-            local_trader.process_running = json
-                .get("local_trader")
-                .and_then(|l| l.get("process_running"))
-                .and_then(|v| v.as_bool());
+                .and_then(|t| t.get("channel_healthy"))
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false)
+                && json
+                    .get("trader")
+                    .and_then(|t| t.get("account_ready"))
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false);
+            trader.sessions = if trader.online == Some(true) && channel_ready { 1 } else { 0 };
+            // 2.0.1 起客户端不再拉起 guling-trader，该字段恒为 false（保留兼容形状）
+            local_trader.process_running = Some(false);
 
-            // 引擎说"行情在线"只代表它探 FQGate 没报错（quant-desk 的 health 只看
-            // HTTP 状态码）。网关在跑但行情上游没连上时，这里必须能看出来，
-            // 否则就是"我 FQGate 明明没登录行情，客户端却绿着"。
+            // 引擎说"行情在线"只代表它探 kkdate 没报错。再直接打一次网关健康，
+            // 确认进程/端口真的活着，而不是只信引擎缓存。
             if !market.base_url.is_empty() {
                 if let Ok(gw) = probe_gateway(&market.base_url).await {
                     market.gateway_reachable = true;

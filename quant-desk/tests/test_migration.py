@@ -235,7 +235,7 @@ def test_v12_creates_sync_metadata_tables_and_outbox_columns(tmp_path: Path):
     """
     db = tmp_path / "v12.sqlite3"
     _old_schema_db(db)
-    assert run_migration(db) == _LATEST_VERSION == 17
+    assert run_migration(db) == _LATEST_VERSION == 18
 
     conn = sqlite3.connect(str(db))
     try:
@@ -264,7 +264,7 @@ def test_v16_creates_file_import_tables(tmp_path: Path):
     """P2b 老库升 v16：文件数据集与解析行两张表必须补上。"""
     db = tmp_path / "v16.sqlite3"
     _old_schema_db(db)
-    assert run_migration(db) == _LATEST_VERSION == 17
+    assert run_migration(db) == _LATEST_VERSION == 18
 
     conn = sqlite3.connect(str(db))
     try:
@@ -279,7 +279,7 @@ def test_v17_creates_derived_table(tmp_path: Path):
     """P3a 老库升 v17：派生结果表与索引必须补上。"""
     db = tmp_path / "v17.sqlite3"
     _old_schema_db(db)
-    assert run_migration(db) == _LATEST_VERSION == 17
+    assert run_migration(db) == _LATEST_VERSION == 18
 
     conn = sqlite3.connect(str(db))
     try:
@@ -291,6 +291,25 @@ def test_v17_creates_derived_table(tmp_path: Path):
         conn.close()
     assert "data_derived" in names
     assert "idx_derived_capability_date" in indexes
+
+
+def test_v18_adds_signal_fee_columns(tmp_path: Path):
+    """v18：信号台账补执行账户、成交金额与费用拆分，老库升级后必须可写。"""
+    db = tmp_path / "v18.sqlite3"
+    _old_schema_db(db)
+    assert run_migration(db) == _LATEST_VERSION == 18
+
+    conn = sqlite3.connect(str(db))
+    try:
+        cols = {r[1] for r in conn.execute(
+            "PRAGMA table_info(strategy_signal)").fetchall()}
+    finally:
+        conn.close()
+    assert {
+        "account_slot", "account_name", "fill_price", "amount",
+        "commission", "stamp_duty", "transfer_fee", "total_fee",
+        "fee_source", "fee_profile_json",
+    } <= cols
 
 
 def test_v12_backfills_outbox_biz_key_and_hash(tmp_path: Path):

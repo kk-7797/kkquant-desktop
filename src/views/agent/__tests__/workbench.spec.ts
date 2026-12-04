@@ -685,6 +685,63 @@ describe('Workbench 模拟/实盘互斥视图', () => {
     wrapper.unmount()
   })
 
+  it('行情缺现价后自动重试，恢复后补上总资产', async () => {
+    vi.useFakeTimers()
+    try {
+      getLocalRiskOverview
+        .mockResolvedValueOnce(overview({
+          paper_account: {
+            cash: 880_000,
+            initial_cash: 1_000_000,
+            position_cost: 170_000,
+            market_value: null,
+            total_asset: null,
+            total_pnl: null,
+            today_pnl: null,
+            today_pnl_pct: null,
+            quote_complete: false,
+            position_count: 1,
+          },
+        }))
+        .mockResolvedValueOnce(overview({
+          paper_account: {
+            cash: 880_000,
+            initial_cash: 1_000_000,
+            position_cost: 170_000,
+            market_value: 175_000,
+            total_asset: 1_055_000,
+            total_pnl: 55_000,
+            today_pnl: 1_000,
+            today_pnl_pct: 0.57,
+            quote_complete: true,
+            position_count: 1,
+          },
+        }))
+      getLocalPaperSummaryTyped.mockResolvedValue({
+        initial_cash: 1_000_000,
+        cash: 880_000,
+        positions: { '600519': { qty: 100, avg_cost: 1_700 } },
+        trades: 1,
+        trading_days: 1,
+        started_at: '2026-11-09T09:00:00',
+      })
+
+      const wrapper = mount(Workbench, { global: { stubs } })
+      await flushPromises()
+      expect(wrapper.find('.wb-hero-kpi').text()).toBe('—')
+      expect(wrapper.text()).toContain('行情恢复中，正在自动重试')
+
+      await vi.advanceTimersByTimeAsync(10_000)
+      await flushPromises()
+
+      expect(wrapper.find('.wb-hero-kpi').text()).toBe('¥ 1,055,000.00')
+      expect(wrapper.text()).not.toContain('行情恢复中')
+      wrapper.unmount()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('实盘风险遇到服务端回退到模拟口径时显示不可用，不显示模拟数字', async () => {
     liveMode.value = true
     getLocalRiskOverview.mockResolvedValue(overview())

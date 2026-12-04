@@ -78,37 +78,35 @@ export function marketStatusText(
   }
   const market = health.market
   if (market?.online) {
-    return { label: '行情可用', tone: 'ok', tip: 'FQGate 行情源已连接' }
+    return { label: '行情可用', tone: 'ok', tip: 'kkdate 行情网关已连接' }
   }
   return {
     label: '行情不可用',
     tone: 'warn',
-    tip: market?.error || '行情源不可达，界面不显示任何价格，请稍后重试或检查 FQGate 是否启动',
+    tip: market?.error || '行情源不可达，界面不显示任何价格，请稍后重试或检查 kkdate 是否启动',
   }
 }
 
 /**
- * 执行通道：受控端在线 = 能下单；离线时明确说不能下单。
- * B8：引擎已健康但受控端 session 尚未建链时给「检测中」第三态，
- * 避免客户端刚启动就误报「未连接」。
+ * 执行通道：KKTrade 在线且通道就绪 = 能下单；否则明确说不能下单。
  */
 export function channelStatusText(health?: LocalHealth | null, detecting = false): StatusText {
   if (!health) return { label: '执行通道未知', tone: 'muted', tip: '本机引擎未连接' }
-  const sessions = health.trader?.sessions?.length ?? 0
-  if (health.trader?.online && sessions > 0) {
-    return { label: `执行通道已连接（${sessions}）`, tone: 'ok', tip: 'guling-trader 受控端在线，可接受下单请求' }
+  const trader = health.trader
+  if (trader?.online && trader.channel_healthy && trader.account_ready) {
+    return { label: 'KKTrade 已连接', tone: 'ok', tip: 'kktrade 交易网关在线，可接受下单请求' }
   }
   if (detecting) {
     return {
-      label: '执行通道连接中',
+      label: 'KKTrade 连接中',
       tone: 'muted',
-      tip: '本机引擎已就绪，交易端会话正在建立；超过 30 秒仍失败会降级为未连接',
+      tip: '本机引擎已就绪，正在探测 kktrade 交易网关；超过 30 秒仍失败会降级为未连接',
     }
   }
   return {
-    label: '执行通道未连接',
+    label: 'KKTrade 未就绪',
     tone: 'warn',
-    tip: '没有在线的 guling-trader 受控端：只读能力可用，下单会被拒绝；可到「渠道管理」检查',
+    tip: trader?.blocked_reason || 'kktrade 网关未启动/通道未就绪：只读能力可用，下单会被拒绝；可到「渠道管理」检查',
   }
 }
 

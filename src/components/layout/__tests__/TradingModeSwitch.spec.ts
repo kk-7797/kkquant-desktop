@@ -41,8 +41,8 @@ const readyFqgate: LocalTradeChannel = {
   enablement: {},
 } as LocalTradeChannel
 
-const blockedGuling: LocalTradeChannel = {
-  spec: { code: 'guling', desktop_supported: true },
+const blockedFqgate: LocalTradeChannel = {
+  spec: { code: 'fqgate', desktop_supported: true },
   pregate: { status: 'login_required' },
   enablement: {},
 } as LocalTradeChannel
@@ -134,17 +134,17 @@ describe('TradingModeSwitch 模拟/实盘视图开关', () => {
     engineState.channels = [readyFqgate]
     engineState.lastUpdatedAt = Date.now()
     const wrapper = mountSwitch()
-    expect(wrapper.find('.tm-hint').text()).toContain('FQGate 就绪')
+    expect(wrapper.find('.tm-hint').text()).toContain('KKTrade 就绪')
     expect(wrapper.find('.tm-live').classes()).toContain('dot-ok')
     wrapper.unmount()
   })
 
   it('无就绪通道：提示暂无就绪通道及首要原因，实盘按钮标黄点', () => {
-    engineState.channels = [blockedGuling]
+    engineState.channels = [blockedFqgate]
     engineState.lastUpdatedAt = Date.now()
     const wrapper = mountSwitch()
     expect(wrapper.find('.tm-hint').text()).toContain('暂无就绪通道')
-    expect(wrapper.find('.tm-hint').text()).toContain('交易客户端未登录')
+    expect(wrapper.find('.tm-hint').text()).toContain('KKTrade 尚未连接账户')
     expect(wrapper.find('.tm-live').classes()).toContain('dot-warn')
     wrapper.unmount()
   })
@@ -155,3 +155,4 @@ describe('TradingModeSwitch 模拟/实盘视图开关', () => {
     expect(engineState.dispose).toHaveBeenCalledTimes(1)
   })
 })
+

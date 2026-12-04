@@ -5,7 +5,7 @@
       <header class="lp-head">
         <span class="lp-title">实时净值曲线</span>
         <span class="lp-scope">{{ isLocal ? '本机' : '云端' }}</span>
-        <span class="lp-sub">{{ modeLabel }} · 按成交日聚合</span>
+        <span class="lp-sub">{{ modeLabel }} · {{ isLocal ? '含最新持仓估值' : '按成交日聚合' }}</span>
         <span
           v-if="curve && curve.hasData && metrics.cumReturn != null"
           class="lp-badge font-numeric"
@@ -231,7 +231,7 @@ const bounds = computed(() => {
   const navs = chartPoints.value.map((p) => p.nav)
   const min = Math.min(...navs)
   const max = Math.max(...navs)
-  const pad = Math.max((max - min) * 0.12, 0.004)
+  const pad = Math.max((max - min) * 0.12, 0.0002)
   return { min: min - pad, max: max + pad }
 })
 
@@ -273,8 +273,8 @@ function onMove(e: MouseEvent) {
 const sourceNote = computed(() => {
   if (isLocal.value) {
     if (curveError.value) return '本机引擎暂不可用 · 每 60 秒自动重试'
-    if (props.mode === 'LIVE') return '来源：本机实盘委托成交按日重放（成本法）'
-    return '来源：本机模拟账本按成交日重放（成本法）'
+    if (props.mode === 'LIVE') return '来源：本机实盘成交 + 最新持仓估值'
+    return '来源：本机模拟账本 + 最新持仓估值'
   }
   if (userStore.isStandalone) return '单机模式不连接服务端，净值曲线需在线模式'
   // 错误正文只出现在中间的空态里，页脚不重复一遍，避免同一句话占两行

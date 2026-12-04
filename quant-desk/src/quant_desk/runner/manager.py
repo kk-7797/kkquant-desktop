@@ -45,7 +45,7 @@ __all__ = ["RunManager", "LIVE_CHANNELS"]
 logger = logging.getLogger(__name__)
 
 # 实盘通道白名单（用户口径：FQGate + guling-trader-main）
-LIVE_CHANNELS = frozenset({"fqgate", "guling"})
+LIVE_CHANNELS = frozenset({"fqgate"})
 
 # 非交易时段的休眠间隔（秒）——到点后只做轻量判断，不拉行情
 _OFFLINE_SLEEP_SECS = 120
@@ -305,7 +305,8 @@ class RunManager:
                  risk_control: Any = None,
                  advice: Any = None,
                  paper_book: PaperAccountBook | None = None,
-                 data_store: Any = None) -> None:
+                 data_store: Any = None,
+                 accounts: Any = None) -> None:
         self.store = store
         self.strategy_service = strategy_service
         self.market = market
@@ -320,6 +321,7 @@ class RunManager:
         self.risk_control = risk_control
         self.advice = advice
         self.data_store = data_store
+        self.accounts = accounts
         self._tasks: dict[str, asyncio.Task] = {}
         # run_id → (phase, next_open_at)，避免非交易时段每轮重复写库/落事件
         self._phases: dict[str, tuple[str, str]] = {}
@@ -415,7 +417,8 @@ class RunManager:
             channel = (channel or "").strip().lower()
             if channel not in LIVE_CHANNELS:
                 raise ValueError(
-                    f"实盘通道只支持 {'、'.join(sorted(LIVE_CHANNELS))}（当前：{channel or '未选择'}）")
+                    "实盘通道只支持 KKTrade 本机网关（channel=fqgate）"
+                    f"（当前：{channel or '未选择'}）")
             gate = await self._channel_readiness(channel)
             if not gate["ready"]:
                 raise ValueError(f"通道 {channel} 未就绪：{gate['reason']}")
@@ -1261,12 +1264,20 @@ class RunManager:
             return {"ok": False, "reason": reason}
 
         if run.mode == "sim":
-            result = acct.buy(symbol, qty, price)
+            fee_profile = self._fee_profile_for(run)
+            result = acct.buy(symbol, qty, price, fee_profile=fee_profile)
             if not result.get("ok"):
                 return {"ok": False, "reason": f"模拟盘买入失败：{result.get('reason')}"}
             self._sync_from_paper(run, symbol, side="buy", qty=qty)
             self._after_buy(run, symbol, qty, price)
             return {"ok": True, "qty": qty,
+                    "fill_price": price,
+                    "value": result.get("value"),
+                    "commission": result.get("commission", 0.0),
+                    "stamp_duty": result.get("stamp_duty", 0.0),
+                    "transfer_fee": result.get("transfer_fee", 0.0),
+                    "total_fee": result.get("total_fee", 0.0),
+                    "fee_source": "paper",
                     "detail": f"模拟盘买入 {symbol} x{qty} @ {price:.2f}"}
 
         # 常驻实例已能看到本 run 持仓，重复买入也在这里兜底忽略
@@ -1315,12 +1326,20 @@ class RunManager:
                                      available=pos.available_qty)
             if not check[0]:
                 return {"ok": False, "reason": check[1]}
-            result = acct.sell(symbol, qty, price)
+            result = acct.sell(symbol, qty, price,
+                               fee_profile=self._fee_profile_for(run))
             if not result.get("ok"):
                 return {"ok": False, "reason": f"模拟盘卖出失败：{result.get('reason')}"}
             self._sync_from_paper(run, symbol, side="sell", qty=qty)
             self._after_sell(run, symbol, intent)
             return {"ok": True, "qty": qty,
+                    "fill_price": price,
+                    "value": result.get("value"),
+                    "commission": result.get("commission", 0.0),
+                    "stamp_duty": result.get("stamp_duty", 0.0),
+                    "transfer_fee": result.get("transfer_fee", 0.0),
+                    "total_fee": result.get("total_fee", 0.0),
+                    "fee_source": "paper",
                     "detail": f"模拟盘卖出 {symbol} x{qty} @ {price:.2f}"}
 
         held = int(run.positions.get(symbol, 0))
@@ -1366,17 +1385,51 @@ class RunManager:
         elif outcome.get("detail"):
             reason += f"：{outcome['detail']}"
         try:
+            qty = int(outcome.get("qty") or 0)
+            fill_price = outcome.get("fill_price")
+            if fill_price is None:
+                fill_price = intent.price
+            fill_price = float(fill_price) if fill_price else None
+            amount = (float(outcome.get("value"))
+                      if outcome.get("value") is not None else None)
+            if amount is None and fill_price and qty:
+                amount = round(fill_price * qty, 2)
+            fee_source = str(outcome.get("fee_source") or "")
+            commission = outcome.get("commission")
+            stamp_duty = outcome.get("stamp_duty")
+            transfer_fee = outcome.get("transfer_fee")
+            total_fee = outcome.get("total_fee")
+            if total_fee is None:
+                fee = self._fee_profile_for(run).compute(
+                    amount or 0.0, intent.side)
+                commission = fee.commission
+                stamp_duty = fee.stamp_duty
+                transfer_fee = fee.transfer_fee
+                total_fee = fee.total
+                fee_source = fee_source or "estimated"
+            account = self._account_for(run)
+            profile = self._fee_profile_for(run)
             req = StrategySignalCreate(
                 strategy_id=run.strategy_id,
                 symbol=code,
                 market=market,
                 side=intent.side,
-                qty=int(outcome.get("qty") or 0),
+                qty=qty,
                 price_ref=float(intent.price) if intent.price else None,
                 stop_loss=None,
                 reason=reason,
                 is_paper=(run.mode == "sim"),
                 auto_executed=True,
+                account_slot=int(getattr(run, "account_slot", 0) or 0),
+                account_name=(getattr(account, "name", "") if account else ""),
+                fill_price=fill_price,
+                amount=round(amount, 2) if amount is not None else None,
+                commission=round(float(commission or 0), 2),
+                stamp_duty=round(float(stamp_duty or 0), 2),
+                transfer_fee=round(float(transfer_fee or 0), 2),
+                total_fee=round(float(total_fee or 0), 2),
+                fee_source=fee_source,
+                fee_profile=profile.to_dict(),
             )
             await self.advice.create_signal(
                 req, owner_scope=run.owner_scope, owner_id=run.owner_id)
@@ -1521,6 +1574,24 @@ class RunManager:
         if owner_key_for(scope, oid) == "GUEST":
             return self.paper
         return book.get(scope, oid)
+
+    def _account_for(self, run: RunInstance):
+        """运行实例绑定的执行账户；0/未配置/单测时返回 None。"""
+        slot = int(getattr(run, "account_slot", 0) or 0)
+        accounts = getattr(self, "accounts", None)
+        if slot <= 0 or accounts is None:
+            return None
+        try:
+            return accounts.get(slot)
+        except Exception:  # noqa: BLE001 - 账户读取失败不阻断交易
+            return None
+
+    def _fee_profile_for(self, run: RunInstance):
+        """本 run 的费率：优先账户配置，其次账本默认口径。"""
+        account = self._account_for(run)
+        if account is not None and hasattr(account, "fee_profile"):
+            return account.fee_profile()
+        return self._paper_for(run).fee_profile()
 
     def _live_reserved(self, *, channel: str, owner_scope: str,
                        owner_id: str, account_slot: int,

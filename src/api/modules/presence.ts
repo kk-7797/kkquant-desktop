@@ -1,0 +1,116 @@
+/**
+ * 客户端在线状态代报（P2b-1）。
+ *
+ * 桌面进程探测本机 kkdate/kktrade 的可用性，经云端 /quant/client/heartbeat
+ * 上报；登录后立即发首包，之后 15s 快照。退出登录/切换单机模式时主动下线。
+ */
+import request, { getBaseURL } from '@/api/base'
+import { localJson } from '@/api/modules/local'
+
+const APP = 'KK_QUANT_DESKTOP'
+const INSTANCE_KEY = 'kkpc:presence:instanceId'
+
+let timer: ReturnType<typeof setInterval> | null = null
+let inFlight = false
+
+/** 进程级实例 ID：同一桌面进程内保持不变，页面刷新后重新生成。 */
+function instanceId(): string {
+  let id = sessionStorage.getItem(INSTANCE_KEY)
+  if (!id) {
+    id = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID()
+      : `${Date.now()}-${Math.random().toString(36).slice(2)}`
+    sessionStorage.setItem(INSTANCE_KEY, id)
+  }
+  return id
+}
+
+async function beat(): Promise<void> {
+  if (inFlight) return
+  inFlight = true
+  try {
+    let runtime: {
+      market?: { status?: string }
+      execution?: { status?: string }
+    } | null = null
+    try {
+      runtime = await localJson<{
+        market?: { status?: string }
+        execution?: { status?: string }
+      }>('/api/runtime/providers')
+    } catch {
+      // 本机引擎未起：如实报 UNKNOWN，不冒充在线
+    }
+    // P2b-2：桌面 UI 只上报自身；kktrade/kkdate 由网关进程自报
+    await request.post('/quant/client/heartbeat', {
+      app: APP,
+      instanceId: instanceId(),
+      sessionMode: 'ONLINE',
+      cloudLink: 'ONLINE',
+      marketStatus: runtime?.market?.status || 'UNKNOWN',
+      tradeStatus: runtime?.execution?.status || 'UNKNOWN',
+      capabilities: { source: 'desktop-ui' },
+    })
+  } catch {
+    // 云端不可达时静默，下一轮再试
+  } finally {
+    inFlight = false
+  }
+}
+
+/** 用人员凭证换取短期 token，并注入三个网关进程内存（仅本地回环）。 */
+async function injectGatewayCredentials(): Promise<void> {
+  try {
+    const response = await request.post('/quant/client/presence-token')
+    const payload = (response as { data?: { data?: { token?: string } } })?.data?.data
+      ?? (response as { data?: { token?: string } })?.data
+    const token = payload?.token
+    if (!token) return
+    const cloudUrl = getBaseURL()
+    let endpoints: { kkdate_url?: string; kktrade_url?: string } = {}
+    try {
+      endpoints = await localJson('/api/runtime/endpoints')
+    } catch {
+      // 用默认回环地址兜底
+    }
+    const targets = [
+      { url: undefined, path: '/api/presence/credentials' },  // quant-desk（localJson 走本机 base）
+      { url: endpoints.kkdate_url || 'http://127.0.0.1:8787', path: '/v1/presence/credentials' },
+      { url: endpoints.kktrade_url || 'http://127.0.0.1:17800', path: '/v1/internal/presence-credentials' },
+    ]
+    await Promise.all(targets.map(async ({ url, path }) => {
+      const body = JSON.stringify({ token, cloud_url: cloudUrl })
+      if (!url) {
+        await localJson(path, { method: 'POST', body })
+        return
+      }
+      await fetch(`${url}${path}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body,
+      })
+    }))
+  } catch {
+    // 注入失败时不降级为代报；网关凭证缺失期间云端按 45s 判离线
+  }
+}
+
+export function startPresenceHeartbeat(): void {
+  if (timer) return
+  void injectGatewayCredentials().then(() => beat())
+  timer = setInterval(() => void beat(), 15_000)
+}
+
+export async function stopPresenceHeartbeat(): Promise<void> {
+  if (timer) {
+    clearInterval(timer)
+    timer = null
+  }
+  try {
+    await request.delete('/quant/client/offline', {
+      params: { app: APP, instanceId: instanceId() },
+    })
+  } catch {
+    // 退出时尽力而为，后端 45s 阈值兜底
+  }
+}

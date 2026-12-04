@@ -55,6 +55,77 @@ function errText(e: unknown): string {
   return (e as Error)?.message || String(e)
 }
 
+/** 金额统一两位小数；null/undefined 显示「—」，不拿 0 冒充。 */
+function money(value: number | null | undefined): string {
+  if (value === null || value === undefined || !Number.isFinite(Number(value))) return '—'
+  return Number(value).toLocaleString('zh-CN', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })
+}
+
+function priceOf(row: LocalSignal): number | null {
+  const value = row.fill_price ?? row.price_ref
+  return value === null || value === undefined || !Number.isFinite(Number(value))
+    ? null
+    : Number(value)
+}
+
+function amountOf(row: LocalSignal): number | null {
+  if (row.amount !== null && row.amount !== undefined) return Number(row.amount)
+  // 未成交信号没有成交金额；只对已成交的历史信号用参考价反算。
+  if (row.conflict_status !== 'executed') return null
+  const price = priceOf(row)
+  return price === null ? null : price * Number(row.qty || 0)
+}
+
+function feeOf(row: LocalSignal): number | null {
+  if (row.total_fee !== null && row.total_fee !== undefined) return Number(row.total_fee)
+  return null
+}
+
+function rateLabel(rate: number | null | undefined): string {
+  if (!rate || rate <= 0) return '0'
+  const wan = Number(rate) * 10_000
+  if (wan >= 0.1) return `万${String(Number(wan.toFixed(4)))}`
+  return `十万分之${String(Number((Number(rate) * 100_000).toFixed(4)))}`
+}
+
+function feeProfileLabel(row: LocalSignal): string {
+  const p = row.fee_profile
+  if (!p) return '未记录费率快照'
+  return [
+    `佣金${rateLabel(p.commission_rate)}（最低 ${money(p.min_commission)} 元）`,
+    `印花税${rateLabel(p.stamp_duty_rate)}（卖出）`,
+    `过户费${rateLabel(p.transfer_fee_rate)}（双边）`,
+  ].join(' · ')
+}
+
+function feeSourceLabel(row: LocalSignal): string {
+  if (row.fee_source === 'paper') return '模拟盘实扣'
+  if (row.fee_source === 'estimated') return '按账户费率估算（未取到券商逐笔费用）'
+  return '费用口径未记录'
+}
+
+function accountLabel(row: LocalSignal): string {
+  if (row.account_name) return row.account_name
+  if (row.account_slot) return `账户 ${row.account_slot}`
+  return '默认账户'
+}
+
+const executedTotals = computed(() => {
+  const executed = signals.value.filter((s) => s.conflict_status === 'executed')
+  return executed.reduce(
+    (acc, row) => {
+      acc.amount += amountOf(row) ?? 0
+      acc.fee += feeOf(row) ?? 0
+      acc.stamp += Number(row.stamp_duty ?? 0)
+      return acc
+    },
+    { amount: 0, fee: 0, stamp: 0 }
+  )
+})
+
 async function load() {
   const gen = ++generation
   loading.value = true
@@ -208,6 +279,11 @@ onUnmounted(() => {
     <div class="sig-scope">
       <span class="sig-scope-badge">{{ isLive ? '实盘 · 只读审计' : '模拟盘 · 可裁决' }}</span>
       <span class="sig-scope-note">本机数据 · 未同步服务端 · 每 15 秒刷新</span>
+      <span v-if="signals.length" class="sig-summary">
+        已成交 {{ money(executedTotals.amount) }} 元
+        · 费用 {{ money(executedTotals.fee) }} 元
+        · 其中印花税 {{ money(executedTotals.stamp) }} 元
+      </span>
     </div>
 
     <el-alert
@@ -235,6 +311,23 @@ onUnmounted(() => {
       size="small"
       class="sig-table"
     >
+      <el-table-column type="expand" width="30">
+        <template #default="{ row }">
+          <div class="sig-fee-detail">
+            <div class="sig-fee-grid">
+              <div><span>佣金</span><b>{{ money(row.commission) }}</b></div>
+              <div><span>印花税</span><b>{{ money(row.stamp_duty) }}</b></div>
+              <div><span>过户费</span><b>{{ money(row.transfer_fee) }}</b></div>
+              <div><span>费用合计</span><b>{{ money(row.total_fee) }}</b></div>
+              <div><span>成交金额</span><b>{{ money(amountOf(row as LocalSignal)) }}</b></div>
+            </div>
+            <p class="sig-fee-note">
+              费率快照：{{ feeProfileLabel(row as LocalSignal) }}
+              <span class="sig-fee-source">· {{ feeSourceLabel(row as LocalSignal) }}</span>
+            </p>
+          </div>
+        </template>
+      </el-table-column>
       <el-table-column
         prop="created_at"
         label="时间"
@@ -262,10 +355,55 @@ onUnmounted(() => {
         </template>
       </el-table-column>
       <el-table-column
+        label="价格"
+        width="92"
+        align="right"
+      >
+        <template #default="{ row }">
+          <span>{{ money(priceOf(row as LocalSignal)) }}</span>
+          <span class="sig-price-note">
+            {{ row.conflict_status === 'executed' ? '成交' : '参考' }}
+          </span>
+        </template>
+      </el-table-column>
+      <el-table-column
         prop="qty"
         label="数量"
         width="72"
+        align="right"
       />
+      <el-table-column
+        label="成交金额"
+        width="112"
+        align="right"
+      >
+        <template #default="{ row }">{{ money(amountOf(row as LocalSignal)) }}</template>
+      </el-table-column>
+      <el-table-column
+        label="费用"
+        width="96"
+        align="right"
+      >
+        <template #default="{ row }">
+          <el-tooltip
+            placement="top"
+            :content="`佣金 ${money(row.commission)} · 印花税 ${money(row.stamp_duty)} · 过户费 ${money(row.transfer_fee)}`"
+          >
+            <span class="sig-fee-total">{{ money(feeOf(row as LocalSignal)) }}</span>
+          </el-tooltip>
+        </template>
+      </el-table-column>
+      <el-table-column
+        label="账户"
+        width="108"
+        show-overflow-tooltip
+      >
+        <template #default="{ row }">
+          <el-tooltip placement="top" :content="feeProfileLabel(row as LocalSignal)">
+            <span>{{ accountLabel(row as LocalSignal) }}</span>
+          </el-tooltip>
+        </template>
+      </el-table-column>
       <el-table-column
         label="状态"
         width="110"
@@ -381,6 +519,53 @@ onUnmounted(() => {
   flex: 1;
   min-height: 120px;
 }
+
+.sig-summary {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--kk-text-muted);
+  white-space: nowrap;
+}
+
+.sig-price-note {
+  margin-left: 3px;
+  font-size: 10px;
+  color: var(--kk-text-muted);
+}
+
+.sig-fee-total {
+  border-bottom: 1px dashed var(--kk-border-light, var(--kk-border));
+  cursor: help;
+}
+
+.sig-fee-detail {
+  padding: 8px 18px 10px;
+  background: var(--kk-fill-light, rgba(127, 127, 127, 0.06));
+}
+
+.sig-fee-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 22px;
+
+  div {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    font-size: 12px;
+  }
+
+  span { color: var(--kk-text-muted); }
+  b { font-weight: 600; }
+}
+
+.sig-fee-note {
+  margin: 6px 0 0;
+  font-size: 11px;
+  color: var(--kk-text-muted);
+}
+
+.sig-fee-source { margin-left: 4px; }
 
 .sig-up { color: var(--kk-finance-up, var(--kk-color-danger)); font-weight: 600; }
 .sig-down { color: var(--kk-finance-down, var(--kk-color-success)); font-weight: 600; }

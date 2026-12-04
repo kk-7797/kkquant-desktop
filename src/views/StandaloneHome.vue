@@ -262,7 +262,7 @@ async function send(text?: string) {
 const FLOW_STEPS: Array<{ label: string; desc: string; route: string }> = [
   { label: '策略开发', desc: '一句话生成 / 发布 / 版本', route: '/agent/strategy' },
   { label: '回测', desc: '本机 backtrader 跑历史数据', route: '/agent/backtest' },
-  { label: '策略运行', desc: '模拟 / 实盘（FQGate · guling-trader）', route: '/agent/runs' },
+  { label: '策略运行', desc: '模拟 / 实盘（KKTrade 本机交易网关）', route: '/agent/runs' },
   { label: '策略监控', desc: '盯运行中实例的状态与持仓', route: '/agent/monitor' },
   { label: '模拟盘', desc: '纸面账本 / 持仓与成交', route: '/agent/paper' },
   { label: '复盘', desc: '台账 / 结算 / 归因', route: '/agent/ledger' },
@@ -901,3 +901,4 @@ async function runRepair() {
 .gh-repair-fail { color: var(--kk-color-danger); }
 .gh-repair-panel .gh-diag-text { margin: 4px 0 0; }
 </style>
+

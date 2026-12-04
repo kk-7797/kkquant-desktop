@@ -8,16 +8,16 @@ describe('channelLabel 渠道人话映射', () => {
     expect(relay.tone).toBe('muted')
   })
 
-  it('guling（guling-trader-main）升为主通道，语义色 ok', () => {
+  it('guling 2.0.1 起停用，语义色 muted', () => {
     const meta = channelLabel('guling')
     expect(meta.label).toContain('guling-trader')
-    expect(meta.tone).toBe('ok')
+    expect(meta.tone).toBe('muted')
   })
 
-  it('quantdesk-fqgate / fqgate 归为本机直连，语义色 ok', () => {
+  it('quantdesk-fqgate / fqgate 归为 KKTrade 本机网关，语义色 ok', () => {
     for (const name of ['quantdesk-fqgate', 'fqgate']) {
       const meta = channelLabel(name)
-      expect(meta.label).toContain('FQGate')
+      expect(meta.label).toContain('KKTrade')
       expect(meta.tone).toBe('ok')
     }
   })

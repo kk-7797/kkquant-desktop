@@ -1,13 +1,8 @@
-"""行情聚合层：FQGate 直连优先，失败时走受控端 market.quote/klines 兜底。
+"""行情聚合层：2.0.1 起只走 kkdate 本机行情网关。
 
-为什么需要兜底
---------------
-README 写「FQGate 直连 + 兜底」——FQGate 是本机闭源网关，可能未安装、到期
-（正式版 30 天有效期）或崩溃。此时若 guling-trader 受控端在线，其内置的
-``fqgate_proxy`` 能转发行情，作为降级路径保证行情不中断。
-
-两条路径返回格式可能略有差异（FQGate 原生 vs 受控端 contract v2 信封的 data），
-本层统一成与 FQGate 一致的返回类型，并附带 ``source`` 标识来源供前端展示。
+职责拆分后客户端不再直连 FQGate，也不再拿 guling-trader 当行情兜底：
+行情取不到就如实报「kkdate 不可用」，由用户检查/启动 kkdate。这样策略端不会
+因为一条静默兜底路径，误以为行情来自用户以为的那个源。
 """
 from __future__ import annotations
 
@@ -16,33 +11,44 @@ import logging
 import re
 import time
 from collections.abc import Iterable
-from typing import Any
+from enum import Enum
+from typing import Any, Protocol
 
-from ..relay.hub import TraderOffline, TraderTimeout
-from .fqgate import FQGateClient, FQGateUnavailable
+from .fqgate import FQGateUnavailable
 from .trader import TraderClient
 
 logger = logging.getLogger(__name__)
 
-__all__ = ["MarketService", "MarketUnavailable"]
+__all__ = ["Availability", "MarketProvider", "MarketService", "MarketUnavailable"]
 
-# 行情不可用的短期记忆（2026-11-28 深度测试实测）：FQGate 没启动时，一次行情调用
-# 要先撞一次连接失败，再等受控端回一个「方法 'market.quote' 不支持」——两个风控接口
-# （/api/risk/overview、/api/risk/control）因此各自稳定 2 秒，每刷一次页面都重付一次。
-# 失败点记进来，TTL 内直接判不可用。
-# 2026-11-28 追加定位：那 2 秒其实全花在「连 17281」上（本机防火墙对回环未监听端口丢 SYN，
-# 原始 socket 也要 2030ms 才 refused）。FQGate 客户端已把 connect 预算压到 0.5s，这里再把
-# 记忆期拉长到 60s：没装 FQGate 时最多每分钟左右付 0.5s，不再每刷一次页面付 2s。
-_FQGATE_DOWN_TTL = 60.0
-_TRADER_DOWN_TTL = 30.0
+
+class Availability(str, Enum):
+    """行情 Provider 可用性三态，与 kkdate `/v1/health` 的 status 对齐。"""
+
+    AVAILABLE = "AVAILABLE"
+    DEGRADED = "DEGRADED"
+    UNAVAILABLE = "UNAVAILABLE"
+
+
+class MarketProvider(Protocol):
+    """行情唯一内核的调用契约：quant-desk 只依赖这三个方法。"""
+
+    async def quote(self, securities: list[str], market_group: str = "cn") -> Any: ...
+
+    async def klines(self, market: str, code: str, **kw: Any) -> Any: ...
+
+    async def health(self) -> dict[str, Any]: ...
+
+# kkdate 不可用的短期记忆：网关没启动时避免每刷一次页面都重付连接超时。
+_KKDATE_DOWN_TTL = 30.0
 
 
 class MarketUnavailable(RuntimeError):
-    """FQGate 与受控端均不可用，行情彻底中断。"""
+    """kkdate 行情网关不可用，行情彻底中断。"""
 
 
 class MarketService:
-    """行情聚合：FQGate → 受控端兜底。
+    """行情聚合：只走 kkdate。
 
     用法::
 
@@ -50,131 +56,110 @@ class MarketService:
         source, rows = await market.klines("USHA", "600000", count=100)
     """
 
-    def __init__(self, fqgate: FQGateClient, trader: TraderClient) -> None:
+    def __init__(self, fqgate: Any, trader: TraderClient | None = None) -> None:
+        # 参数名沿用 ``fqgate`` 只为兼容存量测试/调用点；实际注入的是 KKDateClient。
         self.fqgate = fqgate
         self.trader = trader
-        # 失败缓存：见模块顶部 _FQGATE_DOWN_TTL 注释
-        self._fqgate_down_until = 0.0
-        self._fqgate_last_error = ""
-        self._trader_down_until = 0.0
-        self._trader_down_reason = ""
+        self._gateway_down_until = 0.0
+        self._gateway_last_error = ""
+        self._availability = Availability.UNAVAILABLE
+        self._availability_detail: dict[str, Any] = {}
 
     def _fqgate_usable(self) -> bool:
-        return time.monotonic() >= self._fqgate_down_until
+        return time.monotonic() >= self._gateway_down_until
 
     def _mark_recovered(self) -> None:
-        self._fqgate_down_until = 0.0
-        self._fqgate_last_error = ""
-        self._trader_down_until = 0.0
-        self._trader_down_reason = ""
+        self._gateway_down_until = 0.0
+        self._gateway_last_error = ""
 
-    def _mark_trader_down(self, reason: str) -> None:
-        self._trader_down_until = time.monotonic() + _TRADER_DOWN_TTL
-        self._trader_down_reason = reason
+    def _set_availability(self, status: Availability, detail: str = "") -> None:
+        self._availability = status
+        self._availability_detail = {
+            "status": status.value,
+            "detail": detail,
+            "checked_at": time.time(),
+        }
+
+    async def probe(self) -> dict[str, Any]:
+        """主动探测 kkdate `/v1/health`，只更新状态，不改变业务调用路径。"""
+        try:
+            health = await self.fqgate.health()
+        except Exception as exc:  # noqa: BLE001 - 探测失败必须如实降级
+            self._gateway_down_until = time.monotonic() + _KKDATE_DOWN_TTL
+            self._gateway_last_error = str(exc)
+            self._set_availability(Availability.UNAVAILABLE, str(exc))
+            return dict(self._availability_detail)
+        state = str(health.get("status") or "").lower()
+        stale = bool(health.get("stale"))
+        if state == "ok" and not stale:
+            self._mark_recovered()
+            self._set_availability(Availability.AVAILABLE, "health=ok")
+        elif state in ("ok", "degraded") or stale:
+            self._set_availability(Availability.DEGRADED, f"health={state} stale={stale}")
+        else:
+            self._gateway_down_until = time.monotonic() + _KKDATE_DOWN_TTL
+            self._gateway_last_error = f"health={state or 'unknown'}"
+            self._set_availability(Availability.UNAVAILABLE, self._gateway_last_error)
+        return dict(self._availability_detail)
+
+    def availability(self) -> dict[str, Any]:
+        """当前状态；30s 短路期内直接返回 UNAVAILABLE，与业务闸门一致。"""
+        if not self._fqgate_usable() and self._availability != Availability.UNAVAILABLE:
+            return {
+                "status": Availability.UNAVAILABLE.value,
+                "detail": self._gateway_last_error or "近期连接失败（30s 短路）",
+                "checked_at": self._availability_detail.get("checked_at"),
+            }
+        return dict(self._availability_detail) or {
+            "status": self._availability.value,
+            "detail": "",
+            "checked_at": None,
+        }
 
     async def quote(self, securities: list[str],
                     market_group: str = "cn") -> tuple[str, dict[str, Any]]:
-        """实时快照。返回 (source, data)。source ∈ {"fqgate", "trader_fallback"}。"""
-        fqgate_err: str
-        if self._fqgate_usable():
-            try:
-                data = await self.fqgate.quote(securities, market_group)
-                self._mark_recovered()
-                return "fqgate", data
-            except FQGateUnavailable as exc:
-                fqgate_err = str(exc)
-                self._fqgate_down_until = time.monotonic() + _FQGATE_DOWN_TTL
-                self._fqgate_last_error = fqgate_err
-                logger.warning("FQGate 不可用，走受控端行情兜底：%s", exc)
-        else:
-            fqgate_err = self._fqgate_last_error or "FQGate 不可用"
-
-        if time.monotonic() < self._trader_down_until:
+        """实时快照。返回 (source, data)。source 固定为 ``kkdate``。"""
+        if not self._fqgate_usable():
             raise MarketUnavailable(
-                f"FQGate 与受控端均不可用：{fqgate_err}；{self._trader_down_reason}")
+                f"kkdate 行情网关不可用：{self._gateway_last_error or '近期连接失败'}")
         try:
-            result = await self.trader.market_quote(securities, market_group)
-        except TraderOffline:
-            raise MarketUnavailable(
-                f"FQGate 与受控端均不可用：{fqgate_err}") from None
-        except TraderTimeout as exc:
-            raise MarketUnavailable(
-                f"FQGate 不可用且受控端行情超时：{exc}") from exc
-        if not result.ok:
-            reason = f"FQGate 不可用且受控端行情失败：{result.message}"
-            if _is_unsupported(result.message):
-                # 受控端这版根本没实现行情转发：记下来，TTL 内不再等它
-                self._mark_trader_down(f"受控端不支持行情兜底（{result.message}）")
-            raise MarketUnavailable(reason) from None
-        data = result.data if isinstance(result.data, dict) else {"data": result.data}
-        return "trader_fallback", data
+            data = await self.fqgate.quote(securities, market_group)
+            self._mark_recovered()
+            self._set_availability(Availability.AVAILABLE, "quote 取数成功")
+            return "kkdate", data
+        except FQGateUnavailable as exc:
+            self._gateway_down_until = time.monotonic() + _KKDATE_DOWN_TTL
+            self._gateway_last_error = str(exc)
+            self._set_availability(Availability.UNAVAILABLE, str(exc))
+            logger.warning("kkdate 行情不可用：%s", exc)
+            raise MarketUnavailable(f"kkdate 行情不可用：{exc}") from exc
 
     async def klines(self, market: str, code: str, **kw: Any) -> tuple[str, list[dict[str, Any]]]:
-        """历史 K 线。返回 (source, rows)。"""
-        fqgate_err: str
-        if self._fqgate_usable():
-            try:
-                rows = await self.fqgate.klines(market, code, **kw)
-                self._mark_recovered()
-                return "fqgate", rows
-            except FQGateUnavailable as exc:
-                fqgate_err = str(exc)
-                self._fqgate_down_until = time.monotonic() + _FQGATE_DOWN_TTL
-                self._fqgate_last_error = fqgate_err
-                logger.warning("FQGate 不可用，走受控端 K 线兜底：%s", exc)
-        else:
-            fqgate_err = self._fqgate_last_error or "FQGate 不可用"
-
-        if time.monotonic() < self._trader_down_until:
+        """历史 K 线。返回 (source, rows)。source 固定为 ``kkdate``。"""
+        if not self._fqgate_usable():
             raise MarketUnavailable(
-                f"FQGate 与受控端均不可用：{fqgate_err}；{self._trader_down_reason}")
+                f"kkdate 行情网关不可用：{self._gateway_last_error or '近期连接失败'}")
         try:
-            result = await self.trader.market_klines(market, code, **kw)
-        except TraderOffline:
-            raise MarketUnavailable(
-                f"FQGate 与受控端均不可用：{fqgate_err}") from None
-        except TraderTimeout as exc:
-            raise MarketUnavailable(
-                f"FQGate 不可用且受控端 K 线超时：{exc}") from exc
-        if not result.ok:
-            reason = f"FQGate 不可用且受控端 K 线失败：{result.message}"
-            if _is_unsupported(result.message):
-                self._mark_trader_down(f"受控端不支持行情兜底（{result.message}）")
-            raise MarketUnavailable(reason) from None
-        rows = _normalize_klines_data(result.data)
-        return "trader_fallback", rows
+            rows = await self.fqgate.klines(market, code, **kw)
+            self._mark_recovered()
+            self._set_availability(Availability.AVAILABLE, "klines 取数成功")
+            return "kkdate", rows
+        except FQGateUnavailable as exc:
+            self._gateway_down_until = time.monotonic() + _KKDATE_DOWN_TTL
+            self._gateway_last_error = str(exc)
+            self._set_availability(Availability.UNAVAILABLE, str(exc))
+            logger.warning("kkdate K 线不可用：%s", exc)
+            raise MarketUnavailable(f"kkdate K 线不可用：{exc}") from exc
 
-    # --- FQGate 直连行情（无受控端兜底） -------------------------------------
-    # 以下能力受控端不转发，仅 FQGate 直连；失败统一抛 MarketUnavailable。
+    # --- kkdate 直连行情（无兜底） ------------------------------------------
 
     # --- 自动选股用的目录与批量快照 -------------------------------------------
 
     async def catalog_cn(self, *, page_size: int = 1000,
                          max_items: int = 6000) -> list[dict[str, str]]:
-        """A 股目录（``stock-cn`` 分页），返回 ``symbol/market/code/name``。
-
-        只走 FQGate 直连：目录是选股入口，兜底端不转发该能力。
-        """
-        page_size = max(1, min(int(page_size), 1000))
-        max_items = max(1, int(max_items))
-        items: list[dict[str, str]] = []
-        offset = 0
-        while offset < max_items:
-            _, data = await self._direct(
-                self.fqgate.stock_cn(page_size, offset), "stock_cn")
-            rows = _hx_records(data)
-            if not rows:
-                break
-            for row in rows:
-                item = _catalog_item(row)
-                if item is not None:
-                    items.append(item)
-                if len(items) >= max_items:
-                    break
-            if len(rows) < page_size:
-                break
-            offset += page_size
-        return items
+        """A 股目录：kkdate 不提供，明确报不支持，不再回退 FQGate。"""
+        raise MarketUnavailable(
+            "kkdate 行情网关暂不提供 A 股证券目录：请在启动策略时手工填写标的池")
 
     async def quote_snapshots(
         self, symbols: Iterable[str], *,
@@ -183,7 +168,7 @@ class MarketService:
     ) -> list[dict[str, Any]]:
         """批量实时快照，统一成 ``symbol/price/prev_close/amount/volume``。
 
-        FQGate 限制单次 100 个，这里按批并发；单批失败只跳过该批，不拖垮整轮选股。
+        kkdate 单次最多 200 只，这里按批并发；单批失败只跳过该批，不拖垮整轮选股。
         返回顺序不保证，调用方按成交额自行排序。``strict=True`` 时若所有批次都失败，
         抛 ``MarketUnavailable`` 并带上首批错误，避免调用方把「行情挂了」误报成
         「行情在线但没有报价」。
@@ -191,17 +176,9 @@ class MarketService:
         pending = [str(s).strip().upper() for s in symbols if str(s).strip()]
         if not pending:
             return []
-        batch_size = max(1, min(int(batch_size), 100))
-        # FQGate 的 realtime 接口一次只能查**同一个市场**：把沪/深混在一批会整批 400
-        # （code=1003 请求内容不完整）。这里先按市场分组，再在组内按 batch_size 切批。
-        by_market: dict[str, list[str]] = {}
-        for sec in pending:
-            if len(sec) < 5:
-                continue
-            by_market.setdefault(sec[:4], []).append(sec)
-        batches = [group[i:i + batch_size]
-                   for group in by_market.values()
-                   for i in range(0, len(group), batch_size)]
+        batch_size = max(1, min(int(batch_size), 200))
+        batches = [pending[i:i + batch_size]
+                   for i in range(0, len(pending), batch_size)]
         sem = asyncio.Semaphore(max(1, int(concurrency)))
         out: list[dict[str, Any]] = []
         errors: list[str] = []
@@ -209,7 +186,6 @@ class MarketService:
         async def run(batch: list[str]) -> None:
             async with sem:
                 try:
-                    # 分组只约束"同批同市场"；接口分组固定 cn，混市场会 400
                     _, data = await self.quote(batch)
                 except (MarketUnavailable, ValueError) as exc:
                     logger.warning("批量行情失败（%d 个）：%s", len(batch), exc)
@@ -228,9 +204,9 @@ class MarketService:
 
     async def _direct(self, coro: Any, label: str) -> tuple[str, Any]:
         try:
-            return "fqgate", await coro
+            return "kkdate", await coro
         except FQGateUnavailable as exc:
-            raise MarketUnavailable(f"FQGate {label} 不可用：{exc}") from exc
+            raise MarketUnavailable(f"kkdate {label} 不可用：{exc}") from exc
 
     async def trading_status(self, market: str, code: str) -> tuple[str, Any]:
         """交易状态。返回 (source, data)。"""

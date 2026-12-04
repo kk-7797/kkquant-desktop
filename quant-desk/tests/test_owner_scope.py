@@ -121,6 +121,36 @@ async def test_signal_advice_inherits_strategy_owner(advice_service: AdviceServi
     assert await advice_service.list(status="proposed", owner_scope="GUEST") == []
 
 
+async def test_signal_fee_snapshot_roundtrip(advice_service: AdviceService):
+    """信号台账要能追回成交价、成交金额、费用拆分与费率快照。"""
+    sig = await advice_service.create_signal(
+        StrategySignalCreate(
+            strategy_id="str-fee", symbol="600519", market="USHA",
+            side="buy", qty=100, price_ref=1700.0, reason="费用快照",
+            is_paper=True, auto_executed=True,
+            account_slot=2, account_name="普通户",
+            fill_price=1700.5, amount=170050.0,
+            commission=51.02, stamp_duty=0.0, transfer_fee=1.70,
+            total_fee=52.72, fee_source="paper",
+            fee_profile={"commission_rate": 0.0003, "min_commission": 5.0,
+                         "stamp_duty_rate": 0.001,
+                         "transfer_fee_rate": 0.00001},
+        ),
+        owner_scope="PERSON",
+    )
+
+    loaded = advice_service.store.get_signal(sig.id)
+    assert loaded is not None
+    assert loaded.account_slot == 2 and loaded.account_name == "普通户"
+    assert loaded.fill_price == 1700.5
+    assert loaded.amount == 170050.0
+    assert loaded.commission == 51.02
+    assert loaded.transfer_fee == 1.70
+    assert loaded.total_fee == 52.72
+    assert loaded.fee_source == "paper"
+    assert loaded.fee_profile["stamp_duty_rate"] == 0.001
+
+
 # --- 策略 -----------------------------------------------------------------
 
 def _strategy_req(name: str = "均线突破") -> StrategyCreate:

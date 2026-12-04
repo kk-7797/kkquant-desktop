@@ -67,6 +67,14 @@ function onSave() {
 
 const paramText = computed(() => Object.entries(props.draft.params)
   .map(([k, v]) => `${k}=${v}`).join('，') || '默认参数')
+
+const intervalLabel = computed(() => {
+  const key = props.draft.backtest.interval || 'day'
+  return ({
+    '5m': '5分钟', '15m': '15分钟', '30m': '30分钟',
+    '60m': '60分钟', 'week': '周线', 'month': '月线', day: '日线',
+  } as Record<string, string>)[key] || key
+})
 </script>
 
 <template>
@@ -126,7 +134,7 @@ const paramText = computed(() => Object.entries(props.draft.params)
     </div>
 
     <div class="backtest-hint">
-      回测准备：{{ draft.backtest.market }} · {{ draft.backtest.code }} · {{ draft.backtest.count }} 根 K 线
+      回测准备：{{ draft.backtest.market }} · {{ draft.backtest.code }} · {{ intervalLabel }} · {{ draft.backtest.count }} 根 K 线
     </div>
 
     <div class="code-toggle" @click="showCode = !showCode">

@@ -4,7 +4,7 @@
        推理只打用户填的那个端点，工具只打 127.0.0.1 引擎。**不要求在本机安装或运行模型**。
        测试版关锁（config/locks.ts）后这块引导面板不再出现，直接给正常对话面板。 -->
   <div
-    v-if="!DISABLE_ALL_LOCKS && userStore.isStandalone && !models.standaloneReady && (chatStore.visible || chatStore.docked)"
+    v-if="!DISABLE_ALL_LOCKS && userStore.isStandalone && !models.standaloneReady && chatStore.visible"
     class="ai-chat-window is-docked ai-chat-locked"
     role="note"
     aria-label="单机模式需要先配置本机模型"
@@ -13,6 +13,11 @@
       <div class="ai-chat-header-left">
         <span class="ai-chat-title">策略智能体</span>
         <el-tag size="small" type="info" effect="plain">本机 · 待配模型</el-tag>
+      </div>
+      <div class="ai-chat-header-right">
+        <el-tooltip content="关闭" placement="bottom" :show-after="300">
+          <el-button size="small" text :icon="Close" aria-label="关闭" title="关闭" @click="chatStore.close" />
+        </el-tooltip>
       </div>
     </div>
     <div class="ai-chat-locked-body">
@@ -31,7 +36,7 @@
   <teleport v-else to="body" :disabled="chatStore.docked">
     <transition name="ai-chat-window">
       <div
-        v-if="chatStore.visible || chatStore.docked"
+        v-if="chatStore.visible"
         ref="windowRef"
         class="ai-chat-window"
         :class="{ 'is-fullscreen': isMobile && !chatStore.docked, 'is-dragging': isDragging, 'is-docked': chatStore.docked }"

@@ -119,7 +119,7 @@ export function originText(origin: StrategyOrigin): string {
 // 因此只能做「复现」：把策略族识别出来，用本机内置模板 + 共享库给的参数生成一份可执行策略。
 // 认不出策略族就如实说不支持，绝不拿别的策略冒充。
 
-export type LocalTemplate = 'sma_cross' | 'rsi_reversal' | 'boll_breakout' | 'macd_cross'
+export type LocalTemplate = 'sma_cross' | 'rsi_reversal' | 'boll_breakout' | 'macd_cross' | 'kdj_reversal'
 
 export interface TemplateMapping {
   template: LocalTemplate
@@ -133,6 +133,7 @@ const TEMPLATE_LABEL: Record<LocalTemplate, string> = {
   rsi_reversal: 'RSI 反转',
   boll_breakout: '布林带突破',
   macd_cross: 'MACD 金叉',
+  kdj_reversal: 'KDJ 反转',
 }
 
 export function templateLabel(t: LocalTemplate): string {

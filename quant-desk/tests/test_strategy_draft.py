@@ -35,6 +35,7 @@ PROMPTS = [
     "布林带 20 日 2 倍标准差，突破上轨就买",
     "均线 10/30 死叉卖出",
     "rsi 6 超卖 10 抄底",
+    "上证指数 5 分钟 KDJ 的 J 值小于 5 买入，大于 80 卖出 沪深300ETF",
 ]
 
 
@@ -46,6 +47,7 @@ PROMPTS = [
     ("布林上轨突破", "boll_breakout"),
     ("MACD 金叉", "macd_cross"),
     ("均线 GoldCross", "sma_cross"),   # 只靠 ma/均线命中
+    ("KDJ 的 J 值小于 5 买入、大于 80 卖出", "kdj_reversal"),
 ])
 def test_parse_intent(prompt: str, expected: str):
     assert parse_prompt(prompt)["intent"] == expected
@@ -70,6 +72,30 @@ def test_rsi_params_parsed():
     parsed = parse_prompt("RSI 6 超卖 25 买入")
     assert parsed["params"]["period"] == 6
     assert parsed["params"]["oversold"] == 25
+
+
+def test_kdj_j_thresholds_and_period_parsed():
+    parsed = parse_prompt("KDJ(9,3,3) 的 J 值小于 5 买入，J 值大于 80 卖出")
+    assert parsed["params"] == {
+        "period": 9, "k_smooth": 3, "d_smooth": 3,
+        "j_buy": 5.0, "j_sell": 80.0,
+    }
+
+
+def test_kdj_clause_without_repeating_j_value():
+    parsed = parse_prompt("KDJ J 值小于 5 买入，大于 80 卖出")
+    assert parsed["params"]["j_buy"] == 5.0
+    assert parsed["params"]["j_sell"] == 80.0
+
+
+def test_index_and_etf_are_not_confused():
+    """上证指数是参考信号，不能被当成交易标的；交易标的应落沪深300ETF。"""
+    draft = build_draft(DraftRequest(
+        prompt="根据上证指数5分钟K线的KDJ J值，小于5买入沪深300ETF，大于80卖出"))
+    by_key = {a.key: a for a in draft.assumptions}
+    assert by_key["symbol"].value == "510300"
+    assert by_key["timeframe"].value == "5分钟"
+    assert any("不能把上证指数" in n for n in draft.notes)
 
 
 def test_out_of_range_param_clamped_with_note():

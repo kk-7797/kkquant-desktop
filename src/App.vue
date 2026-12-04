@@ -34,6 +34,7 @@ import { useSettingsStore } from '@/stores/settings'
 import { useUiModeStore } from '@/stores/ui-mode'
 import { useTradingModeStore } from '@/stores/trading-mode'
 import { startMobileControlAgent, stopMobileControlAgent } from '@/utils/mobile-control-agent'
+import { startPresenceHeartbeat, stopPresenceHeartbeat } from '@/api/modules/presence'
 import DisclaimerGate from '@/components/legal/DisclaimerGate.vue'
 import BootOverlay from '@/components/common/BootOverlay.vue'
 import UpdatePrompt from '@/components/layout/UpdatePrompt.vue'
@@ -225,6 +226,12 @@ function syncMobileControlAgent(login: boolean) {
   else stopMobileControlAgent()
 }
 
+/** 客户端在线状态代报：只在 ONLINE 会话上报，退出/切单机立即下线。 */
+function syncPresenceHeartbeat(online: boolean) {
+  if (online) startPresenceHeartbeat()
+  else void stopPresenceHeartbeat()
+}
+
 // 已登录时拉取能力标签与界面模式偏好：后端为唯一真源，本地缓存仅作离线兜底（跨端一致，FR-A2 / FR-A4）
 onMounted(() => {
   wireBootEvents()
@@ -242,6 +249,7 @@ onMounted(() => {
     /* 初始化失败不影响渲染，store 内部降级为本地值 */
   }
   syncMobileControlAgent(userStore.isLogin)
+  syncPresenceHeartbeat(userStore.isLogin && userStore.sessionMode === 'ONLINE')
   // 运行权被接管/续租失败时必须有感知：用户在"以为还在本机跑"的状态下切走页面，
   // 是最容易把同一策略跑到两处去的时刻
   offLeaseLost = onRunLeaseLost(({ reason }) => {
@@ -254,13 +262,20 @@ onMounted(() => {
   })
 })
 
-watch(() => userStore.isLogin, (login) => syncMobileControlAgent(login))
+watch(() => userStore.isLogin, (login) => {
+  syncMobileControlAgent(login)
+  syncPresenceHeartbeat(login && userStore.sessionMode === 'ONLINE')
+})
+watch(() => userStore.sessionMode, (mode) => {
+  syncPresenceHeartbeat(userStore.isLogin && mode === 'ONLINE')
+})
 
 // 启动层或免责声明任一变化都可能让「可以弹更新提示」成立；函数内部有一次性门闩
 watch([bootShow, showDisclaimer], () => { void runDailyUpdateCheck() }, { flush: 'post' })
 
 onUnmounted(() => {
   stopMobileControlAgent()
+  void stopPresenceHeartbeat()
   offLeaseLost?.()
   // 尽力而为：退出前把运行权还回去，省得用户下次启动还要等一个 TTL；
   // 请求发不出去也没关系，租约到期自然失效

@@ -79,7 +79,7 @@ function openPreview(card: SponsorCard) {
       <ul class="notes">
         <li>本机完整流程免费：写策略 → 回测 → 模拟/实盘运行 → 监控 → 复盘。</li>
         <li>实盘与风控强平属于高风险能力，开启后请先用模拟盘验证策略；系统不设付费墙。</li>
-        <li>外部依赖 FQGate.exe（行情）与 guling-trader（交易通道）为开源组件，本项目不内置、不打包。</li>
+        <li>外部依赖 kkdate（行情网关）与 kktrade（交易网关）为独立本机服务，本项目不内置、不打包。</li>
       </ul>
     </section>
 
@@ -236,3 +236,4 @@ function openPreview(card: SponsorCard) {
   border-radius: var(--kk-radius-md);
 }
 </style>
+

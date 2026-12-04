@@ -74,33 +74,37 @@ class TradeChannelSpec:
 # ────────────────────────────────────────────────────────────────
 
 FQGATE_SPEC = TradeChannelSpec(
+    # 内部 code 保留 ``fqgate``：历史运行记录、API 参数和前端路由都用它做键。
+    # 2.0.1 起它的语义已经换成「kktrade 本机交易网关」，实际发包只走 kktrade。
     code="fqgate",
-    label="FQGate 插件交易",
+    label="KKTrade 本机交易网关",
     desktop_supported=True,
     capabilities=frozenset({
-        "buy", "sell", "cancel", "modify", "batch", "ticket",
+        "buy", "sell", "cancel",
         "query_balance", "query_position", "query_orders",
     }),
-    market_codes={"沪": "XSHG", "深": "XSHE", "北": "XBSE"},
-    idempotency_key="clientRequestId",
+    market_codes={"沪": "XSHG", "深": "XSHE", "北": "XBEI"},
+    idempotency_key="client_order_id",
     idempotency_pattern=r"^[\x20-\x7e]{8,128}$",
     price_type="string",
-    amount_type="string",
-    cancel_requires_security=True,
-    pregate_class="FQGatePreGate",
-    live_required_pregate_fields=("logged_in", "query_available"),
+    amount_type="int",
+    cancel_requires_security=False,
+    pregate_class="KKTradePreGate",
+    live_required_pregate_fields=(
+        "gateway_reachable", "channel_healthy", "account_ready", "live_ready",
+    ),
     notes=(
-        "PreGate = /v2/trade/client/state 的 loggedIn + xiadan/query 可用；"
-        "同花顺里没登录、或选中「模拟炒股」这类未登录账户时，查询返回 501 host_limited "
-        "→ 强制 dry_run（即使 ALLOW_LIVE=1）。"
-        "市场码 XBSE ≠ 行情侧 XBEI。price/amount 必须字符串。"
+        "2.0.1 起实盘统一走 kktrade 本机网关（默认 127.0.0.1:17800）。"
+        "PreGate 同时校验网关存活、通道健康、已选账户、kktrade 自身 allow_live；"
+        "任何一项不满足都强制 dry_run。改单/批量/ticket 暂不支持；"
+        "写单超时返回 submitted_unconfirmed，禁止换 id 重发。"
     ),
 )
 
 GULING_SPEC = TradeChannelSpec(
     code="guling",
-    label="guling-trader 主通道",
-    desktop_supported=True,
+    label="guling-trader（2.0.1 起停用）",
+    desktop_supported=False,
     capabilities=frozenset({
         "buy", "sell", "cancel", "query_balance", "query_position", "query_orders",
     }),

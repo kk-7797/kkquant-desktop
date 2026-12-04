@@ -5,10 +5,12 @@ import { computed, onMounted, ref } from 'vue'
 import { ElLoading, ElMessage, ElMessageBox } from 'element-plus'
 import { useRouter } from 'vue-router'
 import BacktestReport from '@/components/agent/BacktestReport.vue'
+import BacktestMarketChart from '@/components/agent/BacktestMarketChart.vue'
 import BacktestAnalytics from '@/components/quant/BacktestAnalytics.vue'
 import type { EquityLike, FillLike } from '@/utils/backtestAnalytics'
 import RunTargetSwitch from '@/components/business/RunTargetSwitch.vue'
 import {
+  fetchLocalKlines,
   listLocalBacktestStrategies,
   listLocalStrategies,
   listLocalStrategyBacktests,
@@ -49,6 +51,9 @@ const count = ref(365)
 const running = ref(false)
 const report = ref<LocalBacktestResult | null>(null)
 const reportSource = ref<string | null>(null)
+/** 老回测记录没有 price_curve，点开时按当次标的补画行情；这两个状态只服务行情折线 */
+const marketLoading = ref(false)
+const marketError = ref('')
 const failure = ref('')
 const history = ref<LocalBacktestRecord[]>([])
 /** 历史回测读取失败原因（空字符串=读取正常）。读不到时不再谎报「0 条」 */
@@ -75,7 +80,7 @@ const needSymbol = computed(() => !selectedSymbol.value)
 const isSampleSource = computed(() => reportSource.value === 'offline_sample')
 const sourceLabel = computed(() => {
   const s = reportSource.value
-  if (!s) return 'FQGate'
+  if (!s) return 'kkdate'
   if (s === 'offline_sample') return '离线样例（非真实行情）'
   if (s === 'local_store') return '本地缓存日线（断网可用）'
   if (s === 'local_store_fallback') return '本地缓存（网关不可用，数据可能不全）'
@@ -105,10 +110,23 @@ const chartResult = computed<BacktestResult | null>(() => {
       sampleOut: 0,
     },
     summary:
-      `${r.bars} 根日线：初始 ${fmt(r.initial_cash)} → 期末 ${fmt(r.final_value)}；` +
+      `${r.bars} 根 K 线：初始 ${fmt(r.initial_cash)} → 期末 ${fmt(r.final_value)}；` +
       `成交 ${r.trades?.total ?? 0} 笔（盈 ${r.trades?.won ?? 0} / 亏 ${r.trades?.lost ?? 0}）。` +
       '未做样本外分割，胜率只代表这一段区间。',
   } as unknown as BacktestResult
+})
+
+/** 回测行情价格曲线：老记录没有 price_curve 时为空，页面提示重跑 */
+const marketCurve = computed<Array<{ date: string; close: number }>>(() => {
+  const raw = report.value?.price_curve
+  if (!Array.isArray(raw)) return []
+  return raw.filter(
+    (p): p is { date: string; close: number } =>
+      !!p &&
+      typeof p === 'object' &&
+      typeof (p as { date?: unknown }).date === 'string' &&
+      Number.isFinite(Number((p as { close?: unknown }).close)),
+  ).map((p) => ({ date: p.date, close: Number(p.close) }))
 })
 
 const noMetric = computed(() => {
@@ -261,6 +279,7 @@ async function run() {
   running.value = true
   report.value = null
   failure.value = ''
+  marketError.value = ''
   try {
     const r = await runLocalStrategyBacktest(strategyId.value, {
       code: symbol.value.trim(),
@@ -289,6 +308,7 @@ function pickStrategy(id: string) {
   report.value = null
   usedCode.value = ''
   failure.value = ''
+  marketError.value = ''
   symbolBlocked.value = false
   runTarget.value = 'local'
   maybePrefillSample()
@@ -308,11 +328,74 @@ function showFailed(h: LocalBacktestRecord) {
   ElMessage.info('这是一条失败记录：可换标的或重启客户端后重试')
 }
 
+function klineLabel(raw: unknown) {
+  const s = String(raw ?? '')
+  const parts = s.split(' ')
+  if (parts.length > 1) {
+    return parts[1].startsWith('00:00') ? parts[0] : `${parts[0]} ${parts[1].slice(0, 5)}`
+  }
+  return s.slice(0, 10)
+}
+
+/** 老记录只存了净值；按当次的 code/count 补拉日线，补出「回测行情」折线。 */
+async function loadHistoryPrice(h: LocalBacktestRecord) {
+  const code = String(h.code || '')
+  if (!code) {
+    marketError.value = '这条旧记录没保存标的代码，补不出行情；重新跑一次即可。'
+    return
+  }
+  const target = h.result
+  marketLoading.value = true
+  marketError.value = ''
+  try {
+    const r = await fetchLocalKlines({
+      market: h.market || 'USHA',
+      code,
+      count: h.count || 365,
+    })
+    const curve = (r.klines || []).map((row) => ({
+      date: klineLabel(row.date ?? row.time ?? row.datetime),
+      close: Number(row.close),
+    })).filter((p) => p.date && Number.isFinite(p.close))
+    if (report.value === target) {
+      report.value = { ...target, price_curve: curve }
+    }
+  } catch (e) {
+    if (report.value === target) {
+      marketError.value = `行情读取失败：${(e as Error)?.message || '本机行情不可用'}`
+    }
+  } finally {
+    marketLoading.value = false
+  }
+}
+
+async function openHistory(h: LocalBacktestRecord) {
+  if (h.result?.status === 'failed') {
+    showFailed(h)
+    return
+  }
+  report.value = h.result
+  reportSource.value = h.market_source ?? null
+  usedCode.value = String(h.code || '')
+  failure.value = ''
+  marketError.value = ''
+  if (!marketCurve.value.length) await loadHistoryPrice(h)
+}
+
 // --- 稳健性检测（内置策略）--------------------------------------------------
 // 这三个能力只接受后端内置策略名，不能拿本机保存的策略 id 直接调用；
 // 因此单独一块入口，避免用户误以为在测自己那份策略。
 
 const builtinStrategies = ref<string[]>([])
+const BUILTIN_LABELS: Record<string, string> = {
+  sma_cross: '双均线交叉',
+  buy_and_hold: '买入持有',
+  rsi_reversal: 'RSI 反转',
+  kdj_reversal: 'KDJ 反转（J 值）',
+}
+function builtinLabel(key: string) {
+  return BUILTIN_LABELS[key] ? `${BUILTIN_LABELS[key]} · ${key}` : key
+}
 const robustStrategy = ref('')
 const robustSymbol = ref('')
 const robustBusy = ref<'' | 'overfit' | 'sweep' | 'portfolio'>('')
@@ -711,7 +794,7 @@ onMounted(async () => {
         <label>
           <span>内置策略</span>
           <el-select v-model="robustStrategy" placeholder="选内置策略" style="width: 170px">
-            <el-option v-for="s in builtinStrategies" :key="s" :label="s" :value="s" />
+            <el-option v-for="s in builtinStrategies" :key="s" :label="builtinLabel(s)" :value="s" />
           </el-select>
         </label>
         <label>
@@ -921,6 +1004,20 @@ onMounted(async () => {
           <b>{{ report.trades?.total ?? 0 }} 笔</b>
         </div>
       </div>
+
+      <div class="market-block">
+        <div class="market-head">
+          <span class="market-title">回测行情（收盘价）</span>
+          <span class="market-note">{{ usedCode || '本次标的' }} · {{ marketCurve.length }} 个点</span>
+        </div>
+        <BacktestMarketChart v-if="marketCurve.length" :curve="marketCurve" />
+        <div v-else-if="marketLoading" class="empty-hint">正在按这条回测的标的补拉行情…</div>
+        <div v-else-if="marketError" class="empty-hint">{{ marketError }}</div>
+        <div v-else class="empty-hint">
+          这次回测没有记录行情价格。旧版本的历史记录里只有净值、没有价格序列，重新跑一次回测就会出现收盘价折线。
+        </div>
+      </div>
+
       <BacktestReport v-if="chartResult" :result="chartResult" />
       <div v-else class="empty-hint">这段区间净值曲线是空的，画不出图。</div>
 
@@ -973,7 +1070,7 @@ onMounted(async () => {
           class="hist-row"
           :class="{ 'hist-failed': h.result?.status === 'failed' }"
           :title="h.result?.status === 'failed' ? String(h.result?.error || '失败原因未记录') : '点击查看这份回测报告'"
-          @click="h.result?.status === 'failed' ? void showFailed(h) : (report = h.result, reportSource = h.market_source ?? null, failure = '')"
+          @click="openHistory(h)"
         >
           <span class="hist-time">{{ (h.created_at || '').replace('T', ' ').slice(0, 16) }}</span>
           <template v-if="h.result?.status === 'failed'">
@@ -1209,6 +1306,29 @@ onMounted(async () => {
 .fills {
   margin-top: 10px;
 }
+.market-block {
+  margin: 6px 0 14px;
+  padding: 10px 12px 6px;
+  border: 1px solid var(--kk-border);
+  border-radius: 8px;
+  background: var(--kk-bg-elevated);
+}
+.market-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 2px;
+}
+.market-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--kk-text-primary);
+}
+.market-note {
+  font-size: 11px;
+  color: var(--kk-text-muted);
+}
 .analytics-block {
   margin-top: 16px;
   padding-top: 14px;
@@ -1265,3 +1385,4 @@ onMounted(async () => {
   margin-top: 6px;
 }
 </style>
+

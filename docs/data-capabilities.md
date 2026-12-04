@@ -16,16 +16,16 @@
 
 | 能力 ID | 名称 | 粒度 | 阶段 | 当前状态 |
 | --- | --- | --- | --- | --- |
-| `bar.daily` | 日线 OHLCV | 标的 + 日期 | P0 | FQGate / 本地仓可用 |
-| `quote.snapshot` | 实时快照 | 标的 | P0 | FQGate 可用 |
-| `bar.minute` | 分钟线 | 标的 + 时间 | P2 | 规划 |
-| `depth.l5` | 五档盘口 | 标的 + 时间 | P1 | FQGate 声明 |
-| `tick.trade` | 逐笔成交 | 标的 + 时间 | P2 | FQGate 声明 |
-| `intraday.1m` | 当日分时 | 标的 + 时间 | P2 | FQGate 声明 |
+| `bar.daily` | 日线 OHLCV | 标的 + 日期 | P0 | kkdate / 本地仓可用 |
+| `quote.snapshot` | 实时快照 | 标的 | P0 | kkdate 可用 |
+| `bar.minute` | 分钟线 | 标的 + 时间 | P2 | kkdate 可用 |
+| `depth.l5` | 五档盘口 | 标的 + 时间 | P1 | kkdate 快照五档派生 |
+| `tick.trade` | 逐笔成交 | 标的 + 时间 | P2 | kkdate 暂不提供 |
+| `intraday.1m` | 当日分时 | 标的 + 时间 | P2 | kkdate 1 分钟线派生 |
 | `adj.factor` | 复权因子 | 标的 + 日期 | P2 | 规则已备，未接运行时 |
-| `corporate.action` | 除权除息 | 标的 + 日期 | P1 | FQGate 声明 |
-| `calendar.trading` | 交易日历 | 市场 + 日期 | P1 | FQGate 声明 |
-| `universe.cn` | A 股证券目录 | 市场 + 标的 | P1 | FQGate 声明；可文件导入；P4a/P4b 回测与模拟/实盘均可投递 |
+| `corporate.action` | 除权除息 | 标的 + 日期 | P1 | kkdate 暂不提供 |
+| `calendar.trading` | 交易日历 | 市场 + 日期 | P1 | kkdate 暂不提供 |
+| `universe.cn` | A 股证券目录 | 市场 + 标的 | P1 | kkdate 暂不提供；可文件导入；P4a/P4b 回测与模拟/实盘均可投递 |
 | `profile.security` | 证券画像 | 标的 | P2 | P3a 可派生；P3b 可投递 |
 | `limit.pool` | 涨停 / 跌停池 | 市场 + 日期 + 标的 | P3 | P3a 可派生；P3b 可投递 |
 | `fundamental.report` | 财务报表 | 标的 + 报告期 | 后续 | 可 CSV/Parquet 导入 |
@@ -322,7 +322,7 @@ class CrossMomentum(bt.Strategy):
 | 方法 | 路径 | 用途 |
 | --- | --- | --- |
 | GET | `/api/data/capabilities?refresh=0` | 能力矩阵 |
-| POST | `/api/data/probe` | 探测 FQGate |
+| POST | `/api/data/probe` | 探测 kkdate |
 | GET | `/api/data/providers` | 来源列表与探测历史 |
 | GET | `/api/data/store?adjust=all` | 本地仓覆盖 + 派生汇总 + 复权因子汇总（`adjFactors`） |
 | POST | `/api/data/store/sync` | 日线预暖；默认同步后自动增量派生涨停池 |
@@ -371,3 +371,5 @@ class CrossMomentum(bt.Strategy):
   ST、每手与涨跌幅上限。
 - 除权日昨收修正、ST 历史时点、L2/龙虎榜等仍依赖外部数据；没有就明确报缺，
   不用默认值填充。
+
+

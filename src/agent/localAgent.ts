@@ -57,7 +57,7 @@ export const LOCAL_AGENT_TOOLS: McpToolDef[] = [
         name: { type: 'string', description: '策略名，短一点，如「5日20日均线金叉」' },
         template: {
           type: 'string',
-          description: '模板键：sma_cross | rsi_reversal | boll_breakout | macd_cross',
+          description: '模板键：sma_cross | rsi_reversal | boll_breakout | macd_cross | kdj_reversal',
         },
         description: { type: 'string', description: '一句话说明这个策略怎么赚钱' },
         params: { type: 'object', description: '模板参数，如 {"fast":5,"slow":20}' },
@@ -69,14 +69,14 @@ export const LOCAL_AGENT_TOOLS: McpToolDef[] = [
   {
     name: 'backtest.run_local',
     description:
-      '在本机引擎上跑一次单标的回测，返回指标（收益/回撤/夏普/胜率）。strategy 只认内置回测键：sma_cross（双均线，参数 fast/slow/ratio）| buy_and_hold | rsi_reversal，**不是** strategy.list_local 返回的策略 id。要复现刚生成的草稿，传对应内置键并把草稿参数放进 params。',
+      '在本机引擎上跑一次单标的回测，返回指标（收益/回撤/夏普/胜率）。strategy 只认内置回测键：sma_cross（双均线，参数 fast/slow/ratio）| buy_and_hold | rsi_reversal（period/oversold/overbought）| kdj_reversal（period/k_smooth/d_smooth/j_buy/j_sell），**不是** strategy.list_local 返回的策略 id。要复现刚生成的草稿，传对应内置键并把草稿参数放进 params。',
     inputSchema: {
       type: 'object',
       properties: {
         code: { type: 'string', description: '标的代码，A股形如 600519.SH' },
         strategy: {
           type: 'string',
-          description: '内置回测键：sma_cross | buy_and_hold | rsi_reversal（不是策略 id）',
+          description: '内置回测键：sma_cross | buy_and_hold | rsi_reversal | kdj_reversal（不是策略 id）',
         },
         count: { type: 'number', description: '回测根数，默认 500' },
         params: { type: 'object', description: '覆盖策略参数（可选）' },
@@ -170,13 +170,13 @@ function localToolHint(rawName: string): string {
     case 'strategy.create_version':
     case 'strategy.create':
     case 'strategy.save':
-      return '要生成策略请改用 strategy.draft_local（参数 name + template: sma_cross/rsi_reversal/boll_breakout/macd_cross + params）'
+      return '要生成策略请改用 strategy.draft_local（参数 name + template: sma_cross/rsi_reversal/boll_breakout/macd_cross/kdj_reversal + params）'
     case 'strategy.list':
     case 'strategy.get_history':
       return '查看本机策略请改用 strategy.list_local'
     case 'backtest.run':
     case 'backtest.execute':
-      return '回测请改用 backtest.run_local（参数 code + strategy: sma_cross/buy_and_hold/rsi_reversal）'
+      return '回测请改用 backtest.run_local（参数 code + strategy: sma_cross/buy_and_hold/rsi_reversal/kdj_reversal）'
     case 'indicator.list':
       return '查看可用指标/模板请改用 strategy.templates_local'
     default:

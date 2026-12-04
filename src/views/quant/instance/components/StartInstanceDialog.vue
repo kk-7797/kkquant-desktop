@@ -182,7 +182,7 @@
           · 当前选中通道「{{ selectedChannelLabel }}」未通过：{{ selectedChannelBlocked.join('、') }}
         </div>
         <div class="form-hint" style="color:#909399;font-size:12px;line-height:1.5;margin-top:4px">
-          客户端仅支持 guling 中继与 FQGate 直连两种通道。手选通道后请勿再选券商凭证——凭证通道会覆盖此处选择。
+          客户端仅支持 KKTrade 本机交易网关。手选通道后请勿再选券商凭证——凭证通道会覆盖此处选择。
         </div>
       </el-form-item>
       <el-form-item label="交易渠道凭证">
@@ -287,8 +287,8 @@ function onBrokerChange(val: number | undefined) {
   if (c?.brokerName) form.brokerName = c.brokerName
 }
 
-/** 客户端仅开放 guling 中继 + FQGate 两种执行通道（白名单）；Vue 端开放全部已注册通道 */
-const DESKTOP_CHANNEL_WHITELIST = new Set(['relay', 'quantdesk-fqgate'])
+/** 客户端只开放 KKTrade（quantdesk-fqgate 兼容码）一个执行通道；Vue 端开放全部已注册通道 */
+const DESKTOP_CHANNEL_WHITELIST = new Set(['quantdesk-fqgate'])
 function channelOptionLabel(ch: BrokerChannel): string {
   const base = channelLabelText(ch.name)
   const blockers = channelBlockers(ch.name)

@@ -143,7 +143,7 @@ type CredentialRow = BrokerCredential & { _deactivating?: boolean; _loadingBalan
 const BROKER_LABELS: Record<string, string> = {
   relay: 'guling 通道(默认)',
   // Phase D 注册的 quant-desk 直连通道（enabled=false 时 isAvailable 为 false，仍应显示出来）
-  'quantdesk-fqgate': 'FQGate 直连(quantdesk)',
+  'quantdesk-fqgate': 'KKTrade 本机网关(quantdesk)',
   demo: '模拟通道(DEMO)',
   futu: '富途证券',
   tiger: '老虎证券',
@@ -398,3 +398,4 @@ onMounted(() => {
   overflow: auto;
 }
 </style>
+

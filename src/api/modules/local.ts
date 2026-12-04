@@ -212,7 +212,7 @@ export interface LocalDraft {
   assumptions: LocalAssumption[]
   missing: string[]
   notes: string[]
-  backtest: { market: string; code: string; count: number }
+  backtest: { market: string; code: string; count: number; interval?: string }
 }
 
 export interface LocalDraftSaveResp {
@@ -646,6 +646,30 @@ export function marketIntraday(market: string, code: string) {
   })
 }
 
+/** 日线 K 线：回测历史缺 price_curve 时按当次标的/根数补画行情折线 */
+export function fetchLocalKlines(payload: {
+  market?: string
+  code: string
+  count?: number
+}) {
+  return localJson<{
+    market: string
+    code: string
+    count: number
+    source: string
+    klines: Array<Record<string, unknown>>
+  }>('/api/market/klines', {
+    method: 'POST',
+    body: JSON.stringify({
+      market: 'USHA',
+      count: 365,
+      interval: 'day',
+      adjust: 'forward',
+      ...payload
+    })
+  })
+}
+
 /** 标的搜索（回测选标的用）；行情不可用时抛错，不返回空列表伪装"无结果" */
 export function marketSearchSymbols(pattern: string, needMarket?: string) {
   return localJson<Record<string, unknown>>('/api/market/search-symbols', {
@@ -691,16 +715,28 @@ export interface LocalHealth {
    */
   api_contract?: number
   market: LocalMarketHealth
-  trader: { online: boolean; sessions: unknown[] }
+  trader: {
+    online: boolean
+    sessions?: unknown[]
+    provider?: string
+    base_url?: string
+    channel_healthy?: boolean
+    account_ready?: boolean
+    live_ready?: boolean
+    blocked_reason?: string | null
+    error?: string | null
+  }
   risk?: Record<string, unknown>
   local_trader?: { connected?: boolean; process_running?: boolean; last_action?: string }
-  /** FQGate 本机进程态：区分"没装/没启动"与"进程在但行情没连（未登录）" */
+  /** 2.0.1 起 local_fqgate 仅保留兼容形状，实际返回 kkdate 状态 */
   local_fqgate?: {
     exe_path?: string | null
     process_running?: boolean | null
     last_action?: string
     last_error?: string | null
   }
+  kkdate?: { online: boolean; base_url?: string; error?: string | null }
+  kktrade?: { online: boolean; base_url?: string; channel_state?: Record<string, unknown> }
 }
 
 /** 本机引擎 + 行情 + 执行通道健康（状态查询，行情不可用时 online=false 而非报错） */

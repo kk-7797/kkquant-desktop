@@ -16,6 +16,7 @@ from .contract_gate import ContractGate, ContractGateResult
 from .pregate import (
     FQGatePreGate,
     GulingPreGate,
+    KKTradePreGate,
     PreGate,
     PreGateResult,
     make_pregate,
@@ -35,7 +36,7 @@ from .specs import (
 __all__ = [
     "TradeChannelSpec", "ALL_SPECS", "FQGATE_SPEC", "GULING_SPEC", "QMT_SPEC", "PAPER_SPEC",
     "get_spec", "desktop_specs", "spec_to_dict",
-    "PreGate", "PreGateResult", "FQGatePreGate", "GulingPreGate", "make_pregate",
+    "PreGate", "PreGateResult", "FQGatePreGate", "KKTradePreGate", "GulingPreGate", "make_pregate",
     "ContractGate", "ContractGateResult",
     "ChannelRegistry", "ChannelEntry", "get_registry", "CONTRACT_GATE_ENFORCED",
 ]

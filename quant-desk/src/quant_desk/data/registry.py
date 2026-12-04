@@ -108,22 +108,22 @@ class Provider:
 
 PROVIDERS: tuple[Provider, ...] = (
     Provider(
-        id="fqgate", label="FQGate 本机网关", kind="gateway",
-        description="本机闭源行情网关（默认 127.0.0.1:17281），当前唯一实时行情来源",
+        id="fqgate", label="kkdate 本机行情网关", kind="gateway",
+        description="本机行情取数服务（默认 127.0.0.1:8787），2.0.1 起唯一实时行情来源",
         capabilities=("bar.daily", "bar.minute", "quote.snapshot", "depth.l5",
                       "tick.trade", "intraday.1m", "corporate.action",
                       "calendar.trading", "universe.cn"),
         markets=("USHA", "USZA", "XBEI"),
         priority={"live": 10, "backtest": 20, "research": 10},
-        requires="FQGate.exe",
+        requires="kkdate 服务",
     ),
     Provider(
-        id="trader_fallback", label="受控端行情兜底", kind="fallback",
-        description="guling-trader 内置 fqgate_proxy 转发的两条能力；实测常回「方法不支持」",
+        id="trader_fallback", label="受控端行情兜底（2.0.1 起停用）", kind="fallback",
+        description="历史兜底路径；2.0.1 起行情只走 kkdate，不再静默回退",
         capabilities=("quote.snapshot", "bar.daily"),
         markets=("USHA", "USZA"),
-        priority={"live": 90, "backtest": 999, "research": 90},
-        requires="guling-trader 在线",
+        priority={"live": 999, "backtest": 999, "research": 999},
+        requires="已停用",
     ),
     Provider(
         id="local_store", label="本地数据仓", kind="local",
