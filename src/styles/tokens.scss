@@ -28,6 +28,7 @@
   --kk-radius-md: 14px;
   --kk-radius-lg: 18px;
   --kk-radius-xl: 22px;
+  --kk-radius-window: 18px;
   --kk-radius-pill: 999px;
 
   // ---------- 间距 ----------
@@ -138,6 +139,7 @@ html.dark {
 
   // ---------- 边框 ----------
   --kk-border: #2C2C2E;
+  --kk-window-border: #323640;
   --kk-border-divider: #2C2C2E;
   --kk-border-card: #2C2C2E;
 
@@ -238,6 +240,7 @@ html.ink {
 
   // ---------- 边框（demo 用实色描边，比半透明白线更"硬"）----------
   --kk-border: #272727;
+  --kk-window-border: #3A3528;
   --kk-border-divider: #272727;
   --kk-border-card: #272727;
   --kk-border-hover: #3A3A3A;
@@ -339,6 +342,7 @@ html.light {
 
   // ---------- 边框 ----------
   --kk-border: #E6E8EC;
+  --kk-window-border: #CBD3DF;
   --kk-border-divider: #E6E8EC;
   --kk-border-card: #E6E8EC;
 
