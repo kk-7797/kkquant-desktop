@@ -854,6 +854,7 @@ fn launch_inner(app: &AppHandle, state: &LocalRuntime) -> Result<String, String>
             .unwrap_or_else(|| "127.0.0.1".to_string());
         let mut cmd = Command::new(&venv_python);
         sanitize_python_env(&mut cmd);
+        prepend_vc_runtime(&mut cmd, &resources);
         cmd.arg("-m")
             .arg("uvicorn")
             .arg("quant_desk.api.app:app")
@@ -1400,6 +1401,23 @@ fn ensure_venv(
     choice.updated_at = now_secs();
     let _ = write_python_choice(&choice);
     Ok(venv_python)
+}
+
+/// 把随包的 VC++ 运行库目录放到子进程 PATH 的最前面。
+///
+/// torch / lightgbm / onnxruntime 的原生模块依赖 MSVCP140.dll 等文件。这些文件 Windows
+/// 本身不带，随包 Python 和各个 wheel 里也没有（numpy/pandas/pyarrow 各自带了副本，但只在
+/// 它们自己的加载路径上生效）。干净机器上即使依赖全部离线装好，`import torch` 仍会报
+/// "DLL load failed"。引擎进程由本函数拿到目录后，它拉起的训练子进程会继承同一个 PATH。
+/// 目录不存在（开发构建没跑备货脚本）时原样返回，不影响启动。
+fn prepend_vc_runtime(cmd: &mut Command, resources: &Path) {
+    let dir = resources.join("vc-runtime");
+    if !dir.is_dir() {
+        return;
+    }
+    let dir = dir.to_string_lossy().to_string();
+    let path = std::env::var("PATH").unwrap_or_default();
+    cmd.env("PATH", format!("{dir};{path}"));
 }
 
 /// 清理子进程环境：开发机 / 沙箱 / CI 注入的 PYTHON* 变量会把隔离 venv 指到

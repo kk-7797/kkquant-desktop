@@ -18,7 +18,8 @@
      src-tauri/resources/wheels/。
   3) 用 -ExtraPackages 指定的额外包（逗号分隔，如 akshare,backtrader）构建 wheel 写入
      src-tauri/resources/wheels-extra/，供客户端「额外依赖 → 随包离线」安装（不联网）。
-  4) 自检：python.exe 可 import venv/ensurepip；wheels 目录 .whl 数量 > 0。
+  4) 收集 VC++ 运行库（MSVCP140.dll 等）到 src-tauri/resources/vc-runtime/。
+  5) 自检：python.exe 可 import venv/ensurepip；wheels 目录 .whl 数量 > 0。
 
 .note
   离线安装由 Rust 侧 runtime.rs 执行：
@@ -138,11 +139,35 @@ else {
   Write-Host "[3b] 未指定 -ExtraPackages，跳过 wheels-extra" -ForegroundColor DarkGray
 }
 
+# ---------- 3c. VC++ 运行库（torch / lightgbm / onnxruntime 的原生模块需要）----------
+# MSVCP140.dll 等文件 Windows 本身不带，随包 Python 和 wheel 里也没有；干净机器上
+# import torch 会报 "DLL load failed"。客户端启动引擎时把 vc-runtime/ 放到 PATH 最前面
+# （runtime.rs 的 prepend_vc_runtime）。必须用不低于构建各 wheel 时所用的版本。
+Write-Host "[3c] 收集 VC++ 运行库 → vc-runtime" -ForegroundColor Cyan
+$vcDir = Join-Path $resources 'vc-runtime'
+New-Item -ItemType Directory -Force -Path $vcDir | Out-Null
+$vcFiles = @(
+  'msvcp140.dll', 'msvcp140_1.dll', 'msvcp140_2.dll', 'msvcp140_atomic_wait.dll',
+  'msvcp140_codecvt_ids.dll', 'concrt140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll', 'vcomp140.dll'
+)
+$sys32 = Join-Path $env:SystemRoot 'System32'
+foreach ($f in $vcFiles) {
+  $p = Join-Path $sys32 $f
+  if (-not (Test-Path -LiteralPath $p)) {
+    if ($f -in 'msvcp140.dll', 'vcruntime140.dll') { throw "本机缺少 $f（请先安装 Microsoft Visual C++ Redistributable）" }
+    Write-Warning "      本机没有 $f，跳过"
+    continue
+  }
+  Copy-Item -LiteralPath $p -Destination $vcDir -Force
+}
+Write-Host ("      msvcp140.dll 版本：{0}" -f (Get-Item (Join-Path $vcDir 'msvcp140.dll')).VersionInfo.FileVersion) -ForegroundColor Green
+
 # ---------- 4. 结果核对 ----------
 Write-Host "[4/4] 结果核对" -ForegroundColor Cyan
 $whls = @(Get-ChildItem -LiteralPath $wheelDir -Filter *.whl -File)
 Write-Host "      wheels 数量：$($whls.Count)"
 Write-Host "      wheels 体积：$([math]::Round((($whls | Measure-Object Length -Sum).Sum)/1MB,1)) MB"
+Write-Host "      vc-runtime 文件数：$(@(Get-ChildItem -LiteralPath (Join-Path $resources 'vc-runtime') -Filter *.dll -File -ErrorAction SilentlyContinue).Count)（torch/lightgbm/onnxruntime 运行所需）"
 if ($whls.Count -eq 0) { throw "wheels 目录仍为空，离线安装会失败" }
 $names = $whls | Where-Object { $_.Name -match 'quant_desk|fastapi|uvicorn|onnxruntime|numpy|pandas|backtrader' } | ForEach-Object { $_.Name }
 $names | ForEach-Object { Write-Host "      - $_" }

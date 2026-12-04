@@ -202,7 +202,7 @@ pnpm build:tauri   # Windows: msi / nsis；macOS: dmg / app
 
 构建前需要准备一样不入库的内容：
 
-**离线 Python 运行时与 wheels** —— `src-tauri/resources/python/3.11.9`、`src-tauri/resources/wheels`、`resources/wheels-extra/`，以及 `resources/libsodium-26.dll`。用 [scripts/prepare-offline-runtime.ps1](scripts/prepare-offline-runtime.ps1) 准备，或在私有流水线里同步。
+**离线 Python 运行时与 wheels** —— `src-tauri/resources/python/3.11.9`、`src-tauri/resources/wheels`、`resources/wheels-extra/`、`resources/vc-runtime/`（VC++ 运行库，torch/lightgbm/onnxruntime 运行所需），以及 `resources/libsodium-26.dll`。用 [scripts/prepare-offline-runtime.ps1](scripts/prepare-offline-runtime.ps1) 准备，或在私有流水线里同步。安装包默认带上全部功能组的依赖（`quant-desk[backtest,parquet,ai,risk]`），用户装完客户端后不需要联网。
 
 量化引擎源码已随仓库提供（`quant-desk/`），`bundle.resources` 直接引用 `../quant-desk/src`、`../quant-desk/pyproject.toml` 与 `../quant-desk/README.md`，不需要另行放置。
 

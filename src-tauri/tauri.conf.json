@@ -66,6 +66,7 @@
       "resources/python/3.11.9": "python/3.11.9",
       "resources/wheels": "wheels",
       "resources/wheels-extra/*": "wheels-extra/",
+      "resources/vc-runtime/*": "vc-runtime/",
       "resources/libsodium-26.dll": "libsodium-26.dll"
     },
     "windows": {
