@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import copy
 import json
+import re
 import sqlite3
 import time
 import uuid
@@ -29,20 +30,56 @@ def _now() -> str:
     return datetime.now().isoformat(timespec="seconds")
 
 
+_SYMBOL_RE = re.compile(
+    r"^(?:(USHA|USZA|USHB|USZB|XSHG|XSHE|XBEI|SH|SZ|BJ|SS))?"
+    r"([0-9]{6})"
+    r"(?:(SH|SZ|BJ|SS|XSHG|XSHE|XBEI))?$"
+)
+_PREFIX_MARKET = {
+    "USHA": "USHA", "XSHG": "USHA", "SH": "USHA",
+    "USZA": "USZA", "XSHE": "USZA", "SZ": "USZA",
+    "USHB": "USHB", "XBEI": "USHB", "BJ": "USHB", "USZB": "USZB",
+}
+_SUFFIX_MARKET = {
+    "SH": "USHA", "SS": "USHA", "XSHG": "USHA",
+    "SZ": "USZA", "XSHE": "USZA",
+    "BJ": "USHB", "XBEI": "USHB",
+}
+
+
+def _market_of(code: str) -> str:
+    if code.startswith("920") or code[0] in ("4", "8"):
+        return "USHB"
+    if code[0] in ("5", "6", "9"):
+        return "USHA"
+    return "USZA"
+
+
 def canonical_symbol(symbol: str) -> str:
     """标的统一成 ``USHA600000``：去点、去空格、大写、补市场前缀。
 
     库里只认一种写法，否则 ``USHA.600000`` 与 ``600000`` 会各存一份，
-    覆盖率永远对不上。
+    覆盖率永远对不上。ETF 常写成 ``510300.SH`` / ``159915.SZ``，也要落到
+    ``USHA510300`` / ``USZA159915``，不能把后缀留进代码。
     """
     text = str(symbol or "").strip().upper().replace(".", "").replace("_", "")
     if not text:
         return ""
-    if text[:4] in ("USHA", "USZA", "USHB", "USZB", "XBEI"):
+    match = _SYMBOL_RE.fullmatch(text)
+    if not match:
         return text
-    if text.isdigit() and len(text) == 6:
-        return ("USHA" if text[0] in ("5", "6", "9") else "USZA") + text
-    return text
+    prefix, code, suffix = match.groups()
+    if prefix:
+        market = _PREFIX_MARKET[prefix]
+        if suffix and _SUFFIX_MARKET[suffix] != market:
+            return text
+        return market + code
+    if suffix:
+        market = _SUFFIX_MARKET[suffix]
+        if _market_of(code) != market:
+            return text
+        return market + code
+    return _market_of(code) + code
 
 
 def _date_of(row: dict[str, Any]) -> str:

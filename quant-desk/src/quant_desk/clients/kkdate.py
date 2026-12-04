@@ -75,21 +75,29 @@ def _num(value: Any) -> float:
         return 0.0
 
 
-def _split_security(item: str) -> tuple[str, str]:
-    """``USHA600519`` / ``SH600519`` / ``600519`` → (kkdate market, code)。"""
-    text = str(item or "").strip().upper()
-    if len(text) > 6 and text[:4] in _PREFIX_TO_MARKET:
-        return _PREFIX_TO_MARKET[text[:4]], text[4:]
-    if len(text) > 6 and text[:2] in _PREFIX_TO_MARKET:
-        return _PREFIX_TO_MARKET[text[:2]], text[2:]
+def _code6(text: str) -> str:
+    """从 ``510300.SH`` / ``510300SH`` / ``USHA510300`` 里取出 6 位数字码。"""
     digits = "".join(ch for ch in text if ch.isdigit())
     if len(digits) != 6:
-        raise ValueError(f"无法解析证券代码：{item!r}")
-    if digits[0] in ("5", "6", "9"):
-        return "XSHG", digits
-    if digits[0] in ("4", "8"):
-        return "XBEI", digits
-    return "XSHE", digits
+        raise ValueError(f"无法解析证券代码：{text!r}")
+    return digits
+
+
+def _split_security(item: str) -> tuple[str, str]:
+    """``USHA600519`` / ``SH600519`` / ``510300.SH`` / ``510300`` → (market, code)。"""
+    text = str(item or "").strip().upper()
+    if len(text) > 6 and text[:4] in _PREFIX_TO_MARKET:
+        return _PREFIX_TO_MARKET[text[:4]], _code6(text[4:])
+    if len(text) > 6 and text[:2] in _PREFIX_TO_MARKET:
+        return _PREFIX_TO_MARKET[text[:2]], _code6(text[2:])
+    code = _code6(text)
+    if code.startswith("920"):
+        return "XBEI", code
+    if code[0] in ("5", "6", "9"):
+        return "XSHG", code
+    if code[0] in ("4", "8"):
+        return "XBEI", code
+    return "XSHE", code
 
 
 def _prefix_symbol(market: str, code: str) -> str:
@@ -250,9 +258,9 @@ class KKDateClient:
                      interval: str = "day", adjust: str = "forward", **_: Any) -> list[dict[str, Any]]:
         if not str(code or "").strip():
             raise ValueError("code 不能为空")
-        market_code = _PREFIX_TO_MARKET.get(str(market or "").upper(), str(market or "").upper())
-        if market_code not in ("XSHG", "XSHE", "XBEI"):
-            raise ValueError(f"不支持的市场码：{market!r}")
+        # 回测/信号有时把 ``510300.SH`` 整体塞进 code，导致 V2 网关把点号
+        # 当成非法字符。统一在客户端边界拆成 market + 6 位数字码。
+        market_code, code = _split_security(f"{market or ''}{code}")
         freq = self._interval(interval)
         adj = self._adjust(adjust)
 

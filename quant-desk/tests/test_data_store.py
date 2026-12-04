@@ -21,6 +21,11 @@ def test_symbol_normalization() -> None:
     assert canonical_symbol("600519") == "USHA600519"
     assert canonical_symbol("300750") == "USZA300750"
     assert canonical_symbol("USHA.600519") == "USHA600519"
+    assert canonical_symbol("510300.SH") == "USHA510300"
+    assert canonical_symbol("510300") == "USHA510300"
+    assert canonical_symbol("159915.SZ") == "USZA159915"
+    assert canonical_symbol("SH510300") == "USHA510300"
+    assert canonical_symbol("SZ159915") == "USZA159915"
     assert canonical_symbol("  ") == ""
 
 
