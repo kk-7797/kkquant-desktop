@@ -253,6 +253,17 @@ foreach ($pair in @(@{ src = $msiPath; dst = 'msi' }, @{ src = $exePath; dst = '
 Ok ("msi {0:N0} bytes" -f (Get-Item $msiPath).Length)
 Ok ("exe {0:N0} bytes" -f (Get-Item $exePath).Length)
 
+# 5.5 release manifest：固化版本 / commit / 指纹 / SHA256，供发布校验与取证
+$py = Join-Path $root 'quant-desk\.venv\Scripts\python.exe'
+if (-not (Test-Path $py)) { $py = 'python' }
+$manifestPath = Join-Path $root 'src-tauri\target\release\bundle\release-manifest.json'
+& $py (Join-Path $root 'scripts\gen_release_manifest.py') `
+  --version $Version `
+  --artifacts (Join-Path $root 'src-tauri\target\release\bundle') `
+  --out $manifestPath
+if ($LASTEXITCODE -ne 0) { Fail 'release manifest failed' }
+Ok "manifest: $manifestPath"
+
 # ---------------------------------------------------------------- 6. git
 Step '6/8 commit + tag'
 git add -A
@@ -315,7 +326,8 @@ if ($rel) {
 Write-Host '   uploading assets...'
 $assets = @(
   @{ path = $msiPath; name = "KKQuant_${Version}_x64_zh-CN.msi" },
-  @{ path = $exePath; name = "KKQuant_${Version}_x64-setup.exe" }
+  @{ path = $exePath; name = "KKQuant_${Version}_x64-setup.exe" },
+  @{ path = $manifestPath; name = 'release-manifest.json' }
 )
 foreach ($p in $assets) {
   $u = "$api/releases/$($rel.id)/attach_files?access_token=$token"
