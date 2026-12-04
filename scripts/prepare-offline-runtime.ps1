@@ -9,7 +9,7 @@
 
 .usage
   pwsh -File scripts/prepare-offline-runtime.ps1
-  pwsh -File scripts/prepare-offline-runtime.ps1 -PythonVersion 3.11.9 -Extra backtest,parquet -Force
+  pwsh -File scripts/prepare-offline-runtime.ps1 -PythonVersion 3.11.9 -Extra backtest,parquet,ai,risk -Force
 
 .what
   1) 取得完整的 CPython（含 venv / pip）：默认从 NuGet 官方包 python.<ver>.nupkg 解压，
@@ -23,7 +23,10 @@
 .note
   离线安装由 Rust 侧 runtime.rs 执行：
     <bundled python> -m venv %APPDATA%/KK/runtime/venv
-    venv\Scripts\python.exe -m pip install --no-index --find-links resources/wheels quant-desk
+    venv\Scripts\python.exe -m pip install --no-index --find-links resources/wheels "quant-desk[backtest,parquet,ai,risk]"
+  -Extra 必须与 runtime.rs 里的安装命令一致：用户装完客户端后所有功能（回测、
+  Parquet 数据集、AI 训练、风险预警）都不再联网。漏掉哪个 extra，干净机器上
+  首次启动的离线安装就会失败并退回联网安装。
   因此这里产出的 wheel 必须是「目标平台 + 目标解释器版本」的原生 wheel。
 #>
 [CmdletBinding()]
@@ -31,7 +34,7 @@ param(
   [string]$PythonVersion = '3.11.9',
   [string]$PythonSource = '',
   [string]$ProjectDir = '',
-  [string]$Extra = 'backtest,parquet',
+  [string]$Extra = 'backtest,parquet,ai,risk',
   [string]$ExtraPackages = '',
   [switch]$Force
 )

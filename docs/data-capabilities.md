@@ -120,7 +120,7 @@
 代码 / 除权前收盘价 / 每股现金分红 / 送转比例等）。导入预览只读，确认导入后
 原文件复制到 `<data_dir>/imports/<dataset-id>.csv`，解析行进 `data_record`。
 
-Parquet 需要 `pyarrow`；运行时包已按 `quant-desk[backtest,parquet]` 安装。
+Parquet 需要 `pyarrow`；运行时包已按 `quant-desk[backtest,parquet,ai,risk]` 安装（全部功能组随客户端离线安装，不需要联网）。
 
 ### 4.4 数据层开关与历史保留
 

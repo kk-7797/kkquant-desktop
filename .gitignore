@@ -51,3 +51,7 @@ docs/video/voice*/
 
 # 真机复测的临时截图工作目录（QA 归档见 docs/qa/screenshots-*）
 .screenshots/
+
+# Python 字节码（scripts/ 下的辅助脚本也会产 __pycache__）
+__pycache__/
+*.pyc

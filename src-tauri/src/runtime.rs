@@ -1042,14 +1042,16 @@ fn count_wheels(dir: &Path) -> usize {
         .unwrap_or(0)
 }
 
-/// 解释器里能不能 import 到引擎依赖（判断已有 venv 是否真的装好了，而不是"目录在"）。
-/// 除了核心的 fastapi/uvicorn，还必须认 backtest extra 的 backtrader/pandas：
-/// 老版本客户端建的 venv 只有 core，若这里放行就会永远不补装，直到用户第一次
-/// 点回测才报"需要可选依赖"——把失败提前到启动期，交给下面的 pip 安装去补。
+/// 解释器里能不能找到引擎依赖（判断已有 venv 是否真的装好了，而不是"目录在"）。
+/// 除了核心的 fastapi/uvicorn，还必须认各功能组的依赖（回测 backtrader/pandas、
+/// Parquet pyarrow、风险预警 lightgbm、AI 训练 torch）：
+/// 老版本客户端建的 venv 只有 core 或只有回测，若这里放行就会永远不补装，直到用户第一次
+/// 点对应功能才报"需要可选依赖"——把失败提前到启动期，交给下面的 pip 安装去补。
+/// 用 find_spec 而不是 import：torch 导入要几秒，不该拖慢每次启动的检查。
 fn interpreter_ready(python: &Path) -> bool {
     let mut cmd = Command::new(python);
     sanitize_python_env(&mut cmd);
-    cmd.args(["-c", "import fastapi, uvicorn, backtrader, pandas"])
+    cmd.args(["-c", RUNTIME_MODULES_PROBE])
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .status()
@@ -1057,19 +1059,35 @@ fn interpreter_ready(python: &Path) -> bool {
         .unwrap_or(false)
 }
 
+/// 引擎运行所需的全部模块（含各功能组），`find_spec` 逐个检查。
+const RUNTIME_MODULES_PROBE: &str = "import importlib.util as u;raise SystemExit(0 if all(u.find_spec(m) is not None for m in ('fastapi','uvicorn','backtrader','pandas','numpy','pyarrow','lightgbm','torch')) else 1)";
+
+/// 首次启动离线安装的功能组：必须与 scripts/prepare-offline-runtime.ps1 的 -Extra 一致，
+/// 否则干净机器上离线安装会缺包。
+const ENGINE_EXTRAS: &str = "backtest,parquet,ai,risk";
+
 /// 引擎必需模块里缺了哪几个（空表 = 齐了）。
 ///
 /// 与 `interpreter_ready` 的区别：那个只回答"能不能用"，这个要回答"少了什么"，
 /// 因为用户看到的提示必须具体到包名，否则又会退化成"某个依赖有问题请自己 pip"。
 /// 用 `find_spec` 逐个查，避免前一个导入失败就把后面的一起掩盖。
 fn missing_runtime_modules(python: &Path) -> Vec<String> {
-    const MODULES: [&str; 5] = ["fastapi", "uvicorn", "backtrader", "pandas", "numpy"];
+    const MODULES: [&str; 8] = [
+        "fastapi",
+        "uvicorn",
+        "backtrader",
+        "pandas",
+        "numpy",
+        "pyarrow",
+        "lightgbm",
+        "torch",
+    ];
     let mut cmd = Command::new(python);
     sanitize_python_env(&mut cmd);
     let out = cmd
         .args([
             "-c",
-            "import importlib.util as u;print(','.join(m for m in ('fastapi','uvicorn','backtrader','pandas','numpy') if u.find_spec(m) is None))",
+            "import importlib.util as u;print(','.join(m for m in ('fastapi','uvicorn','backtrader','pandas','numpy','pyarrow','lightgbm','torch') if u.find_spec(m) is None))",
         ])
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -1142,7 +1160,7 @@ fn ensure_venv(
             if !interpreter_ready(&path) {
                 let missing = missing_runtime_modules(&path);
                 return Err(format!(
-                    "KK_RUNTIME_PYTHON 指定的解释器（{}）缺少组件：{}。请在「设置 → 本机引擎」改回随包运行时并点「一键修复」，或自行给该解释器装好 quant-desk[backtest,parquet]",
+                    "KK_RUNTIME_PYTHON 指定的解释器（{}）缺少组件：{}。请在「设置 → 本机引擎」改回随包运行时并点「一键修复」，或自行给该解释器装好 quant-desk[backtest,parquet,ai,risk]",
                     path.display(),
                     if missing.is_empty() { "解释器无法启动".to_string() } else { missing.join("、") }
                 ));
@@ -1265,6 +1283,7 @@ fn ensure_venv(
 
     let out = open_log(log_path)?;
     let err = open_log(log_path)?;
+    let spec = format!("quant-desk[{ENGINE_EXTRAS}]");
     let mut status = if wheel_count > 0 {
         // 离线安装（生产路径：安装包自带 wheels，全程不出网）
         let _ = append_line(log_path, "[runtime] 离线安装 quant-desk");
@@ -1277,12 +1296,12 @@ fn ensure_venv(
             "--no-index",
             "--find-links",
             wheels.to_str().unwrap_or(""),
-            // 必须带 [backtest]：回测是单机闭环的核心能力，wheel 元数据里声明了
-            // 这个 extra，pip 会连带装 backtrader/pandas；漏掉就算 wheels 齐全，
-            // 用户第一次点回测仍会报"需要可选依赖"。打包脚本也按同一 extra 备货。
-            // [parquet]：P2b 文件导入支持 Parquet，pyarrow 必须随运行时一起装，
-            // 否则桌面端只能导 CSV。
-            "quant-desk[backtest,parquet]",
+            // 必须带全部功能组：回测、Parquet 数据集、AI 训练、风险预警都要在用户
+            // 装完客户端后开箱即用、全程不联网。wheel 元数据里声明了这些 extra，
+            // pip 会连带装 backtrader/pandas/pyarrow/torch/lightgbm；漏掉任何一个，
+            // 用户第一次点对应功能仍会报"需要可选依赖"。
+            // 清单与 scripts/prepare-offline-runtime.ps1 的 -Extra 保持一致。
+            spec.as_str(),
         ])
         .stdout(Stdio::from(out))
         .stderr(Stdio::from(err));
@@ -1301,9 +1320,9 @@ fn ensure_venv(
         }
         let index = std::env::var("KK_RUNTIME_PIP_INDEX")
             .unwrap_or_else(|_| "https://pypi.tuna.tsinghua.edu.cn/simple".to_string());
-        // 与离线分支保持一致装 [backtest,parquet]：否则开发机构建的 venv 缺回测/
-        // Parquet 依赖，上面 interpreter_ready 会判为不可用，下次启动又全量装一遍。
-        let source_spec = format!("{}[backtest,parquet]", source.to_str().unwrap_or(""));
+        // 与离线分支保持一致装全部功能组：否则开发机构建的 venv 缺回测/训练等
+        // 依赖，上面 interpreter_ready 会判为不可用，下次启动又全量装一遍。
+        let source_spec = format!("{}[{ENGINE_EXTRAS}]", source.to_str().unwrap_or(""));
         let mut cmd = Command::new(&venv_python);
         sanitize_python_env(&mut cmd);
         cmd.args([
@@ -1328,12 +1347,12 @@ fn ensure_venv(
     if !status.success() && wheel_count > 0 {
         let _ = append_line(
             log_path,
-            "[runtime] 离线安装失败：改为在线安装依赖 + 本地源码 quant-desk[backtest]",
+            "[runtime] 离线安装失败：改为在线安装依赖 + 本地源码 quant-desk[全部功能组]",
         );
         let index = std::env::var("KK_RUNTIME_PIP_INDEX")
             .unwrap_or_else(|_| "https://pypi.tuna.tsinghua.edu.cn/simple".to_string());
         let source = resources.join("quant-desk");
-        let source_spec = format!("{}[backtest]", source.to_str().unwrap_or(""));
+        let source_spec = format!("{}[{ENGINE_EXTRAS}]", source.to_str().unwrap_or(""));
         let out = open_log(log_path)?;
         let err = open_log(log_path)?;
         let mut cmd = Command::new(&venv_python);
@@ -1357,7 +1376,7 @@ fn ensure_venv(
 
     if !status.success() {
         return Err(
-            "安装 quant-desk[backtest] 失败：随包 wheels 缺失或为空，联网安装也没成功（详情见 %APPDATA%/KK/runtime/quant-desk.log）"
+            "安装 quant-desk[backtest,parquet,ai,risk] 失败：随包 wheels 缺失或为空，联网安装也没成功（详情见 %APPDATA%/KK/runtime/quant-desk.log）"
                 .into(),
         );
     }

@@ -30,6 +30,10 @@ cd quant-desk
 
 python -m pip install -e .            # 核心：行情 + 交易 + MCP
 python -m pip install -e ".[backtest]" # 可选：回测（backtrader + pandas）
+python -m pip install -e ".[parquet]"  # 可选：Parquet 数据集（pyarrow）
+python -m pip install -e ".[ai]"       # 可选：AI 训练与蒸馏（torch + onnxscript）
+python -m pip install -e ".[risk]"     # 可选：风险预警模型推理（lightgbm）
+# 桌面客户端随包离线安装的是全部功能组：".[backtest,parquet,ai,risk]"
 
 cd web && npm install                  # 工作台前端
 ```

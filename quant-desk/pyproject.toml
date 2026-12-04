@@ -34,6 +34,9 @@ dev = ["pytest>=8.0,<9", "pytest-asyncio>=0.23,<1", "ruff>=0.6"]
 # torch>=2.2 的 torch.onnx.export 会无条件 import onnxscript，必须随 ai extra 一并安装，
 # 否则 `python -m quant_desk.ai.train` 在导出 ONNX 阶段报 ModuleNotFoundError。
 ai = ["torch>=2.0", "onnxscript"]
+# 风险预警模型推理（ai/inference.py 延迟导入 lightgbm）。与 ai 分开声明：
+# 推理不需要 torch，只要 lightgbm。
+risk = ["lightgbm>=4.0"]
 # Parquet 训练集读取（ModelTrainingJob worker 的 dataset_uri 生产格式）。
 # CSV/JSON 走 stdlib 无需本 extra；仅 .parquet 数据集需要。
 parquet = ["pyarrow>=10"]
