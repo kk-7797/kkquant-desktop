@@ -66,11 +66,18 @@ def collect_artifacts(root: Path, out_path: Path, version: str, all_versions: bo
             continue
         artifacts.append({
             "name": path.name,
-            "path": path.relative_to(ROOT).as_posix(),
+            "path": _relative(path),
             "size": path.stat().st_size,
             "sha256": sha256_of(path),
         })
     return artifacts
+
+
+def _relative(path: Path) -> str:
+    try:
+        return path.resolve().relative_to(ROOT).as_posix()
+    except ValueError:
+        return path.name
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -80,6 +87,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--out", type=Path, default=None)
     parser.add_argument("--all-versions", action="store_true", help="包含目录中所有历史版本（仅调试用）")
     args = parser.parse_args(argv)
+    args.artifacts = args.artifacts.resolve()
 
     client_fp = read_fingerprint(TS_FINGERPRINT_FILE, r"BUILD_FINGERPRINT\s*=\s*'([^']+)'")
     engine_fp = read_fingerprint(PY_FINGERPRINT_FILE, r'BUILD_FINGERPRINT\s*=\s*"([^"]+)"')
