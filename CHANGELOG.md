@@ -5,6 +5,19 @@
 
 > 1.0.46 / 1.0.47 / 1.0.48 三条于 2026-11-30 按发布提交回溯补写，细节以对应 tag 的提交记录为准。
 
+## [2.0.3] - 2026-12-04
+
+### 修复
+
+- **干净机器上 AI 训练/风险预警不再报 `DLL load failed`**：`torch`、`lightgbm`、`onnxruntime` 的原生模块依赖 `MSVCP140.dll` 等 VC++ 运行库，这些文件 Windows 本身不带、随包 Python 与 wheel 里也没有，结果依赖全都离线装好了却 `import torch` 失败。现在随包带 `resources/vc-runtime/`（9 个 DLL），启动引擎时由 `prepend_vc_runtime` 放到子进程 PATH 最前，引擎拉起的训练子进程继承同一份 PATH。
+- **离线安装补齐全部功能组**：首次启动的离线 `pip install` 从 `quant-desk[backtest,parquet]` 扩到 `quant-desk[backtest,parquet,ai,risk]`，回测、Parquet 数据集、AI 训练、风险预警在干净机器上装完即用，不用再联网补包。
+- **运行时自检不再漏包**：`interpreter_ready` 与 `missing_runtime_modules` 的探测清单从 5 个扩到 8 个（补 `pyarrow`、`lightgbm`、`torch`）；`KK_RUNTIME_PYTHON` 指定的解释器缺组件时提示里也会带上 `ai,risk`，不再出现"启动说好了、点功能才报缺包"。
+
+### 说明
+
+- `scripts/prepare-offline-runtime.ps1` 新增第 3c 步：从 `System32` 收集 9 个 VC++ 运行库 DLL 到 `resources/vc-runtime/`（缺 `msvcp140.dll` / `vcruntime140.dll` 直接报错），并在结果核对里打印文件数。备货脚本与 `runtime.rs` 的 `-Extra` 必须保持一致。
+- 本次仍包含 2.0.2 的「一键启动行情软件」与「回测收益率/基准对比」两张图。
+
 ## [2.0.2] - 2026-12-04
 
 ### 新增
