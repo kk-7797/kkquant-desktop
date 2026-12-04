@@ -55,6 +55,7 @@
       "icons/icon.ico"
     ],
     "category": "Finance",
+    "copyright": "Copyright © 2026 KK量化 · KKQ-FP-3F7A91C8-2026",
     "shortDescription": "KK 量化交易桌面客户端",
     "longDescription": "面向普通用户的跨平台量化交易桌面客户端，支持实盘运行、模拟交易、策略管理与风控查看。",
     "externalBin": [],

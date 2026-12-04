@@ -29,6 +29,7 @@ from pydantic import BaseModel, Field
 
 from ..accounts import Account, AccountService, SwitchBlockedError
 from ..fees import FeeProfile
+from ..fingerprint import BUILD_FINGERPRINT_ENGINE, log_startup_fingerprint
 from ..advice import (
     AdviceCreate,
     AdviceDecide,
@@ -1249,6 +1250,8 @@ API_CONTRACT = 2
 
 def create_app() -> FastAPI:
     settings = get_settings()
+    # 构建指纹（版权哨兵）：见 docs/ip-watch/FINGERPRINTS.md
+    log_startup_fingerprint(logger)
     app = FastAPI(title="QuantDesk", version="0.1.0", lifespan=lifespan)
     app.state.health_cache = {"ts": 0.0, "value": None}
 
@@ -1350,6 +1353,8 @@ def create_app() -> FastAPI:
             # 引擎代码指纹（桌面壳启动时经 KK_ENGINE_FP 注入）：升级客户端后随包
             # 源码变了，桌面壳凭它识别并替换仍在跑旧代码的实例，而不是盲目复用。
             "engine_fp": os.environ.get("KK_ENGINE_FP", ""),
+            # 构建指纹（版权哨兵）：与源码同源的固定串，用于甄别同源复制
+            "build_fp": BUILD_FINGERPRINT_ENGINE,
             "market": {"online": market_ok, "error": market_err,
                        "base_url": fqgate.base_url, "provider": "kkdate"},
             "trader": {

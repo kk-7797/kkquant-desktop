@@ -1,0 +1,62 @@
+{
+  "project": "KK量化桌面客户端",
+  "canonical_repo": "https://gitee.com/qink3636/kkquant-desktop",
+  "mirror": "https://github.com/kk-7797/kkquant-desktop",
+  "note": "kind: sentinel=人为埋的哨兵串；copy=产品独有文案；identifier=独有标识符/地址组合。通用词（如 strategy、account）不要加进来，噪音会淹没真命中。",
+  "fingerprints": [
+    {
+      "id": "sentinel-ui",
+      "kind": "sentinel",
+      "pattern": "KKQ-FP-UI-3F7A91C8",
+      "where": "src/config/build-fingerprint.ts → 前端产物 dist/assets/*.js、window.__KK_BUILD_FP__"
+    },
+    {
+      "id": "sentinel-shell",
+      "kind": "sentinel",
+      "pattern": "KKQ-FP-SHELL-91C82026",
+      "where": "src-tauri/src/lib.rs setup 首行 println → 可执行文件字符串表"
+    },
+    {
+      "id": "sentinel-engine",
+      "kind": "sentinel",
+      "pattern": "KKQ-FP-ENGINE-3F7A2026",
+      "where": "quant_desk/fingerprint.py → GET /api/health 的 build_fp、引擎日志"
+    },
+    {
+      "id": "sentinel-copyright",
+      "kind": "sentinel",
+      "pattern": "KKQ-FP-3F7A91C8-2026",
+      "where": "src-tauri/tauri.conf.json bundle.copyright → 安装包 LegalCopyright"
+    },
+    {
+      "id": "copy-standalone-block",
+      "kind": "copy",
+      "pattern": "单机模式不连接服务端：该功能需要切到在线模式并登录后使用",
+      "where": "src/api/interceptor-rules.ts → 前端产物"
+    },
+    {
+      "id": "copy-product-desc",
+      "kind": "copy",
+      "pattern": "KK 量化交易桌面客户端",
+      "where": "tauri.conf.json shortDescription、README、安装包显示名"
+    },
+    {
+      "id": "ident-session-key",
+      "kind": "identifier",
+      "pattern": "kk_session_mode",
+      "where": "secure-storage 键名、前端 store"
+    },
+    {
+      "id": "ident-server-addr",
+      "kind": "identifier",
+      "pattern": "100.115.186.85:9999",
+      "where": "默认网关地址；搬运者通常不会改"
+    },
+    {
+      "id": "ident-workbench-api",
+      "kind": "identifier",
+      "pattern": "/quant/workbench/tape",
+      "where": "客户端与网关的私有契约路径"
+    }
+  ]
+}

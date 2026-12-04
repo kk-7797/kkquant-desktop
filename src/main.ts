@@ -3,6 +3,10 @@ import { createPinia } from 'pinia'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { themeManager } from './utils/themeManager'
 import { isTauri } from './composables/useTauri'
+import { reportBuildFingerprint } from './config/build-fingerprint'
+
+// 构建指纹（版权哨兵）：必须真实调用，否则常量会被 tree-shaking 掉、产物里搜不到
+reportBuildFingerprint()
 
 import 'element-plus/theme-chalk/dark/css-vars.css'
 import 'element-plus/theme-chalk/el-overlay.css'
