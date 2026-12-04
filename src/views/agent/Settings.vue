@@ -4,7 +4,7 @@
 import { ref, computed, nextTick, onMounted, onBeforeUnmount, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Refresh, Setting, Tools, Star } from '@element-plus/icons-vue'
+import { Refresh, Setting, Tools, Star, VideoPlay } from '@element-plus/icons-vue'
 import { useUserStore } from '@/stores/user'
 import { useAppStore } from '@/stores/app'
 import { useSettingsStore } from '@/stores/settings'
@@ -26,6 +26,7 @@ import { hasRealLogin } from '@/agent/auth-bridge'
 import { advancedSectionHint, describeCloudLoadError, mcpFailureHint, mcpSuccessLabel, type CloudLoadError } from '@/utils/settings-advanced'
 import { getBaseURL } from '@/api/base'
 import { getLocalHealth, getLocalTrust, getPythonChoice, purgeAllLocalData, type LocalHealth, type PythonChoiceInfo } from '@/api/modules/local'
+import { startMarketApp } from '@/api/modules/market-app'
 import {
   getDataCapabilities,
   getDataQuality,
@@ -221,6 +222,48 @@ const market = computed(() =>
     healthReachable.value
   ))
 
+/** 一键启动行情软件：拉起 KKDate，然后最多等 40 秒看 8787 是否就绪 */
+const marketStarting = ref(false)
+const MARKET_WAIT_MS = 40_000
+
+async function startMarket() {
+  if (marketStarting.value) return
+  marketStarting.value = true
+  try {
+    const res = await startMarketApp()
+    if (res.alreadyRunning) {
+      ElMessage.success(res.detail)
+      await loadRuntime()
+      return
+    }
+    if (!res.started) {
+      // 没找到安装目录 / 网页端：如实说原因，不给"已在启动"的假象
+      ElMessage.warning(res.detail)
+      return
+    }
+    ElMessage.success(res.detail)
+    const deadline = Date.now() + MARKET_WAIT_MS
+    let ready = false
+    while (Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 3000))
+      await loadRuntime()
+      if (health.value?.kkdate?.online) {
+        ready = true
+        break
+      }
+    }
+    if (ready) {
+      ElMessage.success('行情网关已就绪，可以跑行情/回测了')
+      void loadDataCaps(true)
+    } else {
+      // 行情软件起来了但网关没响应：常见是第一轮数据源加载慢，别谎报成功
+      ElMessage.warning('行情软件已拉起，但 8787 还没响应：稍等再点一次「重新检测」，或看行情软件自己的日志')
+    }
+  } finally {
+    marketStarting.value = false
+  }
+}
+
 // ── 数据能力（P0）：本机到底有哪些行情数据 ───────────────────
 // 引擎启动时会后台探一遍；首屏可能还没探完，这里最多再补轮询 3 次（只读，不打网关），
 // 避免用户一进设置页看到「0 项可用」就以为坏了。
@@ -358,10 +401,10 @@ interface CapAction {
 function capAction(cap: CapabilityItem): CapAction | null {
   if (cap.planned) return null
   if (cap.status === 'absent') {
+    // 2026-12-04：从"教用户去命令行起服务"改成同一个一键启动，能点就直接拉起
     return {
-      label: '怎么启动 kkdate',
-      run: () => ElMessage.info(
-        'kkdate 由独立网关提供：在 D:\\IdeaProjects\\kkdate 下启动服务（默认 127.0.0.1:8787），再点「重新探测」。')
+      label: '一键启动行情软件',
+      run: () => void startMarket()
     }
   }
   if (cap.status === 'auth') {
@@ -981,6 +1024,16 @@ onMounted(() => {
           <div class="row-desc">{{ market.tip }} 能不能实盘下单，请到「账户 → 通道管理」查看交易通道状态。</div>
         </div>
         <div class="row-action">
+          <el-button
+            size="small"
+            plain
+            :icon="VideoPlay"
+            :loading="marketStarting"
+            :disabled="runtimeLoading && !marketStarting"
+            @click="startMarket"
+          >
+            一键启动行情软件
+          </el-button>
           <el-button size="small" plain :icon="Refresh" :loading="runtimeLoading" @click="loadRuntime">
             重新检测
           </el-button>

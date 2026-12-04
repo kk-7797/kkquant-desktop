@@ -2,7 +2,8 @@ mod commands;
 mod runtime;
 
 use commands::{
-    auth, cache, clipboard, crash_report, dependency, file, net, notification, system, update, window
+    auth, cache, clipboard, crash_report, dependency, file, market_app, net, notification, system,
+    update, window
 };
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -586,6 +587,11 @@ pub fn run() {
         })
 
         .setup(|app| {
+            // 构建指纹（版权哨兵）：台账见 docs/ip-watch/FINGERPRINTS.md。
+            // 这里用 println 而不是日志插件：GUI 子系统下没有 stdout，但字符串照样
+            // 会落进二进制，事后 `strings k-desktop-unified.exe` 就能扫出来。
+            println!("[KK] build KKQ-FP-3F7A91C8-2026 KKQ-FP-SHELL-91C82026");
+
             // 主窗口仍然由 tauri.conf.json 创建（visible: true），保持 1.0.10 验证过的路径。
             //
             // 2026-11-25 试过两条 GPU 兜底路线，都不成立，已回退：
@@ -839,6 +845,7 @@ pub fn run() {
             update::open_release_page,
             system::get_app_version,
             system::get_system_info,
+            market_app::start_market_app,
             runtime::get_local_ai_token,
             runtime::local_ai_port,
             runtime::start_local_runtime,

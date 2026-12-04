@@ -14,6 +14,7 @@ declare module 'vue' {
     BacktestAnalytics: typeof import('./components/quant/BacktestAnalytics.vue')['default']
     BacktestMarketChart: typeof import('./components/agent/BacktestMarketChart.vue')['default']
     BacktestReport: typeof import('./components/agent/BacktestReport.vue')['default']
+    BacktestReturnChart: typeof import('./components/agent/BacktestReturnChart.vue')['default']
     BootOverlay: typeof import('./components/common/BootOverlay.vue')['default']
     BreadcrumbNav: typeof import('./components/business/BreadcrumbNav.vue')['default']
     BrokerSelect: typeof import('./components/business/BrokerSelect.vue')['default']

@@ -97,8 +97,9 @@ const chartResult = computed<BacktestResult | null>(() => {
   if (!r || !m) return null
   const curve = (r.equity_curve as Array<{ date: string; value: number }> | undefined) ?? []
   if (!curve.length) return null
+  const benchmark = benchmarkSeriesFor(curve, marketCurve.value, r.initial_cash)
   return {
-    equityCurve: curve.map((p) => ({ date: p.date, equity: p.value, benchmark: r.initial_cash })),
+    equityCurve: curve.map((p, i) => ({ date: p.date, equity: p.value, benchmark: benchmark[i] })),
     metrics: {
       totalReturn: pctToRatio(m.totalReturnPct),
       annualReturn: pctToRatio(m.annualReturnPct),
@@ -128,6 +129,35 @@ const marketCurve = computed<Array<{ date: string; close: number }>>(() => {
       Number.isFinite(Number((p as { close?: unknown }).close)),
   ).map((p) => ({ date: p.date, close: Number(p.close) }))
 })
+
+/**
+ * 基准序列：同标的「同期买入持有」。
+ *
+ * 本机回测结果里没有基准曲线（引擎只回账户权益），旧版把 benchmark 直接写成
+ * `initial_cash` 常量 —— 归一化后是一条永远 0% 的直线，看起来像"基准没涨没跌"，
+ * 属于假数据。这里用本次回测的行情（price_curve）折算成买入持有净值：
+ * 起点对齐初始资金，百分比口径就和「同期买入持有」一致；没有行情时留空，
+ * 由图表组件明确说"没有基准序列"，不画假线。
+ */
+const benchmarkName = computed(() => (marketCurve.value.length ? '基准（同期买入持有）' : '基准'))
+
+/** 按权益曲线日期取对应收盘价（缺当日就沿用前一个收盘价），返回与权益序列等长的基准值 */
+function benchmarkSeriesFor(
+  curve: Array<{ date: string; value: number }>,
+  closes: Array<{ date: string; close: number }>,
+  initialCash: number,
+): number[] {
+  if (!closes.length || !initialCash) return curve.map(() => Number.NaN)
+  const byDate = new Map(closes.map((c) => [c.date, c.close]))
+  const first = closes.find((c) => Number.isFinite(c.close) && c.close > 0)?.close
+  if (!first) return curve.map(() => Number.NaN)
+  let last = first
+  return curve.map((p) => {
+    const today = byDate.get(p.date)
+    if (typeof today === 'number' && Number.isFinite(today) && today > 0) last = today
+    return (last / first) * initialCash
+  })
+}
 
 const noMetric = computed(() => {
   const r = report.value
@@ -1018,7 +1048,7 @@ onMounted(async () => {
         </div>
       </div>
 
-      <BacktestReport v-if="chartResult" :result="chartResult" />
+      <BacktestReport v-if="chartResult" :result="chartResult" :benchmark-name="benchmarkName" />
       <div v-else class="empty-hint">这段区间净值曲线是空的，画不出图。</div>
 
       <!-- 月度收益热力图 + 年度成本/费用结构：桌面端窗口矮，只摊最近 8 年 -->

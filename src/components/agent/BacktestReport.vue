@@ -1,55 +1,9 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { use } from 'echarts/core'
-import { LineChart } from 'echarts/charts'
-import { GridComponent, TooltipComponent, LegendComponent, DataZoomComponent } from 'echarts/components'
-import { CanvasRenderer } from 'echarts/renderers'
-import VChart from 'vue-echarts'
 import type { BacktestResult } from '@kk/agent-core'
+import BacktestReturnChart from './BacktestReturnChart.vue'
 
-use([LineChart, GridComponent, TooltipComponent, LegendComponent, DataZoomComponent, CanvasRenderer])
-
-const props = defineProps<{ result: BacktestResult }>()
-
-const option = computed(() => ({
-  backgroundColor: 'transparent',
-  grid: { left: 48, right: 16, top: 30, bottom: 40 },
-  tooltip: { trigger: 'axis' },
-  legend: { data: ['策略权益', '基准'], textStyle: { color: '#9ca3af' }, top: 0 },
-  xAxis: {
-    type: 'category',
-    data: props.result.equityCurve.map((e) => e.date),
-    axisLabel: {
-      color: '#6b7280',
-      showMaxLabel: true,
-      interval: Math.floor(props.result.equityCurve.length / 6),
-    },
-    axisLine: { lineStyle: { color: '#2C2C2E' } },
-  },
-  yAxis: {
-    type: 'value',
-    axisLabel: { color: '#6b7280' },
-    splitLine: { lineStyle: { color: '#2C2C2E' } },
-  },
-  dataZoom: [{ type: 'inside' }],
-  series: [
-    {
-      name: '策略权益',
-      type: 'line',
-      showSymbol: false,
-      data: props.result.equityCurve.map((e) => e.equity),
-      lineStyle: { color: '#3b82f6' },
-      areaStyle: { color: 'rgba(59,130,246,0.12)' },
-    },
-    {
-      name: '基准',
-      type: 'line',
-      showSymbol: false,
-      data: props.result.equityCurve.map((e) => e.benchmark),
-      lineStyle: { color: '#6b7280', type: 'dashed' },
-    },
-  ],
-}))
+const props = defineProps<{ result: BacktestResult; benchmarkName?: string }>()
 
 const m = computed(() => props.result.metrics)
 
@@ -118,7 +72,11 @@ const sampleOutRatio = computed(() => {
       </section>
     </div>
 
-    <VChart class="chart" :option="option" autoresize />
+    <!-- 两张图分开看：先看策略自己赚了多少，再看出不出得了基准 -->
+    <div class="chart-blocks">
+      <BacktestReturnChart :curve="result.equityCurve" mode="strategy" />
+      <BacktestReturnChart :curve="result.equityCurve" mode="compare" :benchmark-name="benchmarkName" />
+    </div>
     <div class="summary">{{ result.summary }}</div>
   </div>
 </template>
@@ -188,8 +146,11 @@ const sampleOutRatio = computed(() => {
   color: var(--kk-color-success);
 }
 
-.chart {
-  height: 280px;
+.chart-blocks {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 4px;
 }
 
 .summary {
