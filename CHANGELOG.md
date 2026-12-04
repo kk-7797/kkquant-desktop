@@ -15,6 +15,11 @@
 - **停机能力明确化**：guling 通道 `desktop_supported=false`，实盘白名单只保留 `fqgate`（即 KKTrade）；kkdate 暂不提供的目录、逐笔、除权除息、交易日历、登录等扩展能力统一明确报错，不回退 FQGate。
 - **托盘与渠道页**：依赖探活改探 kkdate `/v1/health` 与 kktrade 通道/账户状态；渠道页去掉「启动 FQGate.exe」，改为提示到 kkdate/kktrade 仓库启动服务。
 
+### 修复
+
+- **策略智能体不再把工具返回当回答**：气泡里原先会出现 `strategy.list_local 已返回：{"count":14,...` 这种调试数据（含策略代码片段）。现在工具调用只显示一行结论（如「读取本机策略库 · 14 条」「跑本机回测 · 失败：数据目录没有该标的日线」），内部工具名换成中文动作，原始 JSON 收进默认收起的「详情」。
+- **自报状态不再写死未知**：`PresenceReporter` 改为读取本机行情/执行实测结果上报 `marketStatus`、`tradeStatus`，异常按 `UNAVAILABLE` 上报；`/api/presence/status` 额外暴露 `last_snapshot` 便于排查。
+
 ### 说明
 
 - kkdate 目前没有 A 股证券目录：自动选股/证券目录入口会明确报错，需要手工填写标的池或后续补目录源。
