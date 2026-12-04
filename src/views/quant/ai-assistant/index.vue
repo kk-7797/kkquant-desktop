@@ -10,11 +10,12 @@
  * 纪律（参见 S7-S8 执行记录）：运行态若本机引擎/行情源不可用，按错误原样展示，
  * 绝不把失败伪装成「跑通」。
  */
-import { computed, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { chatAssistant, type DialogGenResp } from '@/api/modules/ai'
 import {
   runLocalBacktest,
   getLocalPaperSummary,
+  listLocalBacktestStrategies,
   type LocalBacktestResult
 } from '@/api/modules/local'
 import { unwrapApi } from '@/utils/api-response'
@@ -22,7 +23,38 @@ import { formatMetric, hasMissingMetric } from '@/utils/metric-display'
 
 const idea = ref('帮我写一个均线金叉策略，标的 600519，止损 5%，仓位 20%')
 const stockCode = ref('600519')
-const backtestStrategy = ref('MA_CROSS')
+// 回测策略是引擎内置枚举（POST /api/backtest 只认 STRATEGIES 里的名字），必须是下拉，不能手填
+const backtestStrategy = ref('sma_cross')
+const backtestStrategies = ref<string[]>([])
+
+/** 与 BacktestView 的 BUILTIN_LABELS 保持一致，下拉里显示中文名 */
+const STRATEGY_LABELS: Record<string, string> = {
+  sma_cross: '双均线交叉',
+  buy_and_hold: '买入持有',
+  rsi_reversal: 'RSI 反转',
+  kdj_reversal: 'KDJ 反转（J 值）',
+  boll_breakout: '布林突破',
+  macd_cross: 'MACD 交叉',
+}
+
+function strategyLabel(key: string): string {
+  return STRATEGY_LABELS[key] ? `${STRATEGY_LABELS[key]} · ${key}` : key
+}
+
+async function loadStrategies() {
+  try {
+    const r = await listLocalBacktestStrategies()
+    backtestStrategies.value = r.strategies ?? []
+  } catch {
+    // 引擎没起时不要假装有列表：保留手头这一项，下面下拉至少不会空
+    backtestStrategies.value = []
+  }
+  if (backtestStrategies.value.length && !backtestStrategies.value.includes(backtestStrategy.value)) {
+    backtestStrategy.value = backtestStrategies.value[0]
+  }
+}
+
+onMounted(loadStrategies)
 
 const genResult = ref<DialogGenResp | null>(null)
 const genError = ref('')
@@ -143,7 +175,12 @@ async function loadPaper() {
       <p class="aa-tip">使用本机量化引擎对指定策略做回测；行情源未就绪时后端会返回 503/501，按原样报错。</p>
       <div class="aa-row">
         <label>股票代码<input v-model="stockCode" class="aa-field" placeholder="600519" /></label>
-        <label>回测策略<input v-model="backtestStrategy" class="aa-field" placeholder="MA_CROSS" /></label>
+        <label>回测策略
+          <select v-model="backtestStrategy" class="aa-field aa-select" aria-label="回测策略">
+            <option v-if="!backtestStrategies.includes(backtestStrategy)" :value="backtestStrategy">{{ strategyLabel(backtestStrategy) }}</option>
+            <option v-for="s in backtestStrategies" :key="s" :value="s">{{ strategyLabel(s) }}</option>
+          </select>
+        </label>
         <button class="aa-btn" :disabled="btLoading" @click="runBacktest">
           {{ btLoading ? '回测中…' : '运行回测' }}
         </button>
@@ -185,6 +222,8 @@ async function loadPaper() {
 .aa-row { display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; }
 .aa-row label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: #8b9198; }
 .aa-field { background: #0e0e0e; color: #e6e8eb; border: 1px solid #333; border-radius: 10px; padding: 7px 9px; font-size: 13px; }
+.aa-select { min-width: 210px; cursor: pointer; }
+.aa-select option { color: #e6e8eb; background: #17181b; }
 .aa-btn { padding: 9px 16px; border: none; border-radius: 10px; background: #2f6bff; color: #fff; font-size: 14px; cursor: pointer; align-self: flex-start; }
 .aa-btn:disabled { opacity: .55; cursor: not-allowed; }
 .aa-err { color: #ff6b6b; font-size: 13px; margin-top: 10px; }

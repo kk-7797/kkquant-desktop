@@ -68,13 +68,56 @@ function onSave() {
 const paramText = computed(() => Object.entries(props.draft.params)
   .map(([k, v]) => `${k}=${v}`).join('，') || '默认参数')
 
+const TIMEFRAME_TO_INTERVAL: Record<string, string> = {
+  '5分钟': '5m', '15分钟': '15m', '30分钟': '30m',
+  '60分钟': '60m', '周线': 'week', '月线': 'month', '日线': 'day',
+}
+const MARKET_TO_CODE: Record<string, string> = { A股: 'USHA', 港股: 'HKEX', 美股: 'US' }
+
+/** 回测口径按当前选择算，而不是读生成时的快照：用户改了下拉，下面那行提示不能还说旧值 */
 const intervalLabel = computed(() => {
-  const key = props.draft.backtest.interval || 'day'
+  const key = TIMEFRAME_TO_INTERVAL[String(assumptions.timeframe ?? '').trim()]
+    || props.draft.backtest.interval || 'day'
   return ({
     '5m': '5分钟', '15m': '15分钟', '30m': '30分钟',
     '60m': '60分钟', 'week': '周线', 'month': '月线', day: '日线',
   } as Record<string, string>)[key] || key
 })
+
+const marketCode = computed(() => MARKET_TO_CODE[String(assumptions.market ?? '').trim()]
+  || props.draft.backtest.market)
+
+/**
+ * 市场与 K 线周期是枚举：引擎只认这几个写法（市场 → USHA/HKEX/US，周期 → day/5m/…/month），
+ * 让用户自由输入会写出「A股市场」「60 分钟 K 线」这类引擎认不出的值，所以必须是下拉选择。
+ * 取值跟着 quant-desk/strategy/draft.py 的映射走，改一处要一起改。
+ */
+const ASSUMPTION_SELECTS: Record<string, string[]> = {
+  market: ['A股', '港股', '美股'],
+  timeframe: ['5分钟', '15分钟', '30分钟', '60分钟', '日线', '周线', '月线'],
+}
+
+/**
+ * 半开放假设给建议值而不是锁死：样本区间、资金、费率允许用户写「最近 3 年」「200 万元」，
+ * 用 datalist 提示常见口径，仍可自己打字。
+ */
+const ASSUMPTION_SUGGESTS: Record<string, string[]> = {
+  sample: ['最近 120 个交易日', '最近 250 个交易日', '最近 500 个交易日', '最近 3 年'],
+  capital: ['10 万元', '50 万元', '100 万元', '500 万元', '1000 万元'],
+  fee: ['万一（0.01%）', '万二（0.02%）', '万三（0.03%）', '万五（0.05%）', '千一（0.1%）'],
+}
+
+/** 枚举项的下拉选项；当前值不在选项里（旧草稿/手改过）也保留，避免保存时把值悄悄改掉。 */
+function selectOptions(key: string): string[] | null {
+  const options = ASSUMPTION_SELECTS[key]
+  if (!options) return null
+  const current = String(assumptions[key] ?? '').trim()
+  return current && !options.includes(current) ? [...options, current] : options
+}
+
+function suggestOptions(key: string): string[] | null {
+  return ASSUMPTION_SUGGESTS[key] ?? null
+}
 </script>
 
 <template>
@@ -100,12 +143,27 @@ const intervalLabel = computed(() => {
     <div class="assumptions">
       <div v-for="a in draft.assumptions" :key="a.key" class="assumption">
         <span class="a-label">{{ a.label }}<i v-if="a.required" class="req">*</i></span>
+        <select
+          v-if="selectOptions(a.key)"
+          v-model="assumptions[a.key]"
+          class="input select"
+          :aria-label="a.label"
+          :class="{ blank: a.required && !String(assumptions[a.key] ?? '').trim() }"
+        >
+          <option v-if="!assumptions[a.key]" value="">请选择{{ a.label }}</option>
+          <option v-for="opt in selectOptions(a.key)" :key="opt" :value="opt">{{ opt }}</option>
+        </select>
         <input
+          v-else
           v-model="assumptions[a.key]"
           class="input"
           :placeholder="a.key === 'symbol' ? '留空 = 自动选股（全A成交额前 50）' : (a.hint || a.label)"
+          :list="suggestOptions(a.key) ? `assume-${a.key}-hints` : undefined"
           :class="{ blank: a.required && !String(assumptions[a.key] ?? '').trim() }"
-        />
+        >
+        <datalist v-if="suggestOptions(a.key)" :id="`assume-${a.key}-hints`">
+          <option v-for="opt in suggestOptions(a.key)" :key="opt" :value="opt" />
+        </datalist>
         <span class="src" :class="sourceTag(a).cls">{{ sourceTag(a).label }}</span>
       </div>
     </div>
@@ -134,7 +192,7 @@ const intervalLabel = computed(() => {
     </div>
 
     <div class="backtest-hint">
-      回测准备：{{ draft.backtest.market }} · {{ draft.backtest.code }} · {{ intervalLabel }} · {{ draft.backtest.count }} 根 K 线
+      回测准备：{{ marketCode }} · {{ draft.backtest.code }} · {{ intervalLabel }} · {{ draft.backtest.count }} 根 K 线
     </div>
 
     <div class="code-toggle" @click="showCode = !showCode">
@@ -233,6 +291,21 @@ const intervalLabel = computed(() => {
   &.blank {
     border-color: var(--kk-color-warning, #dc6803);
   }
+}
+
+/* 原生 select 自己画箭头：Windows 默认箭头在暗色卡片上几乎看不见 */
+.input.select {
+  padding-right: 24px;
+  cursor: pointer;
+  appearance: none;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'><path d='M2 4l4 4 4-4' fill='none' stroke='%239aa0a6' stroke-width='1.6' stroke-linecap='round'/></svg>");
+  background-repeat: no-repeat;
+  background-position: right 8px center;
+}
+
+.input.select option {
+  color: var(--kk-text-primary);
+  background: #17181b;
 }
 
 .assumptions {

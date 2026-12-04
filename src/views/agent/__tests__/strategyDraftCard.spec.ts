@@ -113,4 +113,52 @@ describe('StrategyDraftCard 草稿卡', () => {
     expect(wrapper.text()).toContain('草稿未包含止损逻辑')
     wrapper.unmount()
   })
+
+  it('市场与K线周期是下拉选择框：枚举不能手填，选项要覆盖引擎认的写法', () => {
+    const wrapper = mount(StrategyDraftCard, { props: { draft: draft() }, global: { stubs } })
+    const selects = wrapper.findAll('select')
+    const labels = selects.map((s) => s.attributes('aria-label'))
+    expect(labels).toContain('市场')
+    expect(labels).toContain('K线周期')
+
+    const market = selects.find((s) => s.attributes('aria-label') === '市场')!
+    const marketOptions = market.findAll('option').map((o) => o.element.value)
+    expect(marketOptions).toEqual(['A股', '港股', '美股'])
+
+    const timeframe = selects.find((s) => s.attributes('aria-label') === 'K线周期')!
+    const tfOptions = timeframe.findAll('option').map((o) => o.element.value)
+    expect(tfOptions).toEqual(['5分钟', '15分钟', '30分钟', '60分钟', '日线', '周线', '月线'])
+    wrapper.unmount()
+  })
+
+  it('改了下拉，下面的回测准备行要跟着变（不能还显示生成时的旧口径）', async () => {
+    const wrapper = mount(StrategyDraftCard, { props: { draft: draft() }, global: { stubs } })
+    expect(wrapper.text()).toContain('回测准备：USHA · 600000 · 日线')
+
+    const selects = wrapper.findAll('select')
+    await selects.find((s) => s.attributes('aria-label') === 'K线周期')!.setValue('周线')
+    await selects.find((s) => s.attributes('aria-label') === '市场')!.setValue('港股')
+    expect(wrapper.text()).toContain('回测准备：HKEX · 600000 · 周线')
+
+    const buttons = wrapper.findAll('button')
+    await buttons[buttons.length - 1].trigger('click')
+    const events = wrapper.emitted('save') as unknown[][]
+    const sent = (events[0][0] as { assumptions: Record<string, string> }).assumptions
+    expect(sent.timeframe).toBe('周线')
+    expect(sent.market).toBe('港股')
+    wrapper.unmount()
+  })
+
+  it('旧草稿里的市场值不在选项里时要保留，不能悄悄改掉用户的值', async () => {
+    const wrapper = mount(StrategyDraftCard, {
+      props: {
+        draft: draft({ assumptions: draft().assumptions.map((a) => (a.key === 'market' ? { ...a, value: 'CN' } : a)) }),
+      },
+      global: { stubs },
+    })
+    const market = wrapper.findAll('select').find((s) => s.attributes('aria-label') === '市场')!
+    expect(market.findAll('option').map((o) => o.element.value)).toEqual(['A股', '港股', '美股', 'CN'])
+    expect((market.element as HTMLSelectElement).value).toBe('CN')
+    wrapper.unmount()
+  })
 })
