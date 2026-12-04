@@ -15,6 +15,7 @@
 
 ### 说明
 
+- **安装包按 Gitee 100 MB 附件上限做成瘦身版**（exe 52 MB / msi 61 MB）：随包只带 Python 运行时、引擎核心依赖（44 个 wheel）与 VC++ 运行库；回测 / Parquet / AI 训练 / 风险预警的功能组依赖在首次启动时联网安装（随包装不齐会自动回退在线装 + 本地源码）。全离线版（277 MB，全部 wheel 随包）另行分发。
 - `scripts/prepare-offline-runtime.ps1` 新增第 3c 步：从 `System32` 收集 9 个 VC++ 运行库 DLL 到 `resources/vc-runtime/`（缺 `msvcp140.dll` / `vcruntime140.dll` 直接报错），并在结果核对里打印文件数。备货脚本与 `runtime.rs` 的 `-Extra` 必须保持一致。
 - 本次仍包含 2.0.2 的「一键启动行情软件」与「回测收益率/基准对比」两张图。
 
