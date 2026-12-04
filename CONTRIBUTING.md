@@ -62,6 +62,18 @@ cargo clippy -- -D warnings
 - 涉及交易/风控链路的改动，需在 PR 描述中说明对实盘行为的影响。
 - 新增业务逻辑尽量补一条对应单测（`src/**/__tests__` 或 `*.spec.ts`）。
 
-## 7. 许可证
+## 7. 许可证与贡献授权
 
-提交贡献即表示你同意以 [MIT](LICENSE) 许可证授权你的贡献。
+本项目自新版本起采用 [PolyForm Noncommercial License 1.0.0](LICENSE)，
+历史版本（≤ v2.0.1）仍为 MIT。
+
+提交贡献即表示你同意：
+
+1. 你拥有所提交内容的版权，或已获得足以按本项目协议再许可的授权；
+2. 每个提交使用 `git commit -s` 签署 Developer Certificate of Origin 1.1
+   （https://developercertificate.org）；
+3. 授权维护者以 PolyForm Noncommercial 1.0.0 及单独的商业授权分发你的贡献。
+   如你代表公司贡献，请先联系维护者签署 CLA。
+
+不接受的提交：删除或修改版权声明、LICENSE、NOTICE、THIRD_PARTY_LICENSES；
+规避授权校验、构建指纹或署名机制。

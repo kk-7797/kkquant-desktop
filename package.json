@@ -2,7 +2,7 @@
   "name": "k-desktop-unified",
   "version": "2.0.1",
   "private": true,
-  "license": "MIT",
+  "license": "SEE LICENSE IN LICENSE",
   "type": "module",
   "description": "KK 量化桌面客户端（统一实现：k-desktop 业务视图 + apps/desktop 原生能力）",
   "repository": {

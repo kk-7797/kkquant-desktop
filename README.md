@@ -1,8 +1,13 @@
 # KK 量化 · 桌面客户端
 
+> **授权说明**：个人学习、研究与非商业用途免费；**任何商业用途（含企业内部经营、SaaS、
+> 代客理财、二次分发售卖）须事先取得书面商业授权**。商业授权请通过本仓库 Issue
+> （标题注明「商业授权」）联系。历史版本（≤ v2.0.1）仍按 MIT 协议发布，已授予的权利不受影响。
+> 完整条款见 [LICENSE](LICENSE) 与 [NOTICE](NOTICE)。
+
 ![KK 量化](docs/brand/repo-cover.png)
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+[![License: PolyForm Noncommercial](https://img.shields.io/badge/License-PolyForm%20Noncommercial-orange.svg)](LICENSE)
 [![Version](https://img.shields.io/badge/version-2.0.1-blue.svg)](CHANGELOG.md)
 [![Tauri](https://img.shields.io/badge/Tauri-2.x-24C8DB.svg)](https://v2.tauri.app/)
 [![Vue](https://img.shields.io/badge/Vue-3-42B883.svg)](https://vuejs.org/)
@@ -205,20 +210,20 @@ pnpm build:tauri   # Windows: msi / nsis；macOS: dmg / app
 
 ## 开源范围
 
-本仓库是**客户端 + 本机量化引擎的完整源码仓**，MIT 协议（见 [LICENSE](LICENSE)），包含：
+本仓库是**客户端 + 本机量化引擎的完整源码仓**，PolyForm Noncommercial 1.0.0 协议（历史版本为 MIT，见 [LICENSE](LICENSE)），包含：
 
 - `src/`：前端全部业务视图、组合式函数、设计令牌（亮 / 暗双主题）
 - `packages/agent-core/`：本地智能体内核（12 个只打本机的工具）
 - `src-tauri/`：Rust 侧命令、托盘、快捷键、自动更新与打包配置
 - `quant-desk/`：本机 Python 量化引擎源码（回测、风控、MCP 服务端、Octop 技能）
 
-不包含、也不受 MIT 覆盖的内容：
+不包含在仓库内、也不受本协议约束的内容：
 
 - 云端服务端（网关、行情/交易代理、调度与计费）
 - 打包用的 Python 运行时与 wheels（第三方二进制，按各自许可证分发）
 - 签名私钥、证书、CI Secret、部署凭据与真实账户信息
 
-也就是说：客户端与本机引擎都可以自由阅读、修改、二次开发、再分发；要跑通在线模式的云端能力，仍需自备网关服务。云端服务端代码不随本仓库开源，但客户端的云端入口（转存、云端运行）不额外收费、不设兑换码，不影响本地功能的完整可用。
+也就是说：客户端与本机引擎的源码可以阅读、修改，并按 [LICENSE](LICENSE) 用于非商业目的；商业用途需取得书面授权。要跑通在线模式的云端能力，仍需自备网关服务。云端服务端代码不随本仓库开源，但客户端的云端入口（转存、云端运行）不额外收费、不设兑换码，不影响本地功能的完整可用。
 
 ## 签名与发布
 
@@ -275,7 +280,9 @@ pnpm build:tauri   # Windows: msi / nsis；macOS: dmg / app
 
 ## 许可证
 
-[MIT](LICENSE)，Copyright (c) 2026 KK 量化。
+[PolyForm Noncommercial 1.0.0](LICENSE)，Copyright (c) 2026 KK 量化。
+个人学习与非商业用途免费；商业使用需取得书面授权，请联系仓库 Issue（标题注明「商业授权」）。
+历史版本（≤ v2.0.1）仍为 MIT。
 
 如果这个项目对你有帮助，欢迎 Star 支持一下，这会让更多人看到它。
 

@@ -1,0 +1,20 @@
+KK 量化 · 桌面客户端（kkquant-desktop）
+Copyright (c) 2026 KK 量化 (KK Quant)
+
+Required Notice: Copyright (c) 2026 KK 量化 (KK Quant)
+
+本软件按 PolyForm Noncommercial License 1.0.0 授权，完整条款见 LICENSE，
+或访问 https://polyformproject.org/licenses/noncommercial/1.0.0 。
+
+授权范围摘要（以 LICENSE 原文为准）：
+- 个人学习、研究、实验、爱好项目等非商业用途免费；
+- 任何商业用途（含企业内部经营使用、SaaS/托管服务、代客理财、二次分发售卖、
+  集成进商业产品）必须事先取得书面商业授权。
+
+历史版本：v2.0.1 及更早版本按 MIT 协议发布，已授予的权利不受本次变更影响。
+
+商标：「KK 量化」「KK Quant」及相关名称、标识归权利人所有，未经书面许可不得使用。
+
+商业授权联系：通过本仓库 Issue（标题注明「商业授权」）或官网 https://www.kkquant.com 联系。
+
+第三方组件许可：见 THIRD_PARTY_LICENSES.md。
