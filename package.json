@@ -26,6 +26,7 @@
     "type-check": "vue-tsc --noEmit",
     "lint": "eslint . --fix",
     "lint:check": "eslint .",
+    "check:tokens": "node scripts/check-design-tokens.mjs",
     "test": "vitest",
     "test:run": "vitest run",
     "test:e2e": "npm run build && playwright test",
