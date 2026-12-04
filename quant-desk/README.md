@@ -126,8 +126,8 @@ python scripts/install_mcp.py
 | `QD_RISK_DAILY_CAP` | `0` | 日内累计上限（元）；0=不限 |
 | `QD_RISK_MAX_QTY` | `0` | 单笔数量上限（股）；0=不限 |
 
-其余：`QD_FQGATE_URL`（默认 `http://127.0.0.1:17281`）、`QD_API_PORT`、
-`QD_RPC_TIMEOUT`、`QD_DATA_DIR`。
+其余：`QD_KKDATE_URL`（默认 `http://127.0.0.1:8787`）、`QD_KKTRADE_URL`（默认 `http://127.0.0.1:17800`）、
+`QD_KKTRADE_TOKEN[_FILE]`、`QD_API_PORT`、`QD_RPC_TIMEOUT`、`QD_DATA_DIR`。
 
 ## 6. 一条必须记住的下单语义
 

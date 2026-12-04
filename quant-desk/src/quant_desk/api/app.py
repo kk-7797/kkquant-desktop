@@ -1269,6 +1269,22 @@ def create_app() -> FastAPI:
 
     # P2b-2：网关自报凭证注入（仅回环，token 只在内存；缺失期间不上报）
     presence_reporter = PresenceReporter()
+
+    def _presence_status() -> dict[str, Any]:
+        """自报状态取本机 Provider 实测缓存，不写死「未知」（C4）。"""
+        try:
+            market_snapshot = _state(app, "market").availability() or {}
+            market_status = str(market_snapshot.get("status") or "UNKNOWN")
+        except Exception:  # noqa: BLE001 - 探测异常按不可用上报
+            market_status = "UNAVAILABLE"
+        trade_status = str(getattr(app.state, "execution_status", "UNKNOWN") or "UNKNOWN")
+        return {
+            "marketStatus": market_status,
+            "tradeStatus": trade_status,
+            "capabilities": {"source": "quant-desk"},
+        }
+
+    presence_reporter.set_status_provider(_presence_status)
     register_presence_api(app, presence_reporter)
     presence_reporter.start()
     app.state.presence_reporter = presence_reporter
@@ -1873,6 +1889,8 @@ def create_app() -> FastAPI:
                 else ("存在未确认资金动作" if unconfirmed_orders else "")
             ),
         }
+        # 供 presence 自报读取最近一次实测结论（C4：不写死状态）
+        app.state.execution_status = execution["status"]
         return {
             "market": market.availability(),
             "execution": execution,

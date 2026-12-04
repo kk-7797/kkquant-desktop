@@ -11,7 +11,12 @@ const APP = 'KK_QUANT_DESKTOP'
 const INSTANCE_KEY = 'kkpc:presence:instanceId'
 
 let timer: ReturnType<typeof setInterval> | null = null
+let refreshTimer: ReturnType<typeof setInterval> | null = null
+let refreshing = false
 let inFlight = false
+
+/** token 在云端 TTL 为 2h；提前到 1h 续签一次，避免长会话下三个网关进程被云端误判离线。 */
+const REFRESH_MS = 60 * 60_000
 
 /** 进程级实例 ID：同一桌面进程内保持不变，页面刷新后重新生成。 */
 function instanceId(): string {
@@ -58,14 +63,12 @@ async function beat(): Promise<void> {
   }
 }
 
-/** 用人员凭证换取短期 token，并注入三个网关进程内存（仅本地回环）。 */
+/** 用人员凭证换取短期 token，并注入三个网关进程内存（仅本地回环）。
+ *
+ * 每个网关单独签发：presence_token 绑定 app（C5），一个 token 不能跨客户端冒充。
+ */
 async function injectGatewayCredentials(): Promise<void> {
   try {
-    const response = await request.post('/quant/client/presence-token')
-    const payload = (response as { data?: { data?: { token?: string } } })?.data?.data
-      ?? (response as { data?: { token?: string } })?.data
-    const token = payload?.token
-    if (!token) return
     const cloudUrl = getBaseURL()
     let endpoints: { kkdate_url?: string; kktrade_url?: string } = {}
     try {
@@ -74,11 +77,18 @@ async function injectGatewayCredentials(): Promise<void> {
       // 用默认回环地址兜底
     }
     const targets = [
-      { url: undefined, path: '/api/presence/credentials' },  // quant-desk（localJson 走本机 base）
-      { url: endpoints.kkdate_url || 'http://127.0.0.1:8787', path: '/v1/presence/credentials' },
-      { url: endpoints.kktrade_url || 'http://127.0.0.1:17800', path: '/v1/internal/presence-credentials' },
+      { app: 'KK_QUANT_DESKTOP', url: undefined, path: '/api/presence/credentials' },
+      { app: 'KKDATACENTER', url: endpoints.kkdate_url || 'http://127.0.0.1:8787', path: '/v1/presence/credentials' },
+      { app: 'KKTRADE', url: endpoints.kktrade_url || 'http://127.0.0.1:17800', path: '/v1/internal/presence-credentials' },
     ]
-    await Promise.all(targets.map(async ({ url, path }) => {
+    await Promise.all(targets.map(async ({ app, url, path }) => {
+      const response = await request.post('/quant/client/presence-token', null, {
+        params: { app },
+      })
+      const payload = (response as { data?: { data?: { token?: string } } })?.data?.data
+        ?? (response as { data?: { token?: string } })?.data
+      const token = payload?.token
+      if (!token) return
       const body = JSON.stringify({ token, cloud_url: cloudUrl })
       if (!url) {
         await localJson(path, { method: 'POST', body })
@@ -99,12 +109,24 @@ export function startPresenceHeartbeat(): void {
   if (timer) return
   void injectGatewayCredentials().then(() => beat())
   timer = setInterval(() => void beat(), 15_000)
+  // 凭证续签：登录态失效时请求会被拒，网关进程保留旧 token 直至过期，云端按 45s 判离线
+  if (!refreshTimer) {
+    refreshTimer = setInterval(() => {
+      if (refreshing) return
+      refreshing = true
+      void injectGatewayCredentials().finally(() => { refreshing = false })
+    }, REFRESH_MS)
+  }
 }
 
 export async function stopPresenceHeartbeat(): Promise<void> {
   if (timer) {
     clearInterval(timer)
     timer = null
+  }
+  if (refreshTimer) {
+    clearInterval(refreshTimer)
+    refreshTimer = null
   }
   try {
     await request.delete('/quant/client/offline', {

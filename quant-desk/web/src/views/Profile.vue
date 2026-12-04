@@ -467,7 +467,7 @@ const activeTab = ref('profile')
         </el-descriptions-item>
       </el-descriptions>
       <el-alert type="warning" :closable="false" show-icon style="margin-top:14px"
-        title="连接配置通过环境变量设置（QD_FQGATE_URL / QD_RELAY_PORT / QD_RISK_DRY_RUN 等），修改后需重启后端。" />
+        title="连接配置通过环境变量设置（QD_KKDATE_URL / QD_KKTRADE_URL / QD_RELAY_PORT / QD_RISK_DRY_RUN 等），修改后需重启后端。" />
     </div>
 
     <!-- 关于铁律 -->

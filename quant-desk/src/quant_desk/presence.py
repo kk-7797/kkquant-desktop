@@ -11,7 +11,7 @@ import threading
 import time
 import urllib.request
 import uuid
-from typing import Any, Dict, Optional
+from typing import Any, Callable, Dict, Optional
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
@@ -30,9 +30,30 @@ class PresenceReporter:
         self._interval = interval_s
         self._last_report_at = 0.0
         self._last_error = ""
+        self._status_provider: Optional[Callable[[], Dict[str, Any]]] = None
+        self._last_snapshot: Dict[str, Any] = {}
         self._stop = threading.Event()
         self._thread: Optional[threading.Thread] = None
         self._lock = threading.Lock()
+
+    def set_status_provider(self, provider: Callable[[], Dict[str, Any]]) -> None:
+        """注入本机 Provider 实测结果，不写死「未知」。"""
+        self._status_provider = provider
+
+    def _snapshot(self) -> Dict[str, Any]:
+        provider = self._status_provider
+        if provider is None:
+            return {"marketStatus": "UNKNOWN", "tradeStatus": "UNKNOWN"}
+        try:
+            data = provider() or {}
+        except Exception as exc:  # noqa: BLE001 - 状态源异常按不可用上报
+            LOG.debug("[presence] 状态源异常: %s", exc)
+            return {"marketStatus": "UNAVAILABLE", "tradeStatus": "UNAVAILABLE"}
+        return {
+            "marketStatus": str(data.get("marketStatus") or "UNKNOWN"),
+            "tradeStatus": str(data.get("tradeStatus") or "UNKNOWN"),
+            "capabilities": data.get("capabilities") or None,
+        }
 
     def configure(self, token: str, cloud_url: str) -> bool:
         if not token or not cloud_url:
@@ -50,6 +71,7 @@ class PresenceReporter:
             "configured": bool(self._token),
             "last_report_at": self._last_report_at,
             "last_error": self._last_error,
+            "last_snapshot": self._last_snapshot,
         }
 
     def start(self) -> None:
@@ -71,15 +93,20 @@ class PresenceReporter:
             token, cloud_url = self._token, self._cloud_url
         if not token or not cloud_url:
             return
+        snapshot = self._snapshot()
+        self._last_snapshot = snapshot
+        payload: Dict[str, Any] = {
+            "app": self.APP,
+            "instanceId": self._instance_id,
+            "sessionMode": "ONLINE",
+            "cloudLink": "ONLINE",
+            "marketStatus": snapshot["marketStatus"],
+            "tradeStatus": snapshot["tradeStatus"],
+        }
+        if snapshot.get("capabilities"):
+            payload["capabilities"] = snapshot["capabilities"]
         try:
-            body = json.dumps({
-                "app": self.APP,
-                "instanceId": self._instance_id,
-                "sessionMode": "ONLINE",
-                "cloudLink": "ONLINE",
-                "marketStatus": "UNKNOWN",
-                "tradeStatus": "UNKNOWN",
-            }).encode("utf-8")
+            body = json.dumps(payload).encode("utf-8")
             request = urllib.request.Request(
                 f"{cloud_url}/api/quant/client/heartbeat",
                 data=body,
