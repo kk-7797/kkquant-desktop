@@ -95,6 +95,12 @@ def compare(old: dict, new: dict) -> list[str]:
         for prop in sorted(new_required - old_required):
             problems.append(f"字段变为必填: {name}.{prop}")
 
+    for (path, method), operation in new_ops.items():
+        if operation.get("deprecated") and not operation.get("x-sunset"):
+            problems.append(f"弃用端点缺少 x-sunset: {method.upper()} {path}")
+        if operation.get("x-sunset") and not operation.get("deprecated"):
+            problems.append(f"x-sunset 未配合 deprecated: {method.upper()} {path}")
+
     return problems
 
 
