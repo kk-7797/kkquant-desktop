@@ -118,9 +118,14 @@
                 :class="{ 'is-error': msg.error }"
                 v-html="renderMessage(msg.content)"
               />
+              <!-- 工具调用只给一行结论（如「读取本机策略库 · 14 条」），原始返回收进「详情」，
+                   不再把 JSON 直接铺在对话里（2026-12-04 反馈） -->
               <div v-else-if="msg.role === 'tool'" class="ai-chat-msg-text is-tool">
-                <span class="ai-chat-tool-name">{{ msg.toolName }}</span>
                 <span class="ai-chat-tool-detail">{{ msg.content }}</span>
+                <details v-if="msg.toolDetail" class="ai-chat-tool-more">
+                  <summary>详情</summary>
+                  <pre>{{ msg.toolDetail }}</pre>
+                </details>
               </div>
               <div v-else class="ai-chat-msg-text">{{ msg.content }}</div>
               <span v-if="msg.streaming && !msg.content" class="ai-chat-typing">思考中…</span>

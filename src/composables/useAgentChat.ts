@@ -86,14 +86,110 @@ export const standaloneQuickPrompts = [
   { label: '跑一次回测', prompt: '挑一个本机策略，在 600519.SH 上跑 500 根日线回测，然后解读夏普和最大回撤' },
 ]
 
-function summarizeToolResult(result: unknown): string {
-  if (result == null) return '（无返回）'
-  if (typeof result === 'string') return result.slice(0, 200)
+/** 工具名 → 人话动作，气泡里只说"正在读取本机策略库…"，不甩内部工具名。 */
+const TOOL_LABELS: Record<string, string> = {
+  'local.diagnose': '检查本机引擎',
+  'market.health': '读取引擎健康状态',
+  'strategy.list_local': '读取本机策略库',
+  'strategy.draft_local': '生成策略草稿',
+  'strategy.templates_local': '读取策略模板',
+  'backtest.run_local': '跑本机回测',
+  'position.local': '读取本机持仓',
+  'risk.overview': '读取风险总览',
+  'paper.summary_local': '读取模拟盘摘要',
+  'ai.predict_local': '跑模型预测',
+  'advice.list_local': '读取建议台账',
+  'trust.status_local': '读取信任等级',
+}
+
+const FIELD_LABELS: Record<string, string> = {
+  total_return: '收益',
+  annual_return: '年化',
+  sharpe: '夏普',
+  max_drawdown: '回撤',
+  total_asset: '总资产',
+  cash: '可用',
+  positions: '持仓',
+  status: '状态',
+  ready: '就绪',
+}
+
+function toolLabel(name: string): string {
+  return TOOL_LABELS[name] ?? name
+}
+
+/** 压成单行短句：去换行、去多余空白，超长截断。 */
+function compactText(text: string, limit = 60): string {
+  const oneLine = text.replace(/\s+/g, ' ').trim()
+  return oneLine.length > limit ? `${oneLine.slice(0, limit)}…` : oneLine
+}
+
+function isPrimitive(v: unknown): boolean {
+  return typeof v === 'number' || typeof v === 'boolean'
+}
+
+function formatPrimitive(v: unknown): string {
+  if (typeof v === 'number') {
+    // 收益/回撤这类常见是小数比例，超过 10 的大概率已经是绝对值，不再做倍数换算
+    return Number.isInteger(v) ? String(v) : v.toFixed(2)
+  }
+  return v ? '是' : '否'
+}
+
+/**
+ * 工具结果摘要。
+ *
+ * 2026-12-04 反馈：气泡里出现 `strategy.list_local 已返回：{"count":14,"items":[{"id":...`
+ * —— 原实现把原始 JSON 截前 200 字直接当消息内容，用户看到的就是一坨调试数据。
+ * 这里改成"动作 + 可读结论"，原始返回只放进 toolDetail，由气泡的「详情」按需展开。
+ */
+function summarizeToolResult(name: string, result: unknown): string {
+  const label = toolLabel(name)
+  if (result == null) return `${label} · 无返回`
+  if (typeof result === 'string') return `${label} · ${compactText(result)}`
+  if (Array.isArray(result)) return `${label} · ${result.length} 条`
+
+  if (typeof result === 'object') {
+    const obj = result as Record<string, unknown>
+    const errText = typeof obj.error === 'string' && obj.error
+      ? obj.error
+      : obj.ok === false && typeof obj.message === 'string'
+        ? obj.message
+        : ''
+    if (errText) return `${label} · 失败：${compactText(errText)}`
+
+    for (const key of ['items', 'records', 'list'] as const) {
+      const arr = obj[key]
+      if (Array.isArray(arr)) {
+        const n = typeof obj.count === 'number' ? obj.count : arr.length
+        return `${label} · ${n} 条`
+      }
+    }
+    if (typeof obj.count === 'number') return `${label} · ${obj.count} 条`
+
+    const parts: string[] = []
+    for (const key of ['total_return', 'annual_return', 'sharpe', 'max_drawdown',
+      'total_asset', 'cash', 'positions', 'status', 'ready']) {
+      const v = obj[key]
+      if (!isPrimitive(v)) continue
+      parts.push(`${FIELD_LABELS[key] ?? key} ${formatPrimitive(v)}`)
+      if (parts.length >= 3) break
+    }
+    if (parts.length) return `${label} · ${parts.join('，')}`
+    return `${label} · 完成`
+  }
+  return `${label} · 完成`
+}
+
+/** 原始返回存进气泡详情：截断到 6000 字，避免一条消息把内存和滚动都拖住。 */
+function toolDetailText(result: unknown): string {
+  if (result == null) return ''
+  if (typeof result === 'string') return result.slice(0, 6000)
   try {
-    const s = JSON.stringify(result)
-    return s.length > 200 ? s.slice(0, 200) + '…' : s
+    const text = JSON.stringify(result, null, 2)
+    return text.length > 6000 ? `${text.slice(0, 6000)}\n…（已截断）` : text
   } catch {
-    return '（结果无法序列化）'
+    return ''
   }
 }
 
@@ -277,14 +373,18 @@ export function useAgentChat() {
             store.addMessage({
               role: 'tool',
               toolName: call.name,
-              content: `正在调用 ${call.name}…`,
+              content: `正在${toolLabel(call.name)}…`,
               streaming: true,
               timestamp: Date.now(),
             })
             scrollToBottom()
           },
           onToolResult(call: ToolCall, result: unknown) {
-            store.updateLastTool(`${call.name} 已返回：${summarizeToolResult(result)}`, true)
+            store.updateLastTool(
+              summarizeToolResult(call.name, result),
+              true,
+              toolDetailText(result),
+            )
           },
           onUsage(u: { promptTokens: number; completionTokens: number; model: string }) {
             store.addUsage(u)

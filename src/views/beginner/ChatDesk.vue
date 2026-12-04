@@ -164,14 +164,24 @@ function sideOf(a: LocalAdvice) {
               class="msg"
               :class="m.role === 'user' ? 'user' : 'ai'"
             >
-              <div class="avatar">{{ m.role === 'user' ? '我' : 'AI' }}</div>
+              <div class="avatar">{{ m.role === 'user' ? '我' : m.role === 'tool' ? '⚙' : 'AI' }}</div>
               <div class="bubble" :class="{ tool: m.role === 'tool' }">
-                <div
-                  v-if="m.role !== 'user'"
-                  class="bubble-text"
-                  v-html="chat.renderMessage(m.content || (m.streaming ? '思考中…' : ''))"
-                />
-                <div v-else class="bubble-text plain">{{ m.content }}</div>
+                <!-- 工具调用：一行结论 + 可选「详情」，原始 JSON 不再直接铺在对话里 -->
+                <template v-if="m.role === 'tool'">
+                  <div class="bubble-text plain">{{ m.content }}</div>
+                  <details v-if="m.toolDetail" class="tool-more">
+                    <summary>详情</summary>
+                    <pre>{{ m.toolDetail }}</pre>
+                  </details>
+                </template>
+                <template v-else>
+                  <div
+                    v-if="m.role !== 'user'"
+                    class="bubble-text"
+                    v-html="chat.renderMessage(m.content || (m.streaming ? '思考中…' : ''))"
+                  />
+                  <div v-else class="bubble-text plain">{{ m.content }}</div>
+                </template>
                 <span v-if="m.streaming" class="caret">▋</span>
               </div>
             </div>
@@ -413,6 +423,37 @@ function sideOf(a: LocalAdvice) {
 }
 .bubble-text.plain {
   white-space: pre-wrap;
+}
+/* 工具调用条：灰一点、虚线边框，和 AI 正文明确分开，避免被误读成"回答" */
+.bubble.tool {
+  border-style: dashed;
+  font-size: 12px;
+  line-height: 1.6;
+  opacity: 0.9;
+}
+.bubble .tool-more {
+  margin-top: 2px;
+
+  summary {
+    cursor: pointer;
+    font-size: 11px;
+    opacity: 0.65;
+    user-select: none;
+  }
+
+  pre {
+    margin: 4px 0 0;
+    padding: 6px 8px;
+    max-height: 220px;
+    overflow: auto;
+    border-radius: 8px;
+    border: 1px solid var(--bk-line);
+    background: var(--bk-ink-2);
+    font-size: 11px;
+    line-height: 1.5;
+    white-space: pre-wrap;
+    word-break: break-all;
+  }
 }
 .caret {
   color: var(--bk-accent);

@@ -372,6 +372,7 @@
 
   .ai-chat-msg-text.is-tool {
     display: flex;
+    flex-wrap: wrap;
     align-items: baseline;
     gap: 6px;
     padding: 6px 10px;
@@ -383,15 +384,35 @@
     word-break: break-all;
   }
 
-  .ai-chat-tool-name {
-    flex: 0 0 auto;
-    font-weight: 600;
-    color: var(--el-color-primary);
-  }
-
   .ai-chat-tool-detail {
     flex: 1 1 auto;
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+
+  /* 原始返回收在这一层：默认收起，需要排查时再点开，不占对话正文 */
+  .ai-chat-tool-more {
+    flex: 0 0 100%;
+
+    summary {
+      cursor: pointer;
+      font-size: 11px;
+      color: var(--el-text-color-placeholder);
+      user-select: none;
+    }
+
+    pre {
+      margin: 4px 0 0;
+      padding: 6px 8px;
+      max-height: 220px;
+      overflow: auto;
+      border-radius: 6px;
+      background: var(--el-fill-color);
+      font-size: 11px;
+      line-height: 1.5;
+      white-space: pre-wrap;
+      word-break: break-all;
+      color: var(--el-text-color-regular);
+    }
   }
 }

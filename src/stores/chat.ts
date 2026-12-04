@@ -20,6 +20,12 @@ export interface ChatMessage {
   error?: boolean
   /** 工具调用消息的工具名 */
   toolName?: string
+  /**
+   * 工具原始返回（JSON 文本）。默认不展示，只在气泡的「详情」里按需展开：
+   * 早前直接把前 200 字塞进 content，用户看到的就是 `{"count":14,"items":[...` 这种，
+   * 像是把思考过程/调试日志甩在了对话里。
+   */
+  toolDetail?: string
   timestamp: number
 }
 
@@ -183,10 +189,11 @@ export const useChatStore = defineStore('chat', () => {
     return null
   }
 
-  function updateLastTool(content: string, done = false) {
+  function updateLastTool(content: string, done = false, detail?: string) {
     const m = lastToolMessage()
     if (m) {
       m.content = content
+      if (detail !== undefined) m.toolDetail = detail
       if (done) m.streaming = false
     }
   }

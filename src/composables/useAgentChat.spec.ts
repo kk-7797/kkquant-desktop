@@ -253,7 +253,10 @@ describe('useAgentChat 在线成功链路', () => {
 
     const tool = store.messages.find((m) => m.role === 'tool')
     expect(tool?.toolName).toBe('strategy.list')
-    expect(tool?.content).toContain('strategy.list 已返回')
+    // 2026-12-04：气泡里只放人话结论 + 条数，原始 JSON 进 toolDetail，不再写进 content
+    expect(tool?.content).toContain('3 条')
+    expect(tool?.content).not.toContain('{"count":3}')
+    expect(tool?.toolDetail).toContain('"count": 3')
 
     const assistant = store.messages.filter((m) => m.role === 'assistant').pop()
     expect(assistant?.content).toBe('最终结论')
@@ -387,9 +390,50 @@ describe('useAgentChat 工具结果摘要', () => {
 
     const store = useChatStore()
     const tools = store.messages.filter((m) => m.role === 'tool')
-    expect(tools[0].content).toContain('（无返回）')
+    expect(tools[0].content).toContain('无返回')
     expect(tools[1].content).toContain('短文本')
-    expect(tools[2].content).toContain('"a":1')
+    // 2026-12-04：对象结果不再把 JSON 拼进正文，只给一句「完成」，原样 JSON 收进 toolDetail
+    expect(tools[2].content).toBe('tool.2 · 完成')
+    expect(tools[2].content).not.toContain('{')
+    expect(tools[2].toolDetail).toContain('"a": 1')
+  })
+
+  it('列表型结果按条数摘要，长 JSON 不进正文（用户截图那个场景）', async () => {
+    const ca = setup()
+    const payload = {
+      count: 14,
+      items: [
+        { id: 'strat-367594df81be', name: '打包验证-均线金叉-1201', code: 'def _target_size(cash, price, ratio):' },
+      ],
+    }
+    core.run.mockImplementation((_h: unknown, _t: string, _o: unknown, cb: EngineCallbacks) => {
+      cb.onToolCall({ name: 'strategy.list_local' })
+      cb.onToolResult({ name: 'strategy.list_local' }, payload)
+      return Promise.resolve()
+    })
+
+    ca.input.value = '看策略库'
+    await ca.sendMessage()
+
+    const tool = useChatStore().messages.find((m) => m.role === 'tool')
+    expect(tool?.content).toBe('读取本机策略库 · 14 条')
+    expect(tool?.content).not.toContain('def _target_size')
+    expect(tool?.toolDetail).toContain('strat-367594df81be')
+  })
+
+  it('工具报错按「失败：原因」呈现，且不泄露原始字段', async () => {
+    const ca = setup()
+    core.run.mockImplementation((_h: unknown, _t: string, _o: unknown, cb: EngineCallbacks) => {
+      cb.onToolCall({ name: 'backtest.run_local' })
+      cb.onToolResult({ name: 'backtest.run_local' }, { ok: false, message: '数据目录没有该标的日线' })
+      return Promise.resolve()
+    })
+
+    ca.input.value = '跑回测'
+    await ca.sendMessage()
+
+    const tool = useChatStore().messages.find((m) => m.role === 'tool')
+    expect(tool?.content).toBe('跑本机回测 · 失败：数据目录没有该标的日线')
   })
 
   it('不可序列化结果回退为兜底文案', async () => {
@@ -405,7 +449,9 @@ describe('useAgentChat 工具结果摘要', () => {
     ca.input.value = '跑工具'
     await ca.sendMessage()
     const tool = useChatStore().messages.find((m) => m.role === 'tool')
-    expect(tool?.content).toContain('（结果无法序列化）')
+    expect(tool?.content).toBe('tool.cyclic · 完成')
+    // 循环引用序列化失败：宁可不给详情，也不把 "[object Object]" 之类丢进气泡
+    expect(tool?.toolDetail || '').toBe('')
   })
 })
 
