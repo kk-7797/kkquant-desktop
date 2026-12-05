@@ -58,8 +58,6 @@ from ..core import (
     DecayService,
     LlmClient,
     MemoryCreate,
-    MemoryService,
-    MemoryStore,
     MemoryUpdate,
     MonitorEngine,
     PlazaService,
@@ -83,6 +81,7 @@ from ..core import (
     ensure_default_rules,
     explain_alert,
     get_registry,
+    make_memory_service,
     normalize_positions,
     sample_klines,
     sync_stop_loss_rules,
@@ -899,8 +898,8 @@ async def lifespan(app: FastAPI):
         logger.info("AI 推理已通过 QD_AI_ENABLED=false 关闭")
     advice_store = AdviceStore(settings.data_dir / "quant_desk.sqlite3")
     advice_service = AdviceService(advice_store)
-    memory_store = MemoryStore(settings.data_dir / "quant_desk.sqlite3")
-    memory_service = MemoryService(memory_store)
+    memory_service, memory_store = make_memory_service(
+        settings.data_dir / "quant_desk.sqlite3")
     trust_service = TrustService(settings.risk, advice_service, memory_service)
     strategy_store = StrategyStore(settings.data_dir / "quant_desk.sqlite3")
     strategy_service = StrategyService(strategy_store)
@@ -1199,7 +1198,8 @@ async def lifespan(app: FastAPI):
         await kktrade_trade.aclose()
         advice_store.close()
         strategy_store.close()
-        memory_store.close()
+        if memory_store is not None:
+            memory_store.close()
         plaza_service.close()
         data_registry.close()
         data_store.close()

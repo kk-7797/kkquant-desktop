@@ -11,6 +11,8 @@ S3（单仓私有 + 发布物剥离）要求 api 不直接依赖私有模块，�
   改走 kkcore；其余符号仍为进程内实现，默认 inproc 行为不变
 """
 
+import asyncio
+from pathlib import Path
 from typing import Any
 
 from .advice import (
@@ -31,7 +33,9 @@ from .ai import AIEngine
 from .backtest import MARKET_SOURCE_OFFLINE
 from .core_transport import call as _core_call
 from .core_transport import core_mode as _core_mode
-from .memory import MemoryCreate, MemoryService, MemoryStore, MemoryUpdate
+from .core_transport import open_handle as _core_open
+from .core_transport import rpc as _core_rpc
+from .memory import Memory, MemoryCreate, MemoryService, MemoryStore, MemoryUpdate
 from .monitor import (
     MarketSnapshot,
     MonitorEngine,
@@ -91,6 +95,56 @@ def explain_alert(
     return local(alert, rule, stats)
 
 
+class _RemoteMemoryService:
+    """memory 服务的句柄代理（仅 http 模式）：签名与 ``MemoryService`` 一致。"""
+
+    handle = "memory"
+
+    def __init__(self) -> None:
+        self._opened = False
+
+    async def _call(self, method: str, *args: Any, **kwargs: Any) -> Any:
+        # 传输是阻塞的 urllib，放到线程里，避免卡住事件循环
+        if not self._opened:
+            await asyncio.to_thread(_core_open, self.handle)
+            self._opened = True
+        return await asyncio.to_thread(_core_rpc, self.handle, method, *args, **kwargs)
+
+    async def create(self, req: MemoryCreate, *, owner_scope: str = "GUEST") -> Memory:
+        return Memory.model_validate(await self._call("create", req, owner_scope=owner_scope))
+
+    async def get(self, memory_id: str) -> Memory | None:
+        data = await self._call("get", memory_id)
+        return Memory.model_validate(data) if data else None
+
+    async def list(self, *, category: str | None = None,
+                   include_expired: bool = False,
+                   owner_scope: str | None = None,
+                   all_owners: bool = False) -> list[Memory]:
+        data = await self._call(
+            "list", category=category, include_expired=include_expired,
+            owner_scope=owner_scope, all_owners=all_owners)
+        return [Memory.model_validate(item) for item in data or []]
+
+    async def update(self, memory_id: str, req: MemoryUpdate, *,
+                     owner_scope: str | None = None) -> Memory | None:
+        data = await self._call("update", memory_id, req, owner_scope=owner_scope)
+        return Memory.model_validate(data) if data else None
+
+    async def delete(self, memory_id: str, *, owner_scope: str | None = None,
+                     all_owners: bool = False) -> bool:
+        return bool(await self._call(
+            "delete", memory_id, owner_scope=owner_scope, all_owners=all_owners))
+
+
+def make_memory_service(db_path: Path) -> tuple[Any, MemoryStore | None]:
+    """返回 (service, store)。http 模式下库由 kkcore 持有，store 为 None。"""
+    if _core_mode() == "http":
+        return _RemoteMemoryService(), None
+    store = MemoryStore(db_path)
+    return MemoryService(store), store
+
+
 __all__ = [
     "AdviceCreate",
     "AdviceDecide",
@@ -136,6 +190,7 @@ __all__ = [
     "ensure_default_rules",
     "explain_alert",
     "get_registry",
+    "make_memory_service",
     "normalize_positions",
     "sample_klines",
     "sync_stop_loss_rules",
