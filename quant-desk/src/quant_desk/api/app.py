@@ -28,8 +28,6 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from ..accounts import Account, AccountService, SwitchBlockedError
-from ..fees import FeeProfile
-from ..fingerprint import BUILD_FINGERPRINT_ENGINE, log_startup_fingerprint
 from ..advice import (
     AdviceCreate,
     AdviceDecide,
@@ -41,7 +39,6 @@ from ..advice import (
     SettleTask,
     StrategySignalCreate,
 )
-from ..advice.review import build_daily_review, build_weekly_review
 from ..agent import AgentService
 from ..agent.llm_client import LlmClient
 from ..ai import AIEngine
@@ -61,6 +58,20 @@ from ..clients import (
 from ..clients.fqgate_trade import infer_market, security_from_order_row
 from ..clients.kktrade import KKTradeConfig
 from ..config import get_settings
+from ..core import (
+    MonitorEngine,
+    PositionRow,
+    Rule,
+    RuleEngine,
+    apply_quotes,
+    build_daily_review,
+    build_risk_overview,
+    build_weekly_review,
+    ensure_default_rules,
+    explain_alert,
+    normalize_positions,
+    sync_stop_loss_rules,
+)
 from ..data import (
     DataRegistry,
     DataResolver,
@@ -76,6 +87,8 @@ from ..data.importer import (
 from ..data.manifest import ManifestError
 from ..data.store import canonical_symbol
 from ..emergency import EmergencyCooldownError, EmergencyService
+from ..fees import FeeProfile
+from ..fingerprint import BUILD_FINGERPRINT_ENGINE, log_startup_fingerprint
 from ..llm_config import LlmConfigService
 from ..local.adopt import AdoptError, adopt_guest_data, preview_guest_data
 from ..local.business_sync import BusinessSyncBridge
@@ -101,14 +114,6 @@ from ..local.settings_store import (
 )
 from ..local.sync_outbox import EVENT_ORDER_CANCELLED, EVENT_ORDER_PLACED, SyncOutboxStore
 from ..memory import MemoryCreate, MemoryService, MemoryStore, MemoryUpdate
-from ..monitor import (
-    MonitorEngine,
-    Rule,
-    RuleEngine,
-    ensure_default_rules,
-    explain_alert,
-    sync_stop_loss_rules,
-)
 from ..paper_trading import PaperAccountBook, PaperTradingAccount
 from ..presence import PresenceReporter, register_presence_api
 from ..relay import READONLY_METHODS, TraderHub, ws_router
@@ -117,7 +122,6 @@ from ..relay import local_trader as lt  # noqa: F401  legacy 兼容：部分历�
 from ..relay.hub import TraderOffline, TraderTimeout
 from ..rewards import RewardError, RewardStore
 from ..risk import RiskControlService, RiskGate
-from ..risk.overview import PositionRow, apply_quotes, build_risk_overview, normalize_positions
 from ..runner import LIVE_CHANNELS, RunManager, RunStore
 from ..strategy import (
     AllocationService,
@@ -954,7 +958,7 @@ async def lifespan(app: FastAPI):
         _save_rules(rule_engine, settings.data_dir / "monitor_rules.json")
 
     async def _collect_snapshot():
-        from ..monitor import MarketSnapshot, QuoteData
+        from ..core import MarketSnapshot, QuoteData
         snap = MarketSnapshot()
         snap.trader_online = False
         # 单机模式不依赖 guling 中继：实盘健康看 kktrade 网关是否可达。

@@ -20,6 +20,8 @@ FRONTEND = ROOT.parent / "src"
 BOUNDARY = ROOT / "boundary.toml"
 FRONTEND_SUFFIXES = {".ts", ".vue", ".js", ".mjs"}
 IGNORED_DIRS = {"__pycache__"}
+# 已收敛到 core.py 门面的私有模块：api 不得再直接 import
+FACADE_MODULES = ("advice.review", "monitor", "risk.overview")
 
 
 def load_lists(path: Path) -> tuple[list[str], list[str]]:
@@ -63,7 +65,7 @@ def module_dirs() -> set[str]:
 def frontend_violations(private: list[str]) -> list[str]:
     if not FRONTEND.exists():
         return []
-    pattern = re.compile(r"quant_desk\.(?:%s)\." % "|".join(re.escape(name) for name in private))
+    pattern = re.compile(r"quant_desk\.(?:" + "|".join(re.escape(name) for name in private) + r")\.")
     hits: list[str] = []
     for file in FRONTEND.rglob("*"):
         if file.suffix not in FRONTEND_SUFFIXES or not file.is_file():
@@ -73,6 +75,19 @@ def frontend_violations(private: list[str]) -> list[str]:
         for number, line in enumerate(file.read_text(encoding="utf-8", errors="ignore").splitlines(), 1):
             if pattern.search(line):
                 hits.append(f"{file.relative_to(ROOT.parent)}:{number}")
+    return hits
+
+
+def facade_violations() -> list[str]:
+    api_dir = SRC / "api"
+    pattern = re.compile(
+        r"from \.\.(?:" + "|".join(re.escape(name) for name in FACADE_MODULES) + r")\b"
+    )
+    hits: list[str] = []
+    for file in api_dir.rglob("*.py"):
+        for number, line in enumerate(file.read_text(encoding="utf-8").splitlines(), 1):
+            if pattern.search(line):
+                hits.append(f"{file.relative_to(ROOT)}:{number}")
     return hits
 
 
@@ -91,6 +106,9 @@ def main() -> int:
 
     for hit in frontend_violations(private):
         problems.append(f"前端直接引用私有模块: {hit}")
+
+    for hit in facade_violations():
+        problems.append(f"api 绕过门面直接引用私有模块: {hit}")
 
     if problems:
         print("[fail] 边界校验未通过：", file=sys.stderr)
