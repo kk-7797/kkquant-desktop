@@ -81,6 +81,7 @@ jobs:
       - run: python -m pip install --upgrade pip
       - run: python -m pip install -e ".[dev,backtest]"
       - run: python scripts/check_openapi.py
+      - run: python scripts/check_boundary.py
       - run: ruff check .
       - run: pytest tests -q
 

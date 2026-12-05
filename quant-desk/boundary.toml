@@ -1,0 +1,29 @@
+# 内核私有化边界（S3）
+#
+# public  ：契约面与基础设施，允许随客户端分发
+# private ：发布物剥离目标；不得被前端直接引用，后续迁入独立 core 服务/编译产物
+#
+# 新增模块必须归入其中之一，check_boundary.py 会校验完整性。
+
+public = [
+  "api",      # HTTP 契约面（L1/L2）
+  "clients",  # 对 kkdate / kktrade 的客户端封装
+  "data",     # 行情落库与读取
+  "local",    # 本地设置、诊断、日志
+  "relay",    # 本机行情上云的中继客户端
+]
+
+private = [
+  "strategy",  # 策略运行时：核心资产
+  "risk",      # 风控规则与阈值
+  "backtest",  # 回测口径与撮合假设
+  "advice",    # 建议生成逻辑
+  "trading",   # 执行编排
+  "runner",    # 任务调度与状态机
+  "training",  # 参数训练
+  "memory",    # 状态记忆
+  "ai",        # 模型调用与提示词
+  "agent",     # 智能体编排
+  "monitor",   # 监控与告警规则
+  "trust",     # 信任升级机制
+]
