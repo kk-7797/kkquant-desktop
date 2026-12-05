@@ -100,8 +100,10 @@ def make_agent(llm=None, market=None) -> AgentService:
 
 @pytest.mark.asyncio
 async def test_react_executes_tools_then_aggregates(monkeypatch):
-    monkeypatch.setattr("quant_desk.agent.ports.run_backtest",
-                        lambda *a, **k: {"return_pct": 0.1, "max_drawdown_pct": 0.05})
+    async def fake_backtest(*args, **kwargs):
+        return {"return_pct": 0.1, "max_drawdown_pct": 0.05}
+
+    monkeypatch.setattr("quant_desk.agent.ports._run_backtest", fake_backtest)
     llm = ScriptedLlm([
         LlmCompletion(tool_calls=[
             ToolCallRequest("c1", "market_quote", {"securities": ["USHA600519"]})]),

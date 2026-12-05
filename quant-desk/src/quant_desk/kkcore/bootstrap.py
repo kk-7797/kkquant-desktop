@@ -161,6 +161,12 @@ class Kernel:
 
         return self._get("risk", RiskService)
 
+    def backtest(self) -> Any:
+        """回测引擎面：撮合与绩效在内核；K 线由客户端拉好后送进来算。"""
+        from ..backtest.service import BacktestService
+
+        return self._get("backtest", BacktestService)
+
     def ai(self) -> Any:
         """AI 推理面：模型加载与预测缓存在内核；K 线由客户端拉取后送进来算。"""
         from ..ai import AIEngine
@@ -191,4 +197,5 @@ def default_registry(kernel: Kernel | None = None) -> Registry:
     registry.register("agent", k.agent)
     registry.register("ai", k.ai)
     registry.register("risk", k.risk)
+    registry.register("backtest", k.backtest)
     return registry

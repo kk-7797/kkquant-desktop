@@ -73,6 +73,7 @@ from ..core import (
     make_agent_service,
     make_ai_service,
     make_allocation_service,
+    make_backtest_service,
     make_memory_service,
     make_monitor_service,
     make_plaza_service,
@@ -1032,6 +1033,8 @@ async def lifespan(app: FastAPI):
     app.state.ai = ai_engine
     # 风险纯计算（持仓归一 / 行情贴合 / 三指标 / 平仓规则）：http 模式下算在 kkcore
     app.state.risk_compute = make_risk_service()
+    # 回测撮合与绩效：http 模式下算在 kkcore，本进程只取 K 线
+    app.state.backtest = make_backtest_service()
 
     # 通道协议注册表：注入 kktrade 客户端，供 PreGate 探测。
     # 通道 code 仍是历史键 ``fqgate``，但实际发包与只读查询只走 kktrade。

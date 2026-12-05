@@ -12,17 +12,23 @@
 """
 from __future__ import annotations
 
-import asyncio
 from dataclasses import dataclass
 from types import SimpleNamespace
 from typing import Any
 
-from ..backtest.engine import run_backtest
 from ..clients.fqgate import FQGateUnavailable
 from ..clients.market import MarketUnavailable
 from .llm_client import LlmCompletion, LlmError, ToolCallRequest
 
 __all__ = ["LocalAgentPorts", "RemoteAgentPorts", "TraderReply"]
+
+
+async def _run_backtest(bars: list[dict[str, Any]], strategy: str,
+                        cash: float) -> dict[str, Any]:
+    """回测走内核句柄：延迟导入避免 ``core`` ↔ ``agent`` 的循环依赖。"""
+    from ..core import make_backtest_service
+
+    return await make_backtest_service().run(bars, strategy=strategy, cash=cash)
 
 
 @dataclass
@@ -75,10 +81,11 @@ class LocalAgentPorts:
             amount=int(payload["amount"]), price=float(payload["price"]))
 
     async def _op_backtest(self, payload: dict[str, Any]) -> dict[str, Any]:
-        return await asyncio.to_thread(
-            run_backtest, "USHA", str(payload["code"]),
-            strategy_name=str(payload.get("strategy") or "sma_cross"),
-            count=int(payload.get("count") or 250), cash=100000)
+        # 行情归客户端、撮合归内核：两个边界各做各的，别在客户端重跑 backtrader
+        _source, bars = await self._agent.market.klines(
+            "USHA", str(payload["code"]), count=int(payload.get("count") or 250))
+        return await _run_backtest(
+            list(bars), str(payload.get("strategy") or "sma_cross"), 100000.0)
 
     async def _op_llm_ready(self, payload: dict[str, Any]) -> bool:
         llm = self._agent.llm

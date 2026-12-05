@@ -90,11 +90,11 @@ async def test_empty_message_prompts_without_calling_tools():
 async def test_diagnose_runs_local_tools_and_never_returns_card(monkeypatch):
     captured = {}
 
-    def fake_backtest(*args, **kwargs):
+    async def fake_backtest(*args, **kwargs):
         captured["called"] = True
         return {"return_pct": 0.12, "max_drawdown_pct": 0.08}
 
-    monkeypatch.setattr("quant_desk.agent.ports.run_backtest", fake_backtest)
+    monkeypatch.setattr("quant_desk.agent.ports._run_backtest", fake_backtest)
     resp = await make_agent().chat_guest("诊断 600519")
     assert "诊断 600519" in resp.reply
     names = [c.name for c in resp.tool_calls]
@@ -105,8 +105,10 @@ async def test_diagnose_runs_local_tools_and_never_returns_card(monkeypatch):
 
 
 async def test_offline_market_refuses_to_guess(monkeypatch):
-    monkeypatch.setattr("quant_desk.agent.ports.run_backtest",
-                        lambda *a, **k: pytest.fail("行情离线时不该跑回测"))
+    async def _boom(*args, **kwargs):
+        pytest.fail("行情离线时不该跑回测")
+
+    monkeypatch.setattr("quant_desk.agent.ports._run_backtest", _boom)
     resp = await make_agent(FakeMarket(offline=True)).chat_guest("诊断 600519")
     assert "行情网关离线" in resp.reply
     assert "1700" not in resp.reply, "不能凭记忆编现价"

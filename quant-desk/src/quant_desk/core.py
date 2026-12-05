@@ -41,15 +41,11 @@ from .agent.llm_client import LlmClient
 from .ai import AIEngine
 from .backtest import (
     MARKET_SOURCE_OFFLINE,
-    STRATEGIES,
     BacktestUnavailable,
-    detect_overfitting,
-    run_backtest,
     run_backtest_with_factory,
     run_cross_section_backtest,
-    run_param_sweep,
-    run_portfolio_backtest,
 )
+from .backtest.service import BacktestService
 from .clients.market import MarketUnavailable
 from .clients.risk_gate import RiskGate
 from .config import RiskConfig
@@ -1318,10 +1314,11 @@ class _RemoteAgentService(_RemoteService):
                 "reason": str(getattr(verdict, "reason", "") or "")}
 
     async def _op_backtest(self, payload: dict[str, Any]) -> dict[str, Any]:
-        result = await asyncio.to_thread(
-            run_backtest, "USHA", str(payload["code"]),
-            strategy_name=str(payload.get("strategy") or "sma_cross"),
-            count=int(payload.get("count") or 250), cash=100000)
+        # 行情在客户端、撮合在内核：先按 payload 取 K 线，再交给回测句柄算
+        _source, bars = await self.market.klines(
+            "USHA", str(payload["code"]), count=int(payload.get("count") or 250))
+        result = await make_backtest_service().run(
+            bars, strategy=str(payload.get("strategy") or "sma_cross"), cash=100000)
         return {"ok": True, "result": result}
 
     async def _op_llm_ready(self, payload: dict[str, Any]) -> dict[str, Any]:
@@ -1446,6 +1443,78 @@ def make_risk_service() -> Any:
     return RiskService()
 
 
+class _RemoteBacktestService(_RemoteService):
+    """回测句柄代理（仅 http 模式）：K 线由客户端取，撮合与统计在 kkcore。
+
+    自定义策略工厂不在此列——factory 是执行用户策略代码的闭包，跨界无法还原。
+    """
+
+    handle = "backtest"
+
+    def __init__(self) -> None:
+        super().__init__()
+        # 策略清单是静态事实：问一次就够，端点每次校验不必都过一次网络
+        self._strategies: list[str] | None = None
+
+    async def _rpc(self, method: str, *args: Any, **kwargs: Any) -> Any:
+        try:
+            return await self._call(method, *args, **kwargs)
+        except _CoreRpcError as exc:
+            # 回测后端缺失（未装 backtrader/pandas）要还原成 501，不能落成 500
+            if exc.type_name == "BacktestUnavailable":
+                raise BacktestUnavailable(exc.message) from exc
+            raise
+
+    async def strategies(self) -> list[str]:
+        if self._strategies is None:
+            data = await self._rpc("strategies")
+            self._strategies = [str(name) for name in data or []]
+        return list(self._strategies)
+
+    async def run(self, klines: Any, *, strategy: str = "sma_cross",
+                  cash: float = 1_000_000.0, commission: float = 0.0003,
+                  **params: Any) -> dict[str, Any]:
+        return dict(await self._rpc(
+            "run", list(klines), strategy=strategy, cash=cash,
+            commission=commission, **params) or {})
+
+    async def portfolio(self, klines_by_symbol: Any, weights: Any, *,
+                        strategy: str = "sma_cross", cash: float = 1_000_000.0,
+                        commission: float = 0.0003,
+                        **params: Any) -> dict[str, Any]:
+        return dict(await self._rpc(
+            "portfolio", dict(klines_by_symbol), dict(weights), strategy=strategy,
+            cash=cash, commission=commission, **params) or {})
+
+    async def sweep(self, klines: Any, *, strategy: str = "sma_cross",
+                    cash: float = 1_000_000.0, commission: float = 0.0003,
+                    param_grid: dict[str, list[Any]] | None = None,
+                    ) -> list[dict[str, Any]]:
+        data = await self._rpc(
+            "sweep", list(klines), strategy=strategy, cash=cash,
+            commission=commission, param_grid=param_grid)
+        return list(data or [])
+
+    async def overfit(self, klines: Any, *, strategy: str = "sma_cross",
+                      cash: float = 1_000_000.0, commission: float = 0.0003,
+                      split_ratio: float = 0.7,
+                      **params: Any) -> dict[str, Any]:
+        return dict(await self._rpc(
+            "overfit", list(klines), strategy=strategy, cash=cash,
+            commission=commission, split_ratio=split_ratio, **params) or {})
+
+
+def make_backtest_service() -> Any:
+    """返回回测服务（内置策略的撮合与绩效）。
+
+    inproc 直接返回内核同一份 ``BacktestService``；
+    http 模式返回句柄代理：计算发生在 kkcore，客户端只负责取 K 线。
+    """
+    if _core_mode() == "http":
+        return _RemoteBacktestService()
+    return BacktestService()
+
+
 __all__ = [
     "Advice",
     "AdviceCreate",
@@ -1492,7 +1561,6 @@ __all__ = [
     "RuleEngine",
     "RunManager",
     "RunStore",
-    "STRATEGIES",
     "SettleTask",
     "Strategy",
     "StrategyBacktest",
@@ -1517,7 +1585,6 @@ __all__ = [
     "build_save_payload",
     "build_weekly_review",
     "check_sandbox",
-    "detect_overfitting",
     "ensure_default_rules",
     "explain_alert",
     "generate_from_template",
@@ -1526,6 +1593,7 @@ __all__ = [
     "make_agent_service",
     "make_ai_service",
     "make_allocation_service",
+    "make_backtest_service",
     "make_memory_service",
     "make_monitor_service",
     "make_plaza_service",
@@ -1536,11 +1604,8 @@ __all__ = [
     "make_strategy_service",
     "make_trust_service",
     "normalize_positions",
-    "run_backtest",
     "run_backtest_with_factory",
     "run_cross_section_backtest",
-    "run_param_sweep",
-    "run_portfolio_backtest",
     "sample_klines",
     "sync_stop_loss_rules",
 ]

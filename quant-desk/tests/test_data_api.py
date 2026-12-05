@@ -9,6 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from quant_desk.api.app import create_app
+from quant_desk.core import make_backtest_service
 from quant_desk.data.importer import FileImporter
 from quant_desk.data.registry import DataRegistry
 from quant_desk.data.resolver import DataResolver
@@ -65,6 +66,8 @@ def api(tmp_path: Path):
     app.state.data_import_lock = asyncio.Lock()
     app.state.fqgate = OkGateway()
     app.state.data_probe_lock = asyncio.Lock()
+    # 不跑 lifespan 时也要有回测句柄（生产环境在 lifespan 里建）
+    app.state.backtest = make_backtest_service()
     client = TestClient(app)
     try:
         yield client, registry
