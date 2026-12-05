@@ -34,20 +34,46 @@ class Kernel:
             self._memo[name] = factory()
         return self._memo[name]
 
+    def _ensure_db(self) -> None:
+        """本地库迁移先于任何服务建连。
+
+        http 模式下库由 kkcore 独占，客户端那份 ``run_migration`` 不会再跑；
+        旧库缺 owner_scope 列、local_* 表也在这一步补上，否则建议/记忆写入直接报错。
+        """
+        from ..local.migration import run_migration
+
+        self._get("migration", lambda: run_migration(self.db_path))
+
     def memory(self) -> Any:
         from ..memory import MemoryService, MemoryStore
 
         def build() -> Any:
+            self._ensure_db()
             store = self._get("memory_store", lambda: MemoryStore(self.db_path))
             return MemoryService(store)
 
         return self._get("memory", build)
 
-    def advice(self) -> Any:
-        from ..advice import AdviceService, AdviceStore
+    def sync_outbox(self) -> Any:
+        """云端补传队列。写建议/预警的后台任务都在 kkcore，入队也必须在这侧。"""
+        from ..local.sync_outbox import SyncOutboxStore
 
         def build() -> Any:
-            store = self._get("advice_store", lambda: AdviceStore(self.db_path))
+            self._ensure_db()
+            return SyncOutboxStore(self.db_path)
+
+        return self._get("sync_outbox", build)
+
+    def advice(self) -> Any:
+        from ..advice import AdviceService, AdviceStore
+        from ..local.business_sync import BusinessSyncBridge
+
+        def build() -> Any:
+            self._ensure_db()
+            store = AdviceStore(self.db_path)
+            # 变更钩子跟着库里走：迁移后写发生在 kkcore，桥就必须建在 kkcore 侧，
+            # 否则监控/策略这些后台产生的建议不会进 outbox（漏推）。
+            store.on_change = BusinessSyncBridge(self.sync_outbox()).emit_row
             return AdviceService(store)
 
         return self._get("advice", build)
@@ -61,7 +87,11 @@ class Kernel:
     def plaza(self) -> Any:
         from ..strategy.plaza import PlazaService
 
-        return self._get("plaza", lambda: PlazaService(self.db_path))
+        def build() -> Any:
+            self._ensure_db()
+            return PlazaService(self.db_path)
+
+        return self._get("plaza", build)
 
     def allocation(self) -> Any:
         from ..strategy import AllocationService
@@ -75,6 +105,7 @@ def default_registry(kernel: Kernel | None = None) -> Registry:
     k = kernel or Kernel()
     registry = Registry()
     registry.register("memory", k.memory)
+    registry.register("advice", k.advice)
     registry.register("trust", k.trust)
     registry.register("plaza", k.plaza)
     registry.register("allocation", k.allocation)

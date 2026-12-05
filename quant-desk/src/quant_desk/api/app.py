@@ -49,7 +49,6 @@ from ..core import (
     AdviceRevise,
     AdviceService,
     AdviceStateError,
-    AdviceStore,
     AgentService,
     AIEngine,
     AlertCreate,
@@ -78,6 +77,7 @@ from ..core import (
     ensure_default_rules,
     explain_alert,
     get_registry,
+    make_advice_service,
     make_allocation_service,
     make_memory_service,
     make_plaza_service,
@@ -896,8 +896,8 @@ async def lifespan(app: FastAPI):
         ai_engine.load_default_model()
     else:
         logger.info("AI 推理已通过 QD_AI_ENABLED=false 关闭")
-    advice_store = AdviceStore(settings.data_dir / "quant_desk.sqlite3")
-    advice_service = AdviceService(advice_store)
+    advice_service, advice_store = make_advice_service(
+        settings.data_dir / "quant_desk.sqlite3")
     memory_service, memory_store = make_memory_service(
         settings.data_dir / "quant_desk.sqlite3")
     trust_service = make_trust_service(settings.risk, advice_service, memory_service)
@@ -942,7 +942,9 @@ async def lifespan(app: FastAPI):
     # 业务事件上云（P3）：建议等本机业务行的变更也进同一张 outbox。
     # 只推登录态（PERSON）行——单机/游客零出网；预警不进这条通道：预警是设备级
     # 提醒、本机权威，alert 表也没有归属列，推上去只会让云端存一堆分不清是谁的行。
-    advice_store.on_change = BusinessSyncBridge(sync_outbox).emit_row
+    # http 模式下建议库归 kkcore，钩子已在 kkcore 侧挂好（写发生在那边）。
+    if advice_store is not None:
+        advice_store.on_change = BusinessSyncBridge(sync_outbox).emit_row
     allocation_service = make_allocation_service(settings.data_dir / "allocation.json")
     emergency_service = EmergencyService()
     trading_rules = TradingRules()
@@ -1196,7 +1198,8 @@ async def lifespan(app: FastAPI):
         core.stop()
         await kkdate.aclose()
         await kktrade_trade.aclose()
-        advice_store.close()
+        if advice_store is not None:
+            advice_store.close()
         strategy_store.close()
         if memory_store is not None:
             memory_store.close()
