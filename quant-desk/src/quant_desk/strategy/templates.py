@@ -11,79 +11,9 @@ from __future__ import annotations
 
 from typing import Any
 
+from ..contracts.strategy import TEMPLATES, TemplateMeta
+
 __all__ = ["TEMPLATES", "generate_from_template", "TemplateMeta"]
-
-
-class TemplateMeta:
-    name: str
-    label: str
-    description: str
-    params: dict[str, dict[str, Any]]  # {param: {type, default, min, max, label}}
-
-    def __init__(self, name, label, description, params):
-        self.name = name
-        self.label = label
-        self.description = description
-        self.params = params
-
-
-TEMPLATES: dict[str, TemplateMeta] = {
-    "sma_cross": TemplateMeta(
-        name="sma_cross",
-        label="双均线交叉",
-        description="快均线上穿慢均线买入，下穿卖出。赌趋势延续。",
-        params={
-            "fast": {"type": "int", "default": 5, "min": 2, "max": 60, "label": "快线周期"},
-            "slow": {"type": "int", "default": 20, "min": 5, "max": 120, "label": "慢线周期"},
-            "ratio": {"type": "float", "default": 0.95, "min": 0.1, "max": 1.0, "label": "仓位比例"},
-        },
-    ),
-    "rsi_reversal": TemplateMeta(
-        name="rsi_reversal",
-        label="RSI 反转",
-        description="RSI 低于超卖线买入，高于超买线卖出。赌均值回归。",
-        params={
-            "period": {"type": "int", "default": 14, "min": 2, "max": 60, "label": "RSI 周期"},
-            "oversold": {"type": "int", "default": 30, "min": 1, "max": 50, "label": "超卖线"},
-            "overbought": {"type": "int", "default": 70, "min": 50, "max": 99, "label": "超买线"},
-            "ratio": {"type": "float", "default": 0.95, "min": 0.1, "max": 1.0, "label": "仓位比例"},
-        },
-    ),
-    "boll_breakout": TemplateMeta(
-        name="boll_breakout",
-        label="布林带突破",
-        description="收盘价突破上轨买入，跌破中轨卖出。赌波动率突破后的趋势。",
-        params={
-            "period": {"type": "int", "default": 20, "min": 5, "max": 60, "label": "布林带周期"},
-            "devfactor": {"type": "float", "default": 2.0, "min": 1.0, "max": 3.0, "label": "标准差倍数"},
-            "ratio": {"type": "float", "default": 0.95, "min": 0.1, "max": 1.0, "label": "仓位比例"},
-        },
-    ),
-    "macd_cross": TemplateMeta(
-        name="macd_cross",
-        label="MACD 金叉",
-        description="MACD 金叉买入，死叉卖出。赌中期趋势。",
-        params={
-            "fast": {"type": "int", "default": 12, "min": 2, "max": 30, "label": "快线 EMA"},
-            "slow": {"type": "int", "default": 26, "min": 5, "max": 60, "label": "慢线 EMA"},
-            "signal": {"type": "int", "default": 9, "min": 2, "max": 30, "label": "信号线"},
-            "ratio": {"type": "float", "default": 0.95, "min": 0.1, "max": 1.0, "label": "仓位比例"},
-        },
-    ),
-    "kdj_reversal": TemplateMeta(
-        name="kdj_reversal",
-        label="KDJ 反转",
-        description="J 值低于买入线买入，高于卖出线卖出。赌超买超卖后的均值回归。",
-        params={
-            "period": {"type": "int", "default": 9, "min": 3, "max": 60, "label": "KDJ 周期"},
-            "k_smooth": {"type": "int", "default": 3, "min": 1, "max": 10, "label": "K 平滑"},
-            "d_smooth": {"type": "int", "default": 3, "min": 1, "max": 10, "label": "D 平滑"},
-            "j_buy": {"type": "float", "default": 5.0, "min": -50.0, "max": 50.0, "label": "J 买入线"},
-            "j_sell": {"type": "float", "default": 80.0, "min": 50.0, "max": 150.0, "label": "J 卖出线"},
-            "ratio": {"type": "float", "default": 0.95, "min": 0.1, "max": 1.0, "label": "仓位比例"},
-        },
-    ),
-}
 
 
 def generate_from_template(template_name: str,

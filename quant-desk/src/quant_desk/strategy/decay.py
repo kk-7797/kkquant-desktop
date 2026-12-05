@@ -20,20 +20,19 @@
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
+from ..contracts.strategy import DecayLevel, DecayMetric, DecayStatus
 from .models import Strategy
 
 logger = logging.getLogger(__name__)
 
 __all__ = [
-    "DecayService", "DecayStatus", "DecayLevel",
+    "DecayService", "DecayStatus", "DecayLevel", "DecayMetric",
     "DEFAULT_DECAY_THRESHOLDS",
 ]
-
-DecayLevel = str  # "green" / "yellow" / "orange" / "red"
 
 
 @dataclass
@@ -49,26 +48,6 @@ class DecayThresholds:
 
 
 DEFAULT_DECAY_THRESHOLDS = DecayThresholds()
-
-
-@dataclass
-class DecayMetric:
-    name: str
-    label: str
-    value: float
-    threshold: float
-    triggered: bool
-    level: DecayLevel
-
-
-@dataclass
-class DecayStatus:
-    strategy_id: str
-    overall_level: DecayLevel
-    metrics: list[DecayMetric] = field(default_factory=list)
-    action: str = ""          # none / warn / pause / stop
-    action_reason: str = ""
-    can_disable: bool = False  # 永远 False，不可关闭
 
 
 class DecayService:

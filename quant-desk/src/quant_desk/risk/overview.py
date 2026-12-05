@@ -20,6 +20,8 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
+from ..contracts.risk import PositionRow
+
 __all__ = [
     "PositionRow",
     "normalize_positions",
@@ -71,26 +73,6 @@ def symbol_code(symbol: str) -> str:
         if raw.startswith(prefix) and len(raw) > len(prefix):
             return raw[len(prefix):]
     return raw
-
-
-@dataclass
-class PositionRow:
-    """归一化后的一行持仓。价格类字段缺失就是 ``None``，不用 0 顶替。"""
-
-    symbol: str
-    qty: float
-    avg_cost: float | None = None
-    price: float | None = None
-    prev_close: float | None = None
-    market_value: float | None = None
-
-    @property
-    def cost_value(self) -> float | None:
-        return self.avg_cost * self.qty if self.avg_cost is not None else None
-
-    @property
-    def market_calc_value(self) -> float | None:
-        return self.price * self.qty if self.price is not None else None
 
 
 def normalize_positions(payload: Any) -> list[PositionRow]:

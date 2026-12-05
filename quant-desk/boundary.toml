@@ -6,12 +6,13 @@
 # 新增模块必须归入其中之一，check_boundary.py 会校验完整性。
 
 public = [
-  "api",      # HTTP 契约面（L1/L2）
-  "clients",  # 对 kkdate / kktrade 的客户端封装
-  "data",     # 行情落库与读取
-  "local",    # 本地设置、诊断、日志
-  "relay",    # 本机行情上云的中继客户端
-  "trading",  # 通道协议规格 + 可达性探测 + 契约校验（与前端/Java 侧共享，随客户端分发）
+  "api",        # HTTP 契约面（L1/L2）
+  "clients",    # 对 kkdate / kktrade 的客户端封装
+  "contracts",  # 客户端与内核共享的 DTO / 常量 / 异常（B3，不含业务逻辑）
+  "data",       # 行情落库与读取
+  "local",      # 本地设置、诊断、日志
+  "relay",      # 本机行情上云的中继客户端
+  "trading",    # 通道协议规格 + 可达性探测 + 契约校验（与前端/Java 侧共享，随客户端分发）
 ]
 
 private = [

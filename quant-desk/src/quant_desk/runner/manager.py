@@ -22,6 +22,7 @@ from typing import Any
 from ..advice import StrategySignalCreate
 from ..backtest.engine import BacktestUnavailable
 from ..clients.market import MarketService, MarketUnavailable
+from ..contracts.runner import LIVE_CHANNELS
 from ..data.bundle import build_bundle
 from ..data.delivery import DerivedCoverageError, attach_derived
 from ..data.manifest import MAX_RUNTIME_BARS, runtime_unsupported
@@ -44,9 +45,6 @@ from .store import RunInstance, RunStore
 __all__ = ["RunManager", "LIVE_CHANNELS"]
 
 logger = logging.getLogger(__name__)
-
-# 实盘通道白名单（用户口径：FQGate + guling-trader-main）
-LIVE_CHANNELS = frozenset({"fqgate"})
 
 # 非交易时段的休眠间隔（秒）——到点后只做轻量判断，不拉行情
 _OFFLINE_SLEEP_SECS = 120

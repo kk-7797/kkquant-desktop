@@ -9,10 +9,10 @@
 from __future__ import annotations
 
 import threading
-from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
+from ..contracts.strategy import ControlCommand, StrategyControlError
 from .store import StrategyStore
 
 __all__ = [
@@ -22,24 +22,6 @@ __all__ = [
 STOPPABLE = ("live", "simulating", "verified")
 RESUMABLE = ("live", "simulating", "verified")
 _LEVEL_RANK = {"L1": 1, "L2": 2, "L3": 3, "L4": 4}
-
-
-class StrategyControlError(Exception):
-    """控制被拒；``code`` 直接作为接口错误码返回。"""
-
-    def __init__(self, code: str, message: str, status_code: int = 409) -> None:
-        super().__init__(message)
-        self.code = code
-        self.message = message
-        self.status_code = status_code
-
-
-@dataclass
-class ControlCommand:
-    action: str
-    idempotency_key: str
-    source: str = "REMOTE_MOBILE"
-    device_id: str | None = None
 
 
 class StrategyControlService:

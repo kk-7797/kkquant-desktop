@@ -20,6 +20,7 @@ import logging
 from datetime import datetime, timedelta
 from typing import Literal
 
+from ..contracts.advice import AdviceStateError
 from .models import (
     Advice,
     AdviceCreate,
@@ -36,10 +37,6 @@ from .store import AdviceStore
 logger = logging.getLogger(__name__)
 
 __all__ = ["AdviceService", "AdviceStateError"]
-
-
-class AdviceStateError(ValueError):
-    """状态机非法转移。"""
 
 
 class AdviceService:

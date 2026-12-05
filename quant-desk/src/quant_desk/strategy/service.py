@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 
+from ..contracts.strategy import StrategyStateError
 from .diff import ItemRollbackResult, VersionDiff, apply_item_rollback, diff_versions
 from .explain import BacktestExplanation, build_explanation
 from .models import Strategy, StrategyBacktest, StrategyCreate, StrategyUpdate, StrategyVersion
@@ -17,10 +18,6 @@ VALID_TRANSITIONS: dict[str, set[str]] = {
     "live": {"stopped"},
     "stopped": {"draft"},
 }
-
-
-class StrategyStateError(ValueError):
-    """非法状态转移。"""
 
 
 class StrategyService:

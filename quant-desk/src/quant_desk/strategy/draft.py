@@ -18,9 +18,16 @@ from __future__ import annotations
 import re
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
-
-from .models import SandboxCheckResult
+from ..contracts.strategy import (
+    AssumptionItem,
+    AssumptionsMissing,
+    BacktestHint,
+    DraftClarifyError,
+    DraftRequest,
+    DraftResponse,
+    DraftSavePayload,
+    DraftSaveRequest,
+)
 from .sandbox import check_sandbox
 from .templates import TEMPLATES, generate_from_template
 
@@ -57,92 +64,6 @@ ASSUMPTION_SPECS: tuple[dict[str, Any], ...] = (
 
 _REQUIRED_KEYS = tuple(
     spec["key"] for spec in ASSUMPTION_SPECS if spec.get("required", True))
-
-
-class AssumptionItem(BaseModel):
-    key: str
-    label: str
-    value: str = ""
-    required: bool = True
-    # inferred=模型/默认值推断，user=用户原话或入参给的，missing=缺
-    source: Literal["inferred", "user", "missing"] = "inferred"
-    hint: str = ""
-
-
-class DraftClarifyError(ValueError):
-    """认不出意图：只返回问题，不返回草稿。"""
-
-    def __init__(self, questions: list[str], recognized: list[str] | None = None) -> None:
-        super().__init__("；".join(questions))
-        self.questions = questions
-        self.recognized = recognized or []
-
-
-class DraftRequest(BaseModel):
-    prompt: str = Field(..., min_length=2, description="用户原话")
-    market: str | None = None
-    symbol: str | None = None
-    timeframe: str | None = None
-    params: dict[str, Any] = Field(default_factory=dict)
-    assumptions: dict[str, str] = Field(default_factory=dict)
-
-
-class DraftSaveRequest(DraftRequest):
-    """保存草稿：假设必须补齐；允许用户改过代码（改过也要重新过沙箱）。"""
-
-    name: str | None = None
-    description: str = ""
-    code: str | None = Field(None, description="用户改过的代码；为空则按原话重新生成")
-    tags: list[str] = Field(default_factory=list)
-    source: Literal["octop", "web", "cli"] = "web"
-    auto_backtest: bool = Field(False, description="是否立刻回测（离线样例数据未就绪时保持 False）")
-
-
-class BacktestHint(BaseModel):
-    market: str
-    code: str
-    count: int = 250
-    interval: str = "day"
-
-
-class AssumptionsMissing(ValueError):
-    """假设没填齐：保存被拒绝。"""
-
-    def __init__(self, missing: list[str], labels: list[str]) -> None:
-        super().__init__("未填假设：" + "、".join(labels))
-        self.missing = missing
-        self.labels = labels
-
-
-class DraftSavePayload(BaseModel):
-    """保存草稿的中间结果：把所有"能不能存"的判断收在一处，API 层只做转述。"""
-
-    ok: bool
-    code: str
-    sandbox: SandboxCheckResult
-    params: dict[str, Any] = Field(default_factory=dict)
-    assumptions: dict[str, str] = Field(default_factory=dict)
-    explanation: str = ""
-    name: str = ""
-    missing: list[str] = Field(default_factory=list)
-    warnings: list[str] = Field(default_factory=list)
-    error: str = ""
-
-
-class DraftResponse(BaseModel):
-    ok: bool = True
-    intent: Intent
-    intent_label: str
-    template: str
-    name: str
-    code: str
-    explanation: str
-    params: dict[str, Any]
-    sandbox: SandboxCheckResult
-    assumptions: list[AssumptionItem]
-    missing: list[str] = Field(default_factory=list)
-    notes: list[str] = Field(default_factory=list)
-    backtest: BacktestHint
 
 
 # --- 意图与参数抽取 -------------------------------------------------------

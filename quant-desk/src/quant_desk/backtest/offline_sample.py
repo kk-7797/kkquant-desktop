@@ -20,7 +20,8 @@ import hashlib
 import random
 from typing import Any
 
-MARKET_SOURCE_OFFLINE = "offline_sample"
+from ..contracts.backtest import MARKET_SOURCE_OFFLINE
+
 SAMPLE_MAX_BARS = 500
 _ANCHOR = _dt.date(2025, 12, 31)
 
