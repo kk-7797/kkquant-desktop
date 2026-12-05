@@ -93,8 +93,9 @@ def frontend_violations(private: list[str]) -> list[str]:
 
 def facade_violations() -> list[str]:
     api_dir = SRC / "api"
+    # 深度不固定：api/app.py 用 `from ..x`，api/routers/*.py 用 `from ...x`
     pattern = re.compile(
-        r"from \.\.(?:" + "|".join(re.escape(name) for name in FACADE_MODULES) + r")\b"
+        r"from \.{2,}(?:" + "|".join(re.escape(name) for name in FACADE_MODULES) + r")\b"
     )
     hits: list[str] = []
     for file in api_dir.rglob("*.py"):

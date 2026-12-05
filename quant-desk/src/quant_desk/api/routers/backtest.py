@@ -11,7 +11,8 @@ from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
 
-from ...backtest import (
+from ...clients import MarketUnavailable
+from ...core import (
     STRATEGIES,
     BacktestUnavailable,
     detect_overfitting,
@@ -19,7 +20,6 @@ from ...backtest import (
     run_param_sweep,
     run_portfolio_backtest,
 )
-from ...clients import MarketUnavailable
 from ..schemas_backtest import BacktestRequest, PortfolioBacktestRequest
 
 router = APIRouter()

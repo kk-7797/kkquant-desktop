@@ -30,7 +30,17 @@ from .advice.review import build_daily_review, build_weekly_review
 from .agent import AgentService
 from .agent.llm_client import LlmClient
 from .ai import AIEngine
-from .backtest import MARKET_SOURCE_OFFLINE
+from .backtest import (
+    MARKET_SOURCE_OFFLINE,
+    STRATEGIES,
+    BacktestUnavailable,
+    detect_overfitting,
+    run_backtest,
+    run_backtest_with_factory,
+    run_cross_section_backtest,
+    run_param_sweep,
+    run_portfolio_backtest,
+)
 from .config import RiskConfig
 from .core_transport import call as _core_call
 from .core_transport import core_mode as _core_mode
@@ -50,12 +60,27 @@ from .risk import RiskControlService, RiskGate
 from .risk.overview import PositionRow, apply_quotes, build_risk_overview, normalize_positions
 from .runner import LIVE_CHANNELS, RunManager, RunStore
 from .strategy import (
+    TEMPLATES,
     AllocationService,
     DecayService,
+    DraftClarifyError,
+    DraftRequest,
+    DraftSaveRequest,
+    StrategyControlError,
     StrategyControlService,
+    StrategyCreate,
     StrategyService,
+    StrategyStateError,
     StrategyStore,
+    StrategyUpdate,
+    build_draft,
+    build_save_payload,
+    check_sandbox,
+    generate_from_template,
+    make_strategy_factory,
 )
+from .strategy.control import ControlCommand
+from .strategy.draft import AssumptionsMissing
 from .strategy.plaza import PlazaService
 from .trading import CONTRACT_GATE_ENFORCED, ChannelRegistry, get_registry
 from .trust import TrustService, TrustStatus
@@ -179,9 +204,15 @@ __all__ = [
     "AIEngine",
     "AlertCreate",
     "AllocationService",
+    "AssumptionsMissing",
+    "BacktestUnavailable",
     "CONTRACT_GATE_ENFORCED",
     "ChannelRegistry",
+    "ControlCommand",
     "DecayService",
+    "DraftClarifyError",
+    "DraftRequest",
+    "DraftSaveRequest",
     "LIVE_CHANNELS",
     "LlmClient",
     "MARKET_SOURCE_OFFLINE",
@@ -200,22 +231,39 @@ __all__ = [
     "RuleEngine",
     "RunManager",
     "RunStore",
+    "STRATEGIES",
     "SettleTask",
+    "StrategyControlError",
     "StrategyControlService",
+    "StrategyCreate",
     "StrategyService",
     "StrategySignalCreate",
+    "StrategyStateError",
     "StrategyStore",
+    "StrategyUpdate",
+    "TEMPLATES",
     "TrustService",
     "apply_quotes",
     "build_daily_review",
+    "build_draft",
     "build_risk_overview",
+    "build_save_payload",
     "build_weekly_review",
+    "check_sandbox",
+    "detect_overfitting",
     "ensure_default_rules",
     "explain_alert",
+    "generate_from_template",
     "get_registry",
     "make_memory_service",
+    "make_strategy_factory",
     "make_trust_service",
     "normalize_positions",
+    "run_backtest",
+    "run_backtest_with_factory",
+    "run_cross_section_backtest",
+    "run_param_sweep",
+    "run_portfolio_backtest",
     "sample_klines",
     "sync_stop_loss_rules",
 ]

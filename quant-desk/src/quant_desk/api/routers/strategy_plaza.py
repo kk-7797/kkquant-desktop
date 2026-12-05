@@ -13,10 +13,10 @@ from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
 
+from ...core import check_sandbox
 from ...data import DataRegistry
 from ...data.gate import check_manifest
 from ...data.manifest import normalize_manifest
-from ...strategy import check_sandbox
 
 router = APIRouter()
 
@@ -81,7 +81,7 @@ async def plaza_import(request: Request, plaza_id: str) -> dict[str, Any]:
     导入时重新跑沙箱校验，并按本机能力矩阵做数据门禁；manifest 缺失的
     老条目按 bar.daily 推断，不因升级而无法导入。
     """
-    from ...strategy import StrategyCreate
+    from ...core import StrategyCreate
     ps = _state(request.app, "plaza").get(plaza_id)
     if ps is None:
         raise HTTPException(404, f"广场策略 {plaza_id} 不存在")
