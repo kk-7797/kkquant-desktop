@@ -1,6 +1,6 @@
-﻿<#
+<#
 .SYNOPSIS
-  KK Quant desktop: one-command build + publish to Gitee (Windows).
+  KKQuant desktop: one-command build + publish to Gitee (Windows).
 
 .DESCRIPTION
   1. bump version in package.json / tauri.conf.json / Cargo.toml / Cargo.lock
@@ -47,7 +47,11 @@ param(
   [switch]$DryRun,
   [string]$BuildDir = 'F:\kkbuild',
   [string]$Owner = 'qink3636',
-  [string]$Repo = 'kkquant-desktop'
+  [string]$Repo = 'kkquant-desktop',
+  # 发布产物走独立的公开仓：源码仓转私有后，release 下载链接需要登录，
+  # 客户端拿不到安装包与内核包。ReleaseRepo 只放产物，保持公开。
+  [string]$ReleaseOwner = 'qink3636',
+  [string]$ReleaseRepo = 'kkquant-releases'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -63,6 +67,18 @@ if (-not $Version) {
 }
 if ($Version -notmatch '^\d+\.\d+\.\d+$') { Fail "bad version '$Version' (expected like 1.0.45)" }
 $tag = "v$Version"
+# 发布自身会改写的文件。发布只提交这些；其余未提交改动属于并行工作，不允许被
+# 扫进发布提交（2.0.5 曾把另一个会话的 agent-core 半成品一起推上去）。
+$releasePaths = @(
+  'package.json',
+  'src-tauri/tauri.conf.json',
+  'src-tauri/Cargo.toml',
+  'src-tauri/Cargo.lock',
+  'README.md',
+  'SECURITY.md',
+  'updates/desktop-latest.json',
+  'updates/core-package.json'
+)
 
 function Set-FirstMatch([string]$text, [System.Text.RegularExpressions.Regex]$re,
                         [string]$value, [int]$startAt = 0) {
@@ -140,7 +156,7 @@ function Get-ReleaseNotes([string]$ver) {
   if (Test-Path $md) { return [IO.File]::ReadAllText($md, [Text.Encoding]::UTF8) }
   $commits = git log --pretty=format:'- %s' -n 15
   return @"
-## KK Quant $ver
+## KKQuant $ver
 
 Windows x64 installer (msi / exe), built $(Get-Date -Format 'yyyy-MM-dd').
 
@@ -193,9 +209,13 @@ Write-Host "   skip tests: $($SkipTests.IsPresent)  skip build: $($SkipBuild.IsP
 
 Step '0/8 preflight'
 Set-Location $root
-$dirty = git status --porcelain
-if ($dirty) { Fail "working tree is not clean, commit or stash first:`n$dirty" }
-Ok 'working tree clean'
+$dirty = @(git status --porcelain)
+# 只拦发布自身要改的文件：并行会话的未提交改动不阻断发版（提交阶段按白名单收口）
+$blocking = @($dirty | Where-Object { $_ -and ($_.Substring(3).Trim('"') -in $releasePaths) })
+if ($blocking.Count -gt 0) {
+  Fail ("版本/清单文件有未提交改动，先处理再发版：`n" + ($blocking -join "`n"))
+}
+Ok 'release files clean'
 $current = (git describe --tags --abbrev=0 2>$null)
 Ok "current tag: $(if ($current) { $current } else { '(none)' })"
 if ($DryRun) {
@@ -247,6 +267,15 @@ try {
   if (-not $SkipBuild) {
     & $py (Join-Path $root 'quant-desk\scripts\build_core.py')
     if ($LASTEXITCODE -ne 0) { Fail 'build_core failed' }
+    # 安装包只带描述文件：把 url/sha256/size 固化进 updates/core-package.json，
+    # tauri 会把它打到 resources/core-package.json，引擎首次启动据此下载。
+    $srcPkg = Join-Path $root 'dist-kkcore\core-package.json'
+    if (-not (Test-Path $srcPkg)) { Fail "内核描述文件缺失：$srcPkg" }
+    $pkg = Get-Content $srcPkg -Raw -Encoding UTF8 | ConvertFrom-Json
+    $pkg.url = "https://gitee.com/$ReleaseOwner/$ReleaseRepo/releases/download/$tag/kkcore-${Version}-win-x64.zip"
+    $destPkg = Join-Path $root 'updates\core-package.json'
+    [IO.File]::WriteAllText($destPkg, (($pkg | ConvertTo-Json -Depth 4) + "`n"), $utf8)
+    Ok ("kernel package {0:N1} MB -> {1}" -f ($pkg.size / 1MB), $pkg.url)
   }
   & $py (Join-Path $root 'quant-desk\scripts\check_release_artifacts.py') `
     (Join-Path $root 'src-tauri\resources\client\quant-desk')
@@ -379,7 +408,7 @@ Ok "updater signature OK ($($exeSig.Length) chars)"
 # after the signature check passes, so an unsigned build can never bump the
 # manifest version.
 $manifest = Join-Path $root 'updates\desktop-latest.json'
-$updateUrl = "https://gitee.com/$Owner/$Repo/releases/download/$tag/KKQuant_${Version}_x64-setup.exe"
+$updateUrl = "https://gitee.com/$ReleaseOwner/$ReleaseRepo/releases/download/$tag/KKQuant_${Version}_x64-setup.exe"
 $manifestObj = [ordered]@{
   version  = $Version
   pub_date = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
@@ -407,7 +436,19 @@ Ok "manifest: $manifestPath"
 
 # ---------------------------------------------------------------- 6. git
 Step '6/8 commit + tag'
-git add -A
+# 只提交发布自身改动的文件（$releasePaths 在脚本开头定义）：git add -A 会把
+# 同时在改这份工作区的其它会话的未完成改动一起扫进发布提交。
+$unexpected = @(git status --porcelain | Where-Object {
+  $_ -and ($_.Substring(3).Trim('"') -notin $releasePaths)
+})
+if ($unexpected.Count -gt 0) {
+  # 不拦：这些是并行会话的未提交改动，留在工作区即可，不进发布提交
+  Write-Host '   WARN: 工作区还有发布之外的改动，本次不提交：' -ForegroundColor Yellow
+  $unexpected | ForEach-Object { Write-Host "         $_" -ForegroundColor Yellow }
+}
+foreach ($rel in $releasePaths) {
+  if (Test-Path (Join-Path $root $rel)) { git add -- $rel }
+}
 $staged = git diff --cached --name-only
 if ($staged) {
   git commit -m "chore(release): $tag" | Out-Null
@@ -419,7 +460,7 @@ $existingTag = git tag -l $tag
 if ($existingTag) {
   Ok "tag $tag already exists, kept as is"
 } else {
-  git tag -a $tag -m "KK Quant $tag"
+  git tag -a $tag -m "KKQuant $tag"
   Ok "tagged $tag"
 }
 if ($NoPush) {
@@ -444,7 +485,8 @@ if ($NoPush) {
 Step '7/8 Gitee release'
 $token = Get-GiteeToken
 $headers = @{ Authorization = "token $token" }
-$api = "https://gitee.com/api/v5/repos/$Owner/$Repo"
+# 产物发到公开的 ReleaseRepo；源码仓（$Owner/$Repo）只承载代码与 tag
+$api = "https://gitee.com/api/v5/repos/$ReleaseOwner/$ReleaseRepo"
 
 $rels = Invoke-RestMethod "$api/releases?per_page=100" -Headers $headers -TimeoutSec 30
 $rel = $rels | Where-Object { $_.tag_name -eq $tag } | Select-Object -First 1
@@ -454,7 +496,7 @@ if ($rel) {
   $body = Get-ReleaseNotes $Version
   $payload = @{
     tag_name         = $tag
-    name             = "KK Quant $tag (Windows x64)"
+    name             = "KKQuant $tag (Windows x64)"
     body             = $body
     target_commitish = 'master'
   } | ConvertTo-Json
@@ -465,12 +507,20 @@ if ($rel) {
 }
 
 Write-Host '   uploading assets...'
+$coreZip = Join-Path $root "dist-kkcore\kkcore-${Version}-win-x64.zip"
+if (-not (Test-Path $coreZip)) { Fail "内核发行包缺失：$coreZip（先跑 build_core.py）" }
+$corePkgFile = Join-Path $root 'updates\core-package.json'
 $assets = @(
   @{ path = $msiPath; name = "KKQuant_${Version}_x64_zh-CN.msi" },
   @{ path = $exePath; name = "KKQuant_${Version}_x64-setup.exe" },
+  @{ path = $coreZip; name = "kkcore-${Version}-win-x64.zip" },
+  @{ path = $corePkgFile; name = 'core-package.json' },
   @{ path = $manifestPath; name = 'release-manifest.json' }
 )
 foreach ($p in $assets) {
+  if ((Get-Item $p.path).Length -gt 100MB) {
+    Fail "asset $($p.name) 超过发布站 100MB 单附件上限，考虑进一步裁剪内核"
+  }
   $u = "$api/releases/$($rel.id)/attach_files?access_token=$token"
   $out = curl.exe -sS -X POST $u -F "file=@$($p.path);filename=$($p.name)" -w 'HTTP=%{http_code}'
   if ($out -notmatch 'HTTP=201') { Fail "upload $($p.name) failed: $out" }
@@ -481,8 +531,9 @@ foreach ($p in $assets) {
 Step '8/8 verify downloads'
 $rel2 = Invoke-RestMethod "$api/releases/$($rel.id)" -Headers $headers -TimeoutSec 30
 $expect = @{
-  "KKQuant_${Version}_x64_zh-CN.msi"  = (Get-Item $msiPath).Length
-  "KKQuant_${Version}_x64-setup.exe"  = (Get-Item $exePath).Length
+  "KKQuant_${Version}_x64_zh-CN.msi" = (Get-Item $msiPath).Length
+  "KKQuant_${Version}_x64-setup.exe" = (Get-Item $exePath).Length
+  "kkcore-${Version}-win-x64.zip"    = (Get-Item $coreZip).Length
 }
 $checked = 0
 foreach ($a in $rel2.assets) {
@@ -499,4 +550,4 @@ foreach ($a in $rel2.assets) {
 if ($checked -lt 2) { Write-Warning 'only some assets could be verified' }
 
 Write-Host ''
-Write-Host "done: https://gitee.com/$Owner/$Repo/releases/tag/$tag" -ForegroundColor Green
+Write-Host "done: https://gitee.com/$ReleaseOwner/$ReleaseRepo/releases/tag/$tag" -ForegroundColor Green

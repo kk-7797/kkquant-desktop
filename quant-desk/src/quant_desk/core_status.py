@@ -15,8 +15,15 @@ from dataclasses import dataclass
 DEFAULT_URL = "http://127.0.0.1:8791"
 
 
-@dataclass(frozen=True)
+@dataclass
 class CoreStatus:
+    """内核状态。
+
+    刻意不是 frozen：首次启动下载内核时，后台线程要原地更新 ready/reason，
+    而 ``app.state.core_status`` 与中间件共享同一个实例，换对象会让页面一直
+    停在“下载中”。
+    """
+
     mode: str
     ready: bool
     reason: str = ""

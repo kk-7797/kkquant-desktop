@@ -796,12 +796,22 @@ fn launch_inner(app: &AppHandle, state: &LocalRuntime) -> Result<String, String>
     // 「升级了但新代码不生效」。引擎启动时把它写进环境变量，由 /api/health 回报。
     let engine_fp = engine_fingerprint(&src_dir, &quant_desk.join("pyproject.toml"));
 
-    // S3 / B3：发布包里的内核是独立可执行文件（resources/kkcore/kkcore.exe），
-    // 由客户端引擎按需拉起。开发环境没有该产物时保持 inproc，行为不变。
-    let core_bin = resources
-        .join("kkcore")
-        .join(if cfg!(windows) { "kkcore.exe" } else { "kkcore" });
-    let core_port = if core_bin.exists() {
+    // S3 / B3：内核是独立可执行文件，由客户端引擎按需拉起。两种来源：
+    //   1. resources/kkcore/kkcore.exe —— 开发/内部构建手工暂存的整包；
+    //   2. resources/core-package.json —— 发布包只带描述文件（内核包 87MB，
+    //      随安装包分发会超过发布站单附件上限），由引擎首次启动时下载到
+    //      runtime_dir/kkcore，再用 QD_CORE_BIN 指过去。
+    // 两者都没有时保持 inproc，开发环境行为不变。
+    let core_exe_name = if cfg!(windows) { "kkcore.exe" } else { "kkcore" };
+    let bundled_core = resources.join("kkcore").join(core_exe_name);
+    let has_bundled_core = bundled_core.exists();
+    let core_pkg = resources.join("core-package.json");
+    let core_bin = if has_bundled_core {
+        bundled_core
+    } else {
+        runtime_dir.join("kkcore").join(core_exe_name)
+    };
+    let core_port = if has_bundled_core || package_has_url(&core_pkg) {
         Some(find_free_port(PREFERRED_CORE_PORT, &log_path)?)
     } else {
         None
@@ -909,6 +919,11 @@ fn launch_inner(app: &AppHandle, state: &LocalRuntime) -> Result<String, String>
                 .env("QD_CORE_BIN", &core_bin)
                 .env("QD_CORE_PORT", core_port.to_string())
                 .env("QD_CORE_URL", format!("http://127.0.0.1:{core_port}"));
+            // 只有描述文件里带下载地址时才交给引擎做首次安装；占位文件不算，
+            // 否则开发构建会白白进入 http 模式却永远拉不起内核。
+            if package_has_url(&core_pkg) {
+                cmd.env("QD_CORE_PKG", &core_pkg);
+            }
         }
 
         if let Err(e) = append_line(
@@ -1000,6 +1015,22 @@ fn launch_inner(app: &AppHandle, state: &LocalRuntime) -> Result<String, String>
 }
 
 // --- 辅助函数 ---------------------------------------------------------------
+
+/// 内核描述文件是否配置了下载地址：仓库里的占位文件（url 为空）视为未配置，
+/// 避免开发构建进入 http 模式却永远拉不起内核。
+fn package_has_url(path: &Path) -> bool {
+    let Ok(text) = std::fs::read_to_string(path) else {
+        return false;
+    };
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) else {
+        return false;
+    };
+    value
+        .get("url")
+        .and_then(|item| item.as_str())
+        .map(|url| url.starts_with("http://") || url.starts_with("https://"))
+        .unwrap_or(false)
+}
 
 /// 随包私有 Python 的期望路径（安装包必须自带；缺失说明打包阶段没放进去）
 fn bundled_python_path(resources: &Path) -> PathBuf {

@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "KK量化",
+  "productName": "KKQuant",
   "version": "2.0.5",
   "identifier": "com.kk.desktop",
   "build": {
@@ -13,7 +13,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "KK量化",
+        "title": "KKQuant",
         "width": 1280,
         "height": 800,
         "minWidth": 1024,
@@ -42,12 +42,19 @@
     ],
     "security": {
       "csp": "default-src 'self'; img-src 'self' data: https:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self' ipc: http://ipc.localhost http://localhost:* http://127.0.0.1:* ws://localhost:* ws://127.0.0.1:*",
-      "dangerousDisableAssetCspModification": ["style-src"]
+      "dangerousDisableAssetCspModification": [
+        "style-src"
+      ]
     }
   },
   "bundle": {
     "active": true,
-    "targets": ["msi", "nsis", "dmg", "app"],
+    "targets": [
+      "msi",
+      "nsis",
+      "dmg",
+      "app"
+    ],
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
@@ -56,15 +63,15 @@
       "icons/icon.ico"
     ],
     "category": "Finance",
-    "copyright": "Copyright © 2026 KK量化 · KKQ-FP-3F7A91C8-2026",
-    "shortDescription": "KK 量化交易桌面客户端",
+    "copyright": "Copyright © 2026 KKQuant · KKQ-FP-3F7A91C8-2026",
+    "shortDescription": "KKQuant 量化交易桌面客户端",
     "longDescription": "面向普通用户的跨平台量化交易桌面客户端，支持实盘运行、模拟交易、策略管理与风控查看。",
     "externalBin": [],
     "resources": {
       "resources/client/quant-desk/src/quant_desk": "quant-desk/src/quant_desk",
       "../quant-desk/pyproject.toml": "quant-desk/pyproject.toml",
       "../quant-desk/README.md": "quant-desk/README.md",
-      "resources/kkcore": "kkcore",
+      "../updates/core-package.json": "core-package.json",
       "resources/python/3.11.9": "python/3.11.9",
       "resources/wheels": "wheels",
       "resources/wheels-extra/*": "wheels-extra/",
@@ -76,7 +83,9 @@
       "digestAlgorithm": "sha256",
       "timestampUrl": "http://timestamp.digicert.com",
       "wix": {
-        "language": ["zh-CN"]
+        "language": [
+          "zh-CN"
+        ]
       }
     },
     "macOS": {

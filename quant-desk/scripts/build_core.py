@@ -1,7 +1,13 @@
-"""用 PyInstaller 构建私有内核可执行文件（S3 / B3）。
+"""用 PyInstaller 构建私有内核发行包（S3 / B3）。
 
-产物：``src-tauri/resources/kkcore/kkcore.exe``（onedir，随安装包分发）。
-客户端 side 的 ``core_launcher`` 通过 ``QD_CORE_BIN`` 指向它。
+产物（不随安装包分发，安装包只带描述文件）：
+
+- ``dist-kkcore/kkcore/kkcore.exe``：onedir 目录，解压后的运行形态
+- ``dist-kkcore/kkcore-<version>-win-x64.zip``：压缩包（约 87MB，发布站附件）
+- ``dist-kkcore/core-package.json``：版本 / sha256 / 字节数，发布脚本据此补 url
+
+客户端首次启动时由 ``core_package.install()`` 下载并解压到可写目录，
+再用 ``QD_CORE_BIN`` 指向它。
 
 用法：
     python -m pip install -e ".[packaging]"
@@ -11,15 +17,18 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import importlib.util
+import json
 import sys
+import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / "src"
 REPO = ROOT.parent
-RESOURCES = REPO / "src-tauri" / "resources"
-DIST = RESOURCES / "kkcore"
+OUT = REPO / "dist-kkcore"
+DIST = OUT / "kkcore"
 ENTRY = ROOT / "scripts" / "kkcore_entry.py"
 EXCLUDES = (
     "torch",
@@ -60,8 +69,29 @@ def _run_pyinstaller(args: list[str]) -> None:
     run(args)
 
 
+def _project_version() -> str:
+    payload = json.loads((REPO / "package.json").read_text(encoding="utf-8"))
+    return str(payload.get("version") or "0.0.0")
+
+
+def _make_archive(exe: Path, version: str) -> tuple[Path, str, int]:
+    """把 onedir 打成 zip，返回 (包路径, sha256, 字节数)。"""
+    archive = OUT / f"kkcore-{version}-win-x64.zip"
+    if archive.exists():
+        archive.unlink()
+    with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as bundle:
+        for path in sorted(DIST.rglob("*")):
+            if path.is_file():
+                bundle.write(path, path.relative_to(DIST))
+    digest = hashlib.sha256()
+    with archive.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1 << 20), b""):
+            digest.update(chunk)
+    return archive, digest.hexdigest(), archive.stat().st_size
+
+
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="构建 kkcore 内核可执行文件")
+    parser = argparse.ArgumentParser(description="构建 kkcore 内核发行包")
     parser.add_argument("--no-clean", action="store_true", help="复用 PyInstaller 缓存")
     args = parser.parse_args(argv)
 
@@ -69,7 +99,7 @@ def main(argv: list[str] | None = None) -> int:
         raise SystemExit(f"入口不存在：{ENTRY}")
 
     _check_dependencies()
-    RESOURCES.mkdir(parents=True, exist_ok=True)
+    OUT.mkdir(parents=True, exist_ok=True)
     build_args = [
         str(ENTRY),
         "--noconfirm",
@@ -77,7 +107,7 @@ def main(argv: list[str] | None = None) -> int:
         "--name",
         "kkcore",
         "--distpath",
-        str(RESOURCES),
+        str(OUT),
         "--workpath",
         str(ROOT / "build" / "pyinstaller"),
         "--specpath",
@@ -100,15 +130,23 @@ def main(argv: list[str] | None = None) -> int:
     exe = DIST / ("kkcore.exe" if sys.platform == "win32" else "kkcore")
     if not exe.exists():
         raise SystemExit(f"[fail] 未生成内核可执行文件：{exe}")
-    # PyInstaller --noconfirm 会清空输出目录；git 占位文件要补回来
-    (DIST / ".gitkeep").write_text("", encoding="utf-8")
-    (DIST / ".gitignore").write_text(
-        "# 由 quant-desk/scripts/build_core.py 生成（S3 / B3），二进制不提交\n"
-        "/kkcore.exe\n/kkcore\n/_internal/\n",
+    version = _project_version()
+    archive, sha256, size = _make_archive(exe, version)
+    descriptor = OUT / "core-package.json"
+    descriptor.write_text(
+        json.dumps(
+            {"version": version, "url": "", "sha256": sha256, "size": size},
+            ensure_ascii=False,
+            indent=2,
+        )
+        + "\n",
         encoding="utf-8",
     )
-    size_mb = sum(p.stat().st_size for p in DIST.rglob("*") if p.is_file()) / (1024 * 1024)
-    print(f"[ok] 内核产物：{exe}（目录 {size_mb:.1f} MB）")
+    raw_mb = sum(p.stat().st_size for p in DIST.rglob("*") if p.is_file()) / (1024 * 1024)
+    print(f"[ok] 内核目录：{DIST}（{raw_mb:.1f} MB）")
+    print(f"[ok] 内核发行包：{archive}（{size / (1024 * 1024):.1f} MB）")
+    print(f"[ok] sha256：{sha256}")
+    print(f"[ok] 描述文件：{descriptor}（url 由发布脚本补全）")
     return 0
 
 
