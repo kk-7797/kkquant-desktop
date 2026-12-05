@@ -48,8 +48,8 @@ param(
   [string]$BuildDir = 'F:\kkbuild',
   [string]$Owner = 'qink3636',
   [string]$Repo = 'kkquant-desktop',
-  # 发布产物走独立的公开仓：源码仓转私有后，release 下载链接需要登录，
-  # 客户端拿不到安装包与内核包。ReleaseRepo 只放产物，保持公开。
+  # Artifacts go to a separate PUBLIC repo: once the source repo is private,
+  # release download links require login and the client cannot fetch anything.
   [string]$ReleaseOwner = 'qink3636',
   [string]$ReleaseRepo = 'kkquant-releases'
 )
@@ -67,8 +67,8 @@ if (-not $Version) {
 }
 if ($Version -notmatch '^\d+\.\d+\.\d+$') { Fail "bad version '$Version' (expected like 1.0.45)" }
 $tag = "v$Version"
-# 发布自身会改写的文件。发布只提交这些；其余未提交改动属于并行工作，不允许被
-# 扫进发布提交（2.0.5 曾把另一个会话的 agent-core 半成品一起推上去）。
+# Files this script rewrites for a release. Only these are committed: other dirty
+# files belong to parallel work and must never be swept into the release commit.
 $releasePaths = @(
   'package.json',
   'src-tauri/tauri.conf.json',
@@ -210,10 +210,11 @@ Write-Host "   skip tests: $($SkipTests.IsPresent)  skip build: $($SkipBuild.IsP
 Step '0/8 preflight'
 Set-Location $root
 $dirty = @(git status --porcelain)
-# 只拦发布自身要改的文件：并行会话的未提交改动不阻断发版（提交阶段按白名单收口）
+# Only block on files this script will rewrite; parallel work-in-progress is fine
+# because the commit step below stages an explicit whitelist.
 $blocking = @($dirty | Where-Object { $_ -and ($_.Substring(3).Trim('"') -in $releasePaths) })
 if ($blocking.Count -gt 0) {
-  Fail ("版本/清单文件有未提交改动，先处理再发版：`n" + ($blocking -join "`n"))
+  Fail ("uncommitted changes in release files, resolve them first:`n" + ($blocking -join "`n"))
 }
 Ok 'release files clean'
 $current = (git describe --tags --abbrev=0 2>$null)
@@ -257,7 +258,7 @@ if ($SkipTests) {
 }
 
 # ------------------------------------- 2.5 client staging + private core + scan
-Step '2.5/8 客户端源码暂存 / 内核实例 / 产物扫描'
+Step '2.5/8 stage client src / build kernel package / scan artifacts'
 Push-Location $root
 try {
   $py = Join-Path $root 'quant-desk\.venv\Scripts\python.exe'
@@ -267,10 +268,11 @@ try {
   if (-not $SkipBuild) {
     & $py (Join-Path $root 'quant-desk\scripts\build_core.py')
     if ($LASTEXITCODE -ne 0) { Fail 'build_core failed' }
-    # 安装包只带描述文件：把 url/sha256/size 固化进 updates/core-package.json，
-    # tauri 会把它打到 resources/core-package.json，引擎首次启动据此下载。
+    # The installer only ships the descriptor: pin url/sha256/size into
+    # updates/core-package.json, which tauri bundles as resources/core-package.json.
+    # The engine downloads the archive on first launch from that descriptor.
     $srcPkg = Join-Path $root 'dist-kkcore\core-package.json'
-    if (-not (Test-Path $srcPkg)) { Fail "内核描述文件缺失：$srcPkg" }
+    if (-not (Test-Path $srcPkg)) { Fail "kernel descriptor missing: $srcPkg" }
     $pkg = Get-Content $srcPkg -Raw -Encoding UTF8 | ConvertFrom-Json
     $pkg.url = "https://gitee.com/$ReleaseOwner/$ReleaseRepo/releases/download/$tag/kkcore-${Version}-win-x64.zip"
     $destPkg = Join-Path $root 'updates\core-package.json'
@@ -436,14 +438,14 @@ Ok "manifest: $manifestPath"
 
 # ---------------------------------------------------------------- 6. git
 Step '6/8 commit + tag'
-# 只提交发布自身改动的文件（$releasePaths 在脚本开头定义）：git add -A 会把
-# 同时在改这份工作区的其它会话的未完成改动一起扫进发布提交。
+# Stage only the files this script rewrites ($releasePaths defined at the top);
+# git add -A used to sweep other sessions' work-in-progress into the release commit.
 $unexpected = @(git status --porcelain | Where-Object {
   $_ -and ($_.Substring(3).Trim('"') -notin $releasePaths)
 })
 if ($unexpected.Count -gt 0) {
-  # 不拦：这些是并行会话的未提交改动，留在工作区即可，不进发布提交
-  Write-Host '   WARN: 工作区还有发布之外的改动，本次不提交：' -ForegroundColor Yellow
+  # Not fatal: those belong to parallel work, they simply stay uncommitted.
+  Write-Host '   WARN: dirty files outside the release set, left uncommitted:' -ForegroundColor Yellow
   $unexpected | ForEach-Object { Write-Host "         $_" -ForegroundColor Yellow }
 }
 foreach ($rel in $releasePaths) {
@@ -485,7 +487,7 @@ if ($NoPush) {
 Step '7/8 Gitee release'
 $token = Get-GiteeToken
 $headers = @{ Authorization = "token $token" }
-# 产物发到公开的 ReleaseRepo；源码仓（$Owner/$Repo）只承载代码与 tag
+# Artifacts go to the public ReleaseRepo; the source repo only carries code + tags
 $api = "https://gitee.com/api/v5/repos/$ReleaseOwner/$ReleaseRepo"
 
 $rels = Invoke-RestMethod "$api/releases?per_page=100" -Headers $headers -TimeoutSec 30
@@ -508,7 +510,7 @@ if ($rel) {
 
 Write-Host '   uploading assets...'
 $coreZip = Join-Path $root "dist-kkcore\kkcore-${Version}-win-x64.zip"
-if (-not (Test-Path $coreZip)) { Fail "内核发行包缺失：$coreZip（先跑 build_core.py）" }
+if (-not (Test-Path $coreZip)) { Fail "kernel archive missing: $coreZip (run build_core.py first)" }
 $corePkgFile = Join-Path $root 'updates\core-package.json'
 $assets = @(
   @{ path = $msiPath; name = "KKQuant_${Version}_x64_zh-CN.msi" },
@@ -519,7 +521,7 @@ $assets = @(
 )
 foreach ($p in $assets) {
   if ((Get-Item $p.path).Length -gt 100MB) {
-    Fail "asset $($p.name) 超过发布站 100MB 单附件上限，考虑进一步裁剪内核"
+    Fail "asset $($p.name) exceeds the 100MB per-attachment limit; trim the kernel or split the upload"
   }
   $u = "$api/releases/$($rel.id)/attach_files?access_token=$token"
   $out = curl.exe -sS -X POST $u -F "file=@$($p.path);filename=$($p.name)" -w 'HTTP=%{http_code}'
