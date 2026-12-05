@@ -178,6 +178,24 @@ if ($SkipTests) {
   } finally { Pop-Location }
 }
 
+# ------------------------------------- 2.5 client staging + private core + scan
+Step '2.5/8 客户端源码暂存 / 内核实例 / 产物扫描'
+Push-Location $root
+try {
+  $py = Join-Path $root 'quant-desk\.venv\Scripts\python.exe'
+  if (-not (Test-Path $py)) { $py = 'python' }
+  & $py (Join-Path $root 'quant-desk\scripts\stage_client_src.py')
+  if ($LASTEXITCODE -ne 0) { Fail 'stage_client_src failed' }
+  if (-not $SkipBuild) {
+    & $py (Join-Path $root 'quant-desk\scripts\build_core.py')
+    if ($LASTEXITCODE -ne 0) { Fail 'build_core failed' }
+  }
+  & $py (Join-Path $root 'quant-desk\scripts\check_release_artifacts.py') `
+    (Join-Path $root 'src-tauri\resources\client\quant-desk')
+  if ($LASTEXITCODE -ne 0) { Fail 'release artifacts scan failed: client payload contains private modules' }
+  Ok 'client payload is public-only; kkcore binary ready'
+} finally { Pop-Location }
+
 # ---------------------------------------------------------------- 3. sync
 Step "3/8 sync source -> $BuildDir"
 if ($SkipBuild) {

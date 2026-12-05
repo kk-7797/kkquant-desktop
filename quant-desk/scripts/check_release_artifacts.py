@@ -3,6 +3,8 @@
 用法：
     python scripts/check_release_artifacts.py <产物目录> --report   # 只报告，不失败
     python scripts/check_release_artifacts.py <产物目录>             # 有泄漏即失败
+    python scripts/check_release_artifacts.py <产物目录> --exclude kkcore
+        # kkcore 是「私有内核可执行文件」的落点，本就允许存在；排除后只查客户端 public
 
 判定：
 - 出现 `quant_desk/<私有模块>/` 或 `quant_desk/<私有模块>.py` 文件 → 泄漏
@@ -17,7 +19,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 CONFIG = ROOT / "artifact_guard.toml"
 SKIP_SUFFIXES = {".map"}
-TEXT_SUFFIXES = {".json", ".txt", ".js", ".html", ".css"}
+# 源码由路径扫描与 check_boundary.py 把关：public 代码里出现私有类名只可能是
+# 类型标注 / TYPE_CHECKING 分支，不代表私有实现被打包。内容扫描只看二进制、
+# 归档与前端产物。
+SOURCE_SUFFIXES = {".py", ".pyi", ".md", ".toml", ".txt"}
 
 
 def load_config(path: Path) -> tuple[list[str], list[str], int]:
@@ -63,10 +68,16 @@ def _fallback(path: Path) -> tuple[list[str], list[str], int]:
     return modules, symbols, limit
 
 
-def path_leaks(root: Path, modules: list[str]) -> list[str]:
+def _excluded(file: Path, root: Path, excludes: list[str]) -> bool:
+    rel = file.relative_to(root).as_posix()
+    return any(rel == item or rel.startswith(item + "/") for item in excludes)
+
+
+def path_leaks(root: Path, modules: list[str],
+               excludes: list[str] | None = None) -> list[str]:
     leaks: list[str] = []
     for file in root.rglob("*"):
-        if not file.is_file():
+        if not file.is_file() or _excluded(file, root, excludes or []):
             continue
         rel = "/" + file.relative_to(root).as_posix()
         for module in modules:
@@ -76,12 +87,22 @@ def path_leaks(root: Path, modules: list[str]) -> list[str]:
     return leaks
 
 
-def content_leaks(root: Path, symbols: list[str], limit: int) -> tuple[list[str], list[str]]:
+def content_leaks(root: Path, symbols: list[str], modules: list[str], limit: int,
+                  excludes: list[str] | None = None) -> tuple[list[str], list[str]]:
     leaks: list[str] = []
     skipped: list[str] = []
     markers = [(symbol, symbol.encode("utf-8")) for symbol in symbols]
+    # wheel / zip 的中央目录里条目名是明文：私有模块被打进归档时，
+    # 即使类名被压缩，`quant_desk/<module>/` 这段路径也能被搜到。
+    for module in modules:
+        for pattern in (f"quant_desk/{module}/", f"quant_desk\\{module}\\"):
+            markers.append((f"归档路径 {pattern}", pattern.encode("utf-8")))
     for file in root.rglob("*"):
         if not file.is_file() or file.suffix in SKIP_SUFFIXES:
+            continue
+        if file.suffix in SOURCE_SUFFIXES:
+            continue
+        if _excluded(file, root, excludes or []):
             continue
         size = file.stat().st_size
         if size > limit:
@@ -94,9 +115,22 @@ def content_leaks(root: Path, symbols: list[str], limit: int) -> tuple[list[str]
     return leaks, skipped
 
 
+def _parse_excludes(argv: list[str]) -> list[str]:
+    excludes: list[str] = []
+    index = 1
+    while index < len(argv):
+        if argv[index] == "--exclude" and index + 1 < len(argv):
+            excludes.append(Path(argv[index + 1]).as_posix().strip("/"))
+            index += 2
+        else:
+            index += 1
+    return excludes
+
+
 def main(argv: list[str]) -> int:
     if not argv or argv[0].startswith("-"):
-        print("用法: check_release_artifacts.py <产物目录> [--report]", file=sys.stderr)
+        print("用法: check_release_artifacts.py <产物目录> [--report] [--exclude 子目录]",
+              file=sys.stderr)
         return 2
 
     target = Path(argv[0])
@@ -104,9 +138,10 @@ def main(argv: list[str]) -> int:
         print(f"[error] 目录不存在: {target}", file=sys.stderr)
         return 2
 
+    excludes = _parse_excludes(argv)
     modules, symbols, limit = load_config(CONFIG)
-    leaks = path_leaks(target, modules)
-    content, skipped = content_leaks(target, symbols, limit)
+    leaks = path_leaks(target, modules, excludes)
+    content, skipped = content_leaks(target, symbols, modules, limit, excludes)
 
     report_only = "--report" in argv
     total = len(leaks) + len(content)

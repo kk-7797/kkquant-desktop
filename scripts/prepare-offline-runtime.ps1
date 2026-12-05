@@ -45,8 +45,27 @@ $ErrorActionPreference = 'Stop'
 
 $here = Split-Path -Parent $PSScriptRoot
 if (-not $ProjectDir) {
-  # 引擎源码就在本仓库根目录（2026-11-20 起 kkquant-desktop 是客户端唯一源码仓库）
-  $ProjectDir = Join-Path $here 'quant-desk'
+  # S3 / B3：客户端产物只含 public 源码，先由 stage_client_src.py 暂存到资源目录
+  $ProjectDir = Join-Path $here 'src-tauri\resources\client\quant-desk'
+}
+if (-not (Test-Path -LiteralPath (Join-Path $ProjectDir 'pyproject.toml'))) {
+  # 首次打包时暂存目录还不存在：这里自动跑一次（脚本只用标准库）
+  $stageScript = Join-Path $here 'quant-desk\scripts\stage_client_src.py'
+  $stagePython = Join-Path $here 'quant-desk\.venv\Scripts\python.exe'
+  if (-not (Test-Path -LiteralPath $stagePython)) { $stagePython = 'python' }
+  & $stagePython $stageScript
+  if ($LASTEXITCODE -ne 0) {
+    throw "客户端源码暂存失败：请手动运行 python quant-desk/scripts/stage_client_src.py"
+  }
+}
+if (-not (Test-Path -LiteralPath (Join-Path $ProjectDir 'pyproject.toml'))) {
+  throw "客户端源码暂存目录不存在：$ProjectDir（先运行 python quant-desk/scripts/stage_client_src.py）"
+}
+foreach ($private in @('strategy', 'risk', 'backtest', 'advice', 'runner', 'training',
+                       'memory', 'ai', 'agent', 'monitor', 'trust', 'kkcore')) {
+  if (Test-Path -LiteralPath (Join-Path $ProjectDir "src\quant_desk\$private")) {
+    throw "源码目录仍含私有模块 $private：客户端 wheel 只能从暂存目录构建（$ProjectDir）"
+  }
 }
 $resources = Join-Path $here 'src-tauri\resources'
 $pyDir = Join-Path $resources "python\$PythonVersion"

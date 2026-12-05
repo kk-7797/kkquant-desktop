@@ -40,6 +40,8 @@ risk = ["lightgbm>=4.0"]
 # Parquet 训练集读取（ModelTrainingJob worker 的 dataset_uri 生产格式）。
 # CSV/JSON 走 stdlib 无需本 extra；仅 .parquet 数据集需要。
 parquet = ["pyarrow>=10"]
+# S3 / B3：构建私有内核可执行文件（scripts/build_core.py）才需要，不进运行时
+packaging = ["pyinstaller>=6.6"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

@@ -82,6 +82,9 @@ jobs:
       - run: python -m pip install -e ".[dev,backtest]"
       - run: python scripts/check_openapi.py
       - run: python scripts/check_boundary.py
+      # S3 / B3：客户端源码只暂存 public 模块，并对暂存产物做强制泄漏扫描
+      - run: python scripts/stage_client_src.py
+      - run: python scripts/check_release_artifacts.py ../src-tauri/resources/client/quant-desk
       - run: ruff check .
       - run: pytest tests -q
 

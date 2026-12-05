@@ -23,6 +23,9 @@ use tauri::{AppHandle, Emitter, Manager, State};
 /// 首选监听端口；占用则回落到随机空闲端口
 pub const PREFERRED_PORT: u16 = 18788;
 
+/// 私有内核（kkcore）首选端口；占用则回落到随机空闲端口
+pub const PREFERRED_CORE_PORT: u16 = 18791;
+
 /// 启动层阶段推送（P3）：启动层按文案把进度归到「检查环境 → 准备依赖 → 启动引擎 → 进入界面」，
 /// 每个阶段各发一次，用户能看出卡在哪一步，而不是只看到「已等待 N 秒」。
 fn emit_boot(app: &AppHandle, text: &str) {
@@ -774,11 +777,35 @@ fn launch_inner(app: &AppHandle, state: &LocalRuntime) -> Result<String, String>
     }
     // 源码布局是 quant-desk/src/quant_desk，uvicorn 的 `quant_desk.api.app:app`
     // 需要能 import 到包：带 PYTHONPATH 才不用先 pip install 到 site-packages。
-    let src_dir = quant_desk.join("src");
+    let src_dir = {
+        let staged = quant_desk.join("src");
+        if staged.join("quant_desk").exists() {
+            staged
+        } else if cfg!(debug_assertions) {
+            // 开发构建不跑 stage_client_src.py 时退回仓库源码（发布构建不会走这里）
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("..")
+                .join("quant-desk")
+                .join("src")
+        } else {
+            staged
+        }
+    };
     // 引擎代码指纹：升级客户端会替换 resources 里的引擎源码，指纹随之变化。
     // 端口上那个实例若指纹不同，说明是升级前拉起的旧引擎——直接复用就会
     // 「升级了但新代码不生效」。引擎启动时把它写进环境变量，由 /api/health 回报。
     let engine_fp = engine_fingerprint(&src_dir, &quant_desk.join("pyproject.toml"));
+
+    // S3 / B3：发布包里的内核是独立可执行文件（resources/kkcore/kkcore.exe），
+    // 由客户端引擎按需拉起。开发环境没有该产物时保持 inproc，行为不变。
+    let core_bin = resources
+        .join("kkcore")
+        .join(if cfg!(windows) { "kkcore.exe" } else { "kkcore" });
+    let core_port = if core_bin.exists() {
+        Some(find_free_port(PREFERRED_CORE_PORT, &log_path)?)
+    } else {
+        None
+    };
 
     // 已运行且同版本才复用；是旧版本 / 卡死的实例则先停掉再重拉。
     // 这里刻意不要求 child 是自己拉起的：18788 上可能跑着上一进程留下的实例，
@@ -874,6 +901,14 @@ fn launch_inner(app: &AppHandle, state: &LocalRuntime) -> Result<String, String>
             .env("PORT", port.to_string());
         if src_dir.exists() {
             cmd.env("PYTHONPATH", &src_dir);
+        }
+        if let Some(core_port) = core_port {
+            // 引擎据此把私有服务改走 kkcore；客户端产物里已不含 private 模块。
+            cmd.env("QD_CORE_MODE", "http")
+                .env("QD_CORE_AUTOSTART", "1")
+                .env("QD_CORE_BIN", &core_bin)
+                .env("QD_CORE_PORT", core_port.to_string())
+                .env("QD_CORE_URL", format!("http://127.0.0.1:{core_port}"));
         }
 
         if let Err(e) = append_line(

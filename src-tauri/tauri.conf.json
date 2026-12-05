@@ -60,7 +60,8 @@
     "longDescription": "面向普通用户的跨平台量化交易桌面客户端，支持实盘运行、模拟交易、策略管理与风控查看。",
     "externalBin": [],
     "resources": {
-      "../quant-desk/src": "quant-desk/src",
+      "resources/client/quant-desk/src/quant_desk": "quant-desk/src/quant_desk",
+      "resources/kkcore": "kkcore",
       "../quant-desk/pyproject.toml": "quant-desk/pyproject.toml",
       "../quant-desk/README.md": "quant-desk/README.md",
       "resources/python/3.11.9": "python/3.11.9",
