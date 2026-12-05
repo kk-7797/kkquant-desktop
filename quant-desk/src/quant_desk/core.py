@@ -21,6 +21,10 @@ from .advice import (
     StrategySignalCreate,
 )
 from .advice.review import build_daily_review, build_weekly_review
+from .agent import AgentService
+from .agent.llm_client import LlmClient
+from .ai import AIEngine
+from .backtest import MARKET_SOURCE_OFFLINE, sample_klines
 from .memory import MemoryCreate, MemoryService, MemoryStore, MemoryUpdate
 from .monitor import (
     MarketSnapshot,
@@ -53,12 +57,16 @@ __all__ = [
     "AdviceService",
     "AdviceStateError",
     "AdviceStore",
+    "AgentService",
+    "AIEngine",
     "AlertCreate",
     "AllocationService",
     "CONTRACT_GATE_ENFORCED",
     "ChannelRegistry",
     "DecayService",
     "LIVE_CHANNELS",
+    "LlmClient",
+    "MARKET_SOURCE_OFFLINE",
     "MemoryCreate",
     "MemoryService",
     "MemoryStore",
@@ -88,5 +96,6 @@ __all__ = [
     "explain_alert",
     "get_registry",
     "normalize_positions",
+    "sample_klines",
     "sync_stop_loss_rules",
 ]

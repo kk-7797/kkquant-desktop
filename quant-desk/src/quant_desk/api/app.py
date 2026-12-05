@@ -28,13 +28,6 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from ..accounts import Account, AccountService, SwitchBlockedError
-from ..agent import AgentService
-from ..agent.llm_client import LlmClient
-from ..ai import AIEngine
-from ..backtest import (
-    MARKET_SOURCE_OFFLINE,
-    sample_klines,
-)
 from ..clients import (
     FQGateUnavailable,
     KKDateClient,
@@ -50,16 +43,20 @@ from ..config import get_settings
 from ..core import (
     CONTRACT_GATE_ENFORCED,
     LIVE_CHANNELS,
+    MARKET_SOURCE_OFFLINE,
     AdviceCreate,
     AdviceDecide,
     AdviceRevise,
     AdviceService,
     AdviceStateError,
     AdviceStore,
+    AgentService,
+    AIEngine,
     AlertCreate,
     AllocationService,
     ChannelRegistry,
     DecayService,
+    LlmClient,
     MemoryCreate,
     MemoryService,
     MemoryStore,
@@ -87,6 +84,7 @@ from ..core import (
     explain_alert,
     get_registry,
     normalize_positions,
+    sample_klines,
     sync_stop_loss_rules,
 )
 from ..data import (
