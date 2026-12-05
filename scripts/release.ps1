@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
   KKQuant desktop: one-command build + publish to Gitee (Windows).
 
