@@ -14,13 +14,33 @@ from typing import Any
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
+from ..advice.review import build_daily_review, build_weekly_review
 from ..backtest import sample_klines
+from ..contracts.advice import Advice, AdviceOutcome
+from ..contracts.strategy import (
+    AssumptionsMissing,
+    DraftClarifyError,
+    DraftRequest,
+    DraftSaveRequest,
+)
 from ..monitor import explain_alert
+from ..strategy.draft import build_draft, build_save_payload
+from ..strategy.sandbox import check_sandbox
+from ..strategy.templates import generate_from_template
 from .bootstrap import default_registry
 from .registry import Registry, UnknownMethodError, UnknownServiceError
 
-CORE_VERSION = "1.1"
-CAPABILITIES = ("backtest.sample_klines", "monitor.explain_alert")
+CORE_VERSION = "1.2"
+CAPABILITIES = (
+    "backtest.sample_klines",
+    "monitor.explain_alert",
+    "strategy.sandbox",
+    "strategy.template",
+    "strategy.draft",
+    "strategy.draft_save",
+    "advice.review_daily",
+    "advice.review_weekly",
+)
 
 
 class SampleKlinesRequest(BaseModel):
@@ -44,6 +64,34 @@ class RpcRequest(BaseModel):
     method: str
     args: list[Any] = Field(default_factory=list)
     kwargs: dict[str, Any] = Field(default_factory=dict)
+
+
+class SandboxRequest(BaseModel):
+    code: str
+
+
+class TemplateRequest(BaseModel):
+    template: str
+    params: dict[str, Any] = Field(default_factory=dict)
+
+
+class ReviewRequest(BaseModel):
+    date: str | None = None
+    date_from: str | None = None
+    date_to: str | None = None
+    advices: list[dict[str, Any]] = Field(default_factory=list)
+    outcomes: dict[str, dict[str, Any]] | None = None
+    generated_at: str = ""
+    errors: list[str] = Field(default_factory=list)
+
+
+def _typed_error(exc: ValueError) -> dict[str, Any]:
+    """业务错误按类型原样回传：客户端要按类型给 400 与问题清单。"""
+    error: dict[str, Any] = {"type": type(exc).__name__, "msg": str(exc)}
+    for attr in ("questions", "recognized", "missing", "labels"):
+        if hasattr(exc, attr):
+            error[attr] = getattr(exc, attr)
+    return {"ok": False, "error": error}
 
 
 def create_core_app(registry: Registry | None = None) -> FastAPI:
@@ -74,6 +122,66 @@ def create_core_app(registry: Registry | None = None) -> FastAPI:
     @app.post("/v1/monitor/explain-alert")
     def explain_alert_api(req: ExplainAlertRequest) -> dict[str, Any]:
         return {"ok": True, "result": explain_alert(req.alert, req.rule, req.stats)}
+
+    @app.post("/v1/strategy/sandbox")
+    def sandbox_api(req: SandboxRequest) -> dict[str, Any]:
+        return {"ok": True, "result": check_sandbox(req.code).model_dump()}
+
+    @app.post("/v1/strategy/template")
+    def template_api(req: TemplateRequest) -> dict[str, Any]:
+        code, explanation = generate_from_template(req.template, req.params)
+        return {"ok": True, "result": {"code": code, "explanation": explanation}}
+
+    @app.post("/v1/strategy/draft")
+    def draft_api(req: DraftRequest) -> dict[str, Any]:
+        try:
+            draft = build_draft(req)
+        except DraftClarifyError as exc:
+            return _typed_error(exc)
+        return {"ok": True, "result": draft.model_dump()}
+
+    @app.post("/v1/strategy/draft-save")
+    def draft_save_api(req: DraftSaveRequest) -> dict[str, Any]:
+        try:
+            payload = build_save_payload(req)
+        except (DraftClarifyError, AssumptionsMissing) as exc:
+            return _typed_error(exc)
+        return {"ok": True, "result": payload.model_dump()}
+
+    @app.post("/v1/advice/review/daily")
+    def review_daily_api(req: ReviewRequest) -> dict[str, Any]:
+        outcomes = None
+        if req.outcomes is not None:
+            outcomes = {
+                key: AdviceOutcome.model_validate(value)
+                for key, value in req.outcomes.items()
+            }
+        result = build_daily_review(
+            date=req.date or "",
+            advices=[Advice.model_validate(item) for item in req.advices],
+            outcomes=outcomes,
+            generated_at=req.generated_at,
+            errors=req.errors,
+        )
+        return {"ok": True, "result": result}
+
+    @app.post("/v1/advice/review/weekly")
+    def review_weekly_api(req: ReviewRequest) -> dict[str, Any]:
+        outcomes = None
+        if req.outcomes is not None:
+            outcomes = {
+                key: AdviceOutcome.model_validate(value)
+                for key, value in req.outcomes.items()
+            }
+        result = build_weekly_review(
+            date_from=req.date_from or "",
+            date_to=req.date_to or "",
+            advices=[Advice.model_validate(item) for item in req.advices],
+            outcomes=outcomes,
+            generated_at=req.generated_at,
+            errors=req.errors,
+        )
+        return {"ok": True, "result": result}
 
     @app.post("/v1/handles")
     def open_handle(req: OpenHandleRequest) -> dict[str, Any]:

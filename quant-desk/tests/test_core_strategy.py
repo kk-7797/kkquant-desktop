@@ -25,8 +25,8 @@ from quant_desk.strategy import (  # noqa: E402
     VersionDiff,
 )
 
-_NAMES = ["advice", "agent", "ai", "allocation", "backtest", "memory", "monitor",
-          "plaza", "risk", "run", "strategy", "strategy_control", "trust"]
+_NAMES = ["advice", "agent", "ai", "allocation", "backtest", "decay", "memory",
+          "monitor", "plaza", "risk", "run", "strategy", "strategy_control", "trust"]
 
 
 def _kernel(tmp_path: Path) -> Kernel:

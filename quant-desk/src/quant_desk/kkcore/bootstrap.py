@@ -167,6 +167,12 @@ class Kernel:
 
         return self._get("backtest", BacktestService)
 
+    def decay(self) -> Any:
+        """策略衰减评估：依赖建议台账与策略服务，两者都在内核。"""
+        from ..strategy.decay import DecayService
+
+        return self._get("decay", lambda: DecayService(self.advice(), self.strategy()))
+
     def ai(self) -> Any:
         """AI 推理面：模型加载与预测缓存在内核；K 线由客户端拉取后送进来算。"""
         from ..ai import AIEngine
@@ -192,6 +198,7 @@ def default_registry(kernel: Kernel | None = None) -> Registry:
     registry.register("strategy_control", k.strategy_control)
     registry.register("plaza", k.plaza)
     registry.register("allocation", k.allocation)
+    registry.register("decay", k.decay)
     registry.register("monitor", k.monitor)
     registry.register("run", k.run)
     registry.register("agent", k.agent)

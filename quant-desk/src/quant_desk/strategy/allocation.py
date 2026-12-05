@@ -15,18 +15,9 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
+from ..contracts.strategy import AllocationMethod, StrategyAllocation
+
 __all__ = ["AllocationService", "AllocationConfig", "AllocationMethod"]
-
-AllocationMethod = str  # "equal" / "sharpe" / "risk_parity" / "fixed"
-
-
-@dataclass
-class StrategyAllocation:
-    strategy_id: str
-    method: AllocationMethod = "equal"
-    fixed_capital: float = 0.0       # fixed 模式下的固定资金上限
-    weight: float = 1.0              # 权重（equal/sharpe/risk_parity 用）
-    used_capital: float = 0.0        # 已用资金（当日）
 
 
 @dataclass

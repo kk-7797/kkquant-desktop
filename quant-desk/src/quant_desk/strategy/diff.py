@@ -12,12 +12,16 @@
 from __future__ import annotations
 
 import difflib
-from typing import Any, Literal
+from typing import Any
 
-from pydantic import BaseModel, Field
-
+from ..contracts.strategy import (
+    CodeDiffLine,
+    ItemRollbackResult,
+    ParamDiffItem,
+    VersionDiff,
+)
 from .draft import ASSUMPTION_SPECS
-from .models import SandboxCheckResult, Strategy, StrategyVersion
+from .models import Strategy, StrategyVersion
 from .sandbox import check_sandbox
 from .templates import TEMPLATES, generate_from_template
 
@@ -32,46 +36,6 @@ __all__ = [
 
 _ASSUMPTION_KEYS = tuple(spec["key"] for spec in ASSUMPTION_SPECS)
 _ASSUMPTION_LABELS = {spec["key"]: spec["label"] for spec in ASSUMPTION_SPECS}
-
-
-class ParamDiffItem(BaseModel):
-    key: str
-    label: str
-    old: Any = None
-    new: Any = None
-    changed: bool = False
-    # params=模板参数；assumptions=回测前提；meta=来源标记
-    group: Literal["params", "assumptions", "meta"] = "params"
-    restorable: bool = False
-
-
-class CodeDiffLine(BaseModel):
-    kind: Literal["+", "-", " "] = " "
-    text: str
-
-
-class VersionDiff(BaseModel):
-    strategy_id: str
-    from_version: int
-    to_version: int
-    params: list[ParamDiffItem] = Field(default_factory=list)
-    code_changed: bool = False
-    code_lines: list[CodeDiffLine] = Field(default_factory=list)
-    code_truncated: bool = False
-    restorable: bool = False
-    restorable_reason: str = ""
-    changed_count: int = 0
-
-
-class ItemRollbackResult(BaseModel):
-    ok: bool
-    strategy: dict[str, Any] | None = None
-    applied: list[str] = Field(default_factory=list)
-    skipped: list[str] = Field(default_factory=list)
-    params: dict[str, Any] = Field(default_factory=dict)
-    code: str = ""
-    sandbox: SandboxCheckResult | None = None
-    error: str = ""
 
 
 def _label(key: str, template: str | None) -> str:

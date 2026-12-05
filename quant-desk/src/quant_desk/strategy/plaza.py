@@ -15,37 +15,9 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from ..contracts.strategy import PlazaStrategy
+
 __all__ = ["PlazaService", "PlazaStrategy"]
-
-
-class PlazaStrategy:
-    """广场策略条目。"""
-
-    def __init__(self, id: str, name: str, description: str, code: str,
-                 author: str, tags: list[str], source: str,
-                 created_at: str, downloads: int = 0,
-                 explanation: str = "",
-                 data_requirements: dict[str, Any] | None = None):
-        self.id = id
-        self.name = name
-        self.description = description
-        self.code = code
-        self.author = author
-        self.tags = tags
-        self.source = source            # official / community
-        self.created_at = created_at
-        self.downloads = downloads
-        self.explanation = explanation
-        self.data_requirements = data_requirements
-
-    def to_dict(self) -> dict[str, Any]:
-        return {
-            "id": self.id, "name": self.name, "description": self.description,
-            "code": self.code, "author": self.author, "tags": self.tags,
-            "source": self.source, "created_at": self.created_at,
-            "downloads": self.downloads, "explanation": self.explanation,
-            "dataRequirements": self.data_requirements,
-        }
 
 
 _SCHEMA = """

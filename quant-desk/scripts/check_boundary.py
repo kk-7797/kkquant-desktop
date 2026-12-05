@@ -2,7 +2,8 @@
 
 规则：
 1. `src/quant_desk` 下每个模块目录必须且只能归入 public / private 之一；
-2. 前端（Vue/TS）不得直接引用 private 模块的内部路径。
+2. 前端（Vue/TS）不得直接引用 private 模块的内部路径；
+3. public 模块不得 import private 模块（否则客户端剥离后直接 ImportError）。
 
 用法：
     python scripts/check_boundary.py
@@ -104,6 +105,29 @@ def facade_violations() -> list[str]:
     return hits
 
 
+def public_import_violations(public: list[str], private: list[str]) -> list[str]:
+    """public 模块只能依赖 public：这是「客户端产物只含 public」的静态前提。"""
+    names = "|".join(re.escape(name) for name in private)
+    pattern = re.compile(
+        r"from \.{1,5}(?:" + names + r")\b"
+        r"|from quant_desk\.(?:" + names + r")\b"
+    )
+    hits: list[str] = []
+    for module in public:
+        if module == "api":  # 由 facade_violations 单独检查，避免重复报
+            continue
+        directory = SRC / module
+        if not directory.is_dir():
+            continue
+        for file in directory.rglob("*.py"):
+            for number, line in enumerate(
+                file.read_text(encoding="utf-8").splitlines(), 1
+            ):
+                if pattern.search(line):
+                    hits.append(f"{file.relative_to(ROOT)}:{number}")
+    return hits
+
+
 def main() -> int:
     public, private = load_lists(BOUNDARY)
     actual = module_dirs()
@@ -122,6 +146,9 @@ def main() -> int:
 
     for hit in facade_violations():
         problems.append(f"api 绕过门面直接引用私有模块: {hit}")
+
+    for hit in public_import_violations(public, private):
+        problems.append(f"public 模块引用私有模块: {hit}")
 
     if problems:
         print("[fail] 边界校验未通过：", file=sys.stderr)

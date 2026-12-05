@@ -12,10 +12,14 @@ DoD（§3 W5-4）：**解释中出现的每个数字都能在报告里找到同�
 from __future__ import annotations
 
 import re
-from typing import Any, Literal
+from typing import Any
 
-from pydantic import BaseModel, Field
-
+from ..contracts.strategy import (
+    BacktestExplanation,
+    ExplainCheck,
+    ExplainPoint,
+    NumberVerification,
+)
 from .draft import ASSUMPTION_SPECS
 from .models import Strategy, StrategyBacktest
 from .templates import TEMPLATES
@@ -35,41 +39,6 @@ __all__ = [
 _NUM_RE = re.compile(r"\d+(?:\.\d+)?")
 # 这些路径下的字符串里的数字算"报告里有的"（标的代码、日期、假设文本本身就是报告的一部分）
 _TEXT_NUM_PATHS = ("run.", "assumptions.")
-
-
-class ExplainPoint(BaseModel):
-    key: str
-    text: str
-    refs: list[str] = Field(default_factory=list)
-
-
-class ExplainCheck(BaseModel):
-    key: str
-    label: str
-    verdict: Literal["ok", "warn", "unknown"] = "ok"
-    detail: str = ""
-    refs: list[str] = Field(default_factory=list)
-
-
-class NumberVerification(BaseModel):
-    total: int = 0
-    verified: int = 0
-    unverified: list[str] = Field(default_factory=list)
-    passed: bool = False
-
-
-class BacktestExplanation(BaseModel):
-    strategy_id: str
-    backtest_id: str
-    generated_at: str
-    has_report: bool = False
-    market_source: str = ""
-    metrics: list[ExplainPoint] = Field(default_factory=list)
-    sample: list[ExplainPoint] = Field(default_factory=list)
-    overfitting: list[ExplainCheck] = Field(default_factory=list)
-    failure_conditions: list[ExplainPoint] = Field(default_factory=list)
-    limits: list[str] = Field(default_factory=list)
-    verification: NumberVerification = Field(default_factory=NumberVerification)
 
 
 def build_envelope(strategy: Strategy, backtest: StrategyBacktest) -> dict[str, Any]:

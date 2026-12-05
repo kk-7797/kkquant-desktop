@@ -20,17 +20,15 @@ import json
 import logging
 import os
 from contextlib import suppress
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 
 from ...core import (
     TEMPLATES,
-    AllocationService,
     AssumptionsMissing,
     BacktestUnavailable,
     ControlCommand,
-    DecayService,
     DraftClarifyError,
     DraftRequest,
     DraftSaveRequest,
@@ -52,6 +50,9 @@ from ...local.guest_profile import audit as write_audit
 from ...local.order_gate import audit_actor
 from ..context import OwnerContext, get_owner_context
 from ..schemas_strategy import StrategyControlRequest, StrategyGenerateRequest
+
+if TYPE_CHECKING:  # 仅类型标注；http 模式下客户端不含这些私有实现
+    from ...core import AllocationService, DecayService
 
 router = APIRouter()
 logger = logging.getLogger(__name__)

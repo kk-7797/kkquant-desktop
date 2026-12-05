@@ -19,7 +19,7 @@ from datetime import date as _date
 from datetime import datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 import httpx
 from fastapi import Depends, FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
@@ -47,13 +47,9 @@ from ..core import (
     AdviceCreate,
     AdviceDecide,
     AdviceRevise,
-    AdviceService,
     AdviceStateError,
-    AgentService,
-    AIEngine,
     AlertCreate,
     ChannelRegistry,
-    DecayService,
     LlmClient,
     MemoryCreate,
     MemoryUpdate,
@@ -61,9 +57,6 @@ from ..core import (
     RiskControlService,
     RiskGate,
     Rule,
-    RunManager,
-    RunStore,
-    SettleTask,
     StrategySignalCreate,
     build_daily_review,
     build_weekly_review,
@@ -74,16 +67,21 @@ from ..core import (
     make_ai_service,
     make_allocation_service,
     make_backtest_service,
+    make_decay_service,
     make_memory_service,
     make_monitor_service,
     make_plaza_service,
     make_risk_service,
     make_run_service,
+    make_settle_task,
     make_strategy_control_service,
     make_strategy_service,
     make_trust_service,
     sample_klines,
 )
+
+if TYPE_CHECKING:  # 仅类型标注；http 模式下客户端不含这些私有实现
+    from ..core import AdviceService, AgentService, AIEngine, RunManager, RunStore
 from ..core_launcher import ensure as ensure_core
 from ..core_status import CoreStatus
 from ..data import (
@@ -875,7 +873,7 @@ async def lifespan(app: FastAPI):
     strategy_service, strategy_store = make_strategy_service(
         settings.data_dir / "quant_desk.sqlite3")
     strategy_control_service = make_strategy_control_service(strategy_store)
-    decay_service = DecayService(advice_service, strategy_service)
+    decay_service = make_decay_service(advice_service, strategy_service)
     account_service = AccountService(settings.data_dir / "accounts.json")
     plaza_service = make_plaza_service(settings.data_dir / "quant_desk.sqlite3")
     # PA-02 本地库迁移：owner_scope 加列 + local_profile/sync_outbox/local_audit 三张新表
@@ -1116,7 +1114,7 @@ async def lifespan(app: FastAPI):
     # 「待结算」、/api/trust 的样本与胜率恒为 0（L2 永远升不到 L3）。这里补上这一环：
     # 每 30 分钟把到期（created + 5 天 < 今天）的 executed / rejected 建议按
     # 结算日收盘价结算；行情不可用时取价返回 None，整条跳过、下一轮重试。
-    settle_runner = SettleTask(
+    settle_runner = make_settle_task(
         advice_service,
         lambda symbol, market_name, day: _settle_price_from_market(
             market, symbol, market_name, day))

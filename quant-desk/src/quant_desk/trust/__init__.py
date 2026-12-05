@@ -11,11 +11,11 @@
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, field
-from typing import Any, Literal
+from typing import Literal
 
 from ..advice import AdviceService
 from ..config import RiskConfig
+from ..contracts.trust import TrustStatus
 from ..memory import MemoryService
 
 __all__ = ["TrustService", "TrustStatus", "TrustLevel", "GUARDRAILS"]
@@ -36,23 +36,6 @@ L2_TO_L3_MIN_WIN_RATE = 55.0
 L2_TO_L3_MIN_SAMPLES = 20
 L3_TO_L4_MIN_DAYS = 56
 L3_TO_L4_MIN_SAMPLES = 50
-
-
-@dataclass
-class TrustStatus:
-    current_level: str
-    target_level: str
-    dry_run: bool
-    days_elapsed: int
-    days_needed: int
-    win_rate: float
-    win_rate_needed: float
-    samples: int
-    samples_needed: int
-    incidents: int
-    guardrails: dict[str, Any] = field(default_factory=dict)
-    can_upgrade: bool = False
-    blockers: list[str] = field(default_factory=list)
 
 
 class TrustService:

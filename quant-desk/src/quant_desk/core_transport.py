@@ -60,6 +60,9 @@ def call(path: str, payload: dict[str, Any], timeout: float = 5.0) -> Any:
         raise CoreTransportError(f"内核服务调用失败（{path}）：{str(exc)[:160]}") from exc
     if not isinstance(data, dict) or not data.get("ok"):
         error = data.get("error") if isinstance(data, dict) else None
+        typed = _typed_business_error(error)
+        if typed is not None:
+            raise typed
         if isinstance(error, dict) and error.get("type") == "ValueError":
             raise ValueError(str(error.get("msg") or ""))
         if isinstance(error, dict) and error.get("code"):
@@ -70,6 +73,34 @@ def call(path: str, payload: dict[str, Any], timeout: float = 5.0) -> Any:
                                str(error.get("msg") or ""), extra)
         raise CoreTransportError(f"内核返回异常（{path}）：{str(data)[:160]}")
     return data.get("result")
+
+
+def _typed_business_error(error: Any) -> Exception | None:
+    """把内核回传的契约异常还原成客户端可 catch 的类型。
+
+    只有契约层公开的异常在这里翻译；带错误码的仍走 ``CoreRpcError``，
+    交给各代理翻译成自己的业务异常。
+    """
+    if not isinstance(error, dict):
+        return None
+    from .contracts.strategy import AssumptionsMissing, DraftClarifyError
+
+    message = str(error.get("msg") or "")
+    type_name = error.get("type")
+    if type_name == "DraftClarifyError":
+        return DraftClarifyError(
+            [str(item) for item in error.get("questions") or []],
+            [str(item) for item in error.get("recognized") or []],
+        )
+    if type_name == "AssumptionsMissing":
+        return AssumptionsMissing(
+            [str(item) for item in error.get("missing") or []],
+            [str(item) for item in error.get("labels") or []],
+        )
+    if type_name in ("AdviceStateError", "StrategyStateError"):
+        # 两个类都继承 ValueError，语义一致；具体类型由调用方按需转换
+        return ValueError(message)
+    return None
 
 
 def _jsonable(value: Any) -> Any:

@@ -9,6 +9,8 @@ S3（单仓私有 + 发布物剥离）要求 api 不直接依赖私有模块，�
 - B2-3：strategy、strategy.plaza、trading、risk、trust
 - B3-2：无状态能力（sample_klines、explain_alert）支持 ``QD_CORE_MODE=http``
   改走 kkcore；其余符号仍为进程内实现，默认 inproc 行为不变
+- B3-3：契约（DTO/常量/异常）迁到 public ``contracts``；私有实现只在 inproc
+  模式导入，http 模式下客户端产物不需要任何 private 模块
 """
 
 from __future__ import annotations
@@ -16,88 +18,117 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from .advice import (
+from .clients.llm import LlmClient
+from .clients.market import MarketUnavailable
+from .clients.risk_control import RiskControlService
+from .clients.risk_gate import RiskGate
+from .config import RiskConfig
+from .contracts.advice import (
     Advice,
     AdviceCreate,
     AdviceDecide,
     AdviceOutcome,
     AdviceRevise,
-    AdviceService,
     AdviceStateError,
     AdviceStats,
-    AdviceStore,
     Alert,
     AlertCreate,
-    SettleTask,
     StrategySignal,
     StrategySignalCreate,
 )
-from .advice.review import build_daily_review, build_weekly_review
-from .agent import AgentService, ChatResponse, ToolCall
-from .agent.llm_client import LlmClient
-from .ai import AIEngine
-from .backtest import MARKET_SOURCE_OFFLINE, BacktestUnavailable
-from .backtest.service import BacktestService
-from .clients.market import MarketUnavailable
-from .clients.risk_control import RiskControlService
-from .clients.risk_gate import RiskGate
-from .config import RiskConfig
+from .contracts.agent import ChatResponse, ToolCall
+from .contracts.backtest import MARKET_SOURCE_OFFLINE, BacktestUnavailable
+from .contracts.memory import Memory, MemoryCreate, MemoryUpdate
+from .contracts.monitor import (
+    TICK_INTERVAL_SECS,
+    AlertTrigger,
+    MarketSnapshot,
+    QuoteData,
+    RiskScoreCache,
+    Rule,
+)
+from .contracts.risk import PositionRow
+from .contracts.runner import LIVE_CHANNELS, RunInstance
+from .contracts.strategy import (
+    TEMPLATES,
+    AssumptionsMissing,
+    BacktestExplanation,
+    ControlCommand,
+    DecayMetric,
+    DecayStatus,
+    DraftClarifyError,
+    DraftRequest,
+    DraftResponse,
+    DraftSavePayload,
+    DraftSaveRequest,
+    ItemRollbackResult,
+    PlazaStrategy,
+    SandboxCheckResult,
+    Strategy,
+    StrategyAllocation,
+    StrategyBacktest,
+    StrategyControlError,
+    StrategyCreate,
+    StrategyStateError,
+    StrategyUpdate,
+    StrategyVersion,
+    VersionDiff,
+)
+from .contracts.trust import TrustStatus
 from .core_transport import CoreRpcError as _CoreRpcError
+from .core_transport import _jsonable
 from .core_transport import call as _core_call
 from .core_transport import core_mode as _core_mode
 from .core_transport import open_handle as _core_open
 from .core_transport import rpc as _core_rpc
-from .memory import Memory, MemoryCreate, MemoryService, MemoryStore, MemoryUpdate
-from .monitor import (
-    AlertTrigger,
-    MarketSnapshot,
-    MonitorEngine,
-    MonitorService,
-    QuoteData,
-    RiskScoreCache,
-    Rule,
-    RuleEngine,
-    ensure_default_rules,
-    sync_stop_loss_rules,
-)
-from .monitor.engine import TICK_INTERVAL_SECS, is_trading_hours
-from .risk.overview import PositionRow, apply_quotes, build_risk_overview, normalize_positions
-from .risk.service import RiskService, row_from_dict
-from .runner import LIVE_CHANNELS, RunInstance, RunManager, RunStore
-from .strategy import (
-    TEMPLATES,
-    AllocationService,
-    BacktestExplanation,
-    DecayService,
-    DraftClarifyError,
-    DraftRequest,
-    DraftSaveRequest,
-    ItemRollbackResult,
-    Strategy,
-    StrategyBacktest,
-    StrategyControlError,
-    StrategyControlService,
-    StrategyCreate,
-    StrategyService,
-    StrategyStateError,
-    StrategyStore,
-    StrategyUpdate,
-    StrategyVersion,
-    VersionDiff,
-    build_draft,
-    build_save_payload,
-    check_sandbox,
-    generate_from_template,
-)
-from .strategy.allocation import StrategyAllocation
-from .strategy.control import ControlCommand
-from .strategy.draft import AssumptionsMissing
-from .strategy.plaza import PlazaService, PlazaStrategy
 from .trading import CONTRACT_GATE_ENFORCED, ChannelRegistry, get_registry
-from .trust import TrustService, TrustStatus
+
+# 私有实现只在 inproc 模式导入：http 模式下客户端产物不含这些模块，
+# 上面的 contracts / clients 已足够完成代理与请求校验。
+if _core_mode() == "inproc":  # noqa: SIM102
+    from .advice import AdviceService, AdviceStore, SettleTask
+    from .advice.review import build_daily_review as _impl_daily_review
+    from .advice.review import build_weekly_review as _impl_weekly_review
+    from .agent import AgentService
+    from .ai import AIEngine
+    from .backtest.service import BacktestService
+    from .memory import MemoryService, MemoryStore
+    from .monitor import (
+        MonitorEngine,
+        MonitorService,
+        RuleEngine,
+        ensure_default_rules,
+        sync_stop_loss_rules,
+    )
+    from .monitor.engine import is_trading_hours
+    from .risk.overview import apply_quotes, build_risk_overview, normalize_positions
+    from .risk.service import RiskService, row_from_dict
+    from .runner import RunManager, RunStore
+    from .strategy import (
+        AllocationService,
+        DecayService,
+        StrategyControlService,
+        StrategyService,
+        StrategyStore,
+    )
+    from .strategy import (
+        build_draft as _impl_build_draft,
+    )
+    from .strategy import (
+        build_save_payload as _impl_build_save_payload,
+    )
+    from .strategy import (
+        check_sandbox as _impl_check_sandbox,
+    )
+    from .strategy import (
+        generate_from_template as _impl_generate_from_template,
+    )
+    from .strategy.plaza import PlazaService
+    from .trust import TrustService
 
 logger = logging.getLogger(__name__)
 
@@ -135,6 +166,83 @@ def explain_alert(
     from .monitor import explain_alert as local
 
     return local(alert, rule, stats)
+
+
+def check_sandbox(code: str) -> SandboxCheckResult:
+    """沙箱校验；http 模式由 kkcore 执行（含 AST 检查与禁用符号清单）。"""
+    if _core_mode() == "http":
+        data = _core_call("/v1/strategy/sandbox", {"code": code})
+        return SandboxCheckResult.model_validate(data)
+    return _impl_check_sandbox(code)
+
+
+def generate_from_template(template_name: str,
+                           params: dict[str, Any] | None = None) -> tuple[str, str]:
+    """按模板生成策略代码；http 模式由 kkcore 生成。返回 ``(code, explanation)``。"""
+    if _core_mode() == "http":
+        data = _core_call(
+            "/v1/strategy/template",
+            {"template": template_name, "params": params or {}},
+        ) or {}
+        return str(data.get("code") or ""), str(data.get("explanation") or "")
+    return _impl_generate_from_template(template_name, params)
+
+
+def build_draft(req: DraftRequest) -> DraftResponse:
+    """把自然语言转成策略草稿；http 模式由 kkcore 解析。"""
+    if _core_mode() == "http":
+        data = _core_call("/v1/strategy/draft", req.model_dump(mode="json"))
+        return DraftResponse.model_validate(data)
+    return _impl_build_draft(req)
+
+
+def build_save_payload(req: DraftSaveRequest) -> DraftSavePayload:
+    """保存草稿前的两道闸门（沙箱 + 假设）；http 模式由 kkcore 判定。"""
+    if _core_mode() == "http":
+        data = _core_call("/v1/strategy/draft-save", req.model_dump(mode="json"))
+        return DraftSavePayload.model_validate(data)
+    return _impl_build_save_payload(req)
+
+
+def build_daily_review(*, date: str, advices: list[Any],
+                       outcomes: dict[str, Any] | None,
+                       generated_at: str,
+                       errors: list[str] | None = None) -> dict[str, Any]:
+    """当日复盘卡；http 模式由 kkcore 生成（建议/结算都已在库侧）。"""
+    if _core_mode() == "http":
+        payload = {
+            "date": date,
+            "advices": [_jsonable(item) for item in advices],
+            "outcomes": (None if outcomes is None
+                         else {key: _jsonable(value) for key, value in outcomes.items()}),
+            "generated_at": generated_at,
+            "errors": list(errors or []),
+        }
+        return dict(_core_call("/v1/advice/review/daily", payload) or {})
+    return _impl_daily_review(
+        date=date, advices=advices, outcomes=outcomes,
+        generated_at=generated_at, errors=errors)
+
+
+def build_weekly_review(*, date_from: str, date_to: str, advices: list[Any],
+                        outcomes: dict[str, Any] | None,
+                        generated_at: str,
+                        errors: list[str] | None = None) -> dict[str, Any]:
+    """周报；http 模式由 kkcore 生成。"""
+    if _core_mode() == "http":
+        payload = {
+            "date_from": date_from,
+            "date_to": date_to,
+            "advices": [_jsonable(item) for item in advices],
+            "outcomes": (None if outcomes is None
+                         else {key: _jsonable(value) for key, value in outcomes.items()}),
+            "generated_at": generated_at,
+            "errors": list(errors or []),
+        }
+        return dict(_core_call("/v1/advice/review/weekly", payload) or {})
+    return _impl_weekly_review(
+        date_from=date_from, date_to=date_to, advices=advices,
+        outcomes=outcomes, generated_at=generated_at, errors=errors)
 
 
 class _RemoteService:
@@ -581,6 +689,79 @@ def make_strategy_control_service(store: StrategyStore | None) -> Any:
         return _RemoteStrategyControlService()
     assert store is not None
     return StrategyControlService(store)
+
+
+def _decay_status(data: Any) -> DecayStatus:
+    payload = dict(data or {})
+    metrics = [DecayMetric(**dict(item)) for item in payload.pop("metrics", None) or []]
+    return DecayStatus(metrics=metrics, **payload)
+
+
+class _RemoteDecayService(_RemoteService):
+    """decay 服务的句柄代理（仅 http 模式）：衰减判定在内核，阈值不随客户端分发。"""
+
+    handle = "decay"
+
+    async def evaluate(self, strategy_id: str) -> DecayStatus:
+        return _decay_status(await self._call("evaluate", strategy_id))
+
+    async def apply_action(self, status: DecayStatus) -> str:
+        return str(await self._call("apply_action", status) or "")
+
+
+def make_decay_service(advice: Any, strategy: Any) -> Any:
+    """衰减服务：http 模式由 kkcore 评估，inproc 行为不变。"""
+    if _core_mode() == "http":
+        return _RemoteDecayService()
+    return DecayService(advice, strategy)
+
+
+class _RemoteSettleTask:
+    """T+N 结算的客户端编排：状态与落库在内核，取价（行情 I/O）留在客户端。"""
+
+    def __init__(self, service: Any, price_fetcher: Any) -> None:
+        self.service = service
+        self.price_fetcher = price_fetcher
+
+    async def run(self, horizon_days: int = 5) -> list[AdviceOutcome]:
+        return await self._settle("executed", horizon_days)
+
+    async def run_rejected(self, horizon_days: int = 5) -> list[AdviceOutcome]:
+        return await self._settle("rejected", horizon_days)
+
+    async def _settle(self, status: str, horizon_days: int) -> list[AdviceOutcome]:
+        advices = await self.service.list(status=status)
+        existing = {item.advice_id for item in await self.service.list_outcomes()}
+        today = datetime.now().date()
+        results: list[AdviceOutcome] = []
+        for advice in advices:
+            if advice.id in existing:
+                continue
+            created = datetime.fromisoformat(advice.created_at).date()
+            settle_date = created + timedelta(days=horizon_days)
+            if settle_date >= today:
+                continue
+            try:
+                price = await self.price_fetcher(
+                    advice.symbol, advice.market, settle_date)
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("获取 %s 结算价失败：%s", advice.symbol, exc)
+                continue
+            if price is None or price <= 0:
+                continue
+            try:
+                results.append(await self.service.settle(
+                    advice.id, horizon_days, price))
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("结算建议 %s 失败：%s", advice.id, exc)
+        return results
+
+
+def make_settle_task(service: Any, price_fetcher: Any) -> Any:
+    """结算任务：http 模式用代理编排，inproc 仍用原 ``SettleTask``。"""
+    if _core_mode() == "http":
+        return _RemoteSettleTask(service, price_fetcher)
+    return SettleTask(service, price_fetcher)
 
 
 class _RemoteMonitorService(_RemoteService):

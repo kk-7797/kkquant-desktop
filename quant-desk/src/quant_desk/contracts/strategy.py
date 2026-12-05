@@ -19,6 +19,9 @@ __all__ = [
     "DraftSavePayload", "DraftResponse",
     "TemplateMeta", "TEMPLATES",
     "DecayLevel", "DecayMetric", "DecayStatus",
+    "ParamDiffItem", "CodeDiffLine", "VersionDiff", "ItemRollbackResult",
+    "ExplainPoint", "ExplainCheck", "NumberVerification", "BacktestExplanation",
+    "PlazaStrategy", "AllocationMethod", "StrategyAllocation",
 ]
 
 StrategyStatus = Literal["draft", "verified", "simulating", "live", "stopped"]
@@ -309,3 +312,120 @@ class DecayStatus:
     action: str = ""          # none / warn / pause / stop
     action_reason: str = ""
     can_disable: bool = False  # 永远 False，不可关闭
+
+
+class ParamDiffItem(BaseModel):
+    key: str
+    label: str
+    old: Any = None
+    new: Any = None
+    changed: bool = False
+    # params=模板参数；assumptions=回测前提；meta=来源标记
+    group: Literal["params", "assumptions", "meta"] = "params"
+    restorable: bool = False
+
+
+class CodeDiffLine(BaseModel):
+    kind: Literal["+", "-", " "] = " "
+    text: str
+
+
+class VersionDiff(BaseModel):
+    strategy_id: str
+    from_version: int
+    to_version: int
+    params: list[ParamDiffItem] = Field(default_factory=list)
+    code_changed: bool = False
+    code_lines: list[CodeDiffLine] = Field(default_factory=list)
+    code_truncated: bool = False
+    restorable: bool = False
+    restorable_reason: str = ""
+    changed_count: int = 0
+
+
+class ItemRollbackResult(BaseModel):
+    ok: bool
+    strategy: dict[str, Any] | None = None
+    applied: list[str] = Field(default_factory=list)
+    skipped: list[str] = Field(default_factory=list)
+    params: dict[str, Any] = Field(default_factory=dict)
+    code: str = ""
+    sandbox: SandboxCheckResult | None = None
+    error: str = ""
+
+
+class ExplainPoint(BaseModel):
+    key: str
+    text: str
+    refs: list[str] = Field(default_factory=list)
+
+
+class ExplainCheck(BaseModel):
+    key: str
+    label: str
+    verdict: Literal["ok", "warn", "unknown"] = "ok"
+    detail: str = ""
+    refs: list[str] = Field(default_factory=list)
+
+
+class NumberVerification(BaseModel):
+    total: int = 0
+    verified: int = 0
+    unverified: list[str] = Field(default_factory=list)
+    passed: bool = False
+
+
+class BacktestExplanation(BaseModel):
+    strategy_id: str
+    backtest_id: str
+    generated_at: str
+    has_report: bool = False
+    market_source: str = ""
+    metrics: list[ExplainPoint] = Field(default_factory=list)
+    sample: list[ExplainPoint] = Field(default_factory=list)
+    overfitting: list[ExplainCheck] = Field(default_factory=list)
+    failure_conditions: list[ExplainPoint] = Field(default_factory=list)
+    limits: list[str] = Field(default_factory=list)
+    verification: NumberVerification = Field(default_factory=NumberVerification)
+
+
+class PlazaStrategy:
+    """广场策略条目。"""
+
+    def __init__(self, id: str, name: str, description: str, code: str,
+                 author: str, tags: list[str], source: str,
+                 created_at: str, downloads: int = 0,
+                 explanation: str = "",
+                 data_requirements: dict[str, Any] | None = None):
+        self.id = id
+        self.name = name
+        self.description = description
+        self.code = code
+        self.author = author
+        self.tags = tags
+        self.source = source            # official / community
+        self.created_at = created_at
+        self.downloads = downloads
+        self.explanation = explanation
+        self.data_requirements = data_requirements
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "id": self.id, "name": self.name, "description": self.description,
+            "code": self.code, "author": self.author, "tags": self.tags,
+            "source": self.source, "created_at": self.created_at,
+            "downloads": self.downloads, "explanation": self.explanation,
+            "dataRequirements": self.data_requirements,
+        }
+
+
+AllocationMethod = str  # "equal" / "sharpe" / "risk_parity" / "fixed"
+
+
+@dataclass
+class StrategyAllocation:
+    strategy_id: str
+    method: AllocationMethod = "equal"
+    fixed_capital: float = 0.0       # fixed 模式下的固定资金上限
+    weight: float = 1.0              # 权重（equal/sharpe/risk_parity 用）
+    used_capital: float = 0.0        # 已用资金（当日）
