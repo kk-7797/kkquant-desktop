@@ -87,6 +87,7 @@ from ..core import (
     sample_klines,
     sync_stop_loss_rules,
 )
+from ..core_status import CoreStatus, probe
 from ..data import (
     DataRegistry,
     DataResolver,
@@ -879,6 +880,7 @@ async def _warm_data_capabilities(registry: DataRegistry, client: KKDateClient) 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     settings = get_settings()
+    app.state.core_status = probe()
     hub = TraderHub(
         call_timeout_secs=settings.relay.call_timeout_secs,
         pair_code_ttl_secs=settings.relay.pair_code_ttl_secs,
@@ -1260,6 +1262,19 @@ def create_app() -> FastAPI:
     log_startup_fingerprint(logger)
     app = FastAPI(title="QuantDesk", version="0.1.0", lifespan=lifespan)
     app.state.health_cache = {"ts": 0.0, "value": None}
+    app.state.core_status = CoreStatus("inproc", True, "内核运行于本进程")
+
+    @app.middleware("http")
+    async def guard_core_ready(request: Request, call_next):
+        """内核未就绪时降级为只读：写请求直接 503，避免半可用状态下误下单。"""
+        status = app.state.core_status
+        write = request.method in {"POST", "PUT", "PATCH", "DELETE"}
+        if write and not status.ready and not request.url.path.startswith(("/api/health", "/api/local/")):
+            return JSONResponse(
+                status_code=503,
+                content={"code": "CORE_UNAVAILABLE", "msg": "内核服务未就绪", "detail": status.reason},
+            )
+        return await call_next(request)
 
     @app.exception_handler(ManifestError)
     async def manifest_error_handler(
@@ -1353,6 +1368,7 @@ def create_app() -> FastAPI:
             # 能力契约版本：打包运行时包与源码不一致时（D-03），客户端据此提示
             # 「引擎需更新」，而不是等人上传到云端才发现冲突没被拦。
             "api_contract": API_CONTRACT,
+            "core_backend": app.state.core_status.as_dict(),
             # 解释器自报家门：桌面壳靠它判断"端口上那个实例是不是我该复用的那个"，
             # 以及回测组件在不在（回退到没装依赖的解释器时，这里会明确说缺什么）
             "runtime": _runtime_info(),
