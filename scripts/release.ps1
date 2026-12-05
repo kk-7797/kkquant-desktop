@@ -104,17 +104,23 @@ function Update-Version([string]$ver) {
   [IO.File]::WriteAllText($lock, $text2, $utf8)
 
   # Human-readable version surfaces that used to drift from the 4 machine sources.
+  # 校验"结果等于目标版本"而不是"文本有变化"：版本已手动 bump 到位时替换是空操作，
+  # 用 -eq $text 判断会误报 README badge / SECURITY 行找不到。
   $readme = Join-Path $root 'README.md'
   $text = [IO.File]::ReadAllText($readme, [Text.Encoding]::UTF8)
-  $text2 = [regex]::Replace($text, '(?<=img\.shields\.io/badge/version-)[0-9.]+(?=-blue)', $ver, 1)
-  if ($text2 -eq $text) { Fail 'README.md: version badge not found' }
+  $badgeRe = [regex]'(?<=img\.shields\.io/badge/version-)[0-9.]+(?=-blue)'
+  if (-not $badgeRe.IsMatch($text)) { Fail 'README.md: version badge not found' }
+  $text2 = $badgeRe.Replace($text, $ver, 1)
+  if ($badgeRe.Match($text2).Value -ne $ver) { Fail 'README.md: version badge not rewritten' }
   [IO.File]::WriteAllText($readme, $text2, $utf8)
 
   $security = Join-Path $root 'SECURITY.md'
   $text = [IO.File]::ReadAllText($security, [Text.Encoding]::UTF8)
   $majorMinor = [regex]::Match($ver, '^(\d+\.\d+)').Groups[1].Value
-  $text2 = [regex]::Replace($text, '(?m)^\| \d+\.\d+\.x \| 支持 \|$', "| $majorMinor.x | 支持 |", 1)
-  if ($text2 -eq $text) { Fail 'SECURITY.md: supported-version row not found' }
+  $rowRe = [regex]'(?m)^\| \d+\.\d+\.x \| 支持 \|$'
+  if (-not $rowRe.IsMatch($text)) { Fail 'SECURITY.md: supported-version row not found' }
+  $text2 = $rowRe.Replace($text, "| $majorMinor.x | 支持 |", 1)
+  if ($rowRe.Match($text2).Value -ne ("| $majorMinor.x | 支持 |")) { Fail 'SECURITY.md: supported-version row not rewritten' }
   [IO.File]::WriteAllText($security, $text2, $utf8)
 }
 
