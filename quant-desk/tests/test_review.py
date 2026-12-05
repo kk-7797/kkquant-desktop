@@ -8,7 +8,43 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
+from fastapi.testclient import TestClient
+
 from quant_desk.advice.review import build_daily_review, build_weekly_review
+from quant_desk.api.app import create_app
+
+from quant_desk.api.routers import advice as advice_router
+
+
+class _EmptyAdvice:
+    """只回答"今天没有建议"的假服务：复盘路由不该因为读不到数据就 500。"""
+
+    async def list(self, **_kw):
+        return []
+
+    async def outcomes_for(self, _ids):
+        return {}
+
+
+def test_review_routes_respond_with_empty_advice() -> None:
+    """2026-12-05 回归：路由块被误缩进进 class，两处 NameError 让复盘卡与周报直接 500。"""
+    app = create_app()
+    app.state.advice = _EmptyAdvice()
+    client = TestClient(app)
+    daily = client.get("/api/review/daily")
+    weekly = client.get("/api/review/week")
+    assert daily.status_code == 200
+    assert daily.json()["counts"]["total"] == 0
+    assert weekly.status_code == 200
+    assert weekly.json()["said"]["total"] == 0
+
+
+def test_advice_router_helpers_live_at_module_level() -> None:
+    """路由与 _review_data 必须是模块级函数，而不是某个 class 的类属性。"""
+    assert callable(advice_router._review_data)  # type: ignore[attr-defined]
+    assert callable(advice_router.review_daily)  # type: ignore[attr-defined]
+    assert callable(advice_router.review_week)  # type: ignore[attr-defined]
+
 
 
 def _advice(**kw) -> SimpleNamespace:

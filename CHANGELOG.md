@@ -9,6 +9,8 @@
 
 ### 修复
 
+- **复盘卡与周报（`/api/review/daily`、`/api/review/week`）不再 500**：2.0.5 把建议台账那 30 条路由搬进 `quant-desk/src/quant_desk/api/routers/advice.py` 时，整段路由多缩进了一层，被嵌进了 `class ConfirmPinSet` 的类体——装饰器照样注册了路由，但 `_review_data` 变成了类属性，路由闭包里按模块名取不到它，两个端点直接 `NameError: _review_data`。顺带补齐搬迁时漏掉的 `datetime`、`logger`、`ConfirmError` 导入（后者会让 PIN 设置/确认路径在异常分支上 500）。`tests/test_review.py` 新增路由级回归：空台账下两个端点必须 200，且 `_review_data` / `review_daily` / `review_week` 必须是模块级函数。
+
 - **回测「收益率曲线 / 基准收益对比」两张图不再空白**：真机（WebView2）里两张图只剩标题和右侧数字，图表区一片黑。根因不在图表代码，而在 CSP——`tauri.conf.json` 的 `style-src` 写了 `'unsafe-inline'`，但 Tauri v2 构建/启动时会往同一条指令追加 `'nonce-...'`；CSP 规定 `style-src` 里一旦出现 nonce，`'unsafe-inline'` 就整条被忽略，于是 ECharts 初始化时写的 `canvas.style.width/height`（运行时内联样式）全被拦掉，canvas 变成 0 尺寸。现在在 `app.security.dangerousDisableAssetCspModification` 里只关掉 `style-src` 的 nonce 改写（`script-src` 的 nonce 保护保留），实测 canvas 恢复 1322×240、曲线正常绘制。
 - **同一处根因的连带问题一并消失**：Element Plus 的运行时内联样式（弹窗定位、loading 遮罩、`width:220px` 这类动态样式）此前也在被拦，只是不易察觉；现在恢复。
 

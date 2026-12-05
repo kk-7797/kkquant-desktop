@@ -315,14 +315,14 @@ class AgentService:
         msg = message.strip()
         if not msg:
             return ChatResponse(
-                reply="游客体验模式：说说你想诊断的标的（例如“诊断 600519”），"
+                reply="单机模式：说说你想诊断的标的（例如“诊断 600519”），"
                       "或输入“帮助”看看能做什么。"
             )
         skill = self._route(msg)
         if skill not in self.GUEST_SKILLS:
             locked = "、".join(self.GUEST_LOCKED_NAMES.values())
             return ChatResponse(
-                reply=(f"游客体验模式只开放「诊断 / 帮助」。{locked} 等能力登录后可用。"),
+                reply=(f"单机模式只开放「诊断 / 帮助」。{locked} 等能力登录后可用。"),
                 tool_calls=[],
                 advice_card=None,
             )
@@ -338,12 +338,12 @@ class AgentService:
     def _skill_help_guest(self) -> ChatResponse:
         locked = "、".join(self.GUEST_LOCKED_NAMES.values())
         reply = (
-            "游客体验模式：全部能力跑在你这台机器上，不出网、不调云端模型。\n\n"
+            "单机模式：全部能力跑在你这台机器上，不出网、不调云端模型。\n\n"
             "现在能用：\n"
             "• **帮助** —— 看看这个模式能做什么\n"
             "• **诊断 600519** —— 拉本机行情做技术面 + 跑一次本地回测，只给客观数据\n\n"
             f"**{locked}** 登录后可用（这些要走云端数据与你自己的账户）。\n"
-            "游客模式不返回买卖建议卡片，也不保存交易凭证。"
+            "单机模式不返回买卖建议卡片，也不保存交易凭证。"
         )
         return ChatResponse(reply=reply, advice_card=None)
 

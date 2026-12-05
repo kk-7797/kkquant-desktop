@@ -8,7 +8,7 @@
 ![KKQuant](docs/brand/repo-cover.png)
 
 [![License: PolyForm Noncommercial](https://img.shields.io/badge/License-PolyForm%20Noncommercial-orange.svg)](LICENSE)
-[![Version](https://img.shields.io/badge/version-2.0.5-blue.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-2.0.6-blue.svg)](CHANGELOG.md)
 [![Tauri](https://img.shields.io/badge/Tauri-2.x-24C8DB.svg)](https://v2.tauri.app/)
 [![Vue](https://img.shields.io/badge/Vue-3-42B883.svg)](https://vuejs.org/)
 [![Platform](https://img.shields.io/badge/platform-Windows%20x64-lightgrey.svg)](#下载与安装)

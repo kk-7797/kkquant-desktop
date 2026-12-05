@@ -24,7 +24,7 @@
     <div class="ai-chat-locked-body">
       <p>单机模式不连服务端，所以<strong>没有内置模型</strong>：填一条你自己的模型服务（接口地址 + 密钥）即可，token 费用由你直接付给该服务方。</p>
       <p><strong>不需要在本机安装或运行模型</strong>。填云端 OpenAI 兼容 / Anthropic 接口即可（如 DeepSeek、通义、GLM、OpenAI）；若你本机已经有推理服务在跑，也可以填它的地址。</p>
-      <p>工具侧已限定为本机四个：引擎诊断、本机策略列表、按模板生成草稿、本机回测。</p>
+      <p>工具侧已限定为本机引擎的只读工具：引擎诊断 / 健康、策略库与模板、生成草稿、本机回测、持仓与风险总览、模拟盘、AI 预测、建议台账。</p>
       <div class="ai-chat-locked-actions">
         <el-button size="small" type="primary" @click="modelDialogRef?.open()">配置模型</el-button>
         <el-button size="small" @click="goSettings">去设置页</el-button>
