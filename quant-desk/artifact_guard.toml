@@ -7,6 +7,7 @@
 # 符号要选“只在私有模块出现”的类名，避免误伤同名公开类。
 
 private_modules = [
+  "kkcore",
   "strategy",
   "risk",
   "backtest",
