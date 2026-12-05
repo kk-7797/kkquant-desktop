@@ -78,7 +78,8 @@ def test_kernel_advice_keeps_sync_hook(tmp_path: Path) -> None:
 def test_registry_exposes_advice(tmp_path: Path) -> None:
     registry = default_registry(_kernel(tmp_path))
     assert registry.names() == ["advice", "allocation", "memory", "monitor",
-                                "plaza", "strategy", "strategy_control", "trust"]
+                                "plaza", "run", "strategy", "strategy_control",
+                                "trust"]
 
     registry.open("advice")
     payload = asyncio.run(registry.invoke(

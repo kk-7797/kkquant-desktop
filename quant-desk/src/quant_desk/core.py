@@ -50,6 +50,7 @@ from .backtest import (
     run_param_sweep,
     run_portfolio_backtest,
 )
+from .clients.market import MarketUnavailable
 from .config import RiskConfig
 from .core_transport import CoreRpcError as _CoreRpcError
 from .core_transport import call as _core_call
@@ -72,7 +73,7 @@ from .monitor import (
 from .monitor.engine import TICK_INTERVAL_SECS, is_trading_hours
 from .risk import RiskControlService, RiskGate
 from .risk.overview import PositionRow, apply_quotes, build_risk_overview, normalize_positions
-from .runner import LIVE_CHANNELS, RunManager, RunStore
+from .runner import LIVE_CHANNELS, RunInstance, RunManager, RunStore
 from .strategy import (
     TEMPLATES,
     AllocationService,
@@ -740,6 +741,455 @@ def make_monitor_service(advice: Any, rules_path: Path) -> Any:
     return MonitorService(advice, rules_path)
 
 
+class _RemoteRunStore:
+    """运行台账的读代理（仅 http 模式）：接口与 ``RunStore`` 的读方法一致。"""
+
+    def __init__(self, service: _RemoteRunService) -> None:
+        self._service = service
+
+    def get(self, run_id: str) -> RunInstance | None:
+        row = self._service._sync("get", run_id)
+        return RunInstance(**row) if row else None
+
+    def list(self, *, owner_scope: str = "", owner_id: str = "",
+             status: str = "") -> list[RunInstance]:
+        rows = self._service._sync(
+            "list", status=status, owner_scope=owner_scope,
+            owner_id=owner_id) or []
+        return [RunInstance(**row) for row in rows]
+
+    def list_open_orders(self, run_id: str) -> list[dict[str, Any]]:
+        return list(self._service._sync("list_open_orders", run_id) or [])
+
+    def list_orders(self, run_ids: list[str], *,
+                    since: str = "") -> list[dict[str, Any]]:
+        return list(self._service._sync(
+            "list_orders", list(run_ids), since=since) or [])
+
+    def list_events(self, run_id: str, limit: int = 50,
+                    kind: str = "") -> list[dict[str, Any]]:
+        return list(self._service._sync(
+            "list_events", run_id, limit=limit, kind=kind) or [])
+
+
+class _RemoteRunService(_RemoteService):
+    """run 的句柄代理（仅 http 模式）。
+
+    引擎面契约：运行实例台账、tick 编排、策略实例与风控闸门归 kkcore；
+    行情、通道、模拟盘账本、交易/风控规则留在这里——内核不能反连 api。
+    内核把要做的 I/O 挂在作业上，本代理 ``pump`` 取走、执行完 ``resume`` 回填。
+    """
+
+    handle = "run"
+
+    # 单个动作失败时的兜底返回值（跨进程只能把异常当数据回填）
+    _FALLBACK = {
+        "paper": {"cash": 0.0, "positions": {}},
+        "paper_buy": {"ok": False, "reason": "模拟盘账本不可用"},
+        "paper_sell": {"ok": False, "reason": "模拟盘账本不可用"},
+        "paper_total": 0.0,
+        "fee_profile": {},
+        "estimate_fee": {"commission": 0.0, "stamp_duty": 0.0,
+                         "transfer_fee": 0.0, "total": 0.0},
+        "account": {"name": ""},
+        "rule_config": {"present": False, "price_limit": False},
+        # 交易规则读不到时 fail-closed：宁可拒单，不能绕过风控下单
+        "rule_check": {"ok": False, "reason": "交易规则不可用"},
+        "risk_rules": {"enabled": False, "rules": []},
+        "catalog": [],
+        "quotes": [],
+    }
+
+    def __init__(self, *, market: Any, paper_account: Any, paper_book: Any,
+                 fqgate_trade: Any, trader: Any, registry: Any,
+                 trading_rules: Any, risk_control: Any,
+                 accounts: Any) -> None:
+        super().__init__()
+        self.market = market
+        self.paper = paper_account
+        self.paper_book = paper_book
+        self.fqgate_trade = fqgate_trade
+        self.trader = trader
+        self.registry = registry
+        self.trading_rules = trading_rules
+        self.risk_control = risk_control
+        self.accounts = accounts
+        self._store = _RemoteRunStore(self)
+        self._drivers: dict[str, asyncio.Task] = {}
+
+    @property
+    def store(self) -> _RemoteRunStore:
+        return self._store
+
+    # --- 生命周期 -----------------------------------------------------------
+
+    async def start_run(self, *, strategy_id: str, mode: str,
+                        channel: str = "", symbols: list[str],
+                        capital: float = 100_000.0,
+                        tick_interval: int = 60,
+                        owner_scope: str = "GUEST",
+                        owner_id: str = "",
+                        account_slot: int = 0) -> RunInstance:
+        data = await self._call(
+            "start_run", strategy_id=strategy_id, mode=mode, channel=channel,
+            symbols=symbols, capital=capital, tick_interval=tick_interval,
+            owner_scope=owner_scope, owner_id=owner_id,
+            account_slot=account_slot)
+        run = RunInstance(**data)
+        self._spawn_driver(run.id)
+        return run
+
+    async def stop_run(self, run_id: str) -> RunInstance:
+        data = await self._call("stop_run", run_id)
+        self._drop_driver(run_id)
+        return RunInstance(**data)
+
+    async def delete_run(self, run_id: str) -> None:
+        await self._call("delete_run", run_id)
+        self._drop_driver(run_id)
+
+    async def recover(self) -> int:
+        count = int(await self._call("recover") or 0)
+        # 恢复出来的实例由本进程接上驱动，内核侧的 tick 循环才会被喂 I/O
+        for row in await self._call("list", status="running") or []:
+            self._spawn_driver(str((row or {}).get("id") or ""))
+        return count
+
+    async def channel_readiness(self, channel: str) -> dict[str, Any]:
+        data = await self._call("channel_readiness", channel) or {}
+        return dict(await self._drive_job(str(data.get("job") or "")) or {})
+
+    # --- 作业 ---------------------------------------------------------------
+
+    async def manual_tick(self, run_id: str) -> dict[str, Any]:
+        data = await self._call("manual_tick", run_id)
+        return await self._drive_job(str((data or {}).get("job") or "")) or {}
+
+    async def reconcile_live(self, run_id: str) -> RunInstance | None:
+        data = await self._call("reconcile_live", run_id) or {}
+        job = str(data.get("job") or "")
+        if not job:
+            return RunInstance(**data["result"]) if data.get("result") else None
+        row = await self._drive_job(job)
+        return RunInstance(**row) if row else None
+
+    async def live_force_exit(self, run_id: str, symbol: str, qty: int,
+                              price: float, *, reason: str) -> dict[str, Any]:
+        data = await self._call("live_force_exit", run_id, symbol, qty,
+                                price, reason=reason)
+        return await self._drive_job(str((data or {}).get("job") or "")) or {}
+
+    async def _drive_job(self, job_id: str) -> Any:
+        if not job_id:
+            return None
+        return await self._drive(job_id)
+
+    def _spawn_driver(self, run_id: str) -> None:
+        if not run_id:
+            return
+        task = self._drivers.get(run_id)
+        if task is not None and not task.done():
+            return
+        self._drivers[run_id] = asyncio.create_task(self._drive(run_id))
+
+    def _drop_driver(self, run_id: str) -> None:
+        task = self._drivers.pop(run_id, None)
+        if task is not None and not task.done():
+            task.cancel()
+
+    async def _drive(self, job_id: str) -> Any:
+        """驱动一个内核作业：取动作 → 本地执行 → 回填，直到作业结束。"""
+        try:
+            while True:
+                msg = await self._call("pump", job_id) or {}
+                kind = str(msg.get("kind") or "")
+                if kind == "op":
+                    reply = await self._op(
+                        str(msg.get("op") or ""), dict(msg.get("payload") or {}))
+                    if not await self._call("resume", job_id, reply):
+                        return None
+                elif kind == "done":
+                    return msg.get("result")
+                else:
+                    await asyncio.sleep(float(msg.get("retry") or 0.2))
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:  # noqa: BLE001 - 驱动中断只影响本实例
+            logger.warning("运行引擎驱动中断（%s）：%s", job_id, exc)
+            return None
+        finally:
+            self._drivers.pop(job_id, None)
+
+    # --- 客户端 I/O 动作 -----------------------------------------------------
+
+    async def _op(self, op: str, payload: dict[str, Any]) -> Any:
+        handler = getattr(self, f"_op_{op}", None)
+        if handler is None:
+            raise _CoreRpcError("UnknownRunOp", f"未知的运行引擎 I/O 动作：{op}")
+        try:
+            return await handler(payload)
+        except Exception as exc:  # noqa: BLE001 - 异常只能当数据回填给内核
+            logger.warning("运行引擎 I/O 动作 %s 失败：%s", op, exc)
+            return self._FALLBACK.get(op, {})
+
+    async def _op_klines(self, payload: dict[str, Any]) -> dict[str, Any]:
+        try:
+            source, bars = await self.market.klines(
+                payload["market"], payload["code"],
+                count=int(payload.get("count") or 0),
+                interval=str(payload.get("interval") or "day"))
+        except MarketUnavailable as exc:
+            return {"unavailable": True, "error": str(exc)}
+        return {"source": source, "bars": list(bars or [])}
+
+    async def _op_catalog(self, payload: dict[str, Any]) -> list[dict[str, Any]]:
+        return list(await self.market.catalog_cn(
+            max_items=int(payload.get("max_items") or 6000)) or [])
+
+    async def _op_quotes(self, payload: dict[str, Any]) -> list[dict[str, Any]]:
+        return list(await self.market.quote_snapshots(
+            list(payload.get("symbols") or [])) or [])
+
+    async def _op_probe(self, payload: dict[str, Any]) -> dict[str, Any]:
+        entry = self.registry.get(payload["channel"])
+        if entry is None:
+            return {"registered": False}
+        result = await entry.probe()
+        return {
+            "registered": True,
+            "status": str(getattr(result, "status", "") or ""),
+            "live_allowed": bool(getattr(result, "live_allowed", False)),
+            "block_reason": str(getattr(result, "block_reason", "") or ""),
+        }
+
+    async def _op_summary(self, payload: dict[str, Any]) -> dict[str, Any]:
+        result = await self.fqgate_trade.summary()
+        return {
+            "ok": bool(getattr(result, "ok", False)),
+            "data": dict(result.data) if isinstance(getattr(result, "data", None), dict) else {},
+            "message": str(getattr(result, "message", "") or ""),
+        }
+
+    async def _op_balance(self, payload: dict[str, Any]) -> dict[str, Any]:
+        result = await self.trader.balance()
+        return {
+            "ok": bool(getattr(result, "ok", False)),
+            "data": dict(result.data) if isinstance(getattr(result, "data", None), dict) else {},
+            "message": str(getattr(result, "message", "") or ""),
+        }
+
+    async def _op_submit(self, payload: dict[str, Any]) -> dict[str, Any]:
+        channel = str(payload["channel"])
+        client = self.fqgate_trade if channel == "fqgate" else self.trader
+        kwargs = dict(stock_no=payload["code"], amount=int(payload["qty"]),
+                      price=round(float(payload["price"]), 2),
+                      order_type="LIMIT",
+                      client_order_id=str(payload.get("client_order_id") or ""))
+        result = (await client.buy(**kwargs) if payload["side"] == "buy"
+                  else await client.sell(**kwargs))
+        return {
+            "ok": bool(getattr(result, "ok", False)),
+            "error": str(getattr(result, "error", "") or ""),
+            "message": str(getattr(result, "message", "") or ""),
+            "entrustNo": _entrust_no(result),
+        }
+
+    async def _op_orders(self, payload: dict[str, Any]) -> dict[str, Any]:
+        channel = str(payload["channel"])
+        client = self.fqgate_trade if channel == "fqgate" else self.trader
+        result = (await client.orders_filled()
+                  if payload.get("kind") == "filled"
+                  else await client.orders_active())
+        return {
+            "ok": bool(getattr(result, "ok", False)),
+            "rows": list(_collect_dicts(
+                result.data if getattr(result, "ok", False) else None)),
+        }
+
+    async def _op_paper(self, payload: dict[str, Any]) -> dict[str, Any]:
+        acct = self._paper_for(payload.get("run") or {})
+        return {
+            "cash": float(acct.cash),
+            "positions": {
+                str(symbol): {
+                    "qty": int(pos.qty),
+                    "available_qty": int(pos.available_qty),
+                    "avg_cost": float(pos.avg_cost or 0.0),
+                    "highest_price": float(pos.highest_price or 0.0),
+                    "opened_at": str(pos.opened_at or ""),
+                }
+                for symbol, pos in dict(acct.positions).items()
+            },
+        }
+
+    async def _op_paper_buy(self, payload: dict[str, Any]) -> dict[str, Any]:
+        run = payload.get("run") or {}
+        acct = self._paper_for(run)
+        result = acct.buy(str(payload["symbol"]), int(payload["qty"]),
+                          float(payload["price"]),
+                          fee_profile=self._fee_profile_for(run))
+        return _fee_fields(result)
+
+    async def _op_paper_sell(self, payload: dict[str, Any]) -> dict[str, Any]:
+        run = payload.get("run") or {}
+        acct = self._paper_for(run)
+        result = acct.sell(str(payload["symbol"]), int(payload["qty"]),
+                           float(payload["price"]),
+                           fee_profile=self._fee_profile_for(run))
+        return _fee_fields(result)
+
+    async def _op_paper_total(self, payload: dict[str, Any]) -> float:
+        acct = self._paper_for(payload.get("run") or {})
+        return float(acct.total_asset(dict(payload.get("prices") or {})))
+
+    async def _op_fee_profile(self, payload: dict[str, Any]) -> dict[str, Any]:
+        profile = self._fee_profile_for(payload.get("run") or {})
+        return dict(profile.to_dict())
+
+    async def _op_estimate_fee(self, payload: dict[str, Any]) -> dict[str, Any]:
+        fee = self._fee_profile_for(payload.get("run") or {}).compute(
+            float(payload.get("amount") or 0.0),
+            str(payload.get("side") or "buy"))
+        return {"commission": fee.commission, "stamp_duty": fee.stamp_duty,
+                "transfer_fee": fee.transfer_fee, "total": fee.total}
+
+    async def _op_account(self, payload: dict[str, Any]) -> dict[str, Any]:
+        slot = int((payload.get("run") or {}).get("account_slot") or 0)
+        if slot <= 0 or self.accounts is None:
+            return {"name": ""}
+        account = self.accounts.get(slot)
+        return {"name": str(getattr(account, "name", "") or "")}
+
+    async def _op_rule_config(self, payload: dict[str, Any]) -> dict[str, Any]:
+        rules = self.trading_rules
+        return {
+            "present": rules is not None,
+            "price_limit": bool(getattr(rules, "enable_price_limit", False)),
+        }
+
+    async def _op_rule_check(self, payload: dict[str, Any]) -> dict[str, Any]:
+        rules = self.trading_rules
+        if rules is None:
+            return {"ok": True, "reason": ""}
+        bar = payload.get("bar") or None
+        if payload.get("side") == "buy":
+            result = rules.can_buy(str(payload["code"]), float(payload["price"]),
+                                   int(payload["qty"]), bar=bar)
+        else:
+            result = rules.can_sell(
+                str(payload["code"]), float(payload["price"]),
+                int(payload["qty"]),
+                position={"available_qty": int(payload.get("available") or 0)},
+                bar=bar)
+        return {"ok": bool(result.ok), "reason": str(result.reason or "")}
+
+    async def _op_risk_rules(self, payload: dict[str, Any]) -> dict[str, Any]:
+        service = self.risk_control
+        if service is None or not getattr(service, "enabled", False):
+            return {"enabled": False, "rules": []}
+        rows: list[dict[str, Any]] = []
+        for rule in getattr(service, "rules", None) or []:
+            if not getattr(rule, "enabled", True):
+                continue
+            rows.append({
+                "type": str(getattr(rule, "type", "") or ""),
+                "enabled": True,
+                "params": dict(getattr(rule, "params", None) or {}),
+                "priority": int(getattr(rule, "priority", 50) or 50),
+                "scope": str(getattr(rule, "scope", "") or ""),
+            })
+        return {"enabled": True, "rules": rows}
+
+    async def _op_sleep(self, payload: dict[str, Any]) -> dict[str, Any]:
+        await asyncio.sleep(float(payload.get("secs") or 0.0))
+        return {"ok": True}
+
+    # --- 模拟盘归属与费率（与 RunManager 同口径）-----------------------------
+
+    def _paper_for(self, run: dict[str, Any]):
+        from .paper_trading import owner_key_for
+
+        scope = str(run.get("owner_scope") or "GUEST")
+        owner_id = str(run.get("owner_id") or "")
+        if self.paper_book is None or owner_key_for(scope, owner_id) == "GUEST":
+            return self.paper
+        return self.paper_book.get(scope, owner_id)
+
+    def _account_for(self, run: dict[str, Any]):
+        slot = int(run.get("account_slot") or 0)
+        if slot <= 0 or self.accounts is None:
+            return None
+        try:
+            return self.accounts.get(slot)
+        except Exception:  # noqa: BLE001 - 账户读取失败不阻断交易
+            return None
+
+    def _fee_profile_for(self, run: dict[str, Any]):
+        account = self._account_for(run)
+        if account is not None and hasattr(account, "fee_profile"):
+            return account.fee_profile()
+        return self._paper_for(run).fee_profile()
+
+    def shutdown(self) -> None:
+        for run_id in list(self._drivers):
+            self._drop_driver(run_id)
+        try:
+            self._sync("shutdown")
+        except Exception as exc:  # noqa: BLE001 - 内核已断开时不必再喊停
+            logger.debug("内核运行引擎关闭失败：%s", exc)
+
+
+def _collect_dicts(node: Any):
+    """递归收集响应里的字典行（各通道回报结构不统一）。"""
+    if isinstance(node, dict):
+        yield node
+        for value in node.values():
+            yield from _collect_dicts(value)
+    elif isinstance(node, list):
+        for value in node:
+            yield from _collect_dicts(value)
+
+
+def _entrust_no(result: Any) -> str:
+    for row in _collect_dicts(getattr(result, "data", None)):
+        for key in ("entrustNo", "entrust_no", "委托编号", "orderId",
+                    "order_id", "entrustId"):
+            value = row.get(key)
+            if value:
+                return str(value)
+    return ""
+
+
+def _fee_fields(result: dict[str, Any]) -> dict[str, Any]:
+    return {key: result.get(key) for key in
+            ("ok", "reason", "value", "commission", "stamp_duty",
+             "transfer_fee", "total_fee")}
+
+
+def make_run_service(db_path: Path, **deps: Any) -> tuple[Any, Any]:
+    """返回 ``(运行引擎, 台账)``。
+
+    inproc 模式返回本进程的 ``RunManager``/``RunStore``（行为与拆分前一致）；
+    http 模式返回句柄代理：台账与 tick 编排在 kkcore，行情/通道/模拟盘留在本进程。
+    http 模式下第二个返回值是只读台账代理，端点与风控读取口径不变。
+    """
+    if _core_mode() == "http":
+        service = _RemoteRunService(
+            market=deps.get("market"),
+            paper_account=deps.get("paper_account"),
+            paper_book=deps.get("paper_book"),
+            fqgate_trade=deps.get("fqgate_trade"),
+            trader=deps.get("trader"),
+            registry=deps.get("registry"),
+            trading_rules=deps.get("trading_rules"),
+            risk_control=deps.get("risk_control"),
+            accounts=deps.get("accounts"))
+        return service, service.store
+    store = RunStore(db_path)
+    manager = RunManager(store=store, **deps)
+    return manager, store
+
+
 __all__ = [
     "Advice",
     "AdviceCreate",
@@ -821,6 +1271,7 @@ __all__ = [
     "make_memory_service",
     "make_monitor_service",
     "make_plaza_service",
+    "make_run_service",
     "make_strategy_control_service",
     "make_strategy_factory",
     "make_strategy_service",

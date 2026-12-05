@@ -76,6 +76,7 @@ from ..core import (
     make_memory_service,
     make_monitor_service,
     make_plaza_service,
+    make_run_service,
     make_strategy_control_service,
     make_strategy_service,
     make_trust_service,
@@ -1065,8 +1066,6 @@ async def lifespan(app: FastAPI):
         if kktrade_trade.cfg.allow_live:
             logger.info("已恢复 KKTrade 实盘发包开关（allow_live=True）")
 
-    # 策略运行管理器：单机模式「运行策略」闭环（sim/live，通道白名单 fqgate/guling）
-    run_store = RunStore(settings.data_dir / "quant_desk.sqlite3")
     # 能力解锁状态（2026-11-20 起恒为已解锁，仅保留接口形状与落库记录）
     reward_store = RewardStore(settings.data_dir / "quant_desk.sqlite3")
     # 本机系统级风控：自动扫描模拟盘持仓 + 手动一键强平；
@@ -1074,8 +1073,11 @@ async def lifespan(app: FastAPI):
     risk_control = RiskControlService(
         settings.data_dir / "quant_desk.sqlite3", paper_account, market,
         reward_store)
-    run_manager = RunManager(
-        store=run_store, strategy_service=strategy_service, market=market,
+    # 策略运行管理器：单机模式「运行策略」闭环（sim/live，通道白名单 fqgate/guling）。
+    # http 模式下运行台账与 tick 编排由 kkcore 提供，本进程只做行情/通道/模拟盘 I/O。
+    run_manager, run_store = make_run_service(
+        settings.data_dir / "quant_desk.sqlite3",
+        strategy_service=strategy_service, market=market,
         paper_account=paper_account, fqgate_trade=kktrade_trade,
         trader=trader, registry=registry, rewards=reward_store,
         trading_rules=trading_rules, risk_control=risk_control,
@@ -3178,7 +3180,7 @@ def create_app() -> FastAPI:
         for code in sorted(LIVE_CHANNELS):
             entry = _state(app, "channel_registry").get(code)
             spec = entry.spec if entry else None
-            gate = await manager._channel_readiness(code)  # noqa: SLF001 - 同包复用
+            gate = await manager.channel_readiness(code)
             items.append({
                 "code": code,
                 "label": getattr(spec, "label", code) if spec else code,

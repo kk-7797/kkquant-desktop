@@ -130,6 +130,22 @@ class Kernel:
             "monitor",
             lambda: MonitorService(self.advice(), rules_file(self.settings.data_dir)))
 
+    def data_store(self) -> Any:
+        """派生数据只读：运行引擎投递 P3b 派生线时要用（与客户端同一份库）。"""
+        from ..data.store import DataStore
+
+        def build() -> Any:
+            self._ensure_db()
+            return DataStore(self.db_path)
+
+        return self._get("data_store", build)
+
+    def run(self) -> Any:
+        """运行引擎面：台账 + tick 编排在内核，行情/通道/模拟盘 I/O 交给客户端。"""
+        from ..runner.service import RunService
+
+        return self._get("run", lambda: RunService(self))
+
 
 def default_registry(kernel: Kernel | None = None) -> Registry:
     k = kernel or Kernel()
@@ -142,4 +158,5 @@ def default_registry(kernel: Kernel | None = None) -> Registry:
     registry.register("plaza", k.plaza)
     registry.register("allocation", k.allocation)
     registry.register("monitor", k.monitor)
+    registry.register("run", k.run)
     return registry

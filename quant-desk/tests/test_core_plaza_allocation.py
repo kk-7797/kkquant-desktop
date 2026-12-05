@@ -40,7 +40,8 @@ def test_kernel_allocation_roundtrip(tmp_path: Path) -> None:
 def test_registry_exposes_leaf_services(tmp_path: Path) -> None:
     registry = default_registry(_kernel(tmp_path))
     assert registry.names() == ["advice", "allocation", "memory", "monitor",
-                                "plaza", "strategy", "strategy_control", "trust"]
+                                "plaza", "run", "strategy", "strategy_control",
+                                "trust"]
 
     registry.open("plaza")
     rows = asyncio.run(registry.invoke("plaza", "list", [], {"source": "official"}))

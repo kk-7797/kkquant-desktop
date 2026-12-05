@@ -1082,12 +1082,12 @@ async def test_live_tick_persists_running_high_for_trailing_stop(manager, svc):
         run = mgr.store.get(run.id)
 
         # 涨到 12：先刷新最高价，本身不触发回撤
-        assert mgr._risk_exits(
+        assert await mgr._risk_exits(
             run, "USHA600000", [{"date": "2026-01-05", "close": 12.0}]) == []
         assert mgr.store.get(run.id).position_meta["USHA600000"]["high"] == 12.0
 
         # 回撤到 11.3（-5.83% ≥ 5%）应触发移动止损
-        intents = mgr._risk_exits(
+        intents = await mgr._risk_exits(
             run, "USHA600000", [{"date": "2026-01-06", "close": 11.3}])
         assert intents and intents[0].side == "sell"
         assert "移动止损" in intents[0].reason

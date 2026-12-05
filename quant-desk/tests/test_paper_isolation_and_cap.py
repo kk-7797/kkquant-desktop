@@ -1,4 +1,5 @@
 """模拟盘归属隔离 + 累计建仓上限（2026-11-27 链路体检修复的回归）。"""
+import asyncio
 from pathlib import Path
 
 import pytest
@@ -47,7 +48,7 @@ def test_remaining_capital_caps_cumulative_exposure(tmp_path: Path) -> None:
         capital=200_000.0, positions={"USHA600000": 10_000})
     guest.buy("USHA600000", 10_000, 15.0)   # 已投入 150,000
 
-    remaining = mgr._remaining_capital(run)
+    remaining = asyncio.run(mgr._remaining_capital(run))
     assert remaining == pytest.approx(50_000.0, rel=1e-6)
     # 单标的预算 66,666.67，但只剩 50,000 → 实际预算取小者，累计不会超本金
     budget = min(mgr._symbol_budget(run), remaining)
@@ -85,8 +86,8 @@ def test_seed_cash_never_zero(tmp_path: Path) -> None:
         symbols=["USHA600000"], capital=200_000.0, positions={"USHA600000": 20_000})
     guest.buy("USHA600000", 20_000, 10.0)   # 已投入 200,000，剩余 0
 
-    assert mgr._remaining_capital(run) == pytest.approx(0.0, abs=1e-6)
-    seed_cash, qty, avg = mgr._seed_account(run, "USHA600000")
+    assert asyncio.run(mgr._remaining_capital(run)) == pytest.approx(0.0, abs=1e-6)
+    seed_cash, qty, avg = asyncio.run(mgr._seed_account(run, "USHA600000"))
     assert seed_cash >= 1_000.0
     assert qty == 20_000 and avg == pytest.approx(10.0, rel=1e-6)
 
@@ -109,7 +110,7 @@ def test_shared_ledger_does_not_lend_positions(tmp_path: Path) -> None:
                             mode="sim", channel="sim",
                             symbols=["USHA600000"], capital=200_000.0)
     # 注入份额只按 run 自己记录：run 没记录 → 看到 0 股
-    _, qty, _ = mgr._seed_account(other_run, "USHA600000")
+    _, qty, _ = asyncio.run(mgr._seed_account(other_run, "USHA600000"))
     assert qty == 0
     # 卖出被挡回，不会平掉别人的仓
     res = asyncio.run(mgr._exec_sell(
@@ -122,7 +123,7 @@ def test_shared_ledger_does_not_lend_positions(tmp_path: Path) -> None:
     owner_run = RunInstance(id="m", strategy_id="s", strategy_name="m",
                             mode="sim", channel="sim",
                             symbols=["USHA600000"], capital=200_000.0)
-    mgr._sync_from_paper(owner_run, "USHA600000", side="buy", qty=300)
+    asyncio.run(mgr._sync_from_paper(owner_run, "USHA600000", side="buy", qty=300))
     assert owner_run.positions["USHA600000"] == 300
 
 

@@ -27,11 +27,12 @@ from ..data.delivery import DerivedCoverageError, attach_derived
 from ..data.manifest import MAX_RUNTIME_BARS, runtime_unsupported
 from ..monitor.engine import is_trading_hours
 from ..paper_trading import PaperAccountBook, PaperTradingAccount, owner_key_for
-from ..risk.exit_rules import evaluate_rule
+from ..risk.exit_rules import ExitRule, evaluate_rule
 from ..strategy.loader import make_strategy_factory
 from ..strategy.service import StrategyService, StrategyStateError
 from ..strategy_risk import StrategyRiskConfig, StrategyRiskGate
 from ..trading.channel_registry import ChannelRegistry
+from .ports import LocalRunPorts, brief_run
 from .probe import (
     CrossSectionRuntime,
     SignalProbeError,
@@ -71,16 +72,6 @@ def _split_symbol(symbol: str) -> tuple[str, str] | None:
     if s.isdigit() and len(s) == 6:
         return ("USHA" if s[0] in ("5", "6", "9") else "USZA"), s
     return None
-
-
-def _collect_dicts(node: Any):
-    if isinstance(node, dict):
-        yield node
-        for value in node.values():
-            yield from _collect_dicts(value)
-    elif isinstance(node, list):
-        for value in node:
-            yield from _collect_dicts(value)
 
 
 def _row_text(row: dict) -> str:
@@ -170,16 +161,6 @@ def _fill_info(rows: list[dict], order: dict) -> tuple[str, int, float]:
     else:
         status = "submitted"
     return status, total, price or float(order["price"])
-
-
-def _extract_entrust_no(result: Any) -> str:
-    for row in _collect_dicts(getattr(result, "data", None)):
-        for key in ("entrustNo", "entrust_no", "委托编号", "orderId",
-                    "order_id", "entrustId"):
-            value = row.get(key)
-            if value:
-                return str(value)
-    return ""
 
 
 def _age_seconds(created_at: Any) -> float | None:
@@ -306,7 +287,8 @@ class RunManager:
                  advice: Any = None,
                  paper_book: PaperAccountBook | None = None,
                  data_store: Any = None,
-                 accounts: Any = None) -> None:
+                 accounts: Any = None,
+                 bridge: Any = None) -> None:
         self.store = store
         self.strategy_service = strategy_service
         self.market = market
@@ -322,6 +304,9 @@ class RunManager:
         self.advice = advice
         self.data_store = data_store
         self.accounts = accounts
+        # 引擎面（S3 / B4）：None = 本进程执行 I/O；http 模式下由内核桥接交给客户端
+        self._bridge = bridge
+        self._ports = LocalRunPorts(self)
         self._tasks: dict[str, asyncio.Task] = {}
         # run_id → (phase, next_open_at)，避免非交易时段每轮重复写库/落事件
         self._phases: dict[str, tuple[str, str]] = {}
@@ -336,6 +321,29 @@ class RunManager:
         self._auto_note: dict[str, str] = {}
         self._universe_day = ""
         self._universe_top: list[dict[str, Any]] = []
+
+    # --- 引擎面 I/O（S3 / B4）-------------------------------------------------
+
+    async def _io(self, op: str, payload: dict[str, Any] | None = None) -> Any:
+        """一个 I/O 动作：本进程直接执行；http 模式交给客户端代理。
+
+        状态与判定都留在本类，这里只把「取数 / 下单 / 记模拟盘成交」交出去。
+        """
+        if self._bridge is None:
+            return await self._ports.call(op, payload)
+        return await self._bridge.request(op, dict(payload or {}))
+
+    async def _pause(self, secs: float) -> None:
+        """引擎节拍：http 模式下由客户端睡眠后再唤醒，内核不空转。"""
+        if self._bridge is None:
+            await asyncio.sleep(secs)
+            return
+        await self._bridge.request("sleep", {"secs": float(secs)})
+
+    async def _paper_state(self, run: RunInstance) -> dict[str, Any]:
+        """模拟盘快照（现金 + 持仓），跨进程后持仓是普通字典。"""
+        data = await self._io("paper", {"run": brief_run(run)})
+        return dict(data or {})
 
     # --- 生命周期 -------------------------------------------------------------
 
@@ -419,7 +427,7 @@ class RunManager:
                 raise ValueError(
                     "实盘通道只支持 KKTrade 本机网关（channel=fqgate）"
                     f"（当前：{channel or '未选择'}）")
-            gate = await self._channel_readiness(channel)
+            gate = await self.channel_readiness(channel)
             if not gate["ready"]:
                 raise ValueError(f"通道 {channel} 未就绪：{gate['reason']}")
             # 实盘资金以券商端为准：FQGate 走 /v2/trade/summary 的 availableAmount，
@@ -441,7 +449,7 @@ class RunManager:
                 # 多实例共享同一个券商账户：availableAmount 只扣了已成交的成本，
                 # 不知道引擎里还有几个实例各自承诺"我还可能买多少"。若不预留，
                 # N 个实例会同时对同一笔钱下单 → 柜台连续废单/实际超配。
-                reserved, holders = self._live_reserved(
+                reserved, holders = await self._live_reserved(
                     channel=channel, owner_scope=owner_scope,
                     owner_id=owner_id, account_slot=account_slot,
                     exclude_strategy_id=strategy_id)
@@ -602,6 +610,10 @@ class RunManager:
         old = self._tasks.get(run.id)
         if old and not old.done():
             return
+        if self._bridge is not None:
+            # 内核侧：任务挂在桥接的作业上，由客户端 pump/resume 驱动
+            self._tasks[run.id] = self._bridge.spawn(run.id, self._loop(run.id))
+            return
         self._tasks[run.id] = asyncio.create_task(self._loop(run.id))
 
     async def _loop(self, run_id: str) -> None:
@@ -614,7 +626,7 @@ class RunManager:
                 raise
             except Exception as exc:  # noqa: BLE001 - 循环本身不允许死
                 logger.exception("运行实例 %s 循环异常：%s", run_id, exc)
-                await asyncio.sleep(_OFFLINE_SLEEP_SECS)
+                await self._pause(_OFFLINE_SLEEP_SECS)
 
     async def _loop_once(self, run_id: str) -> bool:
         run = self.store.get(run_id)
@@ -632,7 +644,7 @@ class RunManager:
                 self.store.add_event(run_id, "error",
                                      detail={"event": "tick_failed",
                                              "error": str(exc)})
-            await asyncio.sleep(run.tick_interval)
+            await self._pause(run.tick_interval)
         else:
             phase, next_open = _current_phase(now)
             self._set_phase(run_id, phase, next_open)
@@ -645,7 +657,7 @@ class RunManager:
                                              remain + 5))
                 except ValueError:
                     pass
-            await asyncio.sleep(sleep_secs)
+            await self._pause(sleep_secs)
         return True
 
     def _set_phase(self, run_id: str, phase: str,
@@ -734,20 +746,23 @@ class RunManager:
                                + "（当前只投递日线、涨停池和证券画像）"),
                 })
                 continue
-            try:
-                # 契约要多少历史就给多少（默认仍 200，存量行为不变）；
-                # 上限由 manifest/gate 保证不会超过 MAX_RUNTIME_BARS。
-                window = min(
-                    max(_WINDOW_BARS, int(manifest.get("historyBars") or 0)),
-                    MAX_RUNTIME_BARS)
-                source, klines = await self.market.klines(
-                    market_name, code, count=window, interval="day")
-            except MarketUnavailable as exc:
-                skipped.append({"symbol": symbol, "reason": f"行情不可用：{exc}"})
+            # 契约要多少历史就给多少（默认仍 200，存量行为不变）；
+            # 上限由 manifest/gate 保证不会超过 MAX_RUNTIME_BARS。
+            window = min(
+                max(_WINDOW_BARS, int(manifest.get("historyBars") or 0)),
+                MAX_RUNTIME_BARS)
+            quote = await self._io("klines", {
+                "market": market_name, "code": code,
+                "count": window, "interval": "day"})
+            if quote.get("unavailable"):
+                skipped.append({"symbol": symbol,
+                                "reason": f"行情不可用：{quote.get('error', '')}"})
                 continue
-            except Exception as exc:  # noqa: BLE001
-                skipped.append({"symbol": symbol, "reason": f"行情异常：{exc}"})
+            if quote.get("error"):
+                skipped.append({"symbol": symbol,
+                                "reason": f"行情异常：{quote['error']}"})
                 continue
+            source, klines = quote["source"], quote["bars"]
 
             # 实盘绝不允许用离线样例行情生成信号（PA-02：不许伪装成真实行情）
             if source == "offline_sample" and run.mode == "live":
@@ -774,10 +789,10 @@ class RunManager:
                 continue
 
             # 止损止盈独立于策略：即使策略实例异常，也要保护已有持仓
-            risk_intents = self._risk_exits(run, symbol, bundle.bars)
+            risk_intents = await self._risk_exits(run, symbol, bundle.bars)
             intents: list[TradeIntent] = []
             try:
-                runtime = self._runtime_for(run, symbol, code, strategy)
+                runtime = await self._runtime_for(run, symbol, code, strategy)
                 intents = await asyncio.to_thread(runtime.push, bundle.bars)
             except (SignalProbeError, BacktestUnavailable) as exc:
                 self._drop_runtime(run.id, symbol)
@@ -925,15 +940,18 @@ class RunManager:
                 skipped.append({"symbol": symbol, "reason": "标的格式无法识别"})
                 continue
             market_name, code = parts
-            try:
-                source, klines = await self.market.klines(
-                    market_name, code, count=window, interval="day")
-            except MarketUnavailable as exc:
-                skipped.append({"symbol": symbol, "reason": f"行情不可用：{exc}"})
+            quote = await self._io("klines", {
+                "market": market_name, "code": code,
+                "count": window, "interval": "day"})
+            if quote.get("unavailable"):
+                skipped.append({"symbol": symbol,
+                                "reason": f"行情不可用：{quote.get('error', '')}"})
                 continue
-            except Exception as exc:  # noqa: BLE001
-                skipped.append({"symbol": symbol, "reason": f"行情异常：{exc}"})
+            if quote.get("error"):
+                skipped.append({"symbol": symbol,
+                                "reason": f"行情异常：{quote['error']}"})
                 continue
+            source, klines = quote["source"], quote["bars"]
             if source == "offline_sample" and run.mode == "live":
                 skipped.append({"symbol": symbol,
                                 "reason": "行情不可用（仅离线样例），实盘 tick 拒绝执行"})
@@ -963,7 +981,7 @@ class RunManager:
 
         positions: dict[str, tuple[int, float]] = {}
         for symbol in frames:
-            _, qty, avg_cost = self._seed_account(run, symbol)
+            _, qty, avg_cost = await self._seed_account(run, symbol)
             positions[symbol] = (int(qty), float(avg_cost or 0.0))
         runtime = CrossSectionRuntime(
             make_strategy_factory(strategy.code),
@@ -998,7 +1016,7 @@ class RunManager:
                 skipped.append({"symbol": symbol,
                                 "reason": "有未完成的实盘委托，等待成交确认"})
                 continue
-            risk_intents = self._risk_exits(run, symbol, bars)
+            risk_intents = await self._risk_exits(run, symbol, bars)
             pending: list[tuple[TradeIntent, bool]] = [
                 (intent, True) for intent in risk_intents]
             pending.extend((intent, False) for intent in by_symbol.get(symbol, []))
@@ -1060,7 +1078,10 @@ class RunManager:
         else:
             # 涨停/停牌标的买不进，先过滤再跑日线信号；否则会先占一个自动选股
             # 名额，再在 _exec_buy 里被交易规则拒绝，既浪费扫描也可能反复报错。
-            pool = [it for it in top if not self._auto_buy_blocked(it)]
+            pool: list[dict[str, Any]] = []
+            for item in top:
+                if not await self._auto_buy_blocked(item):
+                    pool.append(item)
             blocked = len(top) - len(pool)
             selected, scanned, errors = await self._scan_entry_signals(
                 run, strategy, pool)
@@ -1129,15 +1150,15 @@ class RunManager:
                     "affordable": affordable,
                     "note": note})
 
-    def _auto_buy_blocked(self, item: dict[str, Any]) -> bool:
+    async def _auto_buy_blocked(self, item: dict[str, Any]) -> bool:
         """自动选股阶段先判一次「买入规则」：涨停等不可买标的不占名额。
 
         用快照里的 ``price/prev_close`` 调同一个 ``TradingRules.can_buy``，
         避免这里一套口径、执行时又一套口径。缺价/缺昨收时不在选股阶段拦，
         交给执行阶段按真实 K 线再判。
         """
-        rules = self.trading_rules
-        if rules is None or not getattr(rules, "enable_price_limit", False):
+        config = await self._io("rule_config")
+        if not config.get("price_limit"):
             return False
         code = str(item.get("code") or "").strip()
         try:
@@ -1147,20 +1168,21 @@ class RunManager:
             return False
         if not code or price <= 0 or prev_close <= 0:
             return False
-        return not rules.can_buy(
-            code, price, 100, bar={"prev_close": prev_close}).ok
+        check = await self._io("rule_check", {
+            "side": "buy", "code": code, "price": price, "qty": 100,
+            "bar": {"prev_close": prev_close}})
+        return not check.get("ok")
 
     async def _turnover_top(self) -> list[dict[str, Any]]:
         """全 A 成交额榜前 N（按日缓存，多个运行实例共用一次扫描）。"""
         day = datetime.now().date().isoformat()
         if self._universe_day == day and self._universe_top:
             return self._universe_top
-        items = await self.market.catalog_cn(
-            max_items=_AUTO_UNIVERSE_MAX_ITEMS)
+        items = await self._io("catalog",
+                               {"max_items": _AUTO_UNIVERSE_MAX_ITEMS})
         if not items:
             raise MarketUnavailable("A 股目录为空（stock-cn 无返回）")
-        snaps = await self.market.quote_snapshots(
-            [i["symbol"] for i in items])
+        snaps = await self._io("quotes", {"symbols": [i["symbol"] for i in items]})
         ranked = sorted(
             (s for s in snaps if s.get("price", 0) > 0),
             key=lambda s: float(s.get("amount") or 0), reverse=True,
@@ -1186,13 +1208,16 @@ class RunManager:
             if not market_name or not code:
                 errors += 1
                 continue
-            try:
-                _, bars = await self.market.klines(
-                    market_name, code, count=_WINDOW_BARS, interval="day")
-            except Exception as exc:  # noqa: BLE001 - 单只失败不影响整榜
-                logger.debug("自动选股 K 线失败 %s：%s", item.get("symbol"), exc)
+            quote = await self._io("klines", {
+                "market": market_name, "code": code,
+                "count": _WINDOW_BARS, "interval": "day"})
+            if quote.get("error") or quote.get("unavailable"):
+                # 单只失败不影响整榜
+                logger.debug("自动选股 K 线失败 %s：%s", item.get("symbol"),
+                             quote.get("error"))
                 errors += 1
                 continue
+            bars = quote["bars"]
             if not bars or len(bars) < 3:
                 errors += 1
                 continue
@@ -1245,30 +1270,32 @@ class RunManager:
     async def _exec_buy(self, run: RunInstance, symbol: str, market: str,
                         code: str, price: float, intent: TradeIntent,
                         bar: dict[str, Any]) -> dict[str, Any]:
-        acct = self._paper_for(run)
+        paper = await self._paper_state(run) if run.mode == "sim" else {}
         # 预算双约束：单标的口径 + 本 run 尚未投入的本金余额（防累计超额建仓）
-        budget = min(self._symbol_budget(run), self._remaining_capital(run, acct))
+        budget = min(self._symbol_budget(run),
+                     await self._remaining_capital(run, paper))
         if budget <= 0:
             # 本金已投满：在过闸门之前就退出，避免每根 bar 都留下一条买入被拒不
             # 清不楚的跳过记录，也避免策略风控闸门把这次失败算成一次信号
             return {"ok": False,
                     "reason": (f"本 run 本金已投满（上限 {float(run.capital):.2f}），"
                                f"不再买入 {symbol}")}
-        max_qty = _lot_size(min(budget, acct.cash), price) \
+        max_qty = _lot_size(min(budget, float(paper.get("cash") or 0.0)), price) \
             if run.mode == "sim" else _lot_size(budget, price)
         qty = _desired_qty(intent, max_qty)
         if qty <= 0:
             return {"ok": False, "reason": f"单标的可用资金不足（{budget:.2f}）"}
-        ok, reason = self._pre_buy(run, symbol, code, price, qty, bar)
+        ok, reason = await self._pre_buy(run, symbol, code, price, qty, bar)
         if not ok:
             return {"ok": False, "reason": reason}
 
         if run.mode == "sim":
-            fee_profile = self._fee_profile_for(run)
-            result = acct.buy(symbol, qty, price, fee_profile=fee_profile)
+            result = await self._io("paper_buy", {
+                "run": brief_run(run), "symbol": symbol,
+                "qty": qty, "price": price})
             if not result.get("ok"):
                 return {"ok": False, "reason": f"模拟盘买入失败：{result.get('reason')}"}
-            self._sync_from_paper(run, symbol, side="buy", qty=qty)
+            await self._sync_from_paper(run, symbol, side="buy", qty=qty)
             self._after_buy(run, symbol, qty, price)
             return {"ok": True, "qty": qty,
                     "fill_price": price,
@@ -1284,22 +1311,21 @@ class RunManager:
         if int(run.positions.get(symbol, 0)) > 0:
             return {"ok": False,
                     "reason": f"本 run 已持有 {symbol}，忽略重复买入信号"}
-        gate = await self._channel_readiness(run.channel)
+        gate = await self.channel_readiness(run.channel)
         if not gate["ready"]:
             return {"ok": False, "reason": f"通道 {run.channel} 未就绪：{gate['reason']}"}
-        client = self.fqgate_trade if run.channel == "fqgate" else self.trader
         coid = self._new_client_order_id(run, code)
-        res = await client.buy(
-            stock_no=code, amount=qty, price=round(price, 2),
-            order_type="LIMIT", client_order_id=coid)
-        if not getattr(res, "ok", False):
-            reason = getattr(res, "error", None) or getattr(res, "message", "") or "通道拒绝"
+        res = await self._io("submit", {
+            "channel": run.channel, "side": "buy", "code": code,
+            "qty": qty, "price": price, "client_order_id": coid})
+        if not res.get("ok"):
+            reason = res.get("error") or res.get("message") or "通道拒绝"
             return {"ok": False, "reason": f"{run.channel} 买入失败：{reason}"}
         # 提交成功 ≠ 成交：先记委托，等对账确认成交后再更新持仓/建议
         self.store.create_order(coid, run.id, symbol, market, "buy", qty,
                                 price, intent.date,
                                 detail={"channel": run.channel,
-                                        "entrustNo": _extract_entrust_no(res)})
+                                        "entrustNo": res.get("entrustNo", "")})
         return {"ok": True, "qty": qty, "pending": True, "clientOrderId": coid,
                 "detail": f"{run.channel} 买入委托已提交 {code} x{qty} @ {price:.2f}，待成交确认"}
 
@@ -1307,9 +1333,9 @@ class RunManager:
                          code: str, price: float, intent: TradeIntent,
                          bar: dict[str, Any]) -> dict[str, Any]:
         if run.mode == "sim":
-            acct = self._paper_for(run)
-            pos = acct.positions.get(symbol)
-            if pos is None or pos.qty <= 0:
+            paper = await self._paper_state(run)
+            pos = (paper.get("positions") or {}).get(symbol)
+            if pos is None or int(pos.get("qty") or 0) <= 0:
                 return {"ok": False, "reason": f"模拟盘未持有 {symbol}"}
             # 只允许卖本 run 自己的份额：GUEST 账本可能被多个 run 共用，
             # 缺省取账本全量会把别人买的仓平掉。
@@ -1317,20 +1343,22 @@ class RunManager:
             if run_qty <= 0:
                 return {"ok": False,
                         "reason": f"本 run 未持有 {symbol}（账本里的仓位属于其他实例）"}
+            available = int(pos.get("available_qty") or 0)
             qty = min(_desired_sell_qty(intent, run_qty), run_qty)
-            qty = min(qty, int(pos.available_qty))
+            qty = min(qty, available)
             if qty <= 0:
                 return {"ok": False,
                         "reason": f"模拟盘无可用持仓（{symbol}，T+1 或未持仓）"}
-            check = self._check_sell(code, price, qty, bar,
-                                     available=pos.available_qty)
+            check = await self._check_sell(code, price, qty, bar,
+                                           available=available)
             if not check[0]:
                 return {"ok": False, "reason": check[1]}
-            result = acct.sell(symbol, qty, price,
-                               fee_profile=self._fee_profile_for(run))
+            result = await self._io("paper_sell", {
+                "run": brief_run(run), "symbol": symbol,
+                "qty": qty, "price": price})
             if not result.get("ok"):
                 return {"ok": False, "reason": f"模拟盘卖出失败：{result.get('reason')}"}
-            self._sync_from_paper(run, symbol, side="sell", qty=qty)
+            await self._sync_from_paper(run, symbol, side="sell", qty=qty)
             self._after_sell(run, symbol, intent)
             return {"ok": True, "qty": qty,
                     "fill_price": price,
@@ -1347,24 +1375,23 @@ class RunManager:
             return {"ok": False,
                     "reason": f"本运行实例未持有 {symbol}（卖出以本 run 成交为准），跳过"}
         qty = min(_desired_sell_qty(intent, held), held)
-        check = self._check_sell(code, price, qty, bar, available=held)
+        check = await self._check_sell(code, price, qty, bar, available=held)
         if not check[0]:
             return {"ok": False, "reason": check[1]}
-        gate = await self._channel_readiness(run.channel)
+        gate = await self.channel_readiness(run.channel)
         if not gate["ready"]:
             return {"ok": False, "reason": f"通道 {run.channel} 未就绪：{gate['reason']}"}
-        client = self.fqgate_trade if run.channel == "fqgate" else self.trader
         coid = self._new_client_order_id(run, code)
-        res = await client.sell(
-            stock_no=code, amount=qty, price=round(price, 2),
-            order_type="LIMIT", client_order_id=coid)
-        if not getattr(res, "ok", False):
-            reason = getattr(res, "error", None) or getattr(res, "message", "") or "通道拒绝"
+        res = await self._io("submit", {
+            "channel": run.channel, "side": "sell", "code": code,
+            "qty": qty, "price": price, "client_order_id": coid})
+        if not res.get("ok"):
+            reason = res.get("error") or res.get("message") or "通道拒绝"
             return {"ok": False, "reason": f"{run.channel} 卖出失败：{reason}"}
         self.store.create_order(coid, run.id, symbol, market, "sell", qty,
                                 price, intent.date,
                                 detail={"channel": run.channel,
-                                        "entrustNo": _extract_entrust_no(res)})
+                                        "entrustNo": res.get("entrustNo", "")})
         return {"ok": True, "qty": qty, "pending": True, "clientOrderId": coid,
                 "detail": f"{run.channel} 卖出委托已提交 {code} x{qty} @ {price:.2f}，待成交确认"}
 
@@ -1400,15 +1427,16 @@ class RunManager:
             transfer_fee = outcome.get("transfer_fee")
             total_fee = outcome.get("total_fee")
             if total_fee is None:
-                fee = self._fee_profile_for(run).compute(
-                    amount or 0.0, intent.side)
-                commission = fee.commission
-                stamp_duty = fee.stamp_duty
-                transfer_fee = fee.transfer_fee
-                total_fee = fee.total
+                fee = await self._io("estimate_fee", {
+                    "run": brief_run(run), "amount": amount or 0.0,
+                    "side": intent.side})
+                commission = fee.get("commission")
+                stamp_duty = fee.get("stamp_duty")
+                transfer_fee = fee.get("transfer_fee")
+                total_fee = fee.get("total")
                 fee_source = fee_source or "estimated"
-            account = self._account_for(run)
-            profile = self._fee_profile_for(run)
+            account = await self._io("account", {"run": brief_run(run)})
+            profile = await self._io("fee_profile", {"run": brief_run(run)})
             req = StrategySignalCreate(
                 strategy_id=run.strategy_id,
                 symbol=code,
@@ -1421,7 +1449,7 @@ class RunManager:
                 is_paper=(run.mode == "sim"),
                 auto_executed=True,
                 account_slot=int(getattr(run, "account_slot", 0) or 0),
-                account_name=(getattr(account, "name", "") if account else ""),
+                account_name=str((account or {}).get("name") or ""),
                 fill_price=fill_price,
                 amount=round(amount, 2) if amount is not None else None,
                 commission=round(float(commission or 0), 2),
@@ -1429,7 +1457,7 @@ class RunManager:
                 transfer_fee=round(float(transfer_fee or 0), 2),
                 total_fee=round(float(total_fee or 0), 2),
                 fee_source=fee_source,
-                fee_profile=profile.to_dict(),
+                fee_profile=dict(profile or {}),
             )
             await self.advice.create_signal(
                 req, owner_scope=run.owner_scope, owner_id=run.owner_id)
@@ -1442,58 +1470,61 @@ class RunManager:
 
     # --- 风控与状态同步 -------------------------------------------------------
 
-    def _pre_buy(self, run: RunInstance, symbol: str, code: str,
-                 price: float, qty: int,
-                 bar: dict[str, Any]) -> tuple[bool, str]:
-        rules = self.trading_rules
-        if rules is not None:
-            result = rules.can_buy(code, price, qty, bar=bar)
-            if not result.ok:
-                return False, f"交易规则拦截：{result.reason}"
+    async def _pre_buy(self, run: RunInstance, symbol: str, code: str,
+                       price: float, qty: int,
+                       bar: dict[str, Any]) -> tuple[bool, str]:
+        check = await self._io("rule_check", {
+            "side": "buy", "code": code, "price": price,
+            "qty": qty, "bar": bar or {}})
+        if not check.get("ok"):
+            return False, f"交易规则拦截：{check.get('reason', '')}"
         gate = self._gate(run)
         value = price * qty
         result = gate.check_signal(
-            symbol, value, self._run_equity(run, symbol, price))
+            symbol, value, await self._run_equity(run, symbol, price))
         if not result.ok:
             return False, f"策略风控拦截：{result.reason}"
         return True, ""
 
-    def _check_sell(self, code: str, price: float, qty: int,
-                    bar: dict[str, Any],
-                    *,
-                    available: int) -> tuple[bool, str]:
-        rules = self.trading_rules
-        if rules is None:
-            return True, ""
-        result = rules.can_sell(code, price, qty,
-                                position={"available_qty": available}, bar=bar)
-        if not result.ok:
-            return False, f"交易规则拦截：{result.reason}"
+    async def _check_sell(self, code: str, price: float, qty: int,
+                          bar: dict[str, Any],
+                          *, available: int) -> tuple[bool, str]:
+        check = await self._io("rule_check", {
+            "side": "sell", "code": code, "price": price, "qty": qty,
+            "bar": bar or {}, "available": int(available)})
+        if not check.get("ok"):
+            return False, f"交易规则拦截：{check.get('reason', '')}"
         return True, ""
 
-    def _risk_exits(self, run: RunInstance, symbol: str,
-                    klines: list[dict[str, Any]]) -> list[TradeIntent]:
+    async def _risk_exits(self, run: RunInstance, symbol: str,
+                          klines: list[dict[str, Any]]) -> list[TradeIntent]:
         """按已启用的退出规则扫描本 run 持仓，命中则强制卖出。"""
-        service = self.risk_control
-        if service is None or not getattr(service, "enabled", False):
+        config = await self._io("risk_rules")
+        if not config.get("enabled"):
             return []
-        rules = [r for r in (getattr(service, "rules", None) or [])
-                 if getattr(r, "enabled", True)]
+        rules = [ExitRule(
+            type=str(row.get("type") or ""),
+            enabled=bool(row.get("enabled", True)),
+            params=dict(row.get("params") or {}),
+            priority=int(row.get("priority") or 50),
+            scope=str(row.get("scope") or ""))
+            for row in (config.get("rules") or [])]
         if not rules:
             return []
 
         if run.mode == "sim":
-            pos = self._paper_for(run).positions.get(symbol)
-            if pos is None or pos.qty <= 0:
+            paper = await self._paper_state(run)
+            pos = (paper.get("positions") or {}).get(symbol)
+            if pos is None or int(pos.get("qty") or 0) <= 0:
                 return []
             # 只用本 run 的份额判定：账本里可能有别的实例买的同标的仓位，
             # 拿全量去算止损会对别人的仓发卖出意图
-            qty = min(int(run.positions.get(symbol, 0)), int(pos.qty))
+            qty = min(int(run.positions.get(symbol, 0)), int(pos.get("qty") or 0))
             if qty <= 0:
                 return []
-            avg_cost = float(pos.avg_cost or 0)
-            highest = float(pos.highest_price or 0)
-            opened_at = pos.opened_at
+            avg_cost = float(pos.get("avg_cost") or 0)
+            highest = float(pos.get("highest_price") or 0)
+            opened_at = str(pos.get("opened_at") or "")
         else:
             qty = int(run.positions.get(symbol, 0))
             meta = run.position_meta.get(symbol) or {}
@@ -1548,15 +1579,15 @@ class RunManager:
 
     # --- 运行时与持仓 ---------------------------------------------------------
 
-    def _runtime_for(self, run: RunInstance, symbol: str, code: str,
-                     strategy: Any) -> StrategyRuntime:
+    async def _runtime_for(self, run: RunInstance, symbol: str, code: str,
+                           strategy: Any) -> StrategyRuntime:
         key = (run.id, symbol)
         runtime = self._runtimes.get(key)
         if runtime is not None:
             if runtime.error is None:
                 return runtime
             self._drop_runtime(run.id, symbol)
-        cash, qty, avg_cost = self._seed_account(run, symbol)
+        cash, qty, avg_cost = await self._seed_account(run, symbol)
         factory = make_strategy_factory(strategy.code)
         runtime = StrategyRuntime(
             factory, symbol=code, initial_cash=cash,
@@ -1593,9 +1624,9 @@ class RunManager:
             return account.fee_profile()
         return self._paper_for(run).fee_profile()
 
-    def _live_reserved(self, *, channel: str, owner_scope: str,
-                       owner_id: str, account_slot: int,
-                       exclude_strategy_id: str = "") -> tuple[float, int]:
+    async def _live_reserved(self, *, channel: str, owner_scope: str,
+                             owner_id: str, account_slot: int,
+                             exclude_strategy_id: str = "") -> tuple[float, int]:
         """其他在跑实盘实例已预留的未投入额度（同券商账户口径）。
 
         券商可用资金只反映"已成交"占用，不包含其他实例尚未投出的承诺额度。
@@ -1623,18 +1654,21 @@ class RunManager:
             if exclude_strategy_id and other.strategy_id == exclude_strategy_id:
                 continue
             reserved += max(0.0, float(other.capital)
-                            - self._invested_cost(other))
+                            - await self._invested_cost(other))
             holders += 1
         return reserved, holders
 
-    def _invested_cost(self, run: RunInstance,
-                       acct: PaperTradingAccount | None = None) -> float:
+    async def _invested_cost(self, run: RunInstance,
+                             paper: dict[str, Any] | None = None) -> float:
         """本 run 已投入的持仓成本。
 
         实盘持仓成本只认 run.position_meta（成交回写），不能拿模拟账本里的同
         标的仓位顶替：用户可能同时跑模拟盘，两边的数量和成本毫无关系。
         """
         invested = 0.0
+        needs_paper = run.mode != "live" and paper is None
+        snapshot = await self._paper_state(run) if needs_paper else (paper or {})
+        positions = dict(snapshot.get("positions") or {})
         for symbol, qty in (run.positions or {}).items():
             qty = int(qty)
             if qty <= 0:
@@ -1643,24 +1677,24 @@ class RunManager:
                 meta = (run.position_meta or {}).get(symbol) or {}
                 invested += float(qty) * float(meta.get("avg_cost") or 0)
                 continue
-            account = acct if acct is not None else self._paper_for(run)
-            pos = account.positions.get(symbol)
+            pos = positions.get(symbol)
             if pos is None:
                 meta = (run.position_meta or {}).get(symbol) or {}
                 invested += float(qty) * float(meta.get("avg_cost") or 0)
             else:
-                invested += float(min(qty, int(pos.qty))) * float(pos.avg_cost or 0)
+                invested += float(min(qty, int(pos.get("qty") or 0))) \
+                    * float(pos.get("avg_cost") or 0)
         return invested
 
-    def _remaining_capital(self, run: RunInstance,
-                           acct: PaperTradingAccount | None = None) -> float:
+    async def _remaining_capital(self, run: RunInstance,
+                                 paper: dict[str, Any] | None = None) -> float:
         """本 run 还剩多少本金没投出去（持仓成本口径）。
 
         历史缺陷：预算恒为 ``capital / len(symbols)``，而 symbols 会随自动选股
         逐日扩容，每加一只标的都从「同一份本金」里再切一块 → 累计建仓可到本金的
         140%（实测 200,000 建仓 272,626）。这里按已投入成本扣减，兜住总量。
         """
-        return max(0.0, float(run.capital) - self._invested_cost(run, acct))
+        return max(0.0, float(run.capital) - await self._invested_cost(run, paper))
 
     def _symbol_budget(self, run: RunInstance) -> float:
         """单标的可用预算：策略实例与执行层共用同一口径，避免实例里是全仓。"""
@@ -1670,7 +1704,8 @@ class RunManager:
         # 必须包含标的信息与随机串：同一秒多标的下单不能撞 id
         return f"qd-{run.id}-{code}-{uuid.uuid4().hex[:10]}"
 
-    def _seed_account(self, run: RunInstance, symbol: str) -> tuple[float, int, float]:
+    async def _seed_account(self, run: RunInstance,
+                            symbol: str) -> tuple[float, int, float]:
         """把 run 的真实资金/持仓注入策略实例，避免策略从空仓、虚拟现金起步。
 
         预算口径与执行层一致：还要扣掉本 run 已投入的本金，否则策略按
@@ -1679,16 +1714,19 @@ class RunManager:
         （实盘复现：本金已投满的标的全部报「策略运行时异常 float division by zero」）。
         留 1,000 元象征性现金即可，真正下单仍被 ``_exec_buy`` 的剩余本金约束拦住。
         """
-        budget = min(self._symbol_budget(run), self._remaining_capital(run))
+        paper = await self._paper_state(run) if run.mode == "sim" else {}
+        budget = min(self._symbol_budget(run),
+                     await self._remaining_capital(run, paper))
         budget = max(budget, _MIN_RUNTIME_CASH)
         if run.mode == "sim":
-            pos = self._paper_for(run).positions.get(symbol)
+            pos = (paper.get("positions") or {}).get(symbol)
             # 只注入本 run 自己的份额：同一本账可能被多个 run 共用（GUEST），
             # 把账本全量持仓灌给单个 run 会让它误以为能卖别人的仓。
             run_qty = int(run.positions.get(symbol, 0))
             if pos is None or run_qty <= 0:
                 return (budget, 0, 0.0)
-            return (budget, min(run_qty, int(pos.qty)), float(pos.avg_cost or 0.0))
+            return (budget, min(run_qty, int(pos.get("qty") or 0)),
+                    float(pos.get("avg_cost") or 0.0))
         meta = run.position_meta.get(symbol) or {}
         return (budget,
                 int(run.positions.get(symbol, 0)),
@@ -1704,8 +1742,8 @@ class RunManager:
             runtime = self._runtimes.pop(key)
             runtime.stop()
 
-    def _sync_from_paper(self, run: RunInstance, symbol: str,
-                         side: str = "", qty: int = 0) -> None:
+    async def _sync_from_paper(self, run: RunInstance, symbol: str,
+                               side: str = "", qty: int = 0) -> None:
         """模拟盘成交后把**本 run 自己的**持仓变化同步回 run。
 
         注意不能用账本的 ``pos.qty``：GUEST 账本可能被多个 run 共用，账本里是
@@ -1714,21 +1752,22 @@ class RunManager:
         """
         positions = dict(run.positions)
         meta = {k: dict(v) for k, v in run.position_meta.items()}
-        pos = self._paper_for(run).positions.get(symbol)
+        paper = await self._paper_state(run)
+        pos = (paper.get("positions") or {}).get(symbol)
         if side and qty:
             old = int(positions.get(symbol, 0))
             new_qty = old + int(qty) if side == "buy" else max(0, old - int(qty))
         else:
             # 兼容旧调用：没有成交上下文时按「本 run 份额」与账本取小
             new_qty = min(int(positions.get(symbol, 0)),
-                          int(pos.qty) if pos else 0)
+                          int(pos.get("qty") or 0) if pos else 0)
         if pos is not None and new_qty > 0:
             positions[symbol] = new_qty
             meta[symbol] = {
-                "avg_cost": float(pos.avg_cost or 0),
-                "high": float(pos.highest_price or 0),
+                "avg_cost": float(pos.get("avg_cost") or 0),
+                "high": float(pos.get("highest_price") or 0),
                 "opened_at": (meta.get(symbol) or {}).get("opened_at")
-                or pos.opened_at or _now_iso(),
+                or pos.get("opened_at") or _now_iso(),
             }
         else:
             positions.pop(symbol, None)
@@ -1777,13 +1816,12 @@ class RunManager:
         orders = self.store.list_open_orders(run.id)
         if not orders:
             return
-        client = self.fqgate_trade if run.channel == "fqgate" else self.trader
-        filled = await client.orders_filled()
-        active = await client.orders_active()
-        filled_rows = _collect_dicts(
-            filled.data if getattr(filled, "ok", False) else None)
-        active_rows = _collect_dicts(
-            active.data if getattr(active, "ok", False) else None)
+        filled = await self._io("orders", {
+            "channel": run.channel, "kind": "filled"})
+        active = await self._io("orders", {
+            "channel": run.channel, "kind": "active"})
+        filled_rows = list(filled.get("rows") or [])
+        active_rows = list(active.get("rows") or [])
 
         for order in orders:
             coid = order["client_order_id"]
@@ -1900,10 +1938,11 @@ class RunManager:
         run.risk_state = state
         self.store.save_risk_state(run.id, state)
 
-    def _run_equity(self, run: RunInstance, symbol: str,
-                    price: float) -> float:
+    async def _run_equity(self, run: RunInstance, symbol: str,
+                          price: float) -> float:
         if run.mode == "sim":
-            return float(self._paper_for(run).total_asset({symbol: price}))
+            return float(await self._io("paper_total", {
+                "run": brief_run(run), "prices": {symbol: price}}))
         equity = float(run.capital)
         for held, qty in run.positions.items():
             if held == symbol:
@@ -1944,20 +1983,18 @@ class RunManager:
             context["suspended"] = True
         return context
 
-    async def _channel_readiness(self, channel: str) -> dict[str, Any]:
+    async def channel_readiness(self, channel: str) -> dict[str, Any]:
         """PreGate 探测通道就绪状态（fail-closed：探测失败视为未就绪）。"""
-        entry = self.registry.get(channel)
-        if entry is None:
+        result = await self._io("probe", {"channel": channel})
+        if not result.get("registered"):
             return {"ready": False, "reason": f"通道 {channel} 未注册"}
-        try:
-            result = await entry.probe()
-        except Exception as exc:  # noqa: BLE001
-            return {"ready": False, "reason": f"通道探测异常：{exc}"}
-        if getattr(result, "live_allowed", False) and getattr(result, "status", "") == "ready":
+        if result.get("error"):
+            return {"ready": False, "reason": f"通道探测异常：{result['error']}"}
+        if result.get("live_allowed") and result.get("status") == "ready":
             return {"ready": True, "reason": ""}
         return {"ready": False,
-                "reason": getattr(result, "block_reason", "") or
-                          f"status={getattr(result, 'status', 'unknown')}"}
+                "reason": result.get("block_reason")
+                          or f"status={result.get('status') or 'unknown'}"}
 
     async def _live_funds(self, channel: str) -> tuple[float | None, str]:
         """回读实盘可用资金（券商端为准），返回 ``(金额, 数据来源)``。
@@ -1969,22 +2006,19 @@ class RunManager:
         """
         try:
             if channel == "fqgate":
-                client = getattr(self, "fqgate_trade", None)
-                if client is None:
-                    return None, "fqgate 交易客户端未初始化"
-                result = await client.summary()
-                if not getattr(result, "ok", False):
-                    return None, (getattr(result, "message", "") or "summary 调用失败")
-                data = result.data if isinstance(result.data, dict) else {}
+                result = await self._io("summary", {"channel": channel})
+                if not result.get("ok"):
+                    return None, (result.get("message") or "summary 调用失败")
+                data = result.get("data") or {}
                 cash = data.get("availableAmount")
                 if isinstance(cash, (int, float)):
                     return float(cash), "fqgate.summary.availableAmount"
                 return None, "summary 未返回 availableAmount（交易端未登录？）"
             if channel == "guling":
-                result = await self.trader.balance()
-                if not getattr(result, "ok", False):
-                    return None, (getattr(result, "message", "") or "受控端 balance 调用失败")
-                data = result.data if isinstance(result.data, dict) else {}
+                result = await self._io("balance", {"channel": channel})
+                if not result.get("ok"):
+                    return None, (result.get("message") or "受控端 balance 调用失败")
+                data = result.get("data") or {}
                 cash = data.get("available_cash") or data.get("cash")
                 if isinstance(cash, (int, float)):
                     return float(cash), "guling.balance"
