@@ -73,6 +73,7 @@ from ..core import (
     get_registry,
     make_advice_service,
     make_agent_service,
+    make_ai_service,
     make_allocation_service,
     make_memory_service,
     make_monitor_service,
@@ -866,11 +867,7 @@ async def lifespan(app: FastAPI):
     risk = RiskGate(settings.risk, settings.data_dir / "risk_state.json")
     trader = TraderClient(hub, risk)
     market = MarketService(kkdate)
-    ai_engine = AIEngine(settings.ai, market)
-    if settings.ai.enabled:
-        ai_engine.load_default_model()
-    else:
-        logger.info("AI 推理已通过 QD_AI_ENABLED=false 关闭")
+    ai_engine = make_ai_service(settings, market)
     advice_service, advice_store = make_advice_service(
         settings.data_dir / "quant_desk.sqlite3")
     memory_service, memory_store = make_memory_service(
@@ -988,7 +985,7 @@ async def lifespan(app: FastAPI):
     # AI 风险分 → 巡检引擎（供 ai_risk_high 规则评估）。
     # 风险模型未启用时 provider 直接返回 None，规则静默不触发，不影响其余巡检。
     async def _ai_risk_provider(symbol: str) -> dict[str, Any] | None:
-        if ai_engine.risk_predictor is None:
+        if not await ai_engine.risk_enabled():
             return None
         parts = _split_symbol(symbol)
         if parts is None:
@@ -2002,7 +1999,7 @@ def create_app() -> FastAPI:
         风险模型未启用时返回 ``enabled=false``，由前端自行隐藏面板。
         """
         ai: AIEngine = _state(app, "ai")
-        if ai.risk_predictor is None:
+        if not await ai.risk_enabled():
             return {"enabled": False, "items": [],
                     "message": "风险预警模型未启用（QD_AI_RISK_MODEL 缺失或 lightgbm 未装）"}
         symbols = [s for s in req.symbols if s.strip()][: req.max_symbols]

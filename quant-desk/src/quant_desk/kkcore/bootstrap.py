@@ -6,12 +6,15 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 from ..config import Settings, get_settings
 from .registry import Registry
+
+logger = logging.getLogger(__name__)
 
 
 class Kernel:
@@ -152,6 +155,20 @@ class Kernel:
 
         return self._get("agent", lambda: AgentRuntime(self))
 
+    def ai(self) -> Any:
+        """AI 推理面：模型加载与预测缓存在内核；K 线由客户端拉取后送进来算。"""
+        from ..ai import AIEngine
+
+        def build() -> Any:
+            engine = AIEngine(self.settings.ai, None)
+            if self.settings.ai.enabled:
+                engine.load_default_model()
+            else:
+                logger.info("AI 推理已通过 QD_AI_ENABLED=false 关闭")
+            return engine
+
+        return self._get("ai", build)
+
 
 def default_registry(kernel: Kernel | None = None) -> Registry:
     k = kernel or Kernel()
@@ -166,4 +183,5 @@ def default_registry(kernel: Kernel | None = None) -> Registry:
     registry.register("monitor", k.monitor)
     registry.register("run", k.run)
     registry.register("agent", k.agent)
+    registry.register("ai", k.ai)
     return registry

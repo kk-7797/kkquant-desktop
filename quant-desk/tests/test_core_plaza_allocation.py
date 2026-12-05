@@ -39,7 +39,7 @@ def test_kernel_allocation_roundtrip(tmp_path: Path) -> None:
 
 def test_registry_exposes_leaf_services(tmp_path: Path) -> None:
     registry = default_registry(_kernel(tmp_path))
-    assert registry.names() == ["advice", "agent", "allocation", "memory",
+    assert registry.names() == ["advice", "agent", "ai", "allocation", "memory",
                                 "monitor", "plaza", "run", "strategy",
                                 "strategy_control", "trust"]
 

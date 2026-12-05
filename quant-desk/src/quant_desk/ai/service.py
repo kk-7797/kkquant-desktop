@@ -8,7 +8,9 @@ from __future__ import annotations
 import json
 import logging
 import time
+from collections.abc import Sequence
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 
@@ -77,6 +79,25 @@ class AIEngine:
 
     # --- 预测 ---------------------------------------------------------------
 
+    def plan(self, *, count: int | None = None,
+             horizon: int | None = None) -> dict[str, int]:
+        """算一次预测要取多少根 K 线（取数口径由内核给定）。
+
+        窗口与周期以训练时落盘的 ``.meta.json`` 为准：模型换版后 env 默认窗口可能
+        与训练口径不一致，那会让 scaler 与输入维度错位。``need`` 多留 ``horizon``
+        天余量，确保 ``latest_window`` 有足够历史。
+        """
+        meta = self.model_meta or {}
+        window = int(meta.get("window") or self.cfg.feature_window)
+        horizon = horizon or int(
+            meta.get("horizon") or meta.get("risk_horizon") or self.cfg.horizon)
+        return {"window": window, "horizon": horizon,
+                "need": count or (window + horizon + 10)}
+
+    async def risk_enabled(self) -> bool:
+        """风险预警模型是否可用（``/api/ai/risk-scan`` 的面板开关）。"""
+        return self.risk_predictor is not None
+
     async def predict(
         self,
         market: str,
@@ -88,21 +109,38 @@ class AIEngine:
     ) -> dict[str, object]:
         """端到端预测：拉 K 线 → 特征 → 推理 → 结果。
 
+        http 模式下行情在客户端、计算在内核，客户端按 ``plan()`` 的 ``need`` 取数后
+        调 ``predict_rows``；inproc 走的是同一条路径，行为与拆分前一致。行情不可用时
+        由调用方捕获 ``MarketUnavailable`` 转成 503。
+        """
+        plan = self.plan(count=count, horizon=horizon)
+        source, rows = await self.market.klines(
+            market, code, count=plan["need"], interval="day"
+        )
+        return self.predict_rows(
+            rows, market, code, source=source, horizon=plan["horizon"],
+            base_pct=base_pct)
+
+    def predict_rows(
+        self,
+        rows: Sequence[dict[str, Any]],
+        market: str,
+        code: str,
+        *,
+        source: str = "",
+        horizon: int | None = None,
+        base_pct: float = 100.0,
+    ) -> dict[str, object]:
+        """纯计算：OHLCV 行 → 特征 → 推理 → 结果（不碰行情网关）。
+
         返回含 ``prob_up / signal / model / source`` 的字典；启用风险模型时额外
-        返回 ``risk_*`` 与 ``position_*``（仓位建议）。行情不可用时由调用方
-        捕获 ``MarketUnavailable`` 转成 503。
+        返回 ``risk_*`` 与 ``position_*``（仓位建议）。
         """
         meta = self.model_meta or {}
         # 特征窗口以**训练时落盘的为准**：模型换版后 env 默认窗口可能与训练口径不一致，
         # 那会让 scaler 与输入维度错位（历史上就因此静默降级为规则基线）。
         window = int(meta.get("window") or self.cfg.feature_window)
         horizon = horizon or int(meta.get("horizon") or meta.get("risk_horizon") or self.cfg.horizon)
-        # 多取 window + horizon 天，确保 latest_window 有足够历史
-        need = count or (window + horizon + 10)
-
-        source, rows = await self.market.klines(
-            market, code, count=need, interval="day"
-        )
 
         X = latest_window(rows, window=window)
         raw_X = X.copy()            # 树模型用原始尺度，不需要 scaler

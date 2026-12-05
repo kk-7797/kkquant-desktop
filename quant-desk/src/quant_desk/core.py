@@ -1356,6 +1356,54 @@ def make_agent_service(*, market: Any = None, trader: Any = None,
                         backtest=backtest, risk=risk, strategy=strategy, llm=llm)
 
 
+class _RemoteAIEngine(_RemoteService):
+    """AI 推理引擎的句柄代理（仅 http 模式）。
+
+    模型加载与预测缓存在 kkcore；K 线仍由本进程拉取，再送进内核做纯计算——
+    内核不反连行情网关，与 inproc 走同一条「按 plan 取数 → predict_rows」路径。
+    """
+
+    handle = "ai"
+
+    def __init__(self, *, market: Any) -> None:
+        super().__init__()
+        self.market = market
+        # 模型是否启用是启动期的静态事实：问一次就够，巡检每 tick 都要判断
+        self._risk_enabled: bool | None = None
+
+    async def risk_enabled(self) -> bool:
+        if self._risk_enabled is None:
+            self._risk_enabled = bool(await self._call("risk_enabled"))
+        return self._risk_enabled
+
+    async def predict(self, market: str, code: str, *,
+                      count: int | None = None, horizon: int | None = None,
+                      base_pct: float = 100.0) -> dict[str, Any]:
+        plan = dict(await self._call(
+            "plan", count=count, horizon=horizon) or {})
+        source, rows = await self.market.klines(
+            market, code, count=int(plan.get("need") or 0), interval="day")
+        return dict(await self._call(
+            "predict_rows", list(rows), market, code, source=source,
+            horizon=plan.get("horizon"), base_pct=base_pct) or {})
+
+
+def make_ai_service(settings: Any, market: Any = None) -> Any:
+    """返回 AI 推理引擎。
+
+    inproc 返回本进程 ``AIEngine``（行为与拆分前一致）；
+    http 模式返回句柄代理：模型与预测缓存在 kkcore，行情由本进程拉取。
+    """
+    if _core_mode() == "http":
+        return _RemoteAIEngine(market=market)
+    engine = AIEngine(settings.ai, market)
+    if settings.ai.enabled:
+        engine.load_default_model()
+    else:
+        logger.info("AI 推理已通过 QD_AI_ENABLED=false 关闭")
+    return engine
+
+
 __all__ = [
     "Advice",
     "AdviceCreate",
@@ -1434,6 +1482,7 @@ __all__ = [
     "get_registry",
     "make_advice_service",
     "make_agent_service",
+    "make_ai_service",
     "make_allocation_service",
     "make_memory_service",
     "make_monitor_service",
