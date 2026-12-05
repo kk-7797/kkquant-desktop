@@ -1073,7 +1073,7 @@ async def lifespan(app: FastAPI):
     # 退出规则同时供 run 引擎做主动止损/止盈兜底（开关沿用 enabled）
     risk_control = RiskControlService(
         settings.data_dir / "quant_desk.sqlite3", paper_account, market,
-        reward_store)
+        reward_store, risk=app.state.risk_compute)
     # 策略运行管理器：单机模式「运行策略」闭环（sim/live，通道白名单 fqgate/guling）。
     # http 模式下运行台账与 tick 编排由 kkcore 提供，本进程只做行情/通道/模拟盘 I/O。
     run_manager, run_store = make_run_service(
@@ -3319,8 +3319,8 @@ def create_app() -> FastAPI:
     async def risk_control_update(req: RiskControlUpdateRequest) -> dict[str, Any]:
         service: RiskControlService = _state(app, "risk_control")
         try:
-            return service.update(enabled=req.enabled, rules=req.rules,
-                                  live_enabled=req.liveEnabled)
+            return await service.update(enabled=req.enabled, rules=req.rules,
+                                        live_enabled=req.liveEnabled)
         except PermissionError as exc:
             raise HTTPException(403, str(exc)) from exc
 

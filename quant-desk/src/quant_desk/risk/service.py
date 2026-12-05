@@ -8,10 +8,25 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
-from .exit_rules import ExitRule, evaluate_rule
+from .exit_rules import ExitRule, evaluate_rule, merge_rules
 from .overview import PositionRow, apply_quotes, build_risk_overview, normalize_positions
 
 __all__ = ["RiskService", "row_from_dict"]
+
+
+def _rule_from_dict(rule: dict[str, Any]) -> ExitRule:
+    """规则 dict → ``ExitRule``。
+
+    不走 ``ExitRule.from_dict``：那条路会拒绝未知规则名并抛错，而判定本身
+    对未知规则应返回「未命中」，两者语义不同。
+    """
+    return ExitRule(
+        type=str(rule.get("type") or "").upper(),
+        enabled=bool(rule.get("enabled", True)),
+        params=dict(rule.get("params") or {}),
+        priority=int(rule.get("priority", 50)),
+        scope=str(rule.get("scope") or "POSITION"),
+    )
 
 
 def row_from_dict(item: dict[str, Any]) -> PositionRow:
@@ -78,20 +93,9 @@ class RiskService:
         holding_minutes: float | None = None,
         now: str | None = None,
     ) -> str:
-        """平仓规则判定：命中返回中文原因，未命中返回空串。
-
-        不走 ``ExitRule.from_dict``：那条路会拒绝未知规则名并抛错，而判定本身
-        对未知规则应返回「未命中」，两者语义不同。
-        """
-        parsed = ExitRule(
-            type=str(rule.get("type") or "").upper(),
-            enabled=bool(rule.get("enabled", True)),
-            params=dict(rule.get("params") or {}),
-            priority=int(rule.get("priority", 50)),
-            scope=str(rule.get("scope") or "POSITION"),
-        )
+        """平仓规则判定：命中返回中文原因，未命中返回空串。"""
         return evaluate_rule(
-            parsed,
+            _rule_from_dict(rule),
             avg_cost=avg_cost,
             last_price=last_price,
             qty=int(qty),
@@ -99,3 +103,47 @@ class RiskService:
             holding_minutes=holding_minutes,
             now=_parse_now(now),
         )
+
+    async def merge_rules(
+        self, raw: list[dict[str, Any]] | None = None
+    ) -> list[dict[str, Any]]:
+        """用户配置合并到默认规则上：缺项补默认、未知项忽略、按 priority 排序。"""
+        return [rule.to_dict() for rule in merge_rules(raw)]
+
+    async def decide(
+        self,
+        rows: list[dict[str, Any]],
+        rules: list[dict[str, Any]],
+        *,
+        now: str | None = None,
+    ) -> list[dict[str, Any]]:
+        """批量判定：每个持仓返回首个命中的规则与原因（未命中 reason 为空串）。
+
+        每个持仓只取首个命中，和客户端原来「命中即 break」的口径一致；
+        规则的优先级排序由 ``merge_rules`` 保证。
+        """
+        parsed = [_rule_from_dict(rule) for rule in rules or []]
+        ts = _parse_now(now)
+        verdicts: list[dict[str, Any]] = []
+        for row in rows or []:
+            reason = ""
+            hit_rule = ""
+            for rule in parsed:
+                reason = evaluate_rule(
+                    rule,
+                    avg_cost=float(row.get("avg_cost") or 0.0),
+                    last_price=float(row.get("last_price") or 0.0),
+                    qty=int(row.get("qty") or 0),
+                    highest_price=float(row.get("highest_price") or 0.0),
+                    holding_minutes=row.get("holding_minutes"),
+                    now=ts,
+                )
+                if reason:
+                    hit_rule = rule.type
+                    break
+            verdicts.append({
+                "symbol": str(row.get("symbol") or ""),
+                "rule": hit_rule,
+                "reason": reason,
+            })
+        return verdicts

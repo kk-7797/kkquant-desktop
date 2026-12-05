@@ -252,16 +252,17 @@ class LocalRunPorts:
         service = self._mgr.risk_control
         if service is None or not getattr(service, "enabled", False):
             return {"enabled": False, "rules": []}
+        rules = await service.ensure_rules()
         rows: list[dict[str, Any]] = []
-        for rule in getattr(service, "rules", None) or []:
-            if not getattr(rule, "enabled", True):
+        for rule in rules:
+            if not rule.get("enabled", True):
                 continue
             rows.append({
-                "type": str(getattr(rule, "type", "") or ""),
+                "type": str(rule.get("type") or ""),
                 "enabled": True,
-                "params": dict(getattr(rule, "params", None) or {}),
-                "priority": int(getattr(rule, "priority", 50) or 50),
-                "scope": str(getattr(rule, "scope", "") or ""),
+                "params": dict(rule.get("params") or {}),
+                "priority": int(rule.get("priority", 50) or 50),
+                "scope": str(rule.get("scope") or ""),
             })
         return {"enabled": True, "rules": rows}
 

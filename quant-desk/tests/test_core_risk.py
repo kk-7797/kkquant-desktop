@@ -115,6 +115,45 @@ async def test_remote_risk_matches_inproc(
     assert actual["concentration"]["basis"] == "cost"
 
 
+async def test_remote_merge_rules_and_decide_match_inproc(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """规则合并与批量判定在内核：默认阈值、优先级、命中口径两边必须一致。
+
+    本机风控执行壳（clients.risk_control）只送持仓现场与用户配置，自己不含阈值。
+    """
+    raw = [{"type": "STOP_LOSS", "params": {"stop_loss_pct": 0.05}}]
+    rows = [{"symbol": "600519", "qty": 100, "avg_cost": 100.0, "last_price": 90.0,
+             "highest_price": 100.0, "holding_minutes": 60},
+            {"symbol": "000001", "qty": 100, "avg_cost": 10.0, "last_price": 10.5,
+             "highest_price": 10.5, "holding_minutes": 60}]
+    stamp = "2026-01-05T09:30:00"
+
+    monkeypatch.delenv("QD_CORE_MODE", raising=False)
+    local = core.make_risk_service()
+    expected_rules = await local.merge_rules(raw)
+    expected = await local.decide(rows, expected_rules, now=stamp)
+
+    kernel = Kernel(Settings(data_dir=tmp_path))
+    kernel_thread = _KernelThread(kernel)
+    monkeypatch.setenv("QD_CORE_MODE", "http")
+    monkeypatch.setattr(core, "_core_open", kernel_thread.registry.open)
+    monkeypatch.setattr(core, "_core_rpc", kernel_thread.call)
+    remote = core.make_risk_service()
+    try:
+        actual_rules = await remote.merge_rules(raw)
+        actual = await remote.decide(rows, actual_rules, now=stamp)
+    finally:
+        kernel_thread.close()
+
+    assert actual_rules == expected_rules
+    assert actual == expected
+    # 用户把硬止损改成 5%：亏 10% 要命中；没亏的那只不该被顺手卖出
+    assert expected[0]["rule"] == "STOP_LOSS"
+    assert expected[1]["reason"] == ""
+    assert len(expected_rules) == 6
+
+
 async def test_remote_evaluate_rule_matches_inproc(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

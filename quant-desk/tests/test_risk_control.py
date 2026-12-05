@@ -6,9 +6,10 @@ from types import SimpleNamespace
 
 import pytest
 
+from quant_desk.clients.risk_control import RiskControlService
+from quant_desk.core import make_risk_service
 from quant_desk.paper_trading import PaperTradingAccount
 from quant_desk.rewards import RewardStore
-from quant_desk.risk.control import RiskControlService
 
 
 class PriceMarket:
@@ -28,7 +29,8 @@ def make_service(tmp_path: Path, prices: dict[str, float]) -> tuple[
     paper = PaperTradingAccount()
     rewards = RewardStore(tmp_path / "reward.db")
     service = RiskControlService(
-        tmp_path / "risk.db", paper, PriceMarket(prices), rewards)
+        tmp_path / "risk.db", paper, PriceMarket(prices), rewards,
+        risk=make_risk_service())
     return service, paper, rewards
 
 
@@ -36,7 +38,7 @@ def make_service(tmp_path: Path, prices: dict[str, float]) -> tuple[
 async def test_service_allows_changes_without_reward(tmp_path: Path) -> None:
     """兑换码已取消：风控强平直接可用，不再有 PermissionError 门槛。"""
     service, _paper, _rewards = make_service(tmp_path, {"600000": 10.0})
-    service.update(enabled=True, live_enabled=True)
+    await service.update(enabled=True, live_enabled=True)
     st = await service.status()
     assert st.get("enabled") is True
     assert st.get("unlocked") is True
@@ -49,7 +51,7 @@ async def test_service_allows_changes_without_reward(tmp_path: Path) -> None:
 async def test_stop_loss_triggers_and_sells(tmp_path: Path) -> None:
     service, paper, rewards = make_service(tmp_path, {"600000": 8.5})
     rewards.redeem("KK-RISK-2026")
-    service.update(enabled=True, live_enabled=True)
+    await service.update(enabled=True, live_enabled=True)
 
     paper.buy("600000", 1000, 10.0)
     # T+1：跨交易日才有可用持仓（可用量现已按日期自动滚动，不能再手改）
@@ -68,7 +70,7 @@ async def test_stop_loss_triggers_and_sells(tmp_path: Path) -> None:
 async def test_t_plus_one_skips_and_records_once(tmp_path: Path) -> None:
     service, paper, rewards = make_service(tmp_path, {"600000": 8.5})
     rewards.redeem("KK-RISK-2026")
-    service.update(enabled=True, live_enabled=True)
+    await service.update(enabled=True, live_enabled=True)
 
     paper.buy("600000", 1000, 10.0)  # available_qty 默认 0：当日买入不可卖
 
@@ -85,7 +87,7 @@ async def test_t_plus_one_skips_and_records_once(tmp_path: Path) -> None:
 async def test_max_loss_amount_triggers_even_without_pct(tmp_path: Path) -> None:
     service, paper, rewards = make_service(tmp_path, {"600000": 8.0})
     rewards.redeem("KK-RISK-2026")
-    service.update(enabled=True, rules=[
+    await service.update(enabled=True, rules=[
         {"type": "STOP_LOSS", "enabled": False, "params": {}},
         {"type": "MAX_LOSS_AMOUNT", "enabled": True,
          "params": {"max_loss_amount": 5000}},
@@ -105,7 +107,7 @@ async def test_price_unavailable_is_visible_and_deduped(tmp_path: Path) -> None:
     """行情取不到价时不再静默跳过：留一条事件，同因只记一次。"""
     service, paper, rewards = make_service(tmp_path, {"600000": 0.0})
     rewards.redeem("KK-RISK-2026")
-    service.update(enabled=True, rules=[
+    await service.update(enabled=True, rules=[
         {"type": "STOP_LOSS", "enabled": True, "params": {}},
     ])
 
@@ -196,7 +198,7 @@ async def test_live_stop_loss_uses_run_cost_and_broker_available(
     """实盘兜底：成本价取 run 回写、可卖量取券商快照，下单走 live_force_exit。"""
     service, _paper, rewards = make_service(tmp_path, {"600000": 8.5})
     rewards.redeem("KK-RISK-2026")
-    service.update(enabled=True, live_enabled=True)
+    await service.update(enabled=True, live_enabled=True)
     runner = StubRunner(
         [live_run()], rows=[{"stock_no": "600000", "current_amount": 500,
                              "available": 500}])
@@ -217,7 +219,7 @@ async def test_live_missing_cost_only_warns(tmp_path: Path) -> None:
     """成本价缺失时只告警不强平：不能拿错成本价平真实仓位。"""
     service, _paper, rewards = make_service(tmp_path, {"600000": 8.5})
     rewards.redeem("KK-RISK-2026")
-    service.update(enabled=True, live_enabled=True)
+    await service.update(enabled=True, live_enabled=True)
     runner = StubRunner(
         [live_run(avg_cost=0.0)],
         rows=[{"stock_no": "600000", "current_amount": 500, "available": 500}])
@@ -238,7 +240,7 @@ async def test_live_broker_snapshot_unavailable_fails_closed(
     """读不到券商持仓快照时不发单，只落一条可见事件。"""
     service, _paper, rewards = make_service(tmp_path, {"600000": 8.5})
     rewards.redeem("KK-RISK-2026")
-    service.update(enabled=True, live_enabled=True)
+    await service.update(enabled=True, live_enabled=True)
     runner = StubRunner([live_run()], ok=False)
     service.attach_runs(runner)
 
@@ -255,7 +257,7 @@ async def test_live_available_zero_skips_and_dedupes(tmp_path: Path) -> None:
     """T+1 当日买入：券商可用量为 0 时跳过，且同一原因只记一次。"""
     service, _paper, rewards = make_service(tmp_path, {"600000": 8.5})
     rewards.redeem("KK-RISK-2026")
-    service.update(enabled=True, live_enabled=True)
+    await service.update(enabled=True, live_enabled=True)
     runner = StubRunner(
         [live_run()], rows=[{"stock_no": "600000", "current_amount": 500,
                              "available": 0}])
@@ -274,7 +276,7 @@ async def test_live_multi_instance_cannot_oversell_same_code(tmp_path: Path) -> 
     """同一账户两个实例持有同一标的时，本轮可卖量要累计占用，不能各按全量下单。"""
     service, _paper, rewards = make_service(tmp_path, {"600000": 8.5})
     rewards.redeem("KK-RISK-2026")
-    service.update(enabled=True, live_enabled=True)
+    await service.update(enabled=True, live_enabled=True)
     runner = StubRunner(
         [live_run("r1", qty=300), live_run("r2", qty=300)],
         rows=[{"stock_no": "600000", "current_amount": 600, "available": 400}])
@@ -291,7 +293,7 @@ async def test_no_runner_keeps_paper_only(tmp_path: Path) -> None:
     """未注入 RunManager（旧调用/单测）时行为不变：只扫模拟盘。"""
     service, paper, rewards = make_service(tmp_path, {"600000": 8.5})
     rewards.redeem("KK-RISK-2026")
-    service.update(enabled=True, live_enabled=True)
+    await service.update(enabled=True, live_enabled=True)
     paper.buy("600000", 1000, 10.0)
     paper.settle_day()
 
@@ -305,7 +307,7 @@ async def test_live_fallback_requires_explicit_opt_in(tmp_path: Path) -> None:
     """只打开模拟盘风控不能自动卖真实持仓：实盘兜底必须单独开启。"""
     service, _paper, rewards = make_service(tmp_path, {"600000": 8.5})
     rewards.redeem("KK-RISK-2026")
-    service.update(enabled=True)  # 只开总开关（模拟盘自动风控）
+    await service.update(enabled=True)  # 只开总开关（模拟盘自动风控）
     runner = StubRunner(
         [live_run()], rows=[{"stock_no": "600000", "current_amount": 500,
                              "available": 500}])
@@ -314,7 +316,7 @@ async def test_live_fallback_requires_explicit_opt_in(tmp_path: Path) -> None:
     assert await service.scan() == []
     assert runner.calls == []
 
-    service.update(live_enabled=True)
+    await service.update(live_enabled=True)
     events = await service.scan()
 
     assert events and events[0]["rule"] == "STOP_LOSS"
@@ -326,13 +328,13 @@ async def test_live_fallback_switch_persists(tmp_path: Path) -> None:
     """实盘兜底开关要落盘：重启后不能自己变回开启（也不能丢用户的选择）。"""
     service, _paper, rewards = make_service(tmp_path, {})
     rewards.redeem("KK-RISK-2026")
-    service.update(enabled=True)
+    await service.update(enabled=True)
 
     reloaded, _paper2, _rewards2 = make_service(tmp_path, {})
     assert reloaded.enabled is True
     assert reloaded.live_enabled is False
 
-    service.update(live_enabled=True)
+    await service.update(live_enabled=True)
     reloaded2, _paper3, _rewards3 = make_service(tmp_path, {})
     assert reloaded2.live_enabled is True
 

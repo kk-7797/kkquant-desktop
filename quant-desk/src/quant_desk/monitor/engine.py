@@ -11,21 +11,15 @@ import contextlib
 import logging
 import time
 from collections.abc import Callable
-from datetime import datetime
 from typing import Any
 
 from ..advice import AdviceService, AlertCreate
+from ..clients.hours import is_trading_hours, is_weekday
 from .rules import AlertTrigger, MarketSnapshot, RuleEngine
 
 logger = logging.getLogger(__name__)
 
 __all__ = ["MonitorEngine", "RiskScoreCache", "is_trading_hours", "is_weekday"]
-
-# A 股交易时段（24h 制）
-_MORNING_START = (9, 30)
-_MORNING_END = (11, 30)
-_AFTERNOON_START = (13, 0)
-_AFTERNOON_END = (15, 0)
 
 # 巡检间隔
 TICK_INTERVAL_SECS = 30
@@ -33,21 +27,6 @@ TICK_INTERVAL_SECS = 30
 # AI 风险分刷新间隔（秒）。风险分基于日线，盘中 30s 刷一次没有信息增量，
 # 却要为每个标的拉一次 K 线——因此单独给一个慢得多的节奏。
 RISK_REFRESH_SECS = 300
-
-
-def is_weekday(dt: datetime | None = None) -> bool:
-    dt = dt or datetime.now()
-    return dt.weekday() < 5
-
-
-def is_trading_hours(dt: datetime | None = None) -> bool:
-    """当前是否在 A 股交易时段内。"""
-    dt = dt or datetime.now()
-    if not is_weekday(dt):
-        return False
-    t = (dt.hour, dt.minute)
-    return (_MORNING_START <= t < _MORNING_END
-            or _AFTERNOON_START <= t < _AFTERNOON_END)
 
 
 class RiskScoreCache:

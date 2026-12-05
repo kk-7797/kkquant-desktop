@@ -17,7 +17,6 @@ import pytest
 
 from quant_desk.backtest import sample_klines
 from quant_desk.paper_trading import PaperTradingAccount
-from quant_desk.risk.exit_rules import ExitRule
 from quant_desk.runner import RunManager, RunStore
 from quant_desk.runner.probe import SignalProbeError, StrategyRuntime
 from quant_desk.strategy import StrategyCreate, StrategyService, StrategyStore
@@ -970,9 +969,12 @@ class FakeRiskControl:
     """RiskControlService 的最小替身：只提供 run 引擎用到的开关与规则。"""
 
     def __init__(self, enabled: bool = True,
-                 rules: list[ExitRule] | None = None) -> None:
+                 rules: list[dict] | None = None) -> None:
         self.enabled = enabled
         self.rules = rules or []
+
+    async def ensure_rules(self) -> list[dict]:
+        return self.rules
 
 
 async def test_trading_rules_blocks_limit_up_buy(manager: RunManager, svc, paper):
@@ -1035,9 +1037,9 @@ async def test_strategy_risk_blocks_second_signal_same_day(manager: RunManager,
 
 async def test_stop_loss_forces_sell_before_strategy_signal(manager, svc, paper):
     """启用退出规则后，持仓亏损触发硬止损，先于策略自己的卖出执行。"""
-    risk = FakeRiskControl(rules=[ExitRule(
-        type="STOP_LOSS", enabled=True,
-        params={"stop_loss_pct": 0.01}, priority=10)])
+    risk = FakeRiskControl(rules=[{
+        "type": "STOP_LOSS", "enabled": True,
+        "params": {"stop_loss_pct": 0.01}, "priority": 10}])
     mgr = RunManager(
         store=manager.store, strategy_service=svc, market=FakeMarket(),
         paper_account=paper, fqgate_trade=FakeOrderClient(),
@@ -1064,9 +1066,9 @@ async def test_stop_loss_forces_sell_before_strategy_signal(manager, svc, paper)
 
 async def test_live_tick_persists_running_high_for_trailing_stop(manager, svc):
     """实盘 tick 必须推进持有期最高价，否则移动止损永远停在买入价。"""
-    risk = FakeRiskControl(rules=[ExitRule(
-        type="TRAILING_STOP", enabled=True,
-        params={"trailing_pct": 0.05}, priority=10)])
+    risk = FakeRiskControl(rules=[{
+        "type": "TRAILING_STOP", "enabled": True,
+        "params": {"trailing_pct": 0.05}, "priority": 10}])
     mgr = RunManager(
         store=manager.store, strategy_service=svc, market=FakeMarket(),
         paper_account=PaperTradingAccount(), fqgate_trade=FakeOrderClient(),

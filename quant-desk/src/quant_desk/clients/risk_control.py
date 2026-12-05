@@ -1,4 +1,4 @@
-"""本机风控：系统级兜底平仓（参考 Vue 端规则）。
+"""本机风控：系统级兜底平仓（执行壳）。
 
 两层扫描：
 - 模拟盘持仓：本地账本里自带成本价，命中规则直接用最新价卖出；
@@ -7,7 +7,10 @@
   （通道就绪 + 交易规则 + 委托台账）。成本价缺失时只告警不强平——用 0 或
   猜的成本价去平真实仓位比不平更危险。
 
-命中规则后落一条 risk_event 供界面追溯。
+归属（S3 / B4）：本模块是**执行壳**，随客户端分发。规则合并与判定在内核
+``risk`` 句柄（``merge_rules`` / ``decide``）：阈值的默认值、优先级与命中口径
+属于核心资产，客户端只负责取数、T+1/去重判断与下单。命中规则后落一条
+``risk_event`` 供界面追溯。
 """
 from __future__ import annotations
 
@@ -20,13 +23,12 @@ from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from ..monitor.engine import is_trading_hours
 from ..paper_trading import PaperTradingAccount
 from ..rewards import RewardStore
-from .exit_rules import ExitRule, evaluate_rule, merge_rules
+from .hours import is_trading_hours
 
-if TYPE_CHECKING:  # 仅类型注解：运行时不导入，避免 clients.market ⇄ risk 的循环依赖
-    from ..clients.market import MarketService
+if TYPE_CHECKING:  # 仅类型注解：运行时不导入
+    from .market import MarketService
 
 __all__ = ["RiskControlService"]
 
@@ -140,8 +142,8 @@ class RiskControlService:
     FEATURE = "risk_control"
 
     def __init__(self, db_path: str | Path, paper: PaperTradingAccount,
-                 market: MarketService, rewards: RewardStore,
-                 tick_interval: int = 30) -> None:
+                 market: MarketService, rewards: RewardStore, *,
+                 risk: Any, tick_interval: int = 30) -> None:
         self._db_path = str(db_path)
         Path(self._db_path).parent.mkdir(parents=True, exist_ok=True)
         with self._conn() as conn:
@@ -149,6 +151,9 @@ class RiskControlService:
         self.paper = paper
         self.market = market
         self.rewards = rewards
+        # 内核风险句柄（inproc 是本进程实现，http 是 kkcore 代理）：
+        # 规则合并与判定都必须走它，客户端不持阈值逻辑。
+        self._risk = risk
         # RunManager（由 app 启动时注入）：实盘兜底平仓需要 run 的成本价与下单通道
         self.runs: Any = None
         self.tick_interval = max(int(tick_interval), 5)
@@ -156,7 +161,9 @@ class RiskControlService:
         # 实盘兜底默认关闭：系统风控开关原本是给模拟盘用的，不能因为用户
         # 打开了模拟盘风控就自动获得"卖真实持仓"的权限，必须单独二次开启。
         self.live_enabled = False
-        self.rules: list[ExitRule] = merge_rules(None)
+        self._rules_raw: list[dict[str, Any]] = []
+        self.rules: list[dict[str, Any]] = []
+        self._rules_loaded = False
         self._task: asyncio.Task | None = None
         # T+1 跳过原因去重：同一标的同一个原因只记一次，避免每 30 秒刷屏
         self._skip_noted: dict[str, str] = {}
@@ -177,9 +184,18 @@ class RiskControlService:
         self.live_enabled = config.get("live_enabled") == "1"
         try:
             raw = json.loads(config.get("rules") or "[]")
-            self.rules = merge_rules(raw if isinstance(raw, list) else None)
         except (ValueError, TypeError):
-            self.rules = merge_rules(None)
+            raw = []
+        self._rules_raw = raw if isinstance(raw, list) else []
+        # 合并（补默认 / 纠坏配置 / 排序）在内核：这里只留原始 JSON，首次用到时再问
+        self._rules_loaded = False
+
+    async def ensure_rules(self) -> list[dict[str, Any]]:
+        """按需向内核要一次合并后的规则；之后沿用内存结果。"""
+        if not self._rules_loaded:
+            self.rules = list(await self._risk.merge_rules(self._rules_raw))
+            self._rules_loaded = True
+        return self.rules
 
     def _save(self) -> None:
         with self._conn() as conn:
@@ -194,7 +210,7 @@ class RiskControlService:
             conn.execute(
                 """INSERT INTO risk_config (key, value) VALUES ('rules', ?)
                    ON CONFLICT(key) DO UPDATE SET value=excluded.value""",
-                (json.dumps([r.to_dict() for r in self.rules], ensure_ascii=False),))
+                (json.dumps(self.rules, ensure_ascii=False),))
 
     def _add_event(self, symbol: str, rule: str, reason: str,
                    qty: int = 0, price: float = 0.0, ok: bool = False,
@@ -246,28 +262,30 @@ class RiskControlService:
         if not self.is_unlocked():
             raise PermissionError("风控能力不可用：功能键未注册")
 
-    def update(self, *, enabled: bool | None = None,
-               rules: list[dict[str, Any]] | None = None,
-               live_enabled: bool | None = None) -> dict[str, Any]:
+    async def update(self, *, enabled: bool | None = None,
+                     rules: list[dict[str, Any]] | None = None,
+                     live_enabled: bool | None = None) -> dict[str, Any]:
         self._require_unlocked()
+        await self.ensure_rules()
         if enabled is not None:
             self.enabled = bool(enabled)
         if live_enabled is not None:
             self.live_enabled = bool(live_enabled)
         if rules is not None:
-            self.rules = merge_rules(rules)
+            self.rules = list(await self._risk.merge_rules(rules))
         self._save()
         return {"enabled": self.enabled,
                 "liveEnabled": self.live_enabled,
-                "rules": [r.to_dict() for r in self.rules]}
+                "rules": list(self.rules)}
 
     async def status(self) -> dict[str, Any]:
         unlocked = self.is_unlocked()
+        await self.ensure_rules()
         base = {
             "unlocked": unlocked,
             "enabled": self.enabled if unlocked else False,
             "liveEnabled": self.live_enabled if unlocked else False,
-            "rules": [r.to_dict() for r in self.rules],
+            "rules": list(self.rules),
             "trading": is_trading_hours(datetime.now()),
             "positions": [],
             "livePositions": [],
@@ -365,6 +383,7 @@ class RiskControlService:
         if not self.is_unlocked() or not self.enabled:
             return []
 
+        await self.ensure_rules()
         now = datetime.now()
         fired: list[dict[str, Any]] = []
         for symbol, pos in list(self.paper.positions.items()):
@@ -382,16 +401,14 @@ class RiskControlService:
                 pos.highest_price = price
             holding_minutes = self._holding_minutes(pos.opened_at, now)
 
-            reason = ""
-            hit_rule = ""
-            for rule in self.rules:
-                reason = evaluate_rule(
-                    rule, avg_cost=pos.avg_cost, last_price=price,
-                    qty=pos.qty, highest_price=pos.highest_price,
-                    holding_minutes=holding_minutes, now=now)
-                if reason:
-                    hit_rule = rule.type
-                    break
+            # 判定在内核：客户端只把这一只持仓的现场送过去，阈值与优先级不在这边
+            verdict = (await self._risk.decide(
+                [{"symbol": symbol, "qty": pos.qty, "avg_cost": pos.avg_cost,
+                  "last_price": price, "highest_price": pos.highest_price,
+                  "holding_minutes": holding_minutes}],
+                self.rules, now=now.isoformat()))[0]
+            reason = verdict["reason"]
+            hit_rule = verdict["rule"]
             if not reason:
                 self._skip_noted.pop(symbol, None)
                 continue
@@ -453,6 +470,7 @@ class RiskControlService:
     # --- 后台任务 -------------------------------------------------------------
 
     async def start(self) -> None:
+        await self.ensure_rules()
         if self._task is None or self._task.done():
             self._task = asyncio.create_task(self._loop())
 
@@ -576,16 +594,13 @@ class RiskControlService:
                 holding_minutes = self._holding_minutes(
                     str(meta.get("opened_at") or ""), now)
                 close_qty = min(qty, available)
-                reason = ""
-                hit_rule = ""
-                for rule in self.rules:
-                    reason = evaluate_rule(
-                        rule, avg_cost=avg_cost, last_price=price,
-                        qty=close_qty, highest_price=highest,
-                        holding_minutes=holding_minutes, now=now)
-                    if reason:
-                        hit_rule = rule.type
-                        break
+                verdict = (await self._risk.decide(
+                    [{"symbol": symbol, "qty": close_qty, "avg_cost": avg_cost,
+                      "last_price": price, "highest_price": highest,
+                      "holding_minutes": holding_minutes}],
+                    self.rules, now=now.isoformat()))[0]
+                reason = verdict["reason"]
+                hit_rule = verdict["rule"]
                 if not reason:
                     self._skip_noted.pop(key, None)
                     continue

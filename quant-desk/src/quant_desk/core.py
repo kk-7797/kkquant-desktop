@@ -47,6 +47,7 @@ from .backtest import (
 )
 from .backtest.service import BacktestService
 from .clients.market import MarketUnavailable
+from .clients.risk_control import RiskControlService
 from .clients.risk_gate import RiskGate
 from .config import RiskConfig
 from .core_transport import CoreRpcError as _CoreRpcError
@@ -68,7 +69,6 @@ from .monitor import (
     sync_stop_loss_rules,
 )
 from .monitor.engine import TICK_INTERVAL_SECS, is_trading_hours
-from .risk import RiskControlService
 from .risk.overview import PositionRow, apply_quotes, build_risk_overview, normalize_positions
 from .risk.service import RiskService, row_from_dict
 from .runner import LIVE_CHANNELS, RunInstance, RunManager, RunStore
@@ -1085,16 +1085,17 @@ class _RemoteRunService(_RemoteService):
         service = self.risk_control
         if service is None or not getattr(service, "enabled", False):
             return {"enabled": False, "rules": []}
+        rules = await service.ensure_rules()
         rows: list[dict[str, Any]] = []
-        for rule in getattr(service, "rules", None) or []:
-            if not getattr(rule, "enabled", True):
+        for rule in rules:
+            if not rule.get("enabled", True):
                 continue
             rows.append({
-                "type": str(getattr(rule, "type", "") or ""),
+                "type": str(rule.get("type") or ""),
                 "enabled": True,
-                "params": dict(getattr(rule, "params", None) or {}),
-                "priority": int(getattr(rule, "priority", 50) or 50),
-                "scope": str(getattr(rule, "scope", "") or ""),
+                "params": dict(rule.get("params") or {}),
+                "priority": int(rule.get("priority", 50) or 50),
+                "scope": str(rule.get("scope") or ""),
             })
         return {"enabled": True, "rules": rows}
 
@@ -1430,6 +1431,17 @@ class _RemoteRiskService(_RemoteService):
 
     async def evaluate_rule(self, rule: dict[str, Any], **params: Any) -> str:
         return str(await self._call("evaluate_rule", rule, **params) or "")
+
+    async def merge_rules(self, raw: Any = None) -> list[dict[str, Any]]:
+        """用户配置 → 合并后的规则清单（默认值/优先级/坏配置纠正在内核）。"""
+        data = await self._call("merge_rules", list(raw or []))
+        return [dict(item) for item in data or []]
+
+    async def decide(self, rows: Any, rules: Any, *,
+                     now: Any = None) -> list[dict[str, Any]]:
+        """批量判定：每个持仓的首个命中规则与原因。"""
+        data = await self._call("decide", list(rows), list(rules), now=now)
+        return [dict(item) for item in data or []]
 
 
 def make_risk_service() -> Any:
