@@ -16,6 +16,8 @@ from .engine import (
     STRATEGIES,
     detect_overfitting,
     run_backtest,
+    run_backtest_with_factory,
+    run_cross_section_backtest,
     run_param_sweep,
     run_portfolio_backtest,
 )
@@ -81,3 +83,44 @@ class BacktestService:
         return await asyncio.to_thread(
             detect_overfitting, klines, strategy=strategy, cash=cash,
             commission=commission, split_ratio=split_ratio, **params)
+
+    async def run_code(
+        self,
+        klines: list[dict[str, Any]],
+        code: str,
+        *,
+        strategy_name: str = "custom",
+        cash: float = 1_000_000.0,
+        commission: float = 0.0003,
+        **params: Any,
+    ) -> dict[str, Any]:
+        """用户 / AI 生成的策略代码回测。
+
+        代码在**内核**加载执行，与实盘运行（``RunManager`` 同样用
+        ``make_strategy_factory``）是同一条路径：内核本来就是策略代码的执行方，
+        客户端只送源码与参数，不引入新的信任边界。
+        """
+        from ..strategy.loader import make_strategy_factory
+
+        factory = make_strategy_factory(code)
+        return await asyncio.to_thread(
+            run_backtest_with_factory, klines, factory,
+            strategy_name=strategy_name, cash=cash, commission=commission, **params)
+
+    async def cross_section(
+        self,
+        frames: dict[str, list[dict[str, Any]]],
+        code: str,
+        *,
+        strategy_name: str = "custom",
+        cash: float = 1_000_000.0,
+        commission: float = 0.0003,
+        **params: Any,
+    ) -> dict[str, Any]:
+        """横截面回测：多标的日线 + 策略代码，同样在内核加载与执行。"""
+        from ..strategy.loader import make_strategy_factory
+
+        factory = make_strategy_factory(code)
+        return await asyncio.to_thread(
+            run_cross_section_backtest, frames, factory,
+            strategy_name=strategy_name, cash=cash, commission=commission, **params)

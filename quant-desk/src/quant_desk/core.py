@@ -39,12 +39,7 @@ from .advice.review import build_daily_review, build_weekly_review
 from .agent import AgentService, ChatResponse, ToolCall
 from .agent.llm_client import LlmClient
 from .ai import AIEngine
-from .backtest import (
-    MARKET_SOURCE_OFFLINE,
-    BacktestUnavailable,
-    run_backtest_with_factory,
-    run_cross_section_backtest,
-)
+from .backtest import MARKET_SOURCE_OFFLINE, BacktestUnavailable
 from .backtest.service import BacktestService
 from .clients.market import MarketUnavailable
 from .clients.risk_control import RiskControlService
@@ -96,7 +91,6 @@ from .strategy import (
     build_save_payload,
     check_sandbox,
     generate_from_template,
-    make_strategy_factory,
 )
 from .strategy.allocation import StrategyAllocation
 from .strategy.control import ControlCommand
@@ -1515,6 +1509,24 @@ class _RemoteBacktestService(_RemoteService):
             "overfit", list(klines), strategy=strategy, cash=cash,
             commission=commission, split_ratio=split_ratio, **params) or {})
 
+    async def run_code(self, klines: Any, code: str, *,
+                       strategy_name: str = "custom",
+                       cash: float = 1_000_000.0, commission: float = 0.0003,
+                       **params: Any) -> dict[str, Any]:
+        """用户策略代码回测：源码送内核加载执行（与实盘运行同一执行方）。"""
+        return dict(await self._rpc(
+            "run_code", list(klines), code, strategy_name=strategy_name,
+            cash=cash, commission=commission, **params) or {})
+
+    async def cross_section(self, frames: Any, code: str, *,
+                            strategy_name: str = "custom",
+                            cash: float = 1_000_000.0,
+                            commission: float = 0.0003,
+                            **params: Any) -> dict[str, Any]:
+        return dict(await self._rpc(
+            "cross_section", dict(frames), code, strategy_name=strategy_name,
+            cash=cash, commission=commission, **params) or {})
+
 
 def make_backtest_service() -> Any:
     """返回回测服务（内置策略的撮合与绩效）。
@@ -1612,12 +1624,9 @@ __all__ = [
     "make_risk_service",
     "make_run_service",
     "make_strategy_control_service",
-    "make_strategy_factory",
     "make_strategy_service",
     "make_trust_service",
     "normalize_positions",
-    "run_backtest_with_factory",
-    "run_cross_section_backtest",
     "sample_klines",
     "sync_stop_loss_rules",
 ]

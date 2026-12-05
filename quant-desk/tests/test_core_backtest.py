@@ -20,6 +20,24 @@ from quant_desk.kkcore.bootstrap import Kernel, default_registry
 BARS = 150
 
 
+STRATEGY_CODE = '''
+import backtrader as bt
+
+
+class Demo(bt.Strategy):
+    params = (("period", 5),)
+
+    def __init__(self):
+        self.sma = bt.indicators.SMA(self.data.close, period=self.params.period)
+
+    def next(self):
+        if not self.position and self.data.close[0] > self.sma[0]:
+            self.buy(size=100)
+        elif self.position and self.data.close[0] < self.sma[0]:
+            self.close()
+'''
+
+
 def _klines() -> list[dict]:
     return sample_klines("USHA", "600519", BARS)
 
@@ -125,6 +143,45 @@ async def test_remote_backtest_matches_inproc(
     assert _without_refs(actual) == _without_refs(expected)
     assert actual_overfit == expected_overfit
     assert actual["trades"]["total"] > 0
+
+
+async def test_remote_strategy_code_paths_match_inproc(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """自定义策略代码也走内核：源码跨界加载，撮合结果必须与 inproc 一致。
+
+    这条路径不引入新的信任边界——实盘/模拟运行（RunManager）本来就由内核
+    用 ``make_strategy_factory`` 加载同一份策略代码。
+    """
+    klines = _klines()
+    frames = {"600519": klines, "000001": sample_klines("USZA", "000001", BARS)}
+
+    monkeypatch.delenv("QD_CORE_MODE", raising=False)
+    local = core.make_backtest_service()
+    expected = await local.run_code(
+        klines, STRATEGY_CODE, strategy_name="demo", cash=1_000_000.0, period=5)
+    expected_cross = await local.cross_section(
+        frames, STRATEGY_CODE, strategy_name="demo", cash=1_000_000.0, period=5)
+    assert expected["strategy"] == "demo"
+    assert expected["params"] == {"period": 5}
+
+    kernel = Kernel(Settings(data_dir=tmp_path))
+    kernel_thread = _KernelThread(kernel)
+    monkeypatch.setenv("QD_CORE_MODE", "http")
+    monkeypatch.setattr(core, "_core_open", kernel_thread.registry.open)
+    monkeypatch.setattr(core, "_core_rpc", kernel_thread.call)
+    remote = core.make_backtest_service()
+    try:
+        actual = await remote.run_code(
+            klines, STRATEGY_CODE, strategy_name="demo", cash=1_000_000.0, period=5)
+        actual_cross = await remote.cross_section(
+            frames, STRATEGY_CODE, strategy_name="demo", cash=1_000_000.0, period=5)
+    finally:
+        kernel_thread.close()
+
+    assert _without_refs(actual) == _without_refs(expected)
+    assert _without_refs(actual_cross) == _without_refs(expected_cross)
+    assert actual_cross["trades"]["total"] > 0
 
 
 async def test_remote_backtest_unavailable_keeps_501_semantics(

@@ -42,9 +42,6 @@ from ...core import (
     build_save_payload,
     check_sandbox,
     generate_from_template,
-    make_strategy_factory,
-    run_backtest_with_factory,
-    run_cross_section_backtest,
 )
 from ...data import DataRegistry, DerivedCoverageError, attach_derived
 from ...data.bundle import build_bundle
@@ -167,11 +164,9 @@ async def strategy_generate(request: Request, req: StrategyGenerateRequest,
             market_source, klines = await _backtest_klines(
                 request.app, req.backtest_market, req.backtest_code,
                 req.backtest_count, adjust="forward")
-            factory = make_strategy_factory(code)
             auto_params = req.params if isinstance(req.params, dict) else {}
-            backtest_result = await asyncio.to_thread(
-                run_backtest_with_factory, klines, factory,
-                strategy_name=req.name, cash=1_000_000.0,
+            backtest_result = await request.app.state.backtest.run_code(
+                klines, code, strategy_name=req.name, cash=1_000_000.0,
                 commission=0.0003, **auto_params)
             backtest_result = {**backtest_result, "market_source": market_source}
             await _state(request.app, "strategy").save_backtest(
@@ -607,7 +602,6 @@ async def strategy_backtest_run(request: Request, sid: str, body: dict[str, Any]
                         value = float(text)
             params[name] = value
     try:
-        factory = make_strategy_factory(s.code)
         if is_cross:
             frames, adjust = await asyncio.to_thread(
                 _cross_section_frames, request.app, manifest, count, code=code)
@@ -619,10 +613,9 @@ async def strategy_backtest_run(request: Request, sid: str, body: dict[str, Any]
                         "market_source": None, "error": err}
             code = code or next(iter(frames))
             market_source = "local_store"
-            report = await asyncio.to_thread(
-                run_cross_section_backtest, frames, factory,
-                strategy_name=s.name, cash=cash, commission=commission,
-                **params)
+            report = await request.app.state.backtest.cross_section(
+                frames, s.code, strategy_name=s.name, cash=cash,
+                commission=commission, **params)
             report = {**report, "market_source": market_source,
                       "params": params, "adjust": adjust}
         else:
@@ -636,10 +629,9 @@ async def strategy_backtest_run(request: Request, sid: str, body: dict[str, Any]
                     required=manifest.get("required") or [],
                     optional=manifest.get("optional") or [])
                 klines = bundle.bars
-            report = await asyncio.to_thread(
-                run_backtest_with_factory, klines, factory,
-                strategy_name=s.name, cash=cash, commission=commission,
-                **params)
+            report = await request.app.state.backtest.run_code(
+                klines, s.code, strategy_name=s.name, cash=cash,
+                commission=commission, **params)
             report = {**report, "market_source": market_source,
                       "params": params}
     except DerivedCoverageError as exc:
