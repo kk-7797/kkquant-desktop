@@ -48,8 +48,8 @@ async def test_audit_log_records_actions(strategy_svc: StrategyService):
 
 @pytest.mark.asyncio
 async def test_tighten_risk_zeroes_limits(strategy_svc: StrategyService):
+    from quant_desk.clients.risk_gate import RiskGate
     from quant_desk.config import RiskConfig
-    from quant_desk.risk.gate import RiskGate
     risk = RiskGate(RiskConfig(dry_run=False, daily_cap=100000, max_order_value=50000))
     emergency = EmergencyService()
     result = await emergency.tighten_risk(risk)

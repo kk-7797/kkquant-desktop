@@ -51,6 +51,7 @@ from .backtest import (
     run_portfolio_backtest,
 )
 from .clients.market import MarketUnavailable
+from .clients.risk_gate import RiskGate
 from .config import RiskConfig
 from .core_transport import CoreRpcError as _CoreRpcError
 from .core_transport import call as _core_call
@@ -71,7 +72,7 @@ from .monitor import (
     sync_stop_loss_rules,
 )
 from .monitor.engine import TICK_INTERVAL_SECS, is_trading_hours
-from .risk import RiskControlService, RiskGate
+from .risk import RiskControlService
 from .risk.overview import PositionRow, apply_quotes, build_risk_overview, normalize_positions
 from .risk.service import RiskService, row_from_dict
 from .runner import LIVE_CHANNELS, RunInstance, RunManager, RunStore

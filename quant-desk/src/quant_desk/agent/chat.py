@@ -24,8 +24,8 @@ from typing import Any
 
 from ..advice.models import AdviceCreate
 from ..clients.market import MarketService, MarketUnavailable
+from ..clients.risk_gate import RiskGate
 from ..clients.trader import TraderClient
-from ..risk.gate import RiskGate
 from .llm_client import (
     AGENT_TOOL_NAMES,
     AGENT_TOOL_SCHEMAS,

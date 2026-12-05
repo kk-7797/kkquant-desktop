@@ -16,7 +16,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from ..relay.hub import TraderHub, TraderOffline, TraderTimeout
-from ..risk.gate import RiskGate
+from .risk_gate import RiskGate
 
 logger = logging.getLogger(__name__)
 

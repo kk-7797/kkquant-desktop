@@ -9,10 +9,10 @@ import asyncio
 
 import pytest
 
+from quant_desk.clients.risk_gate import RiskGate
 from quant_desk.clients.trader import ORDER_TYPES, RpcResult, TraderClient, new_client_order_id
 from quant_desk.config import RiskConfig
 from quant_desk.relay.hub import TraderHub, TraderSession
-from quant_desk.risk.gate import RiskGate
 
 
 class MockWS:

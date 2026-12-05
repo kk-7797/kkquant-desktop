@@ -21,7 +21,7 @@ from ..config import KKTradeConfig
 from .trader import RpcResult, new_client_order_id
 
 if TYPE_CHECKING:  # pragma: no cover
-    from ..risk.gate import RiskGate
+    from .risk_gate import RiskGate
 
 logger = logging.getLogger(__name__)
 

@@ -37,7 +37,7 @@ import httpx
 from .trader import RpcResult, new_client_order_id
 
 if TYPE_CHECKING:  # pragma: no cover - 仅用于类型标注
-    from ..risk.gate import RiskGate
+    from .risk_gate import RiskGate
 
 logger = logging.getLogger(__name__)
 

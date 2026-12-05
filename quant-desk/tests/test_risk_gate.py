@@ -8,8 +8,8 @@ import json
 import time
 from pathlib import Path
 
+from quant_desk.clients.risk_gate import RiskGate
 from quant_desk.config import RiskConfig
-from quant_desk.risk.gate import RiskGate
 
 
 def _gate(**kw) -> RiskGate:
