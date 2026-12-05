@@ -117,7 +117,9 @@ function Update-Version([string]$ver) {
   $security = Join-Path $root 'SECURITY.md'
   $text = [IO.File]::ReadAllText($security, [Text.Encoding]::UTF8)
   $majorMinor = [regex]::Match($ver, '^(\d+\.\d+)').Groups[1].Value
-  $rowRe = [regex]'(?m)^\| \d+\.\d+\.x \| 支持 \|$'
+  # 行尾用 lookahead 吃掉 \r：仓库检出是 CRLF，.NET 多行模式的 $ 匹配不到 \r 之前的位置；
+  # 若把 \r 纳入匹配体，替换会顺手把 CRLF 改成 LF。
+  $rowRe = [regex]'(?m)^\| \d+\.\d+\.x \| 支持 \|(?=[ \t]*\r?$)'
   if (-not $rowRe.IsMatch($text)) { Fail 'SECURITY.md: supported-version row not found' }
   $text2 = $rowRe.Replace($text, "| $majorMinor.x | 支持 |", 1)
   if ($rowRe.Match($text2).Value -ne ("| $majorMinor.x | 支持 |")) { Fail 'SECURITY.md: supported-version row not rewritten' }
