@@ -14,6 +14,8 @@ S3（单仓私有 + 发布物剥离）要求 api 不直接依赖私有模块，�
 from __future__ import annotations
 
 import asyncio
+import contextlib
+import logging
 from pathlib import Path
 from typing import Any
 
@@ -56,14 +58,18 @@ from .core_transport import open_handle as _core_open
 from .core_transport import rpc as _core_rpc
 from .memory import Memory, MemoryCreate, MemoryService, MemoryStore, MemoryUpdate
 from .monitor import (
+    AlertTrigger,
     MarketSnapshot,
     MonitorEngine,
+    MonitorService,
     QuoteData,
+    RiskScoreCache,
     Rule,
     RuleEngine,
     ensure_default_rules,
     sync_stop_loss_rules,
 )
+from .monitor.engine import TICK_INTERVAL_SECS, is_trading_hours
 from .risk import RiskControlService, RiskGate
 from .risk.overview import PositionRow, apply_quotes, build_risk_overview, normalize_positions
 from .runner import LIVE_CHANNELS, RunManager, RunStore
@@ -99,6 +105,8 @@ from .strategy.draft import AssumptionsMissing
 from .strategy.plaza import PlazaService, PlazaStrategy
 from .trading import CONTRACT_GATE_ENFORCED, ChannelRegistry, get_registry
 from .trust import TrustService, TrustStatus
+
+logger = logging.getLogger(__name__)
 
 # --- 双通道能力（B3）--------------------------------------------------------
 #
@@ -582,6 +590,156 @@ def make_strategy_control_service(store: StrategyStore | None) -> Any:
     return StrategyControlService(store)
 
 
+class _RemoteMonitorService(_RemoteService):
+    """monitor 的句柄代理（仅 http 模式）。
+
+    引擎面契约：规则台账（规则文件、防骚扰冷却/每日上限）与巡检评估归 kkcore；
+    行情采集、AI 风险分、事件推送留在这里——它们依赖行情客户端与 WebSocket hub，
+    内核不能反连客户端。
+    """
+
+    handle = "monitor"
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.event_pusher: Any = None
+        self.tick_interval = TICK_INTERVAL_SECS
+        self._collector: Any = None
+        self._risk_provider: Any = None
+        self._risks = RiskScoreCache()
+        self._task: asyncio.Task | None = None
+
+    # --- 客户端接线 ---------------------------------------------------------
+
+    def set_collector(self, collector: Any) -> None:
+        self._collector = collector
+
+    def set_risk_provider(self, provider: Any) -> None:
+        self._risk_provider = provider
+
+    def set_event_pusher(self, pusher: Any) -> None:
+        self.event_pusher = pusher
+
+    async def collect_snapshot(self) -> MarketSnapshot:
+        """采集一次快照；失败按「行情/受控端都不在线」处理，与 inproc 口径一致。"""
+        if self._collector is None:
+            return MarketSnapshot()
+        try:
+            return await self._collector()
+        except Exception as exc:
+            logger.warning("采集行情快照失败：%s", exc)
+            return MarketSnapshot(market_online=False, trader_online=False)
+
+    async def tick(self) -> list[AlertTrigger]:
+        """一轮完整巡检：采集 → AI 风险分 → 交给内核评估落库 → 推送。"""
+        snap = await self.collect_snapshot()
+        if snap.quotes:
+            snap.ai_risks = await self._risks.refresh(
+                self._risk_provider, list(snap.quotes.keys()))
+        return await self._evaluate_and_push(snap)
+
+    async def _evaluate_and_push(
+        self, snap: MarketSnapshot, types: tuple[str, ...] | None = None
+    ) -> list[AlertTrigger]:
+        rows = await self._call("evaluate", snap, types=types) or []
+        triggers: list[AlertTrigger] = []
+        for row in rows:
+            trigger = AlertTrigger(
+                rule_id=str(row.get("rule_id") or ""),
+                symbol=str(row.get("symbol") or ""),
+                level=str(row.get("level") or ""),
+                message=str(row.get("message") or ""),
+                trigger_value=str(row.get("trigger_value") or ""),
+                channels=list(row.get("channels") or []),
+            )
+            triggers.append(trigger)
+            self._push(row)
+        return triggers
+
+    def _push(self, row: dict[str, Any]) -> None:
+        if self.event_pusher is None:
+            return
+        try:
+            self.event_pusher({
+                "type": "alert", "level": row.get("level"),
+                "rule_id": row.get("rule_id"), "symbol": row.get("symbol"),
+                "message": row.get("message"), "alert_id": row.get("alert_id"),
+                "triggered_at": row.get("triggered_at"),
+            })
+        except Exception as exc:
+            logger.debug("告警推送失败：%s", exc)
+
+    async def start(self) -> None:
+        if self._task is not None:
+            return
+        self._task = asyncio.create_task(self._run_loop())
+        logger.info("巡检引擎已启动（内核远端），间隔 %ss", self.tick_interval)
+
+    async def stop(self) -> None:
+        if self._task is not None:
+            self._task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await self._task
+            self._task = None
+
+    async def _run_loop(self) -> None:
+        while True:
+            try:
+                await asyncio.sleep(self.tick_interval)
+                if is_trading_hours():
+                    triggers = await self.tick()
+                    if triggers:
+                        logger.info("巡检触发 %d 条告警", len(triggers))
+                else:
+                    # 非交易时段只检查 system_degraded（拿不到本地规则就先都评估一遍，
+                    # 规则不在本进程，按类型过滤在 kkcore 侧完成）
+                    snap = await self.collect_snapshot()
+                    await self._evaluate_and_push(snap, types=("system_degraded",))
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                logger.exception("巡检循环异常：%s", exc)
+
+    # --- 规则台账 -----------------------------------------------------------
+
+    def list_rules(self) -> list[Rule]:
+        return [Rule.model_validate(row) for row in self._sync("list_rules") or []]
+
+    def get_rule(self, rule_id: str) -> Rule | None:
+        row = self._sync("get_rule", rule_id)
+        return Rule.model_validate(row) if row else None
+
+    def add_rule(self, rule: Rule) -> Rule:
+        return Rule.model_validate(self._sync("add_rule", rule))
+
+    def remove_rule(self, rule_id: str) -> None:
+        self._sync("remove_rule", rule_id)
+
+    def stats(self, rule_id: str, symbol: str = "") -> dict[str, Any]:
+        return dict(self._sync("stats", rule_id, symbol) or {})
+
+    def reset_daily(self) -> None:
+        self._sync("reset_daily")
+
+    def sync_stop_loss(self, stop_losses: dict[str, float]) -> list[Rule]:
+        rows = self._sync("sync_stop_loss", stop_losses) or []
+        return [Rule.model_validate(row) for row in rows]
+
+    def close(self) -> None:
+        """规则文件与库都在 kkcore 侧，这里无需回收。"""
+
+
+def make_monitor_service(advice: Any, rules_path: Path) -> Any:
+    """返回巡检引擎（引擎面）。
+
+    inproc 模式返回本进程的 ``MonitorService``（行为与拆分前一致）；http 模式返回
+    句柄代理，规则与评估走 kkcore，采集与推送仍在本进程。
+    """
+    if _core_mode() == "http":
+        return _RemoteMonitorService()
+    return MonitorService(advice, rules_path)
+
+
 __all__ = [
     "Advice",
     "AdviceCreate",
@@ -617,6 +775,7 @@ __all__ = [
     "MemoryUpdate",
     "MarketSnapshot",
     "MonitorEngine",
+    "MonitorService",
     "PlazaService",
     "PlazaStrategy",
     "PositionRow",
@@ -660,6 +819,7 @@ __all__ = [
     "make_advice_service",
     "make_allocation_service",
     "make_memory_service",
+    "make_monitor_service",
     "make_plaza_service",
     "make_strategy_control_service",
     "make_strategy_factory",

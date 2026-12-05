@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+import time
 from collections.abc import Callable
 from datetime import datetime
 from typing import Any
@@ -18,7 +19,7 @@ from .rules import AlertTrigger, MarketSnapshot, RuleEngine
 
 logger = logging.getLogger(__name__)
 
-__all__ = ["MonitorEngine", "is_trading_hours", "is_weekday"]
+__all__ = ["MonitorEngine", "RiskScoreCache", "is_trading_hours", "is_weekday"]
 
 # A 股交易时段（24h 制）
 _MORNING_START = (9, 30)
@@ -49,6 +50,52 @@ def is_trading_hours(dt: datetime | None = None) -> bool:
             or _AFTERNOON_START <= t < _AFTERNOON_END)
 
 
+class RiskScoreCache:
+    """AI 大跌风险分缓存：按 ``interval`` 节流，单标的失败不影响其余标的。
+
+    放在独立类里复用：inproc 模式由 ``MonitorEngine`` 持有一份，http 模式由客户端
+    侧的巡检代理持有一份（风险模型依赖行情客户端，不能跟着规则搬进内核）。
+    """
+
+    def __init__(self, interval: float = RISK_REFRESH_SECS,
+                 max_symbols: int = 20) -> None:
+        self.interval = interval
+        self.max_symbols = max_symbols
+        self._cache: dict[str, dict[str, Any]] = {}
+        self._ts = 0.0
+
+    async def refresh(self, provider: Callable[[str], Any] | None,
+                      symbols: list[str]) -> dict[str, dict[str, Any]]:
+        """刷新并返回风险分；provider 未设置或全部失败时沿用上次结果。"""
+        if provider is None or not symbols:
+            return self._cache
+        now = time.time()
+        if self._cache and now - self._ts < self.interval:
+            return self._cache
+        cache: dict[str, dict[str, Any]] = {}
+        for sym in symbols[: self.max_symbols]:
+            try:
+                info = await provider(sym)
+            except Exception as exc:  # noqa: BLE001
+                logger.debug("AI 风险分获取失败 %s：%s", sym, exc)
+                continue
+            if not info or info.get("risk_level") is None:
+                continue
+            cache[sym] = {
+                "prob": float(info.get("risk_prob", 0.0)),
+                "level": int(info.get("risk_level", 0)),
+                "label": str(info.get("risk_label", "")),
+                "horizon": int(info.get("risk_horizon", 10)),
+                "thr": float(info.get("risk_thr", 0.05)),
+            }
+        if cache:
+            self._cache = cache
+            self._ts = now
+            logger.info("AI 风险分已刷新：%d 个标的（%s）", len(cache),
+                        ", ".join(f"{k}:L{v['level']}" for k, v in list(cache.items())[:5]))
+        return self._cache
+
+
 class MonitorEngine:
     """巡检引擎。
 
@@ -68,8 +115,7 @@ class MonitorEngine:
         self.risk_interval = risk_interval
         self.max_risk_symbols = max_risk_symbols
         self._risk_provider: Callable[[str], Any] | None = None
-        self._risk_cache: dict[str, dict[str, Any]] = {}
-        self._risk_ts: float = 0.0
+        self._risks = RiskScoreCache(risk_interval, max_risk_symbols)
         self.tick_interval = tick_interval
         self._task: asyncio.Task | None = None
         # 采集回调（由外部设置，解耦具体 service 依赖）
@@ -100,35 +146,7 @@ class MonitorEngine:
 
     async def _refresh_ai_risks(self, symbols: list[str]) -> dict[str, dict[str, Any]]:
         """刷新并返回 AI 风险分；失败不影响巡检其余部分。"""
-        import time as _time
-
-        if self._risk_provider is None or not symbols:
-            return self._risk_cache
-        now = _time.time()
-        if self._risk_cache and now - self._risk_ts < self.risk_interval:
-            return self._risk_cache
-        cache: dict[str, dict[str, Any]] = {}
-        for sym in symbols[: self.max_risk_symbols]:
-            try:
-                info = await self._risk_provider(sym)
-            except Exception as exc:  # noqa: BLE001
-                logger.debug("AI 风险分获取失败 %s：%s", sym, exc)
-                continue
-            if not info or info.get("risk_level") is None:
-                continue
-            cache[sym] = {
-                "prob": float(info.get("risk_prob", 0.0)),
-                "level": int(info.get("risk_level", 0)),
-                "label": str(info.get("risk_label", "")),
-                "horizon": int(info.get("risk_horizon", 10)),
-                "thr": float(info.get("risk_thr", 0.05)),
-            }
-        if cache:
-            self._risk_cache = cache
-            self._risk_ts = now
-            logger.info("AI 风险分已刷新：%d 个标的（%s）", len(cache),
-                        ", ".join(f"{k}:L{v['level']}" for k, v in list(cache.items())[:5]))
-        return self._risk_cache
+        return await self._risks.refresh(self._risk_provider, symbols)
 
     async def tick(self) -> list[AlertTrigger]:
         """一次巡检：采集 → 评估 → 写库 → 推送。返回触发的告警。"""
@@ -141,7 +159,22 @@ class MonitorEngine:
             await self._persist_and_push(trigger)
         return triggers
 
-    async def _persist_and_push(self, trigger: AlertTrigger) -> None:
+    async def evaluate_and_persist(self, snap: MarketSnapshot,
+                                   types: tuple[str, ...] | None = None
+                                   ) -> list[dict[str, Any]]:
+        """评估给定快照并落库，返回每条告警的推送载荷。
+
+        与 ``tick`` 的分工：采集、AI 风险分、事件推送由调用方负责（http 模式下
+        这些依赖客户端进程），这里只做纯评估 + 写台账。
+        """
+        payloads: list[dict[str, Any]] = []
+        for trigger in self.rules.evaluate(snap, types=types):
+            payload = await self._persist_and_push(trigger)
+            if payload is not None:
+                payloads.append(payload)
+        return payloads
+
+    async def _persist_and_push(self, trigger: AlertTrigger) -> dict[str, Any] | None:
         try:
             alert = await self.advice.create_alert(AlertCreate(
                 rule_id=trigger.rule_id, symbol=trigger.symbol or None,
@@ -150,7 +183,17 @@ class MonitorEngine:
                 delivered_channels=",".join(trigger.channels)))
         except Exception as exc:
             logger.warning("告警写入台账失败：%s", exc)
-            return
+            return None
+        payload = {
+            "rule_id": trigger.rule_id,
+            "symbol": trigger.symbol,
+            "level": trigger.level,
+            "message": trigger.message,
+            "trigger_value": trigger.trigger_value,
+            "channels": list(trigger.channels),
+            "alert_id": alert.id,
+            "triggered_at": alert.triggered_at,
+        }
         if self.event_pusher is not None:
             try:
                 self.event_pusher({
@@ -161,6 +204,7 @@ class MonitorEngine:
                 })
             except Exception as exc:
                 logger.debug("告警推送失败：%s", exc)
+        return payload
 
     async def start(self) -> None:
         """启动定时巡检（后台 task）。"""

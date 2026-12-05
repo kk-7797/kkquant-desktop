@@ -13,7 +13,7 @@ from pydantic import BaseModel, Field
 
 __all__ = [
     "Rule", "MarketSnapshot", "QuoteData", "AlertTrigger",
-    "RuleEngine", "RULE_TYPES",
+    "RuleEngine", "RULE_TYPES", "snapshot_from_dict",
 ]
 
 RULE_TYPES = (
@@ -81,6 +81,23 @@ class AlertTrigger:
     message: str
     trigger_value: str = ""
     channels: list[str] = field(default_factory=list)
+
+
+def snapshot_from_dict(data: dict[str, Any] | MarketSnapshot | None) -> MarketSnapshot:
+    """把跨进程传回来的快照还原成 dataclass。
+
+    句柄 RPC 里 ``quotes`` 是 ``{symbol: {...}}`` 的普通字典，而规则评估读的是
+    ``q.price``——不还原成 ``QuoteData`` 就会在 ``_evaluate_one`` 里炸成 AttributeError。
+    """
+    if not data:
+        return MarketSnapshot()
+    payload = dict(data) if isinstance(data, dict) else dict(vars(data))
+    if "quotes" in payload:
+        payload["quotes"] = {
+            str(symbol): (quote if isinstance(quote, QuoteData) else QuoteData(**quote))
+            for symbol, quote in (payload["quotes"] or {}).items()
+        }
+    return MarketSnapshot(**payload)
 
 
 def _evaluate_one(rule: Rule, snap: MarketSnapshot) -> AlertTrigger | None:

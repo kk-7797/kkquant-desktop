@@ -122,6 +122,14 @@ class Kernel:
             "allocation",
             lambda: AllocationService(self.settings.data_dir / "allocation.json"))
 
+    def monitor(self) -> Any:
+        """规则台账 + 巡检评估。告警落在 advice 的 alert 表，必须与建议同库。"""
+        from ..monitor.service import MonitorService, rules_file
+
+        return self._get(
+            "monitor",
+            lambda: MonitorService(self.advice(), rules_file(self.settings.data_dir)))
+
 
 def default_registry(kernel: Kernel | None = None) -> Registry:
     k = kernel or Kernel()
@@ -133,4 +141,5 @@ def default_registry(kernel: Kernel | None = None) -> Registry:
     registry.register("strategy_control", k.strategy_control)
     registry.register("plaza", k.plaza)
     registry.register("allocation", k.allocation)
+    registry.register("monitor", k.monitor)
     return registry

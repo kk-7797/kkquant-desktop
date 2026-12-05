@@ -57,12 +57,10 @@ from ..core import (
     LlmClient,
     MemoryCreate,
     MemoryUpdate,
-    MonitorEngine,
     PositionRow,
     RiskControlService,
     RiskGate,
     Rule,
-    RuleEngine,
     RunManager,
     RunStore,
     SettleTask,
@@ -71,19 +69,18 @@ from ..core import (
     build_daily_review,
     build_risk_overview,
     build_weekly_review,
-    ensure_default_rules,
     explain_alert,
     get_registry,
     make_advice_service,
     make_allocation_service,
     make_memory_service,
+    make_monitor_service,
     make_plaza_service,
     make_strategy_control_service,
     make_strategy_service,
     make_trust_service,
     normalize_positions,
     sample_klines,
-    sync_stop_loss_rules,
 )
 from ..core_launcher import ensure as ensure_core
 from ..core_status import CoreStatus
@@ -825,29 +822,6 @@ async def _settle_price_from_market(market: MarketService, symbol: str,
     return None
 
 
-def _load_rules(engine: RuleEngine, path) -> None:
-    import json
-    from pathlib import Path
-    p = Path(path)
-    if not p.exists():
-        return
-    try:
-        data = json.loads(p.read_text(encoding="utf-8"))
-        for item in data.get("rules", []):
-            engine.add(Rule(**item))
-    except Exception as exc:
-        logger.warning("监控规则加载失败：%s", exc)
-
-
-def _save_rules(engine: RuleEngine, path) -> None:
-    import json
-    from pathlib import Path
-    p = Path(path)
-    p.parent.mkdir(parents=True, exist_ok=True)
-    data = {"rules": [r.model_dump() for r in engine.get_all()]}
-    p.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
-
-
 async def _warm_market_route(market: MarketService) -> None:
     """启动时后台撞一次行情，把「当前不可用」的结论写进行情层的短期缓存。
 
@@ -958,11 +932,10 @@ async def lifespan(app: FastAPI):
         backtest=None, risk=risk, strategy=strategy_service,
         llm=LlmClient(llm_service.get()))
     strategy_risk_gates: dict[str, StrategyRiskGate] = {}
-    rule_engine = RuleEngine()
-    _load_rules(rule_engine, settings.data_dir / "monitor_rules.json")
-    # W4-2：通道掉线 / 额度耗尽两条 P0 开箱即用，写进规则文件供用户查看与改阈值
-    if ensure_default_rules(rule_engine):
-        _save_rules(rule_engine, settings.data_dir / "monitor_rules.json")
+    # 巡检引擎面：规则台账与评估跟着建议台账走（http 模式在 kkcore），
+    # 采集/推送/风险分留在本进程——见 monitor/service.py 的拆分说明。
+    monitor = make_monitor_service(
+        advice_service, settings.data_dir / "monitor_rules.json")
 
     async def _collect_snapshot():
         from ..core import MarketSnapshot, QuoteData
@@ -990,8 +963,7 @@ async def lifespan(app: FastAPI):
                 if a.stop_loss:
                     snap.stop_losses[a.symbol] = a.stop_loss
         # W4-2：止损触及按标的生成 P0 规则（新增/停用时才落盘）
-        if sync_stop_loss_rules(rule_engine, snap.stop_losses):
-            _save_rules(rule_engine, settings.data_dir / "monitor_rules.json")
+        monitor.sync_stop_loss(snap.stop_losses)
         symbols = list(snap.stop_losses.keys())
         if symbols and snap.market_online:
             try:
@@ -1007,11 +979,10 @@ async def lifespan(app: FastAPI):
                 pass
         return snap
 
-    monitor = MonitorEngine(rule_engine, advice_service,
-                            event_pusher=lambda e: hub._push_event(e),
-                            tick_interval=30)
+    # 巡检引擎接线：采集与推送始终在本进程（内核不反连客户端）；
+    # 巡检间隔沿用引擎默认 30s。
     monitor.set_collector(_collect_snapshot)
-
+    monitor.set_event_pusher(lambda e: hub._push_event(e))
     # AI 风险分 → 巡检引擎（供 ai_risk_high 规则评估）。
     # 风险模型未启用时 provider 直接返回 None，规则静默不触发，不影响其余巡检。
     async def _ai_risk_provider(symbol: str) -> dict[str, Any] | None:
@@ -1060,7 +1031,6 @@ async def lifespan(app: FastAPI):
     app.state.paper_book = paper_book
     app.state.llm = llm_service
     app.state.strategy_risk_gates = strategy_risk_gates
-    app.state.rule_engine = rule_engine
     app.state.monitor = monitor
     app.state.ai = ai_engine
 
@@ -3103,32 +3073,26 @@ def create_app() -> FastAPI:
         alert = await advice.get_alert(alert_id)
         if alert is None:
             raise HTTPException(404, f"告警 {alert_id} 不存在")
-        engine: RuleEngine = _state(app, "rule_engine")
-        rule = engine.rules.get(alert.rule_id)
-        stats = engine.stats(alert.rule_id, alert.symbol or "")
+        monitor = _state(app, "monitor")
+        rule = monitor.get_rule(alert.rule_id)
+        stats = monitor.stats(alert.rule_id, alert.symbol or "")
         return explain_alert(alert.model_dump(), rule.model_dump() if rule else None, stats)
 
     # --- 监控规则 CRUD（方案 4.1 / 5.1）-------------------------------------
 
     @app.get("/api/alerts/rules")
     async def alert_rules_list() -> dict[str, Any]:
-        engine: RuleEngine = _state(app, "rule_engine")
-        rules = engine.get_all()
+        rules = _state(app, "monitor").list_rules()
         return {"count": len(rules), "rules": [r.model_dump() for r in rules]}
 
     @app.post("/api/alerts/rules")
     async def alert_rules_set(rule: Rule) -> dict[str, Any]:
         """添加或更新监控规则（按 id 覆盖）。"""
-        engine: RuleEngine = _state(app, "rule_engine")
-        engine.add(rule)
-        _save_rules(engine, _state(app, "settings").data_dir / "monitor_rules.json")
-        return rule.model_dump()
+        return _state(app, "monitor").add_rule(rule).model_dump()
 
     @app.delete("/api/alerts/rules/{rule_id}")
     async def alert_rules_delete(rule_id: str) -> dict[str, Any]:
-        engine: RuleEngine = _state(app, "rule_engine")
-        engine.remove(rule_id)
-        _save_rules(engine, _state(app, "settings").data_dir / "monitor_rules.json")
+        _state(app, "monitor").remove_rule(rule_id)
         return {"deleted": rule_id}
 
     # --- 记忆可视化（方案 4.4）---------------------------------------------
