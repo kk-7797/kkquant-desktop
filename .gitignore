@@ -39,6 +39,9 @@ quant-desk/src/*.egg-info/
 # 本地运行期数据库（kkdate 用量库 / 配额库），不入库
 var/
 
+# pytest --basetemp 留的临时目录
+quant-desk/.pytest-full*/
+
 # 内核发行包构建产物（kkcore 目录 + zip + 描述文件），由 build_core.py 生成
 dist-kkcore/
 
