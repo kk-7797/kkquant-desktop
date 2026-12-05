@@ -393,19 +393,28 @@ foreach ($pair in @(@{ src = $msiPath; dst = 'msi' }, @{ src = $exePath; dst = '
 Ok ("msi {0:N0} bytes" -f (Get-Item $msiPath).Length)
 Ok ("exe {0:N0} bytes" -f (Get-Item $exePath).Length)
 
-# 5.4 updater signature. When TAURI_SIGNING_PRIVATE_KEY is set, the build must
-# have produced <installer>.sig and we refresh the update manifest from it.
-# Without a key there is nothing to sign with: the auto-update channel is not
-# deployed, so skip both the signature and the manifest refresh (never advertise
-# a version whose signature we cannot produce) instead of failing the release.
+# 5.4 updater signature. When a signing key is configured (either the key
+# itself or a path to it), the build must have produced <installer>.sig and we
+# refresh the update manifest from it. Without a key there is nothing to sign
+# with, so skip both the signature and the manifest refresh (never advertise a
+# version whose signature we cannot produce) instead of failing the release.
 $exeSigPath = "$exePath.sig"
-$hasSigningKey = [bool]$env:TAURI_SIGNING_PRIVATE_KEY
+# A shell opened before the key was configured still carries the old
+# environment; fall back to the user-scope values so signing is never skipped
+# just because the terminal is stale.
+if (-not $env:TAURI_SIGNING_PRIVATE_KEY -and -not $env:TAURI_SIGNING_PRIVATE_KEY_PATH) {
+  $userKeyPath = [Environment]::GetEnvironmentVariable('TAURI_SIGNING_PRIVATE_KEY_PATH', 'User')
+  if ($userKeyPath) { $env:TAURI_SIGNING_PRIVATE_KEY_PATH = $userKeyPath }
+  $userKeyPass = [Environment]::GetEnvironmentVariable('TAURI_SIGNING_PRIVATE_KEY_PASSWORD', 'User')
+  if ($userKeyPass) { $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD = $userKeyPass }
+}
+$hasSigningKey = [bool]($env:TAURI_SIGNING_PRIVATE_KEY -or $env:TAURI_SIGNING_PRIVATE_KEY_PATH)
 if (-not $hasSigningKey) {
   Write-Host '   WARN: TAURI_SIGNING_PRIVATE_KEY not set, skipping updater signature + manifest refresh' -ForegroundColor Yellow
   Ok 'unsigned build (update channel not deployed)'
 } else {
   if (-not (Test-Path -LiteralPath $exeSigPath)) {
-    Fail "updater signature missing: $exeSigPath`nTAURI_SIGNING_PRIVATE_KEY is set, so the build must sign (see src-tauri/SIGNING.md)."
+    Fail "updater signature missing: $exeSigPath`nA signing key is configured, so the build must sign (see src-tauri/SIGNING.md)."
   }
   $exeSig = [IO.File]::ReadAllText($exeSigPath, [Text.Encoding]::UTF8).Trim()
   if (-not $exeSig) { Fail "updater signature file is empty: $exeSigPath" }
@@ -537,6 +546,34 @@ foreach ($p in $assets) {
   $out = curl.exe -sS -X POST $u -F "file=@$($p.path);filename=$($p.name)" -w 'HTTP=%{http_code}'
   if ($out -notmatch 'HTTP=201') { Fail "upload $($p.name) failed: $out" }
   Ok "uploaded $($p.name)"
+}
+
+# 7.5 publish the updater manifest into the public release repo. The updater
+# endpoint is <ReleaseRepo>/raw/master/desktop-latest.json, which keeps working
+# after the source repo goes private. Only a signed build may bump it.
+if ($hasSigningKey) {
+  $manifestName = 'desktop-latest.json'
+  $contentB64 = [Convert]::ToBase64String([IO.File]::ReadAllBytes($manifest))
+  $sha = $null
+  try {
+    $existing = Invoke-RestMethod "$api/contents/${manifestName}?ref=master&access_token=$token" -TimeoutSec 30
+    if ($existing -is [array]) { $existing = $existing[0] }
+    if ($existing.sha) { $sha = $existing.sha }
+  } catch { $sha = $null }
+
+  $payload = @{
+    access_token = $token
+    content      = $contentB64
+    message      = "chore(update): desktop-latest.json -> $Version"
+    branch       = 'master'
+  }
+  $method = 'Post'
+  if ($sha) { $payload.sha = $sha; $method = 'Put' }
+  $json = $payload | ConvertTo-Json -Compress
+  Invoke-RestMethod -Method $method -Uri "$api/contents/$manifestName" `
+    -ContentType 'application/json; charset=utf-8' `
+    -Body ([Text.Encoding]::UTF8.GetBytes($json)) -TimeoutSec 60 | Out-Null
+  Ok "updater manifest published: $manifestName -> $Version"
 }
 
 # ---------------------------------------------------------------- 8. verify

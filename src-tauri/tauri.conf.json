@@ -95,10 +95,9 @@
   },
   "plugins": {
     "updater": {
-      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEM1RkY3NzA1M0VEQkY1N0YKUldSLzlkcytCWGYveFdVK0Q4ajZuYzFBNWtNT3NVNXNJS1Z0Qy8vais4Z0JqeDNEWXNtVGFrTTAK",
+      "pubkey": "ZFc1MGNuVnpkR1ZrSUdOdmJXMWxiblE2SUcxcGJtbHphV2R1SUhCMVlteHBZeUJyWlhrNklEVXhOMFl6TWpjeFJVRXpSa0pGUlRZS1VsZFViWFpxTDNGalZFb3ZWVlpsV2poMFdtVXlNRVExVm00dlFYQlRWbXBsY2pkbGNYWlZMelZhTXpWWlIxWjJjelJXY0VFclRGb0s=",
       "endpoints": [
-        "https://gitee.com/qink3636/kkquant-desktop/raw/master/updates/desktop-latest.json",
-        "https://raw.githubusercontent.com/kk-7797/kkquant-desktop/master/updates/desktop-latest.json"
+        "https://gitee.com/qink3636/kkquant-releases/raw/master/desktop-latest.json"
       ]
     }
   }

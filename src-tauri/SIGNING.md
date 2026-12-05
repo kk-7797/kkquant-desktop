@@ -15,9 +15,24 @@ pnpm tauri signer generate -w ~/.tauri/kk-desktop.key
 #   公钥：~/.tauri/kk-desktop.key.pub
 ```
 
-- **公钥**：已写入 `tauri.conf.json` 的 `plugins.updater.pubkey`（2026-09-23 生成）
-- **私钥**：存 CI Secret `TAURI_SIGNING_PRIVATE_KEY`（base64，**不入库**）
-- **私钥密码**：存 CI Secret `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`（本次生成未设密码，生产环境建议设置）
+- **公钥**：已写入 `tauri.conf.json` 的 `plugins.updater.pubkey`
+- **私钥**：不入库。本机路径 `%USERPROFILE%\.tauri\kkquant-desktop.key`，CI 里存 Secret `TAURI_SIGNING_PRIVATE_KEY`（base64）
+- **私钥密码**：同机存用户级环境变量 `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`；CI 里存同名 Secret。两者都丢失即无法再签名，**必须离线备份**
+
+### 当前密钥（2026-12-05 重新生成）
+
+原先 2026-09-23 生成的私钥只存在于旧 CI Secret，本机没有备份，已重新生成一对：
+
+| 项 | 值 |
+|---|---|
+| 私钥 | `%USERPROFILE%\.tauri\kkquant-desktop.key`（用户级环境变量 `TAURI_SIGNING_PRIVATE_KEY_PATH` 指向它） |
+| 公钥指纹 | `minisign public key: 51F7F3271EA3FBEE` |
+| 签名命令 | `npx tauri signer sign -f <key> -p <password> <file>`，已实测通过 |
+
+> 换公钥的代价：`2.0.6` 及更早的已安装客户端校验不过新签名，需要手动重装一次（`2.0.7` 起进入自动更新链路）。
+
+`scripts/release.ps1` 的行为：检测到 `TAURI_SIGNING_PRIVATE_KEY(_PATH)` 才要求 `.sig` 并把清单发布到公开仓
+`kkquant-releases/raw/master/desktop-latest.json`；没有密钥时跳过签名且**不刷新清单**，避免对外声明一个验不过签的版本。
 
 ## 2. Windows 代码签名证书
 
