@@ -155,6 +155,12 @@ class Kernel:
 
         return self._get("agent", lambda: AgentRuntime(self))
 
+    def risk(self) -> Any:
+        """风险纯计算面：持仓归一、行情贴合、三指标与平仓规则；无库、无网络。"""
+        from ..risk.service import RiskService
+
+        return self._get("risk", RiskService)
+
     def ai(self) -> Any:
         """AI 推理面：模型加载与预测缓存在内核；K 线由客户端拉取后送进来算。"""
         from ..ai import AIEngine
@@ -184,4 +190,5 @@ def default_registry(kernel: Kernel | None = None) -> Registry:
     registry.register("run", k.run)
     registry.register("agent", k.agent)
     registry.register("ai", k.ai)
+    registry.register("risk", k.risk)
     return registry

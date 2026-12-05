@@ -65,9 +65,7 @@ from ..core import (
     RunStore,
     SettleTask,
     StrategySignalCreate,
-    apply_quotes,
     build_daily_review,
-    build_risk_overview,
     build_weekly_review,
     explain_alert,
     get_registry,
@@ -78,11 +76,11 @@ from ..core import (
     make_memory_service,
     make_monitor_service,
     make_plaza_service,
+    make_risk_service,
     make_run_service,
     make_strategy_control_service,
     make_strategy_service,
     make_trust_service,
-    normalize_positions,
     sample_klines,
 )
 from ..core_launcher import ensure as ensure_core
@@ -1032,6 +1030,8 @@ async def lifespan(app: FastAPI):
     app.state.strategy_risk_gates = strategy_risk_gates
     app.state.monitor = monitor
     app.state.ai = ai_engine
+    # 风险纯计算（持仓归一 / 行情贴合 / 三指标 / 平仓规则）：http 模式下算在 kkcore
+    app.state.risk_compute = make_risk_service()
 
     # 通道协议注册表：注入 kktrade 客户端，供 PreGate 探测。
     # 通道 code 仍是历史键 ``fqgate``，但实际发包与只读查询只走 kktrade。
@@ -1562,6 +1562,7 @@ def create_app() -> FastAPI:
         界面据此显示「不可用」而不是「今天没亏」。
         """
         code_channel = (channel or "fqgate").strip().lower()
+        risk_compute = _state(app, "risk_compute")
         rows: list[PositionRow] = []
         source = "none"
         live_error = ""
@@ -1576,7 +1577,7 @@ def create_app() -> FastAPI:
             live_error = f"受控端查询超时（结果不可知，不作推断）：{exc}"
 
         if result is not None and result.ok:
-            rows = normalize_positions(result.data)
+            rows = await risk_compute.positions(result.data)
             source = "live"
             if not rows:
                 live_error = "受控端在线，但返回的持仓为空"
@@ -1601,6 +1602,7 @@ def create_app() -> FastAPI:
 
         quotes_online = False
         quotes_error: str | None = None
+        snaps: list[dict[str, Any]] = []
         if rows:
             market: MarketService = _state(app, "market")
             try:
@@ -1609,7 +1611,6 @@ def create_app() -> FastAPI:
                 # 直接解析原始响应，会得到「行情在线但没有持仓报价」。
                 snaps = await market.quote_snapshots(
                     [r.symbol for r in rows][:20], strict=True)
-                apply_quotes(rows, snaps)
                 quotes_online = bool(snaps)
                 if not snaps:
                     quotes_error = "行情接口未返回持仓报价"
@@ -1618,8 +1619,10 @@ def create_app() -> FastAPI:
             except Exception as exc:   # noqa: BLE001  行情失败不该让整张卡片 500
                 quotes_error = f"行情读取失败：{exc}"
 
-        overview = build_risk_overview(
+        # 行情贴合与三项指标一起在内核算：同一份持仓、同一批现价，不跨进程拼装
+        overview = await risk_compute.overview(
             rows,
+            snaps,
             source=source,
             quotes_online=quotes_online,
             quotes_error=quotes_error,

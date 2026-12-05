@@ -73,6 +73,7 @@ from .monitor import (
 from .monitor.engine import TICK_INTERVAL_SECS, is_trading_hours
 from .risk import RiskControlService, RiskGate
 from .risk.overview import PositionRow, apply_quotes, build_risk_overview, normalize_positions
+from .risk.service import RiskService, row_from_dict
 from .runner import LIVE_CHANNELS, RunInstance, RunManager, RunStore
 from .strategy import (
     TEMPLATES,
@@ -1404,6 +1405,46 @@ def make_ai_service(settings: Any, market: Any = None) -> Any:
     return engine
 
 
+class _RemoteRiskService(_RemoteService):
+    """风险纯计算句柄代理（仅 http 模式）。
+
+    持仓与行情快照都送进 kkcore，贴行情与三指标在同一侧一次算完——避免
+    「集中度按甲快照、今日盈亏按乙快照」这类跨进程拼装误差。
+    """
+
+    handle = "risk"
+
+    async def positions(self, payload: Any) -> list[PositionRow]:
+        data = await self._call("positions", payload)
+        return [row_from_dict(item) for item in data or []]
+
+    async def overview(self, rows: list[PositionRow], quotes: Any = None, *,
+                       source: str, quotes_online: bool,
+                       quotes_error: str | None = None,
+                       risk_summary: dict[str, Any] | None = None,
+                       extras: dict[str, Any] | None = None,
+                       now: Any = None) -> dict[str, Any]:
+        result = await self._call(
+            "overview", list(rows), list(quotes or []), source=source,
+            quotes_online=quotes_online, quotes_error=quotes_error,
+            risk_summary=risk_summary, extras=extras, now=now)
+        return dict(result or {})
+
+    async def evaluate_rule(self, rule: dict[str, Any], **params: Any) -> str:
+        return str(await self._call("evaluate_rule", rule, **params) or "")
+
+
+def make_risk_service() -> Any:
+    """返回风险纯计算服务（持仓归一 / 三指标 / 平仓规则）。
+
+    inproc 直接返回内核同一份 ``RiskService``（纯计算，无需代理）；
+    http 模式返回句柄代理：计算发生在 kkcore，客户端只负责取持仓与行情。
+    """
+    if _core_mode() == "http":
+        return _RemoteRiskService()
+    return RiskService()
+
+
 __all__ = [
     "Advice",
     "AdviceCreate",
@@ -1487,6 +1528,7 @@ __all__ = [
     "make_memory_service",
     "make_monitor_service",
     "make_plaza_service",
+    "make_risk_service",
     "make_run_service",
     "make_strategy_control_service",
     "make_strategy_factory",

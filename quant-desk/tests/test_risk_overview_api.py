@@ -12,6 +12,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from quant_desk.api.app import create_app
+from quant_desk.core import make_risk_service
 from quant_desk.relay.hub import TraderOffline
 
 
@@ -55,6 +56,8 @@ def client() -> TestClient:
     app.state.fqgate_trade = _Trader()
     app.state.paper_book = _PaperBook()
     app.state.risk = _Risk()
+    # 不跑 lifespan 时也要有风险计算句柄（生产环境在 lifespan 里建）
+    app.state.risk_compute = make_risk_service()
     return TestClient(app)
 
 
