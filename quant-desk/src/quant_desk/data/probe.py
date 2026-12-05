@@ -86,7 +86,9 @@ def classify_exception(exc: BaseException) -> tuple[str, str]:
     if any(k in text for k in ("401", "403", "未登录", "登录", "到期", "过期",
                                "鉴权", "权限", "授权")) or "auth" in lower:
         return STATUS_AUTH, "auth"
-    if any(k in text for k in ("404", "405", "不支持", "未实现")) \
+    # 「暂不提供该能力」是 kkdate 客户端自己的措辞（见 clients/kkdate.py），
+    # 不能说成"不支持"就漏判成 error ——2.0.5 真机上三项能力就被误标成红「异常」。
+    if any(k in text for k in ("404", "405", "不支持", "不提供", "未接入", "未实现")) \
             or "not supported" in lower or "unsupported" in lower:
         return STATUS_UNSUPPORTED, "unsupported"
     if any(k in text for k in ("400", "参数", "请求内容不完整", "缺少")):
@@ -220,9 +222,13 @@ async def _pb08_corporate_action(client: Any) -> str:
 
 async def _pb09_intraday(client: Any) -> str:
     data = await client.intraday("USHA", "600519")
-    if not _has_payload(data):
-        raise ProbeEmpty("分时无数据（可能非交易时段）")
-    return "当日分时有返回"
+    rows = _records(data)
+    if not rows:
+        raise ProbeEmpty("分时无数据（最近交易日也没有 1 分钟线）")
+    payload = _payload(data)
+    trade_date = str((payload or {}).get("trade_date") or "") \
+        if isinstance(payload, dict) else ""
+    return f"{trade_date or '最近交易日'} 分时 {len(rows)} 点"
 
 
 async def _pb10_calendar(client: Any) -> str:

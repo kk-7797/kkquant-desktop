@@ -67,7 +67,7 @@ async function beat(): Promise<void> {
  *
  * 每个网关单独签发：presence_token 绑定 app（C5），一个 token 不能跨客户端冒充。
  */
-async function injectGatewayCredentials(): Promise<void> {
+export async function injectGatewayCredentials(): Promise<void> {
   try {
     const cloudUrl = getBaseURL()
     let endpoints: { kkdate_url?: string; kktrade_url?: string } = {}
@@ -76,29 +76,56 @@ async function injectGatewayCredentials(): Promise<void> {
     } catch {
       // 用默认回环地址兜底
     }
-    const targets = [
-      { app: 'KK_QUANT_DESKTOP', url: undefined, path: '/api/presence/credentials' },
-      { app: 'KKDATACENTER', url: endpoints.kkdate_url || 'http://127.0.0.1:8787', path: '/v1/presence/credentials' },
-      { app: 'KKTRADE', url: endpoints.kktrade_url || 'http://127.0.0.1:17800', path: '/v1/internal/presence-credentials' },
+    // 行情端默认走 8787（安装版客户端的固定端口）；装了两套时可用
+    // VITE_KKDATE_URL 指到正在跑的那套，避免注入打到另一个实例上。
+    const dateOverride = (import.meta.env.VITE_KKDATE_URL as string | undefined)?.trim()
+    const targets: { app: string; urls: (string | undefined)[]; path: string }[] = [
+      { app: 'KK_QUANT_DESKTOP', urls: [undefined], path: '/api/presence/credentials' },
+      {
+        app: 'KKDATACENTER',
+        urls: [dateOverride, endpoints.kkdate_url, 'http://127.0.0.1:8787'].filter(
+          (url, index, all) => !!url && all.indexOf(url) === index
+        ) as string[],
+        path: '/v1/presence/credentials',
+      },
+      {
+        app: 'KKTRADE',
+        // 单机模式的注入口是本机网关；在线模式不启网关，客户端自己监听 17801。
+        // 两个都试，谁在听就注入谁，用户不必知道这次是哪种模式。
+        urls: ['http://127.0.0.1:17801', endpoints.kktrade_url || 'http://127.0.0.1:17800'],
+        path: '/v1/internal/presence-credentials',
+      },
     ]
-    await Promise.all(targets.map(async ({ app, url, path }) => {
-      const response = await request.post('/quant/client/presence-token', null, {
-        params: { app },
-      })
-      const payload = (response as { data?: { data?: { token?: string } } })?.data?.data
-        ?? (response as { data?: { token?: string } })?.data
-      const token = payload?.token
-      if (!token) return
-      const body = JSON.stringify({ token, cloud_url: cloudUrl })
-      if (!url) {
-        await localJson(path, { method: 'POST', body })
-        return
+    await Promise.all(targets.map(async ({ app, urls, path }) => {
+      try {
+        const response = await request.post('/quant/client/presence-token', null, {
+          params: { app },
+        })
+        const payload = (response as { data?: { data?: { token?: string } } })?.data?.data
+          ?? (response as { data?: { token?: string } })?.data
+        const token = payload?.token
+        if (!token) return
+        const body = JSON.stringify({ token, cloud_url: cloudUrl })
+        for (const url of urls) {
+          try {
+            if (!url) {
+              await localJson(path, { method: 'POST', body })
+              return
+            }
+            const injected = await fetch(`${url}${path}`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body,
+            })
+            // 4xx 说明端点确实在听（只是拒了这次请求），不必再试下一个地址。
+            if (injected.status < 500) return
+          } catch {
+            // 这个端口没进程在听，换下一个
+          }
+        }
+      } catch {
+        // 单个 app 换取/注入失败不影响其它客户端
       }
-      await fetch(`${url}${path}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body,
-      })
     }))
   } catch {
     // 注入失败时不降级为代报；网关凭证缺失期间云端按 45s 判离线

@@ -133,27 +133,6 @@ const uiModeClass = computed(() => 'ui-mode-' + uiModeStore.mode)
 // 本地请求必须带归属，否则个人端工作台读到的是单机数据（反之亦然）。
 // 归属上下文只由 user store 写（见 config/ownerContext.ts），这里只负责在
 // 登录态/账号变化后触发一次同步，不直接写值。
-watch(
-  () => [userStore.sessionMode, userStore.isPersonalMode, userStore.userId] as const,
-  ([mode, personal, userId]) => {
-    userStore.syncOwnerContext()
-    if (mode === 'ONLINE' && personal && userId) {
-      // 换账号/重新登录：设置必须按新归属重新水合（6.2.9.9），不沿用上一归属的值
-      settingsStore.reset()
-      void settingsStore.hydrate(true)
-      void maybePromptGuestAdopt()
-      // 双模式账本同步：进入登录态时静默补传一次单机成交回执。
-      // 失败不提示（可能还没连上本地引擎/云端），下次进入登录态会再试；
-      // Java 侧按 client_order_id 幂等，重复补传不会重复入账。
-      void syncLocalOrderReceiptsToCloud()
-      // 业务事件（建议等）同批推送：走另一条契约（mobile-sync 批次），
-      // 与成交回执分开，混批会被云端整批拒。失败同样静默，下一轮再补。
-      void pushLocalBusinessChanges()
-    }
-  },
-  { immediate: true }
-)
-
 // 在线态定时补传：上面只在「进入登录态」补一次，若当时本机引擎没起 / 云端抖动，
 // 这批单机成交就要等到下次切模式才重试——用户整天在线时账本会一直漏算。
 // 这里按固定间隔重试（补传内部并发去重，成功有 ack 才清历史），失败静默。
@@ -217,6 +196,30 @@ function markAdoptDismissed(uid: string) {
     sessionStorage.setItem(ADOPT_DISMISS_KEY, '1')
   } catch { /* 隐私模式不可写：忽略去重 */ }
 }
+
+// 归属/登录态联动必须放在 useGuestDataAdopt() 解构之后：watch 带 immediate，
+// 写在解构之前会先触发回调，此时 probeGuestData 仍在 TDZ，
+// 浏览器控制台实测报 "Cannot access 'probeGuestData' before initialization"。
+watch(
+  () => [userStore.sessionMode, userStore.isPersonalMode, userStore.userId] as const,
+  ([mode, personal, userId]) => {
+    userStore.syncOwnerContext()
+    if (mode === 'ONLINE' && personal && userId) {
+      // 换账号/重新登录：设置必须按新归属重新水合（6.2.9.9），不沿用上一归属的值
+      settingsStore.reset()
+      void settingsStore.hydrate(true)
+      void maybePromptGuestAdopt()
+      // 双模式账本同步：进入登录态时静默补传一次单机成交回执。
+      // 失败不提示（可能还没连上本地引擎/云端），下次进入登录态会再试；
+      // Java 侧按 client_order_id 幂等，重复补传不会重复入账。
+      void syncLocalOrderReceiptsToCloud()
+      // 业务事件（建议等）同批推送：走另一条契约（mobile-sync 批次），
+      // 与成交回执分开，混批会被云端整批拒。失败同样静默，下一轮再补。
+      void pushLocalBusinessChanges()
+    }
+  },
+  { immediate: true }
+)
 
 async function maybePromptGuestAdopt() {
   const uid = userStore.userId || ''

@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 
 __all__ = ["LIVE_CHANNELS", "RunInstance"]
 
-# 实盘通道白名单（用户口径：FQGate + guling-trader-main）
+# 实盘通道白名单：兼容码 fqgate → KKTrade 本机网关（:17800）；guling 自 2.0.1 起停用
 LIVE_CHANNELS = frozenset({"fqgate"})
 
 

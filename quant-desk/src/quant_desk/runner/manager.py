@@ -3,9 +3,10 @@
 一个 Run = 一个 asyncio 任务，交易时段内按固定间隔：
 拉 K 线 → 推给常驻策略实例（只处理新增 bar，同 bar 捕获买卖意图）
 → 风控前置（A 股规则 / 主动止损止盈 / 策略级额度）→ 执行
-（sim=模拟盘账本 / live= fqgate·guling 通道，fail-closed）。
+（sim=模拟盘账本 / live= KKTrade 本机网关（兼容码 fqgate），fail-closed）。
 
-实盘通道白名单：仅 fqgate 与 guling（用户口径：FQGate 与 guling-trader-main）。
+实盘通道白名单：仅 fqgate（兼容码，实际指向 KKTrade 本机网关 :17800）；
+guling 自 2.0.1 起停用，不再接受实盘运行。
 """
 from __future__ import annotations
 

@@ -102,6 +102,20 @@ function Update-Version([string]$ver) {
   $text2 = Set-FirstMatch $text ([regex]'(?m)^version = "[^"]+"') ('version = "' + $ver + '"') $pos
   if ($null -eq $text2) { Fail 'Cargo.lock: no version line after the package anchor' }
   [IO.File]::WriteAllText($lock, $text2, $utf8)
+
+  # Human-readable version surfaces that used to drift from the 4 machine sources.
+  $readme = Join-Path $root 'README.md'
+  $text = [IO.File]::ReadAllText($readme, [Text.Encoding]::UTF8)
+  $text2 = [regex]::Replace($text, '(?<=img\.shields\.io/badge/version-)[0-9.]+(?=-blue)', $ver, 1)
+  if ($text2 -eq $text) { Fail 'README.md: version badge not found' }
+  [IO.File]::WriteAllText($readme, $text2, $utf8)
+
+  $security = Join-Path $root 'SECURITY.md'
+  $text = [IO.File]::ReadAllText($security, [Text.Encoding]::UTF8)
+  $majorMinor = [regex]::Match($ver, '^(\d+\.\d+)').Groups[1].Value
+  $text2 = [regex]::Replace($text, '(?m)^\| \d+\.\d+\.x \| 支持 \|$', "| $majorMinor.x | 支持 |", 1)
+  if ($text2 -eq $text) { Fail 'SECURITY.md: supported-version row not found' }
+  [IO.File]::WriteAllText($security, $text2, $utf8)
 }
 
 function Get-GiteeToken {
@@ -142,7 +156,7 @@ function Invoke-TauriBuildWithRetry {
     $text = ''
     if (Test-Path $LogPath) { $text = [IO.File]::ReadAllText($LogPath) }
     if ($attempt -eq 1 -and $text -match 'user-mapped section open') {
-      Write-Host '   写入被占用（Windows 1224），清理冲突 crate 后重试一次...'
+      Write-Host '   产物写入被占用（Windows 1224），清理冲突 crate 后重试一次...'
       $target = Join-Path $Dir 'src-tauri\target\release'
       $crates = @()
       foreach ($m in [regex]::Matches($text, 'deps\\([^\\]+)-[0-9a-f]{16}')) {
@@ -185,7 +199,9 @@ if ($DryRun) {
 # ---------------------------------------------------------------- 1. version
 Step "1/8 bump version -> $Version"
 Update-Version $Version
-Ok 'package.json / tauri.conf.json / Cargo.toml / Cargo.lock updated'
+Ok 'package.json / tauri.conf.json / Cargo.toml / Cargo.lock / README badge / SECURITY.md updated'
+Write-Host '   note: README download section and updates/desktop-latest.json point to the last published artifact;'
+Write-Host '         update them manually after the release asset is uploaded and signed.' -ForegroundColor Yellow
 
 # ---------------------------------------------------------------- 2. gates
 Step '2/8 quality gates'
@@ -260,6 +276,7 @@ if ($SkipBuild) {
   Ok "reusing existing bundles, log: $buildLog"
 } else {
   Get-Process k-desktop-unified -ErrorAction SilentlyContinue | Stop-Process -Force
+
   # 同一个 target 目录上并发跑 cargo/rustc 会触发 Windows 1224，先确认没有别的构建
   $busy = @(Get-CimInstance Win32_Process -Filter "Name='cargo.exe' OR Name='rustc.exe'" |
     Where-Object { $_.CommandLine -and $_.CommandLine -like ('*' + $BuildDir + '*') })
@@ -304,6 +321,17 @@ if ($SkipBuild) {
     Pop-Location
   }
   Ok 'bundles built'
+}
+
+# Keep release artifacts on the shared installer naming rule:
+#   KKQuant_<version>_x64_setup.exe
+$normalizer = Join-Path $BuildDir 'scripts\normalize_bundle.ps1'
+if (Test-Path -LiteralPath $normalizer) {
+  & powershell -NoProfile -ExecutionPolicy Bypass -File $normalizer
+  if ($LASTEXITCODE -ne 0) { Fail 'installer rename failed' }
+  Ok 'installer renamed'
+} else {
+  Write-Host "   WARN: normalizer missing in build dir: $normalizer" -ForegroundColor Yellow
 }
 
 # ---------------------------------------------------------------- 5. collect

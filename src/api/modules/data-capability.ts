@@ -92,8 +92,19 @@ export interface DataCapabilitySummary {
   total: number
   ok: number
   degraded: number
+  /** 所有非 ok 项的总数（旧口径） */
   missing: number
   planned: number
+  /** 真故障（探测 error/timeout） */
+  error?: number
+  /** 网关/来源明确不支持 */
+  unsupported?: number
+  /** 本地派生或导入后才有数据 */
+  empty?: number
+  /** 网关未安装/未启动/未授权 */
+  unavailable?: number
+  /** 还没探测出结论 */
+  unknown?: number
 }
 
 export interface DataCapabilitiesResponse {

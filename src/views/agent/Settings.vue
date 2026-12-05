@@ -333,7 +333,12 @@ function capSource(cap: CapabilityItem): string {
   if (cap.planned) return '未接入'
   const cell = cap.providers.find((p) => p.status === cap.status) || cap.providers[0]
   if (!cell) return '无来源'
-  return cell.status === 'planned' ? `${cell.label}（规划中）` : `${cell.label} · ${cell.statusLabel}`
+  if (cell.status === 'planned') return `${cell.label}（规划中）`
+  // 右侧已经有独立的状态徽标（cap.statusLabel），这里再拼一遍会显示成
+  // 「kkdate 本机行情网关 · 异常异常」；只有来源自身状态和能力状态不一致时
+  // 才需要补一句说明。
+  if (cell.statusLabel === cap.statusLabel) return cell.label
+  return `${cell.label} · ${cell.statusLabel}`
 }
 
 const dataCapsHint = computed(() => {
@@ -1057,7 +1062,11 @@ onMounted(() => {
             <template v-if="dataCapsError">{{ dataCapsError }}</template>
             <template v-else-if="!dataCaps">正在读取本机能力…</template>
             <template v-else>
-              可用 {{ dataCaps.summary.ok }} 项 · 缺失 {{ dataCaps.summary.missing }} 项 · 规划中
+              可用 {{ dataCaps.summary.ok }} 项 · 异常 {{ dataCaps.summary.error ?? 0 }} 项 ·
+              该源不支持 {{ dataCaps.summary.unsupported ?? 0 }} 项 · 待生成
+              {{ dataCaps.summary.empty ?? 0 }} 项<template
+                v-if="dataCaps.summary.unavailable"
+              > · 网关不可用 {{ dataCaps.summary.unavailable }} 项</template> · 规划中
               {{ dataCaps.summary.planned }} 项。实时行情统一来自 kkdate；回测可优先读本地仓。缺失项不会被静默替代；{{ dataCaps.gateEnabled ? '数据门禁已开启，依赖缺失能力的策略会在运行前被拦下。' : '数据门禁未开启（下方开关或 QD_DATA_GATE=1 可开启），缺失只在回测/启动前提示。' }}
             </template>
           </div>

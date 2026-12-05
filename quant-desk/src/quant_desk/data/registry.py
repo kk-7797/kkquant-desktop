@@ -436,8 +436,15 @@ class DataRegistry:
         return out
 
     def summary(self) -> dict[str, int]:
-        """面向界面的一句话汇总：可用 / 降级 / 缺失 / 规划中。"""
-        counts = {"total": 0, "ok": 0, "degraded": 0, "missing": 0, "planned": 0}
+        """面向界面的一句话汇总。
+
+        ``missing`` 仍是「所有非 ok 项」的总数（保持旧口径），但额外拆成
+        ``error`` / ``unsupported`` / ``empty`` / ``unavailable``：让界面能说清
+        「真故障」「该源不支持」「待生成」「网关未就绪」，而不是把八项一律红标。
+        """
+        counts = {"total": 0, "ok": 0, "degraded": 0, "missing": 0,
+                  "planned": 0, "error": 0, "unsupported": 0, "empty": 0,
+                  "unavailable": 0, "unknown": 0}
         for item in self.matrix():
             if item["planned"]:
                 counts["planned"] += 1
@@ -450,6 +457,16 @@ class DataRegistry:
                 counts["degraded"] += 1
             else:
                 counts["missing"] += 1
+                if status == STATUS_UNSUPPORTED:
+                    counts["unsupported"] += 1
+                elif status == STATUS_EMPTY:
+                    counts["empty"] += 1
+                elif status in (STATUS_ABSENT, STATUS_AUTH):
+                    counts["unavailable"] += 1
+                else:
+                    # timeout / unknown 只是「没探出结论」，只有 error 才是真故障
+                    bucket = "error" if status == STATUS_ERROR else "unknown"
+                    counts[bucket] = counts.get(bucket, 0) + 1
         return counts
 
     def providers_snapshot(self) -> list[dict[str, Any]]:

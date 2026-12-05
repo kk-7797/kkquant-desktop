@@ -114,6 +114,11 @@ def test_save_results_builds_matrix_and_summary(tmp_path: Path) -> None:
         summary = reg.summary()
         assert summary["ok"] == 3          # quote/daily/depth
         assert summary["missing"] >= 9
+        # 缺失要拆开：unsupported 只有 1 项（分钟线 404）；其余落到 empty/unknown
+        assert summary["unsupported"] >= 1
+        assert summary["error"] >= 0
+        assert (summary["error"] + summary["unsupported"] + summary["empty"]
+                + summary["unavailable"] + summary["unknown"]) == summary["missing"]
         # adj.factor 自 2026-11-30 起由本地仓真投递（导入除权除息后派生）；
         # 它按"无数据(empty)"计入缺失，不再走 planned 口径（总数仍是 12）
         assert summary["planned"] == 6     # 后续能力

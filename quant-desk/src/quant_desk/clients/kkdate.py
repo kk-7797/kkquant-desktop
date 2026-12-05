@@ -58,6 +58,10 @@ _ADJUST_MAP = {
     "backward": "backward", "hfq": "backward",
 }
 _MINUTE_INTERVALS = {"1m", "5m", "15m", "30m", "60m"}
+# 单日分钟 K 线的容量上限：1m 约 240 根，5m 48 根，15m 16 根，30m 8 根，60m 4 根。
+# 网关（腾讯/新浪）只保证「单日」分钟线完整，跨日区间会被判 partial；所以分钟线
+# 按交易日逐日取，再拼到够数，别再用一个 7~8 天的区间去碰运气。
+_BARS_PER_DAY = {"1m": 240, "5m": 48, "15m": 16, "30m": 8, "60m": 4}
 
 
 class KKDateUnavailable(FQGateUnavailable):
@@ -102,6 +106,21 @@ def _split_security(item: str) -> tuple[str, str]:
 
 def _prefix_symbol(market: str, code: str) -> str:
     return f"{_MARKET_TO_PREFIX.get(str(market).upper(), 'USHA')}{code}"
+
+
+def _recent_weekdays(anchor: date, limit: int) -> list[date]:
+    """从 ``anchor`` 往回找工作日（周一~周五），最多 ``limit`` 个。
+
+    只排周末，不查交易日历：节假日请求会返回空（网关 data_state=empty），
+    调用方继续往前找即可；这里不做「猜哪天开市」的推断。
+    """
+    days: list[date] = []
+    cursor = anchor
+    while len(days) < max(1, limit):
+        if cursor.weekday() < 5:
+            days.append(cursor)
+        cursor -= timedelta(days=1)
+    return days
 
 
 class KKDateClient:
@@ -263,6 +282,10 @@ class KKDateClient:
         market_code, code = _split_security(f"{market or ''}{code}")
         freq = self._interval(interval)
         adj = self._adjust(adjust)
+        if freq in _MINUTE_INTERVALS and adj != "none":
+            # 分钟线不做复权：网关没有分钟级复权因子，传 forward 会被判
+            # partial/empty_indeterminate（探测里 5 根 1 分钟线就是这么挂的）。
+            adj = "none"
 
         if start_date and end_date:
             start = datetime.strptime(start_date.replace("-", "")[:8], "%Y%m%d").date()
@@ -272,9 +295,10 @@ class KKDateClient:
 
         want = max(1, int(count or 1))
         if freq in _MINUTE_INTERVALS:
-            # 分钟线按自然日估算：A 股每天约 240 分钟，节假日/停牌再留 3 倍余量
-            span_days = max(7, int(want / 240 * 3) + 5)
-        elif freq == "week":
+            return await self._klines_minute_by_day(
+                market_code, code, freq, adj, want)
+
+        if freq == "week":
             span_days = max(30, want * 10)
         elif freq == "month":
             span_days = max(90, want * 45)
@@ -289,6 +313,43 @@ class KKDateClient:
             if len(rows) >= want:
                 break
             span_days *= 2
+        out = [self._bar_row(r, freq) for r in rows]
+        return out[-want:] if len(out) > want else out
+
+    async def _klines_minute_by_day(self, market: str, code: str, freq: str,
+                                    adjustment: str, want: int
+                                    ) -> list[dict[str, Any]]:
+        """分钟线逐交易日取：网关只保证单日完整，跨日区间会被判 partial。
+
+        以前的写法把 5 根 1 分钟线换算成 7~8 天区间，网关直接回
+        ``empty_indeterminate``（东财那条源 UPSTREAM_ERROR），探测和分时都
+        跟着报错。改成从最近的工作日往前逐日取，够数就停；某一天拿不到就
+        保留已取到的部分，一根都没有才把原始错误抛出去。
+        """
+        per_day = _BARS_PER_DAY.get(freq, 240)
+        days = _recent_weekdays(date.today(), min(20, want // per_day + 3))
+        rows: list[dict[str, Any]] = []
+        error: KKDateUnavailable | None = None
+        failures = 0
+        for day in days:
+            try:
+                chunk = await self._bars_once(market, code, freq, day, day,
+                                              adjustment)
+            except KKDateUnavailable as exc:
+                # 冷缓存时网关偶尔把单日判成 partial/indeterminate，先往前换一天；
+                # 连续失败或明显是网络问题才放弃，避免 20 天 × 8s 空转。
+                error = exc
+                failures += 1
+                if failures >= 3 or "超时" in str(exc) or "不可达" in str(exc):
+                    break
+                continue
+            failures = 0
+            if chunk:
+                rows = chunk + rows
+            if len(rows) >= want:
+                break
+        if not rows and error is not None:
+            raise error
         out = [self._bar_row(r, freq) for r in rows]
         return out[-want:] if len(out) > want else out
 
@@ -344,13 +405,37 @@ class KKDateClient:
         return {"code": 0, "message": "ok", "data": {"items": items}}
 
     async def intraday(self, market: str, code: str) -> dict[str, Any]:
-        """当日分时：用 kkdate 1 分钟线派生，取不到就返回空。"""
-        rows = await self.klines(market, code, count=240, interval="1m",
-                                 adjust="none")
-        today = date.today().isoformat()
-        points = [r for r in rows if str(r.get("date") or "").startswith(today)]
-        return {"code": 0, "message": "ok",
-                "data": {"items": points, "derived_from": "1m_bars"}}
+        """当日分时：取最近一个交易日的 1 分钟线。
+
+        原来固定筛 ``date.today()``，周末/收盘后/跨零点必然空，探测还会因为
+        跨日区间被判 partial 而报「异常」。现在按工作日往前找，哪天的 1 分钟
+        线有数据就用哪天，返回里带 ``trade_date`` 说明实际是哪天。
+        """
+        error: KKDateUnavailable | None = None
+        failures = 0
+        for day in _recent_weekdays(date.today(), 5):
+            try:
+                rows = await self.klines(
+                    market, code, start_date=day.isoformat(),
+                    end_date=day.isoformat(), interval="1m", adjust="none")
+            except KKDateUnavailable as exc:
+                error = exc
+                failures += 1
+                if failures >= 2 or "超时" in str(exc) or "不可达" in str(exc):
+                    break
+                continue
+            failures = 0
+            points = [r for r in rows
+                      if str(r.get("date") or "").startswith(day.isoformat())]
+            if points:
+                return {"code": 0, "message": "ok", "data": {
+                    "items": points, "derived_from": "1m_bars",
+                    "trade_date": day.isoformat(),
+                }}
+        if error is not None:
+            raise error
+        return {"code": 0, "message": "ok", "data": {
+            "items": [], "derived_from": "1m_bars", "trade_date": ""}}
 
     async def trading_status(self, market: str, code: str) -> dict[str, Any]:
         """交易状态：kkdate 只给 suspended，其余按有无报价近似。"""

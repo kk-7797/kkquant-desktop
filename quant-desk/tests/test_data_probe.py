@@ -5,9 +5,10 @@ import time
 
 import pytest
 
-from quant_desk.data.probe import probe_fqgate
+from quant_desk.data.probe import classify_exception, probe_fqgate
 from quant_desk.data.registry import (
     STATUS_ABSENT,
+    STATUS_ERROR,
     STATUS_OK,
     STATUS_UNKNOWN,
     STATUS_UNSUPPORTED,
@@ -116,6 +117,21 @@ async def test_single_case_failure_does_not_affect_others() -> None:
     assert by_cap["bar.minute"].status == STATUS_UNSUPPORTED
     assert by_cap["bar.daily"].status == STATUS_OK
     assert by_cap["quote.snapshot"].status == STATUS_OK
+
+
+def test_kkdate_unsupported_wording_is_classified_as_unsupported() -> None:
+    """「暂不提供该能力」是 kkdate 客户端自己的话术，不能落成红「异常」。"""
+    status, error_class = classify_exception(
+        RuntimeError("kkdate 行情网关暂不提供该能力：逐笔成交"))
+    assert status == STATUS_UNSUPPORTED
+    assert error_class == "unsupported"
+
+
+def test_real_failure_still_classified_as_error() -> None:
+    status, error_class = classify_exception(
+        RuntimeError("kkdate 行情网关请求失败（HTTP 500）：upstream broke"))
+    assert status == STATUS_ERROR
+    assert error_class == "error"
 
 
 class SlowClient(OkClient):
