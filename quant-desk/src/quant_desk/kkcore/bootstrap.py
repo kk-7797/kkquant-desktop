@@ -146,6 +146,12 @@ class Kernel:
 
         return self._get("run", lambda: RunService(self))
 
+    def agent(self) -> Any:
+        """Agent 引擎面：对话编排在内核，行情/账户/风控/模型 I/O 交给客户端。"""
+        from ..agent.service import AgentRuntime
+
+        return self._get("agent", lambda: AgentRuntime(self))
+
 
 def default_registry(kernel: Kernel | None = None) -> Registry:
     k = kernel or Kernel()
@@ -159,4 +165,5 @@ def default_registry(kernel: Kernel | None = None) -> Registry:
     registry.register("allocation", k.allocation)
     registry.register("monitor", k.monitor)
     registry.register("run", k.run)
+    registry.register("agent", k.agent)
     return registry

@@ -25,7 +25,7 @@ from quant_desk.strategy import (  # noqa: E402
     VersionDiff,
 )
 
-_NAMES = ["advice", "allocation", "memory", "monitor", "plaza", "run",
+_NAMES = ["advice", "agent", "allocation", "memory", "monitor", "plaza", "run",
           "strategy", "strategy_control", "trust"]
 
 

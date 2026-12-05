@@ -72,6 +72,7 @@ from ..core import (
     explain_alert,
     get_registry,
     make_advice_service,
+    make_agent_service,
     make_allocation_service,
     make_memory_service,
     make_monitor_service,
@@ -928,7 +929,7 @@ async def lifespan(app: FastAPI):
     # P0：把 LLM 客户端注入 Agent。LlmClient 持有 llm_service 的同一个 config 对象引用，
     # 因此用户在 /api/llm/config 热更新 Key/模型后，无需重启即刻生效；未配置时 is_ready()=False，
     # chat() 自动降级到关键词技能路由。
-    agent_service = AgentService(
+    agent_service = make_agent_service(
         market=market, trader=trader, advice=advice_service,
         backtest=None, risk=risk, strategy=strategy_service,
         llm=LlmClient(llm_service.get()))

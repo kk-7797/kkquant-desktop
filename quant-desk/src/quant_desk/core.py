@@ -36,7 +36,7 @@ from .advice import (
     StrategySignalCreate,
 )
 from .advice.review import build_daily_review, build_weekly_review
-from .agent import AgentService
+from .agent import AgentService, ChatResponse, ToolCall
 from .agent.llm_client import LlmClient
 from .ai import AIEngine
 from .backtest import (
@@ -1190,6 +1190,172 @@ def make_run_service(db_path: Path, **deps: Any) -> tuple[Any, Any]:
     return manager, store
 
 
+class _RemoteAgentService(_RemoteService):
+    """agent 的句柄代理（仅 http 模式）。
+
+    引擎面契约：对话编排（技能路由 / ReAct 循环 / 建议卡片组装）与建议落库在 kkcore；
+    行情、受控端查询、风控核对、回测、模型调用留在这里——内核不能反连 api。
+    内核把要做的 I/O 挂在作业上，本代理 ``pump`` 取走、执行完 ``resume`` 回填。
+    """
+
+    handle = "agent"
+
+    # 单个动作失败时的兜底形状（跨进程只能把异常当数据回填）
+    _FALLBACK = {
+        "quote": {},
+        "klines": {},
+        "gate_health": {"online": False},
+        "trader": {},
+        "risk_check": {},
+        "backtest": {"ok": False},
+        "llm_ready": {"ready": False},
+        "llm_chat": {"ok": False},
+    }
+
+    def __init__(self, *, market: Any, trader: Any, risk: Any, llm: Any) -> None:
+        super().__init__()
+        self.market = market
+        self.trader = trader
+        self.risk = risk
+        self.llm = llm
+
+    # --- 对话 ---------------------------------------------------------------
+
+    async def chat(self, message: str) -> ChatResponse:
+        return await self._chat_result(await self._call("chat", message))
+
+    async def chat_guest(self, message: str) -> ChatResponse:
+        return await self._chat_result(await self._call("chat_guest", message))
+
+    async def _chat_result(self, data: Any) -> ChatResponse:
+        job = str((data or {}).get("job") or "")
+        row = await self._drive(job) or {}
+        return ChatResponse(
+            reply=str(row.get("reply") or ""),
+            tool_calls=[
+                ToolCall(name=str(item.get("name") or ""),
+                         args=dict(item.get("args") or {}),
+                         result=str(item.get("result") or ""),
+                         ok=bool(item.get("ok")),
+                         duration_ms=int(item.get("duration_ms") or 0))
+                for item in row.get("tool_calls") or []
+            ],
+            advice_card=row.get("advice_card"),
+        )
+
+    async def _drive(self, job_id: str) -> Any:
+        """驱动一个对话作业：取动作 → 本地执行 → 回填，直到作业结束。"""
+        if not job_id:
+            return None
+        while True:
+            msg = await self._call("pump", job_id) or {}
+            kind = str(msg.get("kind") or "")
+            if kind == "op":
+                reply = await self._op(
+                    str(msg.get("op") or ""), dict(msg.get("payload") or {}))
+                if not await self._call("resume", job_id, reply):
+                    return None
+            elif kind == "done":
+                return msg.get("result")
+            else:
+                await asyncio.sleep(float(msg.get("retry") or 0.2))
+
+    # --- 客户端 I/O 动作 -----------------------------------------------------
+
+    async def _op(self, op: str, payload: dict[str, Any]) -> Any:
+        handler = getattr(self, f"_op_{op}", None)
+        if handler is None:
+            return {"error": f"未知的 Agent I/O 动作：{op}"}
+        try:
+            return await handler(payload)
+        except Exception as exc:  # noqa: BLE001 - 异常只能当数据回填给内核
+            logger.warning("Agent I/O 动作 %s 失败：%s", op, exc)
+            fallback = dict(self._FALLBACK.get(op) or {})
+            fallback["error"] = str(exc)
+            return fallback
+
+    async def _op_quote(self, payload: dict[str, Any]) -> dict[str, Any]:
+        try:
+            source, data = await self.market.quote(list(payload.get("securities") or []))
+        except MarketUnavailable as exc:
+            return {"unavailable": True, "error": str(exc)}
+        return {"source": source, "data": data}
+
+    async def _op_klines(self, payload: dict[str, Any]) -> dict[str, Any]:
+        try:
+            source, bars = await self.market.klines(
+                str(payload["market"]), str(payload["code"]),
+                count=int(payload.get("count") or 0))
+        except MarketUnavailable as exc:
+            return {"unavailable": True, "error": str(exc)}
+        return {"source": source, "bars": list(bars or [])}
+
+    async def _op_gate_health(self, payload: dict[str, Any]) -> dict[str, Any]:
+        gate = getattr(self.market, "fqgate", None)
+        if gate is None:
+            return {"online": False, "error": "行情网关客户端未注入"}
+        try:
+            await gate.health()
+        except Exception as exc:  # 防御：探测本身异常也按离线处理，但要带上原因
+            return {"online": False, "error": str(exc)}
+        return {"online": True, "error": ""}
+
+    async def _op_trader(self, payload: dict[str, Any]) -> dict[str, Any]:
+        result = await getattr(self.trader, str(payload["kind"]))()
+        if isinstance(result, dict):
+            return {"raw": result}
+        return {"ok": bool(getattr(result, "ok", False)),
+                "envelope": dict(getattr(result, "envelope", {}) or {})}
+
+    async def _op_risk_check(self, payload: dict[str, Any]) -> dict[str, Any]:
+        verdict = self.risk.check(
+            side=str(payload["side"]), symbol=str(payload["symbol"]),
+            amount=int(payload["amount"]), price=float(payload["price"]))
+        return {"allowed": bool(getattr(verdict, "allowed", False)),
+                "code": str(getattr(verdict, "code", "") or ""),
+                "reason": str(getattr(verdict, "reason", "") or "")}
+
+    async def _op_backtest(self, payload: dict[str, Any]) -> dict[str, Any]:
+        result = await asyncio.to_thread(
+            run_backtest, "USHA", str(payload["code"]),
+            strategy_name=str(payload.get("strategy") or "sma_cross"),
+            count=int(payload.get("count") or 250), cash=100000)
+        return {"ok": True, "result": result}
+
+    async def _op_llm_ready(self, payload: dict[str, Any]) -> dict[str, Any]:
+        return {"ready": bool(self.llm is not None and self.llm.is_ready())}
+
+    async def _op_llm_chat(self, payload: dict[str, Any]) -> dict[str, Any]:
+        completion = await self.llm.chat(
+            list(payload.get("messages") or []), tools=payload.get("tools"))
+        return {
+            "ok": True,
+            "content": completion.content,
+            "finish_reason": completion.finish_reason,
+            "usage": dict(completion.usage or {}),
+            "tool_calls": [
+                {"id": item.id, "name": item.name, "arguments": item.arguments}
+                for item in completion.tool_calls
+            ],
+        }
+
+
+def make_agent_service(*, market: Any = None, trader: Any = None,
+                       advice: Any = None, backtest: Any = None,
+                       risk: Any = None, strategy: Any = None,
+                       llm: Any = None) -> Any:
+    """返回 Agent 对话服务。
+
+    inproc 返回本进程的 ``AgentService``（行为与拆分前一致）；
+    http 模式返回句柄代理：对话编排与建议落库在 kkcore，I/O 留在本进程。
+    """
+    if _core_mode() == "http":
+        return _RemoteAgentService(
+            market=market, trader=trader, risk=risk, llm=llm)
+    return AgentService(market=market, trader=trader, advice=advice,
+                        backtest=backtest, risk=risk, strategy=strategy, llm=llm)
+
+
 __all__ = [
     "Advice",
     "AdviceCreate",
@@ -1267,6 +1433,7 @@ __all__ = [
     "generate_from_template",
     "get_registry",
     "make_advice_service",
+    "make_agent_service",
     "make_allocation_service",
     "make_memory_service",
     "make_monitor_service",

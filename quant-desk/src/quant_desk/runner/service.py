@@ -12,132 +12,20 @@ inproc 模式不建作业：``RunManager`` 直接调本进程 I/O，行为与拆
 """
 from __future__ import annotations
 
-import asyncio
-import logging
-from collections.abc import Coroutine
-from contextvars import ContextVar
 from typing import Any
 
+from ..kkcore.bridge import JobBridge
 from .manager import RunManager
 from .store import RunInstance, RunStore
 
-__all__ = ["RunBridge", "RunService"]
-
-logger = logging.getLogger(__name__)
-
-# 当前作业：每个运行实例的 tick 循环（或一次手动 tick）是一个作业，
-# 它产生的 I/O 请求通过 ContextVar 挂回自己，互不串线。
-_CURRENT: ContextVar[_Job | None] = ContextVar("qd_run_job", default=None)
-
-
-class _Job:
-    """一个可被客户端驱动的引擎作业（tick 循环 / 手动 tick / 对账 / 强平）。"""
-
-    def __init__(self, job_id: str) -> None:
-        self.id = job_id
-        self.task: asyncio.Task | None = None
-        self.pending: tuple[str, dict[str, Any]] | None = None
-        self.reply: asyncio.Future | None = None
-        # 状态变化时唤醒等待中的 pump；每次通知换一个新 Event
-        self.changed = asyncio.Event()
-        self.result: Any = None
-
-    def notify(self) -> None:
-        event, self.changed = self.changed, asyncio.Event()
-        event.set()
-
-
-class RunBridge:
-    """内核 → 客户端的 I/O 桥：请求挂起、由客户端取走并回填。"""
-
-    def __init__(self) -> None:
-        self._jobs: dict[str, _Job] = {}
-        self._seq = 0
-
-    def spawn(self, job_id: str, coro: Coroutine[Any, Any, Any]) -> asyncio.Task:
-        job = _Job(job_id)
-        self._jobs[job_id] = job
-
-        async def _runner() -> Any:
-            _CURRENT.set(job)
-            return await coro
-
-        job.task = asyncio.create_task(_runner())
-        return job.task
-
-    def spawn_once(self, prefix: str, coro: Coroutine[Any, Any, Any]) -> str:
-        """一次性作业（手动 tick / 对账 / 强平）：同实例可并发，编号区分。"""
-        self._seq += 1
-        job_id = f"{prefix}#{self._seq}"
-        self.spawn(job_id, coro)
-        return job_id
-
-    async def request(self, op: str, payload: dict[str, Any]) -> Any:
-        job = _CURRENT.get()
-        if job is None:
-            raise RuntimeError("运行引擎 I/O 请求不在驱动作业内")
-        job.pending = (op, dict(payload or {}))
-        job.reply = asyncio.get_running_loop().create_future()
-        job.notify()
-        try:
-            return await job.reply
-        finally:
-            job.pending = None
-            job.reply = None
-
-    async def pump(self, job_id: str, *, wait: float = 1.5) -> dict[str, Any]:
-        """取下一步：``op``（要客户端执行的 I/O）、``busy``（还在算）、``done``。"""
-        job = self._jobs.get(job_id)
-        if job is None:
-            return {"kind": "done"}
-        while True:
-            if job.pending is not None:
-                op, payload = job.pending
-                return {"kind": "op", "op": op, "payload": payload}
-            task = job.task
-            if task is not None and task.done():
-                return self._finish(job_id, job)
-            event = job.changed
-            if job.pending is not None or (task is not None and task.done()):
-                continue
-            try:
-                await asyncio.wait_for(event.wait(), wait)
-            except TimeoutError:
-                # 引擎在研究策略 / 算信号，客户端稍后再问
-                return {"kind": "busy", "retry": 0.2}
-
-    def resume(self, job_id: str, reply: Any) -> bool:
-        job = self._jobs.get(job_id)
-        if job is None or job.reply is None or job.reply.done():
-            return False
-        job.reply.set_result(reply)
-        return True
-
-    def drop(self, job_id: str) -> None:
-        job = self._jobs.pop(job_id, None)
-        if job is not None and job.task is not None and not job.task.done():
-            job.task.cancel()
-
-    def shutdown(self) -> None:
-        for job_id in list(self._jobs):
-            self.drop(job_id)
-
-    def _finish(self, job_id: str, job: _Job) -> dict[str, Any]:
-        self._jobs.pop(job_id, None)
-        if job.task is None or job.task.cancelled():
-            return {"kind": "done"}
-        exc = job.task.exception()
-        if exc is not None:
-            logger.warning("运行作业 %s 异常结束：%s", job_id, exc)
-            return {"kind": "done"}
-        return {"kind": "done", "result": job.task.result()}
+__all__ = ["RunService"]
 
 
 class RunService:
     """句柄 ``run``：运行实例台账 + tick 引擎（I/O 交给客户端执行）。"""
 
     def __init__(self, kernel: Any) -> None:
-        self._bridge = RunBridge()
+        self._bridge = JobBridge()
         self._mgr = RunManager(
             store=RunStore(kernel.db_path),
             strategy_service=kernel.strategy(),

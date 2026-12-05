@@ -14,7 +14,6 @@
 """
 from __future__ import annotations
 
-import asyncio
 import json
 import logging
 import re
@@ -24,8 +23,6 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from ..advice.models import AdviceCreate
-from ..backtest.engine import run_backtest
-from ..clients.fqgate import FQGateUnavailable
 from ..clients.market import MarketService, MarketUnavailable
 from ..clients.trader import TraderClient
 from ..risk.gate import RiskGate
@@ -37,6 +34,7 @@ from .llm_client import (
     LlmError,
     build_system_prompt,
 )
+from .ports import LocalAgentPorts
 
 logger = logging.getLogger(__name__)
 
@@ -94,7 +92,8 @@ class AgentService:
 
     def __init__(self, market: MarketService, trader: TraderClient,
                  advice: Any, backtest: Any, risk: RiskGate,
-                 strategy: Any, llm: LlmClient | None = None) -> None:
+                 strategy: Any, llm: LlmClient | None = None,
+                 ports: Any = None) -> None:
         self.market = market
         self.trader = trader
         self.advice = advice
@@ -102,8 +101,15 @@ class AgentService:
         self.risk = risk
         self.strategy = strategy
         self.llm = llm
+        # 引擎面 I/O（S3 / B4）：默认本进程直接调用；http 模式由 kkcore 侧换成
+        # 拉取式驱动的远端面，对话编排本身仍只有这一份。
+        self._ports = ports or LocalAgentPorts(self)
         # ReAct 参数：最多几轮工具调用，防止模型死循环烧 token。
         self.max_llm_iterations = 6
+
+    async def _io(self, op: str, payload: dict[str, Any] | None = None) -> Any:
+        """一个 I/O 动作：本进程直接执行；http 模式交给客户端代理。"""
+        return await self._ports.call(op, payload)
 
     # ------------------------------------------------------------------
     # 工具调用包装：统一记录轨迹
@@ -139,7 +145,7 @@ class AgentService:
 
         # P0：配了 LLM 就走 function-calling ReAct；任何异常都降级回关键词路由，
         # 保证"没网/模型抽风"时量化助手照样能用（网关不返回 tool_calls 的老问题也不再致命）。
-        if self.llm is not None and self.llm.is_ready():
+        if await self._io("llm_ready"):
             try:
                 return await self._llm_chat(msg)
             except LlmError as exc:
@@ -176,7 +182,8 @@ class AgentService:
         final_text = ""
 
         for _ in range(self.max_llm_iterations):
-            completion: LlmCompletion = await self.llm.chat(messages, tools=AGENT_TOOL_SCHEMAS)
+            completion: LlmCompletion = await self._io(
+                "llm_chat", {"messages": messages, "tools": AGENT_TOOL_SCHEMAS})
             if completion.content:
                 final_text = completion.content
             if not completion.has_tool_calls:
@@ -229,22 +236,29 @@ class AgentService:
             text, call = await _summarize_call("desk_status", self._status_snapshot)
         elif name == "market_quote":
             secs = args.get("securities") or []
-            text, call = await _summarize_call("market_quote", lambda: self.market.quote(secs))
+            text, call = await _summarize_call(
+                "market_quote", lambda: self._io("quote", {"securities": secs}))
         elif name == "market_klines":
             mk, code = args.get("market") or "USHA", str(args.get("code") or "")
             cnt = int(args.get("count") or 120)
             text, call = await _summarize_call(
-                "market_klines", lambda: self.market.klines(mk, code, count=cnt))
+                "market_klines",
+                lambda: self._io("klines", {"market": mk, "code": code, "count": cnt}))
         elif name == "account_balance":
-            text, call = await _summarize_call("account_balance", self.trader.balance)
+            text, call = await _summarize_call(
+                "account_balance", lambda: self._io("trader", {"kind": "balance"}))
         elif name == "account_position":
-            text, call = await _summarize_call("account_position", self.trader.position)
+            text, call = await _summarize_call(
+                "account_position", lambda: self._io("trader", {"kind": "position"}))
         elif name == "orders_active":
-            text, call = await _summarize_call("orders_active", self.trader.orders_active)
+            text, call = await _summarize_call(
+                "orders_active", lambda: self._io("trader", {"kind": "orders_active"}))
         elif name == "orders_filled":
-            text, call = await _summarize_call("orders_filled", self.trader.orders_filled)
+            text, call = await _summarize_call(
+                "orders_filled", lambda: self._io("trader", {"kind": "orders_filled"}))
         elif name == "watchlist":
-            text, call = await _summarize_call("watchlist", self.trader.watchlist)
+            text, call = await _summarize_call(
+                "watchlist", lambda: self._io("trader", {"kind": "watchlist"}))
         elif name == "risk_status":
             text, call = await _summarize_call("risk_status", self._risk_snapshot)
         elif name == "backtest":
@@ -253,8 +267,8 @@ class AgentService:
             cnt = int(args.get("count") or 250)
             text, call = await _summarize_call(
                 "backtest",
-                lambda: asyncio.to_thread(run_backtest, "USHA", code,
-                                          strategy_name=strategy, count=cnt, cash=100000))
+                lambda: self._io("backtest", {
+                    "code": code, "strategy": strategy, "count": cnt}))
         elif name == "trade_advice":
             resp = await self._skill_trade(str(args.get("message") or ""))
             advice_card = resp.advice_card
@@ -396,16 +410,7 @@ class AgentService:
         否则行情源未登录 / 该标的无数据 / 上游延迟都会被笼统说成
         「行情网关离线」，与客户端状态条显示的「行情在线」自相矛盾。
         """
-        gate = getattr(self.market, "fqgate", None)
-        if gate is None:
-            return False, "行情网关客户端未注入"
-        try:
-            await gate.health()
-            return True, ""
-        except FQGateUnavailable as exc:
-            return False, str(exc)
-        except Exception as exc:  # 防御：探测本身异常也按离线处理，但要带上原因
-            return False, str(exc)
+        return await self._io("gate_health")
 
     async def _skill_briefing(self, msg: str) -> ChatResponse:
         calls: list[ToolCall] = []
@@ -414,7 +419,7 @@ class AgentService:
         market_ok = False
         gate_ok, gate_err = False, ""
         try:
-            source, _ = await self.market.quote(["USHA600000"])
+            source, _ = await self._io("quote", {"securities": ["USHA600000"]})
             market_ok = True
             calls.append(ToolCall("market_quote", {"securities": ["USHA600000"]},
                                   f"行情在线（来源：{source}）", True, 0))
@@ -426,7 +431,7 @@ class AgentService:
             gate_ok, gate_err = await self._market_gate_health()
 
         # 2. 可用资金
-        bal, call = await self._tool("account_balance", {}, lambda: self.trader.balance())
+        bal, call = await self._tool("account_balance", {}, lambda: self._io("trader", {"kind": "balance"}))
         calls.append(call)
         cash = None
         if bal and getattr(bal, "ok", False):
@@ -434,14 +439,14 @@ class AgentService:
             cash = env.get("available_cash") or env.get("cash") or env.get("total_assets")
 
         # 3. 持仓
-        pos, call = await self._tool("account_position", {}, lambda: self.trader.position())
+        pos, call = await self._tool("account_position", {}, lambda: self._io("trader", {"kind": "position"}))
         calls.append(call)
         positions = []
         if pos and getattr(pos, "ok", False):
             positions = (getattr(pos, "envelope", {}) or {}).get("positions") or []
 
         # 4. 自选股
-        wl, call = await self._tool("watchlist", {}, lambda: self.trader.watchlist())
+        wl, call = await self._tool("watchlist", {}, lambda: self._io("trader", {"kind": "watchlist"}))
         calls.append(call)
         watchlist = []
         if wl and getattr(wl, "ok", False):
@@ -488,7 +493,7 @@ class AgentService:
 
         # 1. 实时行情
         _, call = await self._tool("market_quote", {"securities": [secid]},
-                                    lambda: self.market.quote([secid]))
+                                    lambda: self._io("quote", {"securities": [secid]}))
         calls.append(call)
         if not call.ok:
             gate_ok, gate_err = await self._market_gate_health()
@@ -503,7 +508,7 @@ class AgentService:
         # 2. K 线（最近 250 根日线）
         result, call = await self._tool(
             "market_klines", {"market": "USHA", "code": code, "count": 250},
-            lambda: self.market.klines("USHA", code, count=250))
+            lambda: self._io("klines", {"market": "USHA", "code": code, "count": 250}))
         calls.append(call)
         if not call.ok or not result:
             return ChatResponse(reply=f"{code}：K 线获取失败。", tool_calls=calls)
@@ -520,9 +525,8 @@ class AgentService:
         # 4. 回测（双均线）
         bt_result, call = await self._tool(
             "backtest", {"strategy": "sma_cross", "count": 250},
-            lambda: asyncio.to_thread(run_backtest, "USHA", code,
-                                       strategy_name="sma_cross", count=250,
-                                       cash=100000))
+            lambda: self._io("backtest", {
+                "code": code, "strategy": "sma_cross", "count": 250}))
         calls.append(call)
 
         # 组装回复
@@ -567,7 +571,7 @@ class AgentService:
         # 1. 查现价
         result, call = await self._tool(
             "market_quote", {"securities": [secid]},
-            lambda: self.market.quote([secid]))
+            lambda: self._io("quote", {"securities": [secid]}))
         calls.append(call)
         if not call.ok:
             return ChatResponse(
@@ -588,7 +592,7 @@ class AgentService:
         # 2. 查可用资金（买入时）
         cash = None
         if side == "buy":
-            bal, call = await self._tool("account_balance", {}, lambda: self.trader.balance())
+            bal, call = await self._tool("account_balance", {}, lambda: self._io("trader", {"kind": "balance"}))
             calls.append(call)
             if bal and getattr(bal, "ok", False):
                 env = getattr(bal, "envelope", {}) or {}
@@ -597,7 +601,8 @@ class AgentService:
         # 3. 风控检查
         risk_call = None
         if price and self.risk:
-            verdict = self.risk.check(side=side, symbol=code, amount=qty, price=price)
+            verdict = await self._io("risk_check", {
+                "side": side, "symbol": code, "amount": qty, "price": price})
             risk_call = ToolCall(
                 "risk_check",
                 {"side": side, "symbol": code, "amount": qty, "price": price},
@@ -660,14 +665,14 @@ class AgentService:
         calls: list[ToolCall] = []
 
         # 1. 今日成交
-        filled, call = await self._tool("orders_filled", {}, lambda: self.trader.orders_filled())
+        filled, call = await self._tool("orders_filled", {}, lambda: self._io("trader", {"kind": "orders_filled"}))
         calls.append(call)
         fills = []
         if filled and getattr(filled, "ok", False):
             fills = (getattr(filled, "envelope", {}) or {}).get("items") or []
 
         # 2. 当前持仓
-        pos, call = await self._tool("account_position", {}, lambda: self.trader.position())
+        pos, call = await self._tool("account_position", {}, lambda: self._io("trader", {"kind": "position"}))
         calls.append(call)
         positions = []
         if pos and getattr(pos, "ok", False):
@@ -704,7 +709,7 @@ class AgentService:
     async def _skill_scan(self, msg: str) -> ChatResponse:
         calls: list[ToolCall] = []
 
-        wl, call = await self._tool("watchlist", {}, lambda: self.trader.watchlist())
+        wl, call = await self._tool("watchlist", {}, lambda: self._io("trader", {"kind": "watchlist"}))
         calls.append(call)
         watchlist = []
         if wl and getattr(wl, "ok", False):
@@ -723,7 +728,8 @@ class AgentService:
             f"USHA{code}" if code.isdigit() else code
             result, call = await self._tool(
                 "market_klines", {"market": "USHA", "code": code, "count": 60},
-                lambda c=code: self.market.klines("USHA", c, count=60))
+                lambda c=code: self._io(
+                    "klines", {"market": "USHA", "code": c, "count": 60}))
             calls.append(call)
             if not call.ok or not result:
                 continue
@@ -757,13 +763,13 @@ class AgentService:
     async def _skill_risk_check(self, msg: str) -> ChatResponse:
         calls: list[ToolCall] = []
 
-        pos, call = await self._tool("account_position", {}, lambda: self.trader.position())
+        pos, call = await self._tool("account_position", {}, lambda: self._io("trader", {"kind": "position"}))
         calls.append(call)
         positions = []
         if pos and getattr(pos, "ok", False):
             positions = (getattr(pos, "envelope", {}) or {}).get("positions") or []
 
-        bal, call = await self._tool("account_balance", {}, lambda: self.trader.balance())
+        bal, call = await self._tool("account_balance", {}, lambda: self._io("trader", {"kind": "balance"}))
         calls.append(call)
         total_assets = 0.0
         if bal and getattr(bal, "ok", False):
