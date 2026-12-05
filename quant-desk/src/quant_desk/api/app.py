@@ -87,7 +87,8 @@ from ..core import (
     sample_klines,
     sync_stop_loss_rules,
 )
-from ..core_status import CoreStatus, probe
+from ..core_launcher import ensure as ensure_core
+from ..core_status import CoreStatus
 from ..data import (
     DataRegistry,
     DataResolver,
@@ -880,7 +881,9 @@ async def _warm_data_capabilities(registry: DataRegistry, client: KKDateClient) 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     settings = get_settings()
-    app.state.core_status = probe()
+    core = ensure_core()
+    app.state.core_status = core.status
+    app.state.core_process = core
     hub = TraderHub(
         call_timeout_secs=settings.relay.call_timeout_secs,
         pair_code_ttl_secs=settings.relay.pair_code_ttl_secs,
@@ -1191,6 +1194,7 @@ async def lifespan(app: FastAPI):
         await risk_control.stop()
         run_manager.shutdown()
         await monitor.stop()
+        core.stop()
         await kkdate.aclose()
         await kktrade_trade.aclose()
         advice_store.close()
