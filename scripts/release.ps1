@@ -208,8 +208,8 @@ if ($DryRun) {
 Step "1/8 bump version -> $Version"
 Update-Version $Version
 Ok 'package.json / tauri.conf.json / Cargo.toml / Cargo.lock / README badge / SECURITY.md updated'
-Write-Host '   note: README download section and updates/desktop-latest.json point to the last published artifact;'
-Write-Host '         update them manually after the release asset is uploaded and signed.' -ForegroundColor Yellow
+Write-Host '   note: README download section still points to the last published artifact;'
+Write-Host '         update it manually after the release asset is uploaded.' -ForegroundColor Yellow
 
 # ---------------------------------------------------------------- 2. gates
 Step '2/8 quality gates'
@@ -361,6 +361,38 @@ foreach ($pair in @(@{ src = $msiPath; dst = 'msi' }, @{ src = $exePath; dst = '
 }
 Ok ("msi {0:N0} bytes" -f (Get-Item $msiPath).Length)
 Ok ("exe {0:N0} bytes" -f (Get-Item $exePath).Length)
+
+# 5.4 updater signature: fail closed if the installer was not signed.
+# Tauri 2 writes <installer>.sig next to the bundle when
+# TAURI_SIGNING_PRIVATE_KEY is set at build time. Publishing a manifest with
+# an empty signature makes every client's update fail at verification, so we
+# refuse to continue rather than ship a broken update channel.
+$exeSigPath = "$exePath.sig"
+if (-not (Test-Path -LiteralPath $exeSigPath)) {
+  Fail "updater signature missing: $exeSigPath`nSet TAURI_SIGNING_PRIVATE_KEY before build (see src-tauri/SIGNING.md)."
+}
+$exeSig = [IO.File]::ReadAllText($exeSigPath, [Text.Encoding]::UTF8).Trim()
+if (-not $exeSig) { Fail "updater signature file is empty: $exeSigPath" }
+Ok "updater signature OK ($($exeSig.Length) chars)"
+
+# 5.4b refresh the update manifest from the signed artifact. Only write it
+# after the signature check passes, so an unsigned build can never bump the
+# manifest version.
+$manifest = Join-Path $root 'updates\desktop-latest.json'
+$updateUrl = "https://gitee.com/$Owner/$Repo/releases/download/$tag/KKQuant_${Version}_x64-setup.exe"
+$manifestObj = [ordered]@{
+  version  = $Version
+  pub_date = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
+  platforms = [ordered]@{
+    'windows-x86_64' = [ordered]@{
+      signature = $exeSig
+      url       = $updateUrl
+    }
+  }
+}
+$manifestJson = $manifestObj | ConvertTo-Json -Depth 6
+[IO.File]::WriteAllText($manifest, $manifestJson + "`n", $utf8)
+Ok "update manifest refreshed: $manifest -> $Version"
 
 # 5.5 release manifest：固化版本 / commit / 指纹 / SHA256，供发布校验与取证
 $py = Join-Path $root 'quant-desk\.venv\Scripts\python.exe'

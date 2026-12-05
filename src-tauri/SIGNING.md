@@ -71,8 +71,9 @@ pnpm tauri signer generate -w ~/.tauri/kk-desktop.key
 2. [ ] 购买/准备 Windows EV 代码签名证书，存 CI
 3. [ ] 申请 Apple Developer ID Application 证书 + App 专用密码，存 CI
 4. [x] 客户端启动检查 + 一键更新 + 本地数据目录前置校验（`updates/desktop-latest.json`）
-5. [ ] 每个新版本：签名安装包 → 上传 Gitee/GitHub Release → 用 `.sig` 全文更新 `updates/desktop-latest.json`
-6. [ ] 从上一版本实机验证「弹窗 → 立即更新 → 重启 → 本地数据仍在」
+5. [x] `scripts/release.ps1` 已自动化：构建时校验 `.sig`（缺失/为空即中止发布），并用全文回填 `updates/desktop-latest.json` 的 `signature`/`version`/`pub_date`/`url`（2026-12-05）
+6. [ ] 每个新版本：设置 `TAURI_SIGNING_PRIVATE_KEY` 后运行 `release.ps1` → 上传 Gitee/GitHub Release → 推送自动回填的清单
+7. [ ] 从上一版本实机验证「弹窗 → 立即更新 → 重启 → 本地数据仍在」
 
 ## 6. 签名缺失时的行为
 

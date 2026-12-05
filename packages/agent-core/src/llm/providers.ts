@@ -503,30 +503,39 @@ export class ScriptedProvider implements ChatProvider {
 
   async chat(
     messages: ChatMessage[],
-    _tools: McpToolDef[],
+    tools: McpToolDef[],
     _signal?: AbortSignal,
     _onToken?: (delta: string) => void
   ): Promise<ChatCompletion> {
     const lastUser = [...messages].reverse().find((m) => m.role === 'user')?.content ?? ''
     const toolMsgs = messages.filter((m) => m.role === 'tool')
-    const createResult = toolMsgs.find((m) => safeParse(m.content).versionId)
+    // 单机模式只注册本机工具（strategy.draft_local / backtest.run_local）。
+    // 脚本化模型过去固定产出云端工具名 strategy.create_version / backtest.run，
+    // 在单机下必然被 localAgentMcp 拒绝，用户看到的就是"单机模式没有工具…"。
+    const isLocal = tools.some((t) => t.name === 'strategy.draft_local')
+    const createResult = toolMsgs.find((m) => {
+      const o = safeParse(m.content)
+      return isLocal ? Boolean(o.strategy) || o.ok === true : Boolean(o.versionId)
+    })
     const backtestResult = toolMsgs.find((m) => {
       const o = safeParse(m.content)
-      return o && o.metrics
+      return o && (o.metrics || o.return_pct !== undefined)
     })
     const intent = parseIntent(lastUser)
     const wantRerun = /重跑|重新回测|再跑|调整参数|改参数|换个参数|重测/.test(lastUser)
 
     if (wantRerun && createResult) {
-      return this.backtestCall(createResult, intent)
+      return isLocal ? this.backtestLocalCall(intent) : this.backtestCall(createResult, intent)
     }
     if (!createResult) {
-      return this.createCall(intent)
+      return isLocal ? this.createLocalCall(intent) : this.createCall(intent)
     }
     if (!backtestResult) {
-      return this.backtestCall(createResult, intent)
+      return isLocal ? this.backtestLocalCall(intent) : this.backtestCall(createResult, intent)
     }
-    return this.summaryCall(createResult, backtestResult)
+    return isLocal
+      ? this.summaryLocalCall(createResult, backtestResult, intent)
+      : this.summaryCall(createResult, backtestResult)
   }
 
   private createCall(intent: ReturnType<typeof parseIntent>): ChatCompletion {
@@ -552,6 +561,104 @@ export class ScriptedProvider implements ChatProvider {
           }
         }
       ],
+      model: this.model,
+      usage: { promptTokens: 0, completionTokens: 0 }
+    }
+  }
+
+  private createLocalCall(intent: ReturnType<typeof parseIntent>): ChatCompletion {
+    // 单机演示只走内置模板：RSI 反转是本机回测也支持的那一档，
+    // 参数直接沿用用户口述的周期/超买超卖，避免"演示生成一个回测跑不了的策略"。
+    return {
+      content: null,
+      toolCalls: [
+        {
+          id: 'tc_' + Math.random().toString(36).slice(2, 9),
+          name: 'strategy.draft_local',
+          arguments: {
+            name: intent.name,
+            template: 'rsi_reversal',
+            description: `RSI(${intent.period}) 低于 ${intent.oversold} 买入、高于 ${intent.overbought} 卖出`,
+            params: {
+              period: intent.period,
+              oversold: intent.oversold,
+              overbought: intent.overbought
+            }
+          }
+        }
+      ],
+      model: this.model,
+      usage: { promptTokens: 0, completionTokens: 0 }
+    }
+  }
+
+  private backtestLocalCall(intent: ReturnType<typeof parseIntent>): ChatCompletion {
+    return {
+      content: null,
+      toolCalls: [
+        {
+          id: 'tc_' + Math.random().toString(36).slice(2, 9),
+          name: 'backtest.run_local',
+          arguments: {
+            // 单机演示默认用一只 A 股蓝筹，避免把 BTC/USDT 这种本机行情源没有的标的丢给引擎。
+            code: '600519.SH',
+            strategy: 'rsi_reversal',
+            count: Math.min(3650, Math.max(30, intent.days)),
+            params: {
+              period: intent.period,
+              oversold: intent.oversold,
+              overbought: intent.overbought
+            }
+          }
+        }
+      ],
+      model: this.model,
+      usage: { promptTokens: 0, completionTokens: 0 }
+    }
+  }
+
+  private summaryLocalCall(
+    createResultMsg: ChatMessage,
+    backtestResultMsg: ChatMessage,
+    intent: ReturnType<typeof parseIntent>
+  ): ChatCompletion {
+    const draft = safeParse(createResultMsg.content) as {
+      strategy?: { name?: string } | null
+    }
+    const bt = safeParse(backtestResultMsg.content) as {
+      error?: string
+      return_pct?: number
+      annualized_return?: number | null
+      max_drawdown_pct?: number
+      sharpe_ratio?: number | null
+      trades?: { total?: number; win_rate?: number }
+      bars?: number
+    }
+    const name = draft.strategy?.name ?? intent.name
+    if (bt.error) {
+      return {
+        content:
+          `已在本机生成策略「${name}」，但回测没有跑成：${bt.error}\n\n` +
+          '可以到「数据能力」检查行情源是否可用，或换一个标的/减少回测根数后重试。',
+        toolCalls: [],
+        model: this.model,
+        usage: { promptTokens: 0, completionTokens: 0 }
+      }
+    }
+    const ret = Number(bt.return_pct ?? 0).toFixed(1)
+    const ann = bt.annualized_return == null ? '—' : Number(bt.annualized_return).toFixed(1)
+    const dd = Number(bt.max_drawdown_pct ?? 0).toFixed(1)
+    const sharpe = bt.sharpe_ratio == null ? '—' : String(bt.sharpe_ratio)
+    const win = Number(bt.trades?.win_rate ?? 0).toFixed(0)
+    const trades = Number(bt.trades?.total ?? 0)
+    return {
+      content:
+        `已在本机生成策略「${name}」并完成回测：\n\n` +
+        `• 总收益 ${ret}%（年化 ${ann}%）\n` +
+        `• 夏普 ${sharpe}，最大回撤 ${dd}%，胜率 ${win}%\n` +
+        `• 共 ${trades} 笔交易，回测 ${Number(bt.bars ?? 0)} 根 K 线\n\n` +
+        '这份策略已存进本机策略库，可在「策略」页继续查看或调参；需要重跑直接说目标参数即可。',
+      toolCalls: [],
       model: this.model,
       usage: { promptTokens: 0, completionTokens: 0 }
     }

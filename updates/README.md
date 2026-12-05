@@ -5,13 +5,16 @@
 
 ## 发布新版本时必须做的事
 
-1. 用 updater 私钥构建并签名安装包（私钥放 CI Secret `TAURI_SIGNING_PRIVATE_KEY`，不要入库）。
-2. 把 `KKQuant_<version>_x64-setup.exe` 上传到 Gitee / GitHub Release。
-3. 构建产物旁会生成 `.sig` 文件，把它的**全文**填到清单的 `signature` 字段。
-4. 更新 `desktop-latest.json` 的 `version`、`pub_date`、`url`。
-5. 提交并推送本文件；Gitee 镜像同步到 GitHub 后，客户端即可看到新版本。
+1. 用 updater 私钥构建并签名安装包：`TAURI_SIGNING_PRIVATE_KEY` 环境变量必须设置，私钥不入库（见 `src-tauri/SIGNING.md`）。
+2. 运行 `scripts/release.ps1 -Version <版本>`：脚本会自动完成以下校验与回填：
+   - 检测构建产物旁的 `.sig` 文件，**缺失或为空即中止发布**（不会生成注定失败的更新清单）；
+   - 将 `.sig` 全文写入 `desktop-latest.json` 的 `signature`，并同步 `version` / `pub_date` / `url`；
+   - 同步 `package.json` / `tauri.conf.json` / Cargo / README 徽章 / `SECURITY.md` 的版本号。
+3. 脚本上传安装包到 Gitee Release 后，提交并推送 `desktop-latest.json`；Gitee 镜像同步到 GitHub 后，客户端即可看到新版本。
 
-`signature` 为空时只能用于占位，不能真正下载安装。不要把未签名的清单当正式版本发布。
+`signature` 为空时只能用于占位，不能真正下载安装。发布脚本已对空签名做 fail-closed；若手工发布，切勿把未签名的清单当正式版本。
+
+> 当前 `desktop-latest.json`（v1.0.50）的 `signature` 为空，是历史占位：它的版本低于当前源码版本，客户端不会提示更新。下一次带签名的正式发布由 `release.ps1` 自动覆盖本文件，届时无需手工编辑。
 
 ## 本地数据为什么不会被升级删掉
 

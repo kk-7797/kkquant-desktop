@@ -156,7 +156,15 @@ function summarizeToolResult(name: string, result: unknown): string {
       : obj.ok === false && typeof obj.message === 'string'
         ? obj.message
         : ''
-    if (errText) return `${label} · 失败：${compactText(errText)}`
+    if (errText) {
+      // 模型偶尔会凭训练记忆调云端工具名（如 strategy.create_version）。单机下
+      // localAgentMcp 已把"该改用哪个本机工具"回给模型，这一轮只是中间态；
+      // 不要在界面打成红色"失败"，否则用户会以为整个对话挂了。
+      if (errText.includes('单机模式没有工具')) {
+        return `${label} · 本机无此工具，正在换用本机能力…`
+      }
+      return `${label} · 失败：${compactText(errText)}`
+    }
 
     for (const key of ['items', 'records', 'list'] as const) {
       const arr = obj[key]
