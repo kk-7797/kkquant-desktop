@@ -85,7 +85,7 @@
           <template #header><span>关于</span></template>
           <p class="about-line">
             <el-icon><Monitor /></el-icon>
-            KK 量化桌面客户端 · 统一实现版
+            KKQuant 桌面客户端 · 统一实现版
           </p>
           <p class="about-line about-muted">基于 Tauri 2.0 + Vue 3 + TypeScript 构建</p>
         </el-card>

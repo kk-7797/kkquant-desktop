@@ -2,9 +2,10 @@
   <!-- 单机模式（零出网）+ 还没配自己的模型：只给一块"先配模型"的引导面板。
        一旦填好 BYOK（你自己的模型服务地址 + 密钥），就走下面的正常面板 + 本机工具，
        推理只打用户填的那个端点，工具只打 127.0.0.1 引擎。**不要求在本机安装或运行模型**。
-       测试版关锁（config/locks.ts）后这块引导面板不再出现，直接给正常对话面板。 -->
+       这条引导是"客观前置条件"而不是付费锁：客户端已移除内置演示模型，单机下没配 BYOK 时
+       正常对话面板发不出请求，所以这里必须显出来（不受 config/locks.ts 关锁影响）。 -->
   <div
-    v-if="!DISABLE_ALL_LOCKS && userStore.isStandalone && !models.standaloneReady && chatStore.visible"
+    v-if="userStore.isStandalone && !models.standaloneReady && chatStore.visible"
     class="ai-chat-window is-docked ai-chat-locked"
     role="note"
     aria-label="单机模式需要先配置本机模型"
@@ -202,7 +203,6 @@ import { Refresh, Close, Position, Promotion, VideoPause, Grid, Setting } from '
 import { useChatStore } from '@/stores/chat'
 import { useUserStore } from '@/stores/user'
 import { useAgentModelStore } from '@/stores/agent'
-import { DISABLE_ALL_LOCKS } from '@/config/locks'
 import { useRouter } from 'vue-router'
 import { useAgentChat } from '@/composables/useAgentChat'
 import AiModelDialog from './AiModelDialog.vue'

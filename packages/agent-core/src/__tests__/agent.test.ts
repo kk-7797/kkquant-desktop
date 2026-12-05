@@ -6,9 +6,8 @@ import { MCPClient } from '../mcp/MCPClient'
 import { dispatchTool, TOOL_DEFS } from '../mcp/localTools'
 import { classifyTask } from '../llm/ModelRouter'
 import { runStrategySignal } from '../sandbox/SandboxRunner'
-import { OpenAICompatibleProvider, AnthropicProvider, ScriptedProvider, type ChatProvider } from '../llm/providers'
-import { createProvider } from '../llm/providerRegistry'
-import type { ChatCompletion, ChatMessage, McpToolDef, ModelConfig } from '../types'
+import { OpenAICompatibleProvider, AnthropicProvider, type ChatProvider } from '../llm/providers'
+import type { ChatCompletion, ChatMessage, ModelConfig } from '../types'
 
 // 假 Provider：第一轮返回一个工具调用，第二轮返回最终文本。
 class FakeProvider implements ChatProvider {
@@ -23,6 +22,19 @@ class FakeProvider implements ChatProvider {
       }
     }
     return { content: '已为你完成回测并解读。', toolCalls: [] }
+  }
+}
+
+// 固执模型：每一轮都输出同一个云端工具名（模拟 LongCat-2.5 凭记忆乱调）。
+class StubbornProvider implements ChatProvider {
+  calls = 0
+  constructor(private toolName: string) {}
+  async chat(): Promise<ChatCompletion> {
+    this.calls++
+    return {
+      content: null,
+      toolCalls: [{ id: 'c' + this.calls, name: this.toolName, arguments: {} }]
+    }
   }
 }
 
@@ -136,223 +148,6 @@ describe('AgentEngine ReAct 循环', () => {
   })
 })
 
-describe('ScriptedProvider 演示模式', () => {
-  const demoCfg: ModelConfig = {
-    id: 'demo',
-    vendor: 'custom',
-    providerType: 'scripted',
-    label: 'demo',
-    apiKey: '',
-    baseUrl: '',
-    models: [
-      {
-        id: 'demo-scripted',
-        label: 'S',
-        capabilities: { toolUse: true, minContextK: 8 },
-        price: { inputPerM: 0, outputPerM: 0 },
-        tier: 5
-      }
-    ],
-    priority: 1,
-    enabled: true
-  }
-  const RSI_CODE = `return function generate_signal(prices, p){
-    const period = parseInt(p.period ?? 14);
-    const oversold = parseFloat(p.oversold ?? 30);
-    const overbought = parseFloat(p.overbought ?? 70);
-    if (prices.length < period + 1) return 0;
-    let g=0,l=0; const start = prices.length - period;
-    for(let i=start;i<prices.length;i++){const d=prices[i]-prices[i-1]; if(d>0)g+=d; else l-=d;}
-    const rs=(g/period)/(l/period+1e-9); const rsi=100-100/(1+rs);
-    if(rsi<oversold)return 1; if(rsi>overbought)return -1; return 0;
-  }`
-
-  it('完整跑通 生成策略 -> 回测 -> 解读，无需密钥', async () => {
-    const store = new MemoryStore()
-    const mcp = new MCPClient({ mode: 'local', store, userId: 'u' })
-    const engine = new AgentEngine({
-      router: new ModelRouter([]),
-      mcp,
-      systemPrompt: 'sys',
-      tools: TOOL_DEFS,
-      providerFactory: (c, m) => createProvider(c, m)
-    })
-    const appended = await engine.run([], '做一个 RSI 超买卖的 BTC 策略，止损 5%', {
-      modelOverride: { config: demoCfg, model: 'demo-scripted' }
-    }, {})
-
-    const createMsg = appended.find((m) => m.role === 'tool' && m.content.includes('versionId'))
-    const btMsg = appended.find((m) => m.role === 'tool' && m.content.includes('metrics'))
-    expect(createMsg).toBeTruthy()
-    expect(btMsg).toBeTruthy()
-
-    const assistants = appended.filter((m) => m.role === 'assistant')
-    const summary = assistants[assistants.length - 1]
-    expect(summary.content).toMatch(/夏普|回撤|胜率/)
-  })
-
-  it('"重跑"指令基于已有版本触发新的回测', async () => {
-    const store = new MemoryStore()
-    const mcp = new MCPClient({ mode: 'local', store, userId: 'u' })
-    const cv = (await dispatchTool(
-      'strategy.create_version',
-      { projectId: 'p', code: RSI_CODE, paramSchema: {} },
-      { store, userId: 'u' }
-    )) as any
-    const seedBt = (await dispatchTool('backtest.run', { versionId: cv.versionId, days: 365 }, { store, userId: 'u' })) as any
-
-    const history: ChatMessage[] = [
-      { role: 'user', content: '做一个 RSI 策略' },
-      { role: 'assistant', content: '已创建', toolCalls: [{ id: 't1', name: 'strategy.create_version', arguments: {} }] },
-      { role: 'tool', toolCallId: 't1', content: JSON.stringify(cv) },
-      { role: 'assistant', content: '已回测', toolCalls: [{ id: 't2', name: 'backtest.run', arguments: {} }] },
-      { role: 'tool', toolCallId: 't2', content: JSON.stringify(seedBt) },
-      { role: 'assistant', content: '解读' }
-    ]
-    const engine = new AgentEngine({
-      router: new ModelRouter([]),
-      mcp,
-      systemPrompt: 's',
-      tools: TOOL_DEFS,
-      providerFactory: (c, m) => createProvider(c, m)
-    })
-    const appended = await engine.run(history, '超卖改 25、止损 3% 重跑', {
-      modelOverride: { config: demoCfg, model: 'demo-scripted' }
-    }, {})
-    const newBt = appended.find((m) => m.role === 'tool' && m.content.includes('metrics'))
-    expect(newBt).toBeTruthy()
-  })
-})
-
-describe('ScriptedProvider 单机模式', () => {
-  const demoCfg: ModelConfig = {
-    id: 'demo',
-    vendor: 'custom',
-    providerType: 'scripted',
-    label: 'demo',
-    apiKey: '',
-    baseUrl: '',
-    models: [
-      {
-        id: 'demo-scripted',
-        label: 'S',
-        capabilities: { toolUse: true, minContextK: 8 },
-        price: { inputPerM: 0, outputPerM: 0 },
-        tier: 5
-      }
-    ],
-    priority: 1,
-    enabled: true
-  }
-  const LOCAL_TOOLS: McpToolDef[] = [
-    { name: 'strategy.draft_local', description: 'draft', inputSchema: { type: 'object' } },
-    { name: 'backtest.run_local', description: 'bt', inputSchema: { type: 'object' } }
-  ]
-
-  it('本机工具集下产出 draft_local / backtest.run_local，而不是云端工具名', async () => {
-    const provider = new ScriptedProvider({ config: demoCfg, model: 'demo-scripted' })
-    const history: ChatMessage[] = [
-      { role: 'user', content: '做一个 RSI 超买卖策略，周期 14、超卖 25、超买 75，止损 3%' }
-    ]
-
-    const draftCall = await provider.chat(history, LOCAL_TOOLS)
-    expect(draftCall.toolCalls).toHaveLength(1)
-    expect(draftCall.toolCalls[0].name).toBe('strategy.draft_local')
-    expect(draftCall.toolCalls[0].arguments).toMatchObject({
-      template: 'rsi_reversal',
-      params: { period: 14, oversold: 25, overbought: 75 }
-    })
-
-    history.push(
-      { role: 'assistant', content: null, toolCalls: draftCall.toolCalls },
-      {
-        role: 'tool',
-        toolCallId: draftCall.toolCalls[0].id,
-        content: JSON.stringify({ ok: true, strategy: { id: 's1', name: 'RSI 策略' }, backtest: null })
-      }
-    )
-    const btCall = await provider.chat(history, LOCAL_TOOLS)
-    expect(btCall.toolCalls[0].name).toBe('backtest.run_local')
-    expect(btCall.toolCalls[0].arguments).toMatchObject({
-      code: '600519.SH',
-      strategy: 'rsi_reversal',
-      count: 365
-    })
-
-    history.push(
-      { role: 'assistant', content: null, toolCalls: btCall.toolCalls },
-      {
-        role: 'tool',
-        toolCallId: btCall.toolCalls[0].id,
-        content: JSON.stringify({
-          strategy: 'rsi_reversal',
-          bars: 365,
-          return_pct: 9.9,
-          annualized_return: 6.4,
-          max_drawdown_pct: 12.3,
-          sharpe_ratio: 0.83,
-          trades: { total: 18, win_rate: 55.6 }
-        })
-      }
-    )
-    const summary = await provider.chat(history, LOCAL_TOOLS)
-    expect(summary.toolCalls).toHaveLength(0)
-    expect(summary.content).toContain('RSI 策略')
-    expect(summary.content).toMatch(/总收益 9\.9%/)
-    expect(summary.content).toMatch(/胜率 56%/)
-  })
-
-  it('云端工具集仍然走 create_version / backtest.run（在线演示不变）', async () => {
-    const provider = new ScriptedProvider({ config: demoCfg, model: 'demo-scripted' })
-    const call = await provider.chat([{ role: 'user', content: '做一个 RSI 策略' }], TOOL_DEFS)
-    expect(call.toolCalls[0].name).toBe('strategy.create_version')
-  })
-
-  it('AgentEngine 全链路：本机演示不再出现“单机模式没有工具”', async () => {
-    const calls: string[] = []
-    const mcp = {
-      listTools: async () => LOCAL_TOOLS,
-      callTool: async (call: { tool: string }) => {
-        calls.push(call.tool)
-        if (call.tool === 'strategy.draft_local') {
-          return { result: { ok: true, strategy: { id: 's1', name: 'RSI 策略' }, backtest: null } }
-        }
-        if (call.tool === 'backtest.run_local') {
-          return {
-            result: {
-              strategy: 'rsi_reversal',
-              bars: 365,
-              return_pct: 9.9,
-              annualized_return: 6.4,
-              max_drawdown_pct: 12.3,
-              sharpe_ratio: 0.83,
-              trades: { total: 18, win_rate: 55.6 }
-            }
-          }
-        }
-        throw new Error(`单机模式没有工具 ${call.tool}`)
-      }
-    }
-    const engine = new AgentEngine({
-      router: new ModelRouter([]),
-      mcp: mcp as never,
-      systemPrompt: 'sys',
-      tools: LOCAL_TOOLS,
-      providerFactory: (c, m) => createProvider(c, m)
-    })
-    const appended = await engine.run([], '做一个 RSI 超买卖策略，周期 14、超卖 25、超买 75', {
-      modelOverride: { config: demoCfg, model: 'demo-scripted' }
-    }, {})
-
-    const toolMsgs = appended.filter((m) => m.role === 'tool' && m.content)
-    expect(toolMsgs.some((m) => m.content.includes('单机模式没有工具'))).toBe(false)
-    expect(calls[0]).toBe('strategy.draft_local')
-    expect(calls[1]).toBe('backtest.run_local')
-    const final = appended.filter((m) => m.role === 'assistant').pop()
-    expect(final?.content).toContain('RSI 策略')
-    expect(final?.content).toMatch(/总收益 9\.9%/)
-  })
-})
 
 describe('ModelRouter.select 排序与过滤', () => {
   const cheap = {

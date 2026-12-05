@@ -43,7 +43,7 @@ describe('桌面在场心跳', () => {
 
     const body = JSON.parse(String(init.body)) as Record<string, string>
     expect(body.deviceId).toBe(getDesktopId())
-    expect(body.deviceName).toContain('KK量化')
+    expect(body.deviceName).toContain('KKQuant')
     expect(init.headers).toMatchObject({
       Authorization: 'Bearer jwt-abc',
       'X-Tenant-Id': 'default'

@@ -9,7 +9,7 @@ import { useAgentModelStore } from '@/stores/agent'
 import { AgentEngine, buildSystemPrompt, createProvider, OpenAICompatibleProvider, AnthropicProvider } from '@kk/agent-core'
 import { ModelRouter } from '@kk/agent-core'
 import { mcpClient, syncMcpMode } from '@/agent/runtime'
-import { LOCAL_AGENT_TOOLS, localAgentMcp } from '@/agent/localAgent'
+import { LOCAL_AGENT_TOOLS, localAgentMcp, localToolHint } from '@/agent/localAgent'
 import { clearGatewaySession } from '@kk/agent-core'
 import { getToken } from '@/agent/auth-bridge'
 import { ensureAgentHost } from '@/agent/host'
@@ -65,7 +65,7 @@ async function preflightGateway(): Promise<string | null> {
     const detail = dialogChannels
       .map((c) => `${c.channelId}(${c.healthStatus || 'UNKNOWN'}${c.hasApiKey ? '' : '，缺 API Key'})`)
       .join('、')
-    return `后端 AI 渠道不可用：${detail}。可点右上角「模型设置」填入自有模型密钥（BYOK），或选「演示模式（无需密钥）」跑通工具链。`
+    return `后端 AI 渠道不可用：${detail}。可点右上角「模型设置」填入自有模型密钥（BYOK）后再试。`
   } catch {
     return null
   }
@@ -156,15 +156,7 @@ function summarizeToolResult(name: string, result: unknown): string {
       : obj.ok === false && typeof obj.message === 'string'
         ? obj.message
         : ''
-    if (errText) {
-      // 模型偶尔会凭训练记忆调云端工具名（如 strategy.create_version）。单机下
-      // localAgentMcp 已把"该改用哪个本机工具"回给模型，这一轮只是中间态；
-      // 不要在界面打成红色"失败"，否则用户会以为整个对话挂了。
-      if (errText.includes('单机模式没有工具')) {
-        return `${label} · 本机无此工具，正在换用本机能力…`
-      }
-      return `${label} · 失败：${compactText(errText)}`
-    }
+    if (errText) return `${label} · 失败：${compactText(errText)}`
 
     for (const key of ['items', 'records', 'list'] as const) {
       const arr = obj[key]
@@ -204,7 +196,7 @@ function toolDetailText(result: unknown): string {
 /**
  * BYOK 必须走宿主 HTTP：Tauri webview 的 origin 不在模型服务商的 CORS 白名单内，
  * 裸 axios / fetch 会被浏览器拦成 "Failed to fetch"；桌面端要走 Rust 受控代理。
- * 网关/演示模式仍交给内核默认工厂。
+ * 网关等其余类型仍交给内核默认工厂。
  */
 function createDesktopProvider(config: ModelConfig, model: string): ChatProvider {
   if (config.providerType === 'custom' || config.providerType === 'openai') {
@@ -319,7 +311,7 @@ export function useAgentChat() {
     // 旧版本保存的 BYOK 配置可能还没进过白名单；发请求前按配置补一次。
     // 这里不阻断：写失败时真实请求会给出更具体的网络错误。
     const byokConfigs = (standalone ? models.standaloneConfigs : models.configs).filter(
-      (c) => c.providerType !== 'gateway' && c.providerType !== 'scripted',
+      (c) => c.providerType !== 'gateway',
     )
     await Promise.all(byokConfigs.map((c) => ensureOutboundHost(c.baseUrl)))
 
@@ -342,6 +334,9 @@ export function useAgentChat() {
             // 推理模型一次工具往返常跨多轮（思考 + 调用 + 汇总），3 轮会在一半就掐断，
             // 用户拿不到最终结论；单机工具都是本机只读操作，放宽到 6 轮更实用。
             maxIterations: 6,
+            // 模型凭记忆调云端工具名（create_version/backtest.run 等）时，直接给替代
+            // 建议并收尾，不再回填错误让它原样重试 6 轮（对话台实测同一条错误刷屏）。
+            unavailableToolHint: (name) => localToolHint(name) || undefined,
           })
         : new AgentEngine({
             router: new ModelRouter(models.configs),

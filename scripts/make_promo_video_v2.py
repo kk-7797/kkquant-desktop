@@ -201,11 +201,11 @@ def main():
                 out.writeframes(wv.readframes(wv.getnframes()))
             out.writeframes(b'\x00' * max(0, tail) * params.nchannels * params.sampwidth)
 
-    final = os.path.join(OUT_DIR, 'KK量化-口播-竖屏v2-带旁白.mp4')
+    final = os.path.join(OUT_DIR, 'KKQuant-口播-竖屏v2-带旁白.mp4')
     subprocess.run([ff, '-y', '-i', silent, '-i', out_wav, '-c:v', 'copy',
                     '-c:a', 'aac', '-b:a', '160k', '-shortest', final],
                    check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    with open(os.path.join(OUT_DIR, 'KK量化-口播-v2.srt'), 'w', encoding='utf-8') as fp:
+    with open(os.path.join(OUT_DIR, 'KKQuant-口播-v2.srt'), 'w', encoding='utf-8') as fp:
         fp.write('\n'.join(srt))
     shutil.copy(cover, os.path.join(OUT_DIR, '封面-竖屏v2.png'))
     print('video:', final, os.path.getsize(final) // 1024, 'KB', f'{t:.1f}s')

@@ -84,10 +84,10 @@ def compose_card(shot_path, out_png):
     veil = Image.new('RGBA', (W, H), (6, 6, 8, 210))
     base = Image.alpha_composite(base.convert('RGBA'), veil).convert('RGB')
     d = ImageDraw.Draw(base)
-    d.text((70, 62), 'KK量化 · 单机免费版', font=font(FONT_RG, 28), fill=(170, 168, 164))
+    d.text((70, 62), 'KKQuant · 单机免费版', font=font(FONT_RG, 28), fill=(170, 168, 164))
     d.rectangle([70, 148, 70 + 60, 153], fill=GOLD)
     text_block(d, 720, '有人把免费的东西\n卖 199 一个月', font(FONT_BD, 86), WHITE, spacing=26)
-    text_block(d, 1080, 'KK量化 · 功能全免费\n没有兑换码', font(FONT_BD, 40), GOLD, spacing=20)
+    text_block(d, 1080, 'KKQuant · 功能全免费\n没有兑换码', font(FONT_BD, 40), GOLD, spacing=20)
     d.text((70, 1806), '演示数据 · 工具展示，不构成投资建议', font=font(FONT_RG, 24), fill=(120, 118, 114))
     base.save(out_png, 'PNG')
 
@@ -104,7 +104,7 @@ def build_segment(idx, total, title, sub, shot, box, out_png):
     canvas = Image.alpha_composite(canvas.convert('RGBA'), overlay).convert('RGB')
 
     d = ImageDraw.Draw(canvas)
-    d.text((54, 50), 'KK量化 · 单机免费版', font=font(FONT_RG, 26), fill=GREY)
+    d.text((54, 50), 'KKQuant · 单机免费版', font=font(FONT_RG, 26), fill=GREY)
     d.text((W - 54 - d.textlength(num, font=font(FONT_BD, 32)), 46), num,
            font=font(FONT_BD, 32), fill=GOLD)
     d.rectangle([54, 320, 54 + 8, 320 + 64], fill=GOLD)
@@ -183,10 +183,10 @@ def main():
     with open(lst, 'w', encoding='utf-8') as f:
         for p in frames:
             f.write(f"file '{p}'\n")
-    out = os.path.join(OUT_DIR, 'KK量化-白嫖型口播-竖屏样片.mp4')
+    out = os.path.join(OUT_DIR, 'KKQuant-白嫖型口播-竖屏样片.mp4')
     subprocess.run([ff, '-y', '-f', 'concat', '-safe', '0', '-i', lst, '-c', 'copy', out],
                    check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    with open(os.path.join(OUT_DIR, 'KK量化-白嫖型口播.srt'), 'w', encoding='utf-8') as f:
+    with open(os.path.join(OUT_DIR, 'KKQuant-白嫖型口播.srt'), 'w', encoding='utf-8') as f:
         f.write('\n'.join(srt))
     shutil.copy(cover_png, os.path.join(OUT_DIR, '封面-竖屏.png'))
     print('video:', out, os.path.getsize(out) // 1024, 'KB', f'{t:.1f}s')

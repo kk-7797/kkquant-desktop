@@ -133,11 +133,14 @@ class KKTradeClient:
         except (httpx.ConnectError, httpx.ConnectTimeout) as exc:
             # 端口没开时 httpx 抛 ConnectError/ConnectTimeout；别把它说成"请求超时
             # 15 秒"，用户会以为是网关卡住，实际是根本没启动。
-            raise KKTradeError(f"kktrade 不可达（{self.cfg.base_url}）：{exc}") from exc
+            detail = "连接超时" if isinstance(exc, httpx.ConnectTimeout) else "连接被拒绝"
+            raise KKTradeError(
+                f"kktrade 不可达（{self.cfg.base_url}）：{detail}（服务可能没启动）") from exc
         except httpx.TimeoutException as exc:
             raise KKTradeTimeout(f"kktrade 请求超时（{self.cfg.timeout_secs}s）") from exc
         except httpx.HTTPError as exc:
-            raise KKTradeError(f"kktrade 不可达（{self.cfg.base_url}）：{exc}") from exc
+            raise KKTradeError(
+                f"kktrade 不可达（{self.cfg.base_url}）：{str(exc) or type(exc).__name__}") from exc
         try:
             body = resp.json() if resp.content else {}
         except ValueError:

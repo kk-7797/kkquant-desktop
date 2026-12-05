@@ -2,7 +2,7 @@
   <nav class="personal-nav" :class="{ collapsed: app.sidebarCollapsed }">
     <div class="pn-brand">
       <span class="pn-brand-mark">KK</span>
-      <span class="pn-brand-text">量化终端</span>
+      <span class="pn-brand-text">Quant 终端</span>
       <button
         class="pn-collapse"
         :title="app.sidebarCollapsed ? '展开侧边栏' : '折叠侧边栏'"

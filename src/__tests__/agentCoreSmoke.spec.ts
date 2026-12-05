@@ -1,5 +1,5 @@
 // W5-0 冒烟：kk-desktop 直接引用仓库内源码包 @kk/agent-core，跑通一次真实 ReAct 循环。
-// 不连网关、不需要 API Key：用内核自带的 ScriptedProvider（演示模式）驱动
+// 不连网关、不需要 API Key：测试内注入本地 Stub Provider 驱动
 // strategy.create_version → backtest.run → 自然语言解读 三步。
 import { describe, it, expect, afterEach } from 'vitest'
 import {
@@ -13,29 +13,78 @@ import {
   configureAgentCore,
   resetAgentCoreHost,
 } from '@kk/agent-core'
-import type { Candidate, ChatMessage, ModelConfig, RouteDecision } from '@kk/agent-core'
+import type {
+  Candidate,
+  ChatMessage,
+  ChatProvider,
+  ChatCompletion,
+  ModelConfig,
+  RouteDecision,
+} from '@kk/agent-core'
 
-const scriptedConfig: ModelConfig = {
-  id: 'cfg-scripted-demo',
+const stubConfig: ModelConfig = {
+  id: 'cfg-stub-provider',
   vendor: 'custom',
-  providerType: 'scripted',
-  label: '演示模式（脚本化模型）',
-  apiKey: '',
-  baseUrl: '',
+  providerType: 'custom',
+  label: '本地测试 Stub',
+  apiKey: 'stub',
+  baseUrl: 'https://example.test',
   models: [
     {
-      id: 'scripted-v1',
-      label: 'Scripted',
+      id: 'stub-v1',
+      label: 'Stub',
       capabilities: { toolUse: true, minContextK: 8 },
       price: { inputPerM: 0, outputPerM: 0 },
-      tier: 1,
+      tier: 3,
     },
   ],
   priority: 1,
   enabled: true,
 }
 
-const override: Candidate = { config: scriptedConfig, model: 'scripted-v1' }
+const override: Candidate = { config: stubConfig, model: 'stub-v1' }
+
+class ReActStubProvider implements ChatProvider {
+  private calls = 0
+
+  async chat(messages: ChatMessage[]): Promise<ChatCompletion> {
+    this.calls += 1
+    if (this.calls === 1) {
+      return {
+        content: null,
+        toolCalls: [
+          {
+            id: 'tc-stub-1',
+            name: 'strategy.create_version',
+            arguments: {
+              projectId: 'proj_stub',
+              code: 'function generate_signal() { return 0 }',
+              paramSchema: {},
+              name: 'RSI 超卖策略',
+            },
+          },
+        ],
+      }
+    }
+
+    if (this.calls === 2) {
+      const createMsg = messages.find((m) => m.role === 'tool')
+      const versionId = createMsg ? JSON.parse(createMsg.content || '{}').versionId : ''
+      return {
+        content: null,
+        toolCalls: [
+          {
+            id: 'tc-stub-2',
+            name: 'backtest.run',
+            arguments: { versionId, symbol: '600519.SH', days: 60, params: {} },
+          },
+        ],
+      }
+    }
+
+    return { content: '已完成 RSI 策略回测，并给出风险与参数解读。', toolCalls: [] }
+  }
+}
 
 describe('@kk/agent-core 在 kk-desktop 中跑通一次 ReAct', () => {
   afterEach(() => resetAgentCoreHost())
@@ -48,11 +97,12 @@ describe('@kk/agent-core 在 kk-desktop 中跑通一次 ReAct', () => {
     expect(tools.some((t) => t.name === 'backtest.run')).toBe(true)
 
     const engine = new AgentEngine({
-      router: new ModelRouter([scriptedConfig]),
+      router: new ModelRouter([stubConfig]),
       mcp,
       systemPrompt: buildSystemPrompt('A股'),
       tools,
       maxIterations: 3,
+      providerFactory: () => new ReActStubProvider(),
     })
 
     const events: string[] = []
@@ -81,7 +131,7 @@ describe('@kk/agent-core 在 kk-desktop 中跑通一次 ReAct', () => {
 
     // 一次 ReAct 循环至少产生：assistant(tool_call) → tool 结果 → assistant(最终答复)
     expect(routes.length).toBe(1)
-    expect(routes[0].model).toBe('scripted-v1')
+    expect(routes[0].model).toBe('stub-v1')
     expect(toolNames).toEqual(['strategy.create_version', 'backtest.run'])
 
     const toolMsgs = appended.filter((m) => m.role === 'tool')

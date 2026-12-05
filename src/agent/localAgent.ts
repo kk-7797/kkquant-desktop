@@ -165,7 +165,7 @@ const ALLOWED = new Set(LOCAL_AGENT_TOOLS.map((t) => t.name))
  * 两者参数语义不同（create_version 传代码，draft_local 传模板），自动改写
  * 会生成一份错的策略。
  */
-function localToolHint(rawName: string): string {
+export function localToolHint(rawName: string): string {
   switch (rawName) {
     case 'strategy.create_version':
     case 'strategy.create':

@@ -149,10 +149,17 @@ class KKDateClient:
         client = await self._get_client()
         try:
             resp = await client.post(path, json=payload)
+        except (httpx.ConnectError, httpx.ConnectTimeout) as exc:
+            # 端口没开时也会抛 ConnectTimeout（它属于 TimeoutException），必须先拦：
+            # 否则用户看到「请求超时 8s」，会以为网关卡住，其实服务根本没启动。
+            detail = "连接超时" if isinstance(exc, httpx.ConnectTimeout) else "连接被拒绝"
+            raise KKDateUnavailable(
+                f"kkdate 不可达（{self.base_url}）：{detail}（服务可能没启动）") from exc
         except httpx.TimeoutException as exc:
             raise KKDateUnavailable(f"kkdate 请求超时（{self.timeout_secs}s）") from exc
         except httpx.HTTPError as exc:
-            raise KKDateUnavailable(f"kkdate 不可达（{self.base_url}）：{exc}") from exc
+            raise KKDateUnavailable(
+                f"kkdate 不可达（{self.base_url}）：{str(exc) or type(exc).__name__}") from exc
         try:
             body = resp.json() if resp.content else {}
         except ValueError as exc:
@@ -172,10 +179,15 @@ class KKDateClient:
         client = await self._get_client()
         try:
             resp = await client.get(path)
+        except (httpx.ConnectError, httpx.ConnectTimeout) as exc:
+            detail = "连接超时" if isinstance(exc, httpx.ConnectTimeout) else "连接被拒绝"
+            raise KKDateUnavailable(
+                f"kkdate 不可达（{self.base_url}）：{detail}（服务可能没启动）") from exc
         except httpx.TimeoutException as exc:
             raise KKDateUnavailable(f"kkdate 请求超时（{self.timeout_secs}s）") from exc
         except httpx.HTTPError as exc:
-            raise KKDateUnavailable(f"kkdate 不可达（{self.base_url}）：{exc}") from exc
+            raise KKDateUnavailable(
+                f"kkdate 不可达（{self.base_url}）：{str(exc) or type(exc).__name__}") from exc
         try:
             body = resp.json() if resp.content else {}
         except ValueError as exc:

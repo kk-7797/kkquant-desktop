@@ -1,11 +1,11 @@
-# KK 量化 · 桌面客户端
+# KKQuant · 桌面客户端
 
 > **授权说明**：个人学习、研究与非商业用途免费；**任何商业用途（含企业内部经营、SaaS、
 > 代客理财、二次分发售卖）须事先取得书面商业授权**。商业授权联系：qink3636@163.com。
 > 历史版本（≤ v2.0.1）仍按 MIT 协议发布，已授予的权利不受影响。
 > 完整条款见 [LICENSE](LICENSE) 与 [NOTICE](NOTICE)。
 
-![KK 量化](docs/brand/repo-cover.png)
+![KKQuant](docs/brand/repo-cover.png)
 
 [![License: PolyForm Noncommercial](https://img.shields.io/badge/License-PolyForm%20Noncommercial-orange.svg)](LICENSE)
 [![Version](https://img.shields.io/badge/version-2.0.5-blue.svg)](CHANGELOG.md)
@@ -280,7 +280,7 @@ pnpm build:tauri   # Windows: msi / nsis；macOS: dmg / app
 
 ## 许可证
 
-[PolyForm Noncommercial 1.0.0](LICENSE)，Copyright (c) 2026 KK 量化。
+[PolyForm Noncommercial 1.0.0](LICENSE)，Copyright (c) 2026 KKQuant。
 个人学习与非商业用途免费；商业使用需取得书面授权，请联系 qink3636@163.com。
 历史版本（≤ v2.0.1）仍为 MIT。
 

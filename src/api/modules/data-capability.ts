@@ -3,7 +3,7 @@
  *
  * 能力 ID 是策略依赖的稳定标识（`bar.daily` / `sector.member` …），不是 FQGate
  * 的接口名：换源、加本地仓都不用改策略。这里只做展示与手动探测，取数路由
- * 在 P2 才接入（见 KK量化_数据能力层_实施计划.md）。
+ * 在 P2 才接入（见 KKQuant_数据能力层_实施计划.md）。
  */
 import { localJson } from '@/api/modules/local'
 

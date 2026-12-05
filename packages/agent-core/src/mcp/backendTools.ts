@@ -170,7 +170,7 @@ async function listTickers(args: Args): Promise<MarketListing[]> {
   return items.map((t: any, i: number) => ({
     id: str(t.thscode ?? t.ticker ?? `lst_${i}`),
     title: str(t.name ?? t.ticker),
-    author: 'KK 量化',
+    author: 'KKQuant',
     strategy: str(t.market ?? t.assetType ?? ''),
     priceMonthly: 0,
     sharpe: 0,

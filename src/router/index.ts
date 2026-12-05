@@ -422,7 +422,7 @@ export function resetDynamicRoutesForTest(): void {
 
 router.beforeEach(async (to, _from, next) => {
   const userStore = useUserStore()
-  document.title = (to.meta.title as string) || 'KK量化'
+  document.title = (to.meta.title as string) || 'KKQuant'
   // 模式选择页只在"从未选过模式"时拦（2026-11-17 口径）：本机存过 session_mode 就直接进
   // 上次那个模式，一进软件先答题的体感已经被当成打扰。主动切换模式走入口页/登录页。
   // 设计画廊是开发态工具页，不应被首次启动的模式选择挡住；

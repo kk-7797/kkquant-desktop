@@ -1,6 +1,6 @@
 @echo off
 rem ===========================================================================
-rem  KK Quant - one command build + publish to Gitee (Windows)
+rem  KKQuant - one command build + publish to Gitee (Windows)
 rem
 rem  Usage:
 rem    scripts\release.bat 1.0.45

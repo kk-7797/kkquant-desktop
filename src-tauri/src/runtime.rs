@@ -20,6 +20,10 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State};
 
+// P2: token 生成已抽到 runtime/token.rs（纯移动，零行为变更）
+mod token;
+pub(crate) use token::*;
+
 /// 首选监听端口；占用则回落到随机空闲端口
 pub const PREFERRED_PORT: u16 = 18788;
 
@@ -32,103 +36,9 @@ fn emit_boot(app: &AppHandle, text: &str) {
     let _ = app.emit("boot:status", text);
 }
 
-/// Windows：把引擎进程挂进一个「随壳进程一起回收」的 Job Object。
-///
-/// 为什么需要它：`taskkill /F`、崩溃、任务管理器结束进程都**不会**触发
-/// `RunEvent::Exit`，lib.rs 里那条 `child.kill()` 根本跑不到，于是 python 引擎
-/// 留在 18788 上继续跑——用户看到的是“窗口关了、引擎还在”，下次启动还会复用
-/// 这个野生实例（2026-12-01 真机复现：kill 掉 k-desktop-unified 后引擎仍在监听）。
-///
-/// Job 设 `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`：壳进程一死，系统关掉最后一个 job
-/// 句柄，引擎被一并收走，不依赖任何“正常退出”路径。
-///
-/// 句柄必须活到进程结束（存 static，故意不 CloseHandle）：提前关闭 = 立刻杀引擎。
+// P2: Windows Job Object 已抽到 runtime/engine_job.rs（纯移动，零行为变更）
 #[cfg(windows)]
-mod engine_job {
-    use std::ffi::c_void;
-    use std::os::windows::io::AsRawHandle;
-    use std::process::Child;
-    use std::sync::Mutex;
-
-    #[repr(C)]
-    struct BasicLimit {
-        per_process_user_time: i64,
-        per_job_user_time: i64,
-        limit_flags: u32,
-        minimum_working_set: usize,
-        maximum_working_set: usize,
-        active_process_limit: u32,
-        affinity: usize,
-        priority_class: u32,
-        scheduling_class: u32,
-    }
-
-    #[repr(C)]
-    struct IoCounters {
-        read_operations: u64,
-        write_operations: u64,
-        other_operations: u64,
-        read_bytes: u64,
-        write_bytes: u64,
-        other_bytes: u64,
-    }
-
-    #[repr(C)]
-    struct ExtLimit {
-        basic: BasicLimit,
-        io: IoCounters,
-        process_memory_limit: usize,
-        job_memory_limit: usize,
-        peak_process_memory: usize,
-        peak_job_memory: usize,
-    }
-
-    #[link(name = "kernel32")]
-    extern "system" {
-        fn CreateJobObjectW(attributes: *mut c_void, name: *const u16) -> *mut c_void;
-        fn SetInformationJobObject(job: *mut c_void, class: i32, info: *mut c_void, len: u32) -> i32;
-        fn AssignProcessToJobObject(job: *mut c_void, process: *mut c_void) -> i32;
-        fn CloseHandle(handle: *mut c_void) -> i32;
-    }
-
-    const JOB_OBJECT_EXTENDED_LIMIT_INFORMATION: i32 = 9;
-    const JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE: u32 = 0x0000_2000;
-
-    /// job 句柄（0 = 还没创建）。故意泄漏到进程结束，见上面的注释。
-    static JOB: Mutex<usize> = Mutex::new(0);
-
-    pub fn adopt(child: &Child) -> Result<(), String> {
-        let mut guard = JOB.lock().unwrap_or_else(|e| e.into_inner());
-        if *guard == 0 {
-            let job = unsafe { CreateJobObjectW(std::ptr::null_mut(), std::ptr::null()) };
-            if job.is_null() {
-                return Err("CreateJobObjectW 失败".to_string());
-            }
-            let mut info: ExtLimit = unsafe { std::mem::zeroed() };
-            info.basic.limit_flags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-            let ok = unsafe {
-                SetInformationJobObject(
-                    job,
-                    JOB_OBJECT_EXTENDED_LIMIT_INFORMATION,
-                    &mut info as *mut ExtLimit as *mut c_void,
-                    std::mem::size_of::<ExtLimit>() as u32,
-                )
-            };
-            if ok == 0 {
-                unsafe { CloseHandle(job) };
-                return Err("SetInformationJobObject 失败".to_string());
-            }
-            *guard = job as usize;
-        }
-        let job = *guard as *mut c_void;
-        let process = child.as_raw_handle() as *mut c_void;
-        let ok = unsafe { AssignProcessToJobObject(job, process) };
-        if ok == 0 {
-            return Err("AssignProcessToJobObject 失败（可能已被别的 job 独占）".to_string());
-        }
-        Ok(())
-    }
-}
+mod engine_job;
 
 /// 去掉 Windows 的 verbatim 前缀（`\\?\C:\...`）。
 ///
@@ -323,28 +233,6 @@ fn write_python_choice(choice: &PythonChoice) -> Result<(), String> {
     std::fs::write(&path, text).map_err(|e| format!("写入环境配置失败（{}）: {e}", path.display()))
 }
 
-/// 引擎通道令牌（QD_CHANNEL_TOKEN）：Java 后端程序化下单时以 X-Channel-Token
-/// 头携带。持久化在 %APPDATA%/KK/runtime/channel-token——内容固定不变，Java 侧
-/// （quant.broker.quant-desk.channel-token）配一次即可，不必随引擎重启轮换。
-/// 用户显式设置了同名环境变量时以环境变量为准（运维可覆盖）。
-fn channel_token(runtime_dir: &Path) -> Result<String, String> {
-    if let Ok(t) = std::env::var("QD_CHANNEL_TOKEN") {
-        let t = t.trim().to_string();
-        if !t.is_empty() {
-            return Ok(t);
-        }
-    }
-    let path = runtime_dir.join("channel-token");
-    if let Ok(existing) = std::fs::read_to_string(&path) {
-        let t = existing.trim().to_string();
-        if !t.is_empty() {
-            return Ok(t);
-        }
-    }
-    let t = gen_token();
-    std::fs::write(&path, &t).map_err(|e| format!("写入通道令牌失败（{}）: {e}", path.display()))?;
-    Ok(t)
-}
 
 fn read_installed_extras() -> Vec<String> {
     installed_extras_path()
@@ -2490,62 +2378,6 @@ fn retire_engine(port: u16, log_path: &Path) -> bool {
     freed
 }
 
-// --- 轻量 base64 / 随机，避免额外 crate 依赖 -------------------------------
-
-fn gen_token() -> String {
-    let mut buf = [0u8; 22];
-    fill_random(&mut buf);
-    base64_encode(&buf)
-}
-
-fn base64_encode(input: &[u8]) -> String {
-    const CHARS: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut out = String::new();
-    for chunk in input.chunks(3) {
-        let b0 = chunk[0] as u32;
-        let b1 = if chunk.len() > 1 { chunk[1] as u32 } else { 0 };
-        let b2 = if chunk.len() > 2 { chunk[2] as u32 } else { 0 };
-        let n = (b0 << 16) | (b1 << 8) | b2;
-        out.push(CHARS[((n >> 18) & 63) as usize] as char);
-        out.push(CHARS[((n >> 12) & 63) as usize] as char);
-        if chunk.len() > 1 {
-            out.push(CHARS[((n >> 6) & 63) as usize] as char);
-        } else {
-            out.push('=');
-        }
-        if chunk.len() > 2 {
-            out.push(CHARS[(n & 63) as usize] as char);
-        } else {
-            out.push('=');
-        }
-    }
-    out
-}
-
-fn fill_random(buf: &mut [u8]) {
-    // 本机回环 token 的熵源。注意：这仍不是密码学随机数发生器——在不能新增 crate 的
-    // 前提下（Cargo.lock 需要联网重解析），这里用多源熵 + SplitMix64 替换原先
-    // 「时间 + PID 线性递推」的可预测序列，至少不再是同机进程可反推的等差值。
-    // 待构建环境可联网后改为 getrandom（见实施计划 §11 · W0-3 修复项 2）。
-    let mut state: u64 = 0;
-    state ^= std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_nanos() as u64)
-        .unwrap_or(0);
-    state ^= (std::process::id() as u64).rotate_left(32);
-    // 栈地址参与混淆：ASLR 让每次启动的取值不同
-    let anchor: u8 = 0;
-    state ^= (&anchor as *const u8 as usize) as u64;
-    state = state.wrapping_mul(0x9E37_79B9_7F4A_7C15).rotate_left(17);
-    for b in buf.iter_mut() {
-        state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
-        let mut z = state;
-        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
-        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-        z ^= z >> 31;
-        *b = (z >> 56) as u8;
-    }
-}
 
 #[cfg(test)]
 mod tests {

@@ -57,7 +57,7 @@ function skip() {
     <div class="wizard-frame">
       <div class="titlebar">
         <span class="dot" /><span class="dot" /><span class="dot" />
-        <div class="brand"><span class="brand-mark">KK</span><b>KK 量化</b></div>
+        <div class="brand"><span class="brand-mark">KK</span><b>Quant</b></div>
         <div class="spacer" />
         <span class="mode-pill">新手指引中</span>
         <button class="bk-btn ghost sm skip" @click="skip">跳过引导</button>

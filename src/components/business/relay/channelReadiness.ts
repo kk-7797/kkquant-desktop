@@ -395,7 +395,7 @@ function buildFqgateItems(input: ChannelReadinessInput): ChannelCheckItem[] {
       let action = '按 PreGate 详情修复上游（网关地址 / 会话 / 插件状态），并在引擎侧复核 /api/trade-channels。'
       if (preStatus === 'not_available') {
         desc = 'kktrade 未启动或本机交易网关端口不可达，PreGate 无法连接。'
-        action = '到 D:\IdeaProjects\kktrade 启动服务（默认 127.0.0.1:17800）后刷新。'
+        action = '到 D:\\IdeaProjects\\kktrade 启动服务（默认 127.0.0.1:17800）后刷新。'
       } else if (preStatus === 'login_required') {
         desc = 'kktrade 已运行，但交易账号未登录/未就绪。'
         action = '在券商客户端登录账号，或调用 kktrade 的账户选择接口后刷新。'

@@ -46,6 +46,12 @@ export interface AgentEngineDeps {
   tools: McpToolDef[]
   /** 测试可注入假 Provider；默认用 createProvider。 */
   providerFactory?: ProviderFactory
+  /**
+   * 单机模式专用：模型误调云端工具名时给出可执行替代建议。
+   * 返回非空字符串表示该工具在本机不可用，循环立即以该说明收尾，
+   * 不再把错误回填让模型重试（实测 LongCat-2.5 会原样重试至迭代上限）。
+   */
+  unavailableToolHint?: (name: string) => string | undefined
 }
 
 function abortError(): Error {
@@ -61,6 +67,7 @@ export class AgentEngine {
   private maxIterations: number
   private tools: McpToolDef[]
   private providerFactory: ProviderFactory
+  private unavailableToolHint?: (name: string) => string | undefined
 
   constructor(deps: AgentEngineDeps) {
     this.router = deps.router
@@ -69,6 +76,7 @@ export class AgentEngine {
     this.maxIterations = deps.maxIterations ?? 3
     this.tools = deps.tools
     this.providerFactory = deps.providerFactory ?? createProvider
+    this.unavailableToolHint = deps.unavailableToolHint
   }
 
   /**
@@ -213,6 +221,22 @@ export class AgentEngine {
         } catch (e) {
           const errMsg = `工具调用失败：${(e as Error).message}`
           cb.onToolResult?.(tc, { error: errMsg }, decision)
+          const hint = this.unavailableToolHint?.(tc.name)
+          if (hint) {
+            // 单机模式：模型误调云端工具时，直接把替代建议作为最终答复收尾。
+            // 回填成 tool 消息会让部分模型（实测 LongCat-2.5）原样重试到迭代上限，
+            // 用户看到同一条「没有工具」刷屏。这里给出人话结论并停止循环。
+            const final: ChatMessage = {
+              role: 'assistant',
+              content: `当前是单机模式，${hint}。请按这个方式重试，或切到在线模式使用云端能力。`,
+              meta: { model: decision.model, vendor: decision.vendor, routeReason: decision.reason },
+              ts: Date.now()
+            }
+            full.push(final)
+            appended.push(final)
+            cb.onMessage?.(final)
+            return appended
+          }
           const toolMsg: ChatMessage = {
             role: 'tool',
             toolCallId: tc.id,

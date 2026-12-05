@@ -14,7 +14,7 @@
         <template #title>请仔细阅读以下风险声明</template>
       </el-alert>
       <div class="risk-text">
-        <p>本软件（KK 量化）为量化交易辅助工具，使用本软件进行实盘交易存在以下风险：</p>
+        <p>本软件（KKQuant）为量化交易辅助工具，使用本软件进行实盘交易存在以下风险：</p>
         <ol>
           <li><strong>市场风险</strong>：金融市场交易存在亏损风险，历史回测表现不代表未来收益。</li>
           <li><strong>技术风险</strong>：软件可能存在 Bug 或故障，可能导致交易指令执行异常。</li>

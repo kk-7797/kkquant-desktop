@@ -241,7 +241,7 @@ const footerText = computed(() => {
 <template>
   <div class="tray-popover" :data-theme="theme">
     <div class="tray-popover__header">
-      <span class="tray-popover__title">KK量化</span>
+      <span class="tray-popover__title">KKQuant</span>
       <span class="tray-popover__head-right">
         <i class="tray-popover__dot" :class="`tray-popover__dot--${overallTone}`" />
         <span class="tray-popover__version">v{{ version }}</span>

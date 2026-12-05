@@ -16,7 +16,7 @@
         </div>
       </div>
 
-      <div class="boot-title">KK 量化</div>
+      <div class="boot-title">KKQuant</div>
       <div class="boot-subtitle">{{ subtitle }}</div>
 
       <div class="boot-progress">

@@ -10,7 +10,7 @@
       >
         KK
       </div>
-      <span class="app-title">量化</span>
+      <span class="app-title">Quant</span>
       <ModeBadge />
       <span
         v-if="updateAvailable"
@@ -115,7 +115,7 @@ async function onClose() {
   try {
     await hideToTray()
     if (!desktopStore.hasShownTrayHint) {
-      await sendTrayNotification('KK量化', '已最小化到系统托盘，点击托盘图标可恢复窗口')
+      await sendTrayNotification('KKQuant', '已最小化到系统托盘，点击托盘图标可恢复窗口')
       desktopStore.markTrayHintShown()
     }
   } catch {

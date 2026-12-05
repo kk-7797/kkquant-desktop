@@ -1,7 +1,7 @@
 <template>
   <el-tour v-model="open" :mask="true" @close="markDone">
     <el-tour-step
-      title="欢迎使用 KK量化"
+      title="欢迎使用 KKQuant"
       description="我们准备了 3 步引导帮你快速上手，可随时跳过。"
     />
     <el-tour-step

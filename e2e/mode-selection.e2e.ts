@@ -14,7 +14,7 @@ test.describe('启动模式选择', () => {
   test('单机模式无需登录，直接进单机首页', async ({ page }) => {
     await page.goto('/login-entry', { waitUntil: 'domcontentloaded' })
 
-    await expect(page.getByText('KK 量化', { exact: true }).first()).toBeVisible()
+    await expect(page.getByText('KKQuant', { exact: true }).first()).toBeVisible()
     await expect(page.locator('.le-standalone')).toContainText('单机模式')
     await expect(page.locator('.le-online')).toContainText('在线模式')
 

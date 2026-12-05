@@ -17,35 +17,9 @@ import {
 } from '@kk/agent-core'
 import { secureStorage } from '@/utils/storage'
 import { ensureAgentHost, getKeyVault, secretBackendLabel } from '@/agent/host'
-import { DISABLE_ALL_LOCKS } from '@/config/locks'
 
 const CFG_KEY = 'agent_model_configs'
 const PREF_KEY = 'agent_route_preference'
-
-/**
- * 测试版关锁用的「演示模式（脚本化模型）」，与 `@kk/agent-core` 的 `ScriptedProvider` 配套：
- * 不做模型推理，按脚本产出 ReAct 工具调用（创建草稿策略 → 提交回测 → 解读），
- * 不需要任何 API Key，所以单机模式下也能把策略智能体面板解锁到可用状态。
- */
-export const TEST_SCRIPTED_CONFIG: ModelConfig = {
-  id: 'cfg-scripted-demo',
-  vendor: 'custom',
-  providerType: 'scripted',
-  label: '演示模式（无需密钥 · 测试版自带）',
-  apiKey: '',
-  baseUrl: '',
-  models: [
-    {
-      id: 'scripted-v1',
-      label: 'Scripted',
-      capabilities: { toolUse: true, minContextK: 8 },
-      price: { inputPerM: 0, outputPerM: 0 },
-      tier: 1,
-    },
-  ],
-  priority: 1,
-  enabled: true,
-}
 
 export const GATEWAY_CONFIG: ModelConfig = {
   id: 'kk-gateway',
@@ -72,16 +46,12 @@ function loadConfigs(): ModelConfig[] {
   const list = Array.isArray(stored) ? stored : []
   // 网关配置始终存在且始终可用（它不依赖用户密钥）
   const gateway = list.find((c) => c.id === GATEWAY_CONFIG.id) ?? { ...GATEWAY_CONFIG }
-  // 落盘配置里不会有 key；即使历史数据里残留，也在这里剥掉，避免继续扩散
+  // 落盘配置里不会有 key；即使历史数据里残留，也在这里剥掉，避免继续扩散。
+  // 旧版本内置的演示模型（providerType=scripted）不属于客户端能力，历史配置一律丢弃。
   const configs = sanitizeModelConfigs([
     { ...gateway, enabled: true },
     ...list.filter((c) => c.id !== GATEWAY_CONFIG.id),
-  ])
-  // 测试版关锁：单机模式补一条「演示模式（脚本化模型）」——它不需要任何密钥，
-  // 让策略智能体面板不必先配 BYOK 就能用（config/locks.ts 的开关决定是否补）
-  if (DISABLE_ALL_LOCKS && !configs.some((c) => c.providerType === 'scripted')) {
-    configs.push({ ...TEST_SCRIPTED_CONFIG })
-  }
+  ]).filter((c) => (c.providerType as string) !== 'scripted')
   return configs
 }
 
@@ -110,8 +80,7 @@ export const useAgentModelStore = defineStore('agent-model', () => {
     byokConfigs.value.filter(
       (c) =>
         c.enabled &&
-        // 测试版关锁：演示模式（scripted）本来就没有密钥，不该被"必须有 apiKey"挡掉
-        (Boolean(c.apiKey) || (DISABLE_ALL_LOCKS && c.providerType === 'scripted')) &&
+        Boolean(c.apiKey) &&
         c.models.some((m) => m.capabilities.toolUse),
     ),
   )

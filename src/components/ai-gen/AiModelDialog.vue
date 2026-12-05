@@ -56,7 +56,6 @@
           </div>
           <div class="model-item-actions">
             <el-button
-              v-if="cfg.providerType !== 'scripted'"
               size="small"
               :loading="testingCfgId === cfg.id"
               :disabled="testingForm"
@@ -129,27 +128,12 @@
           <el-select v-model="form.providerType" style="width: 100%">
             <el-option label="OpenAI 兼容（OpenAI / DeepSeek / GLM / 自定义）" value="custom" />
             <el-option label="Anthropic" value="anthropic" />
-            <!-- 演示模式没有密钥：单机"必须自配模型"的口径下原本不列；
-                 测试版关锁后（config/locks.ts）列出来，方便不填密钥就跑通工具链 -->
-            <el-option
-              v-if="!userStore.isStandalone || DISABLE_ALL_LOCKS"
-              label="演示模式（无需密钥，脚本化跑通工具链）"
-              value="scripted"
-            />
           </el-select>
         </el-form-item>
-        <el-alert
-          v-if="form.providerType === 'scripted'"
-          type="warning"
-          :closable="false"
-          show-icon
-          class="scripted-tip"
-          title="演示模式不做模型推理，而是按脚本自动调用后端工具：创建一条草稿策略 → 提交回测 → 输出解读。会真实写入一条 DRAFT 策略与一次回测记录。"
-        />
         <el-form-item label="名称">
-          <el-input v-model="form.label" placeholder="例如：DeepSeek / 演示模式" />
+          <el-input v-model="form.label" placeholder="例如：DeepSeek / 通义千问" />
         </el-form-item>
-        <template v-if="form.providerType !== 'scripted'">
+        <template>
           <el-form-item label="Base URL">
             <el-input v-model="form.baseUrl" placeholder="https://api.deepseek.com/v1；也可粘完整 /chat/completions 地址" />
             <div class="field-hint">支持 /v1、/v2；LongCat 的 /openai 会自动补 /v1。粘贴完整 endpoint 也会自动去掉。</div>
@@ -172,7 +156,6 @@
               {{ editingId ? '保存修改' : '保存并启用' }}
             </el-button>
             <el-button
-              v-if="form.providerType !== 'scripted'"
               :loading="testingForm"
               :disabled="!canTest || testingForm || Boolean(testingCfgId)"
               @click="testForm"
@@ -196,7 +179,6 @@ import { ref, reactive, computed, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { useAgentModelStore } from '@/stores/agent'
 import { useUserStore } from '@/stores/user'
-import { DISABLE_ALL_LOCKS } from '@/config/locks'
 import type { ModelConfig, ProviderType } from '@kk/agent-core'
 import type { RoutePreference } from '@kk/agent-core'
 import { getAiChannels, testAiChannel } from '@/api/modules/ai'
@@ -235,7 +217,7 @@ const visibleConfigs = computed(() =>
     ? models.configs.filter((c) => c.providerType !== 'gateway')
     : models.configs,
 )
-const channelHint = ref('读取不到服务端渠道（当前账号可能无 AI 渠道管理权限，可直接用下方 BYOK 或演示模式）')
+const channelHint = ref('读取不到服务端渠道（当前账号可能无 AI 渠道管理权限，可直接在下方配置自有模型）')
 
 const form = reactive({
   providerType: 'custom' as ProviderType,
@@ -277,7 +259,6 @@ const canSave = computed(() => !saveDisabledReason.value)
 
 /** 表单里的“测试”只验证当前输入，不要求先填名称。 */
 const canTest = computed(() => {
-  if (form.providerType === 'scripted') return false
   if (!form.baseUrl.trim() || !form.modelId.trim()) return false
   if (!form.apiKey.trim() && !(editingId.value && editingHasKey.value)) return false
   return true
@@ -286,7 +267,6 @@ const canTest = computed(() => {
 /** 保存按钮为什么不能点：弹窗内 ElMessage 会被遮罩挡住，原因必须内联显示 */
 const saveDisabledReason = computed(() => {
   if (!form.label.trim()) return '填写配置名称（列表里用来区分）。'
-  if (form.providerType === 'scripted') return ''
   if (!form.baseUrl.trim()) return '填写接口地址（Base URL）。'
   if (!form.apiKey.trim() && !(editingId.value && editingHasKey.value)) return '填写 API Key。'
   if (!form.modelId.trim()) return '填写模型名。'
@@ -296,7 +276,6 @@ const saveDisabledReason = computed(() => {
 function providerLabel(t: ProviderType): string {
   if (t === 'gateway') return '网关'
   if (t === 'anthropic') return 'Anthropic'
-  if (t === 'scripted') return '演示'
   return 'OpenAI 兼容'
 }
 
@@ -347,17 +326,15 @@ async function save() {
   const existing = editingId.value
     ? models.configs.find((c) => c.id === editingId.value)
     : undefined
-  const isScripted = form.providerType === 'scripted'
-  const modelId = isScripted ? 'scripted-demo' : form.modelId.trim()
-  const baseUrl = isScripted ? '' : normalizeModelBaseUrl(form.baseUrl)
-  const apiKey = isScripted ? '' : normalizeApiKey(form.apiKey) || existing?.apiKey || ''
+  const modelId = form.modelId.trim()
+  const baseUrl = normalizeModelBaseUrl(form.baseUrl)
+  const apiKey = normalizeApiKey(form.apiKey) || existing?.apiKey || ''
   const existingModel = existing?.models[0]
   const cfg: ModelConfig = {
     id: existing?.id ?? `byok-${Date.now()}`,
     vendor: form.providerType === 'anthropic' ? 'anthropic' : 'custom',
     providerType: form.providerType,
     label: form.label.trim(),
-    // 演示模式不需要真 key；编辑时留空则沿用密钥库里的旧 key
     apiKey,
     baseUrl,
     models: [

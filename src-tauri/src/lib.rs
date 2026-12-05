@@ -535,7 +535,7 @@ pub fn run() {
 
             let help_menu = Submenu::with_items(app, "帮助", true, &[
                 &MenuItem::with_id(app, "check-update", "检查更新...", true, None::<&str>)?,
-                &MenuItem::with_id(app, "about", "关于 KK量化", true, None::<&str>)?,
+                &MenuItem::with_id(app, "about", "关于 KKQuant", true, None::<&str>)?,
             ])?;
 
             Menu::with_items(app, &[&file_menu, &view_menu, &window_menu, &help_menu])
@@ -654,7 +654,7 @@ pub fn run() {
 
             TrayIconBuilder::with_id("main-tray")
                 .icon(icon)
-                .tooltip("KK量化")
+                .tooltip("KKQuant")
                 .menu(&menu)
                 .on_menu_event(|app, event| match event.id.as_ref() {
                     "show" => {

@@ -129,7 +129,7 @@ function desktopLabel(): string {
       : /Linux/i.test(ua)
         ? 'Linux'
         : '桌面'
-  return `KK量化 · ${os} · ${getDesktopId().slice(0, 8)}`
+  return `KKQuant · ${os} · ${getDesktopId().slice(0, 8)}`
 }
 
 /**

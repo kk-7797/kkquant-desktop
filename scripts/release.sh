@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ============================================================================
-#  KK Quant - one command build + publish to Gitee (macOS / Linux)
+#  KKQuant - one command build + publish to Gitee (macOS / Linux)
 #
 #  Usage:
 #    ./scripts/release.sh 1.0.45
@@ -157,7 +157,7 @@ if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
   ok "tag $TAG already exists, kept as is"
   TAG_IS_NEW=0
 else
-  git tag -a "$TAG" -m "KK Quant $TAG"
+  git tag -a "$TAG" -m "KKQuant $TAG"
   ok "tagged $TAG"
 fi
 if [ "$NO_PUSH" -eq 1 ]; then
@@ -199,7 +199,7 @@ except IOError:
     body = ("- built %s\n\n### Changes\n%s\n\n"
             "> Auto-update service is not deployed; download the installer manually."
             % (datetime.date.today().isoformat(), log))
-json.dump({"tag_name": tag, "name": "KK Quant %s" % tag,
+json.dump({"tag_name": tag, "name": "KKQuant %s" % tag,
            "body": body, "target_commitish": "master"},
           io.open(out, 'w', encoding='utf-8'), ensure_ascii=False)
 PY

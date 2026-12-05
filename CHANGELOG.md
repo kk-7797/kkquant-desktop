@@ -12,10 +12,21 @@
 - **回测「收益率曲线 / 基准收益对比」两张图不再空白**：真机（WebView2）里两张图只剩标题和右侧数字，图表区一片黑。根因不在图表代码，而在 CSP——`tauri.conf.json` 的 `style-src` 写了 `'unsafe-inline'`，但 Tauri v2 构建/启动时会往同一条指令追加 `'nonce-...'`；CSP 规定 `style-src` 里一旦出现 nonce，`'unsafe-inline'` 就整条被忽略，于是 ECharts 初始化时写的 `canvas.style.width/height`（运行时内联样式）全被拦掉，canvas 变成 0 尺寸。现在在 `app.security.dangerousDisableAssetCspModification` 里只关掉 `style-src` 的 nonce 改写（`script-src` 的 nonce 保护保留），实测 canvas 恢复 1322×240、曲线正常绘制。
 - **同一处根因的连带问题一并消失**：Element Plus 的运行时内联样式（弹窗定位、loading 遮罩、`width:220px` 这类动态样式）此前也在被拦，只是不易察觉；现在恢复。
 
+- **单机策略智能体不再重复刷「单机模式没有工具 strategy.create_version」**：此前虽已在错误里给出替代工具建议（`strategy.draft_local`），但 LongCat-2.5 等模型仍凭训练记忆原样重试同一云端工具名，6 轮迭代全部空转，对话里同一条错误出现多次。现在 `AgentEngine` 在工具被拒且命中本机替代建议时立即以人话结论收尾，不再把错误回填让模型重试。
+- **发布流程补上升级清单签名链**：`release.ps1` 构建后校验安装包 `.sig`，缺失或为空即中止发布；校验通过后用签名全文自动回填 `updates/desktop-latest.json`。此前靠手工填写导致清单停在 v1.0.50 且签名为空，客户端一旦提示更新就会验签失败。
+- **quant-desk `api/app.py` 拆出三组独立路由**（P2 单点膨胀治理，纯移动零行为变更）：模拟盘 + 本机脉搏（10 路由 + 12 helper）→ `routers/local_pulse.py`；行情直连（14 路由 + 12 请求模型）→ `routers/market.py`；建议台账/复盘/确认/信号/告警/记忆/信任（30 路由）→ `routers/advice.py`。app.py 从 3985 行降到 2822 行（−29%）；全量 1202 项测试通过，路由路径、状态码、返回结构与拆分前逐一一致。
+- **Tauri `runtime.rs` 拆出两个最独立的子模块**（纯移动）：Windows Job Object → `runtime/engine_job.rs`；token 生成/通道令牌 → `runtime/token.rs`。runtime.rs 从 2853 行降到 2685 行；`cargo check` 通过、64 项 Rust 测试通过，`lib.rs` 命令注册零改动。资金核心 `kktrade/gateway/service.py` 留到真机验收后独立重构。
+
+### 变更
+
+- **软件名称统一为 KKQuant**：窗口标题、登录/引导/关于页、托盘菜单与通知、安装包显示名、应用简介、README 与用户指南里的「KK 量化 / KK量化」全部改为 **KKQuant**。`tauri.conf.json` 的 `productName` 同步改为 `KKQuant`，安装包文件名随之变成 `KKQuant_<版本>_x64-setup.exe`；应用标识 `com.kk.desktop` 不变，按标识存储的用户数据继续沿用。
+- **移除客户端内置的「演示模型」**：模型设置里那条「演示模式（无需密钥 · 测试版自带）」是测试期用脚本产出工具调用的假模型，不属于客户端能力，现已从模型列表、provider 注册表和 BYOK 判据里整体删除。单机模式的策略智能体只认用户自己配置的 BYOK 模型；历史存储里残留的 `providerType=scripted` 配置在读取时直接丢弃，不会显示也不会被路由。需要不填密钥就能对话时，请切到在线模式走 KK 网关。
+
 ### 说明
 
 - 这是**安全策略的一处取舍**：`style-src` 放开 `'unsafe-inline'` 等于允许运行时改样式，样式注入类 XSS 风险远低于脚本注入；`script-src` 仍是 `'self'` + nonce，没有放开。以后改 CSP 请保留 `dangerousDisableAssetCspModification: ["style-src"]`。
 - 新增单测 `src/utils/__tests__/tauri-csp.spec.ts` 锁死这条配置，防止后续"顺手清理"把 nonce 改写又打开。
+- 智能体修复新增「固执模型」单测：模拟每轮都输出 `strategy.create_version` 的模型，断言只调用 1 次工具即以替代说明收尾；相关 58 项测试全通过。
 
 ## [2.0.4] - 2026-12-05
 

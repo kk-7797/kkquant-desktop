@@ -2,7 +2,7 @@
 // 这些类型在浏览器端（Agent Engine / MCP Client）与 Node 端（quant-tool-server）共享。
 
 /** 模型供应商类型。openai 兼容端点覆盖 OpenAI / DeepSeek / 智谱 GLM / 自定义；gateway 走 kk-ai 网关对话。 */
-export type ProviderType = 'openai' | 'anthropic' | 'custom' | 'scripted' | 'gateway'
+export type ProviderType = 'openai' | 'anthropic' | 'custom' | 'gateway'
 
 /** 供应商模板标识，用于 UI 预设与定价查表。 */
 export type VendorKind = 'openai' | 'anthropic' | 'deepseek' | 'glm' | 'custom' | 'gateway'

@@ -230,23 +230,23 @@ mod tests {
     fn data_dir_outside_install_dir_is_safe() {
         assert!(!is_path_within(
             Path::new(r"C:\Users\kk\.quant-desk"),
-            Path::new(r"C:\Program Files\KK量化")
+            Path::new(r"C:\Program Files\KKQuant")
         ));
     }
 
     #[test]
     fn data_dir_inside_install_dir_is_rejected() {
         assert!(is_path_within(
-            Path::new(r"C:\Program Files\KK量化\data"),
-            Path::new(r"C:\Program Files\KK量化")
+            Path::new(r"C:\Program Files\KKQuant\data"),
+            Path::new(r"C:\Program Files\KKQuant")
         ));
     }
 
     #[test]
     fn path_compare_is_case_insensitive_on_windows() {
         assert!(is_path_within(
-            Path::new(r"c:\program files\kk量化\data"),
-            Path::new(r"C:\Program Files\KK量化")
+            Path::new(r"c:\program files\kkquant\data"),
+            Path::new(r"C:\Program Files\KKQuant")
         ));
     }
 }

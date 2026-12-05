@@ -145,7 +145,7 @@ def cover_card(out_png):
         tw2 = d.textlength(line, font=ft2)
         d.text(((W - tw2) / 2, 900 + i * 62), line, font=ft2, fill=(176, 174, 170))
     ft3 = f(FONT_RG, 26)
-    for i, line in enumerate(['KK 量化 · 桌面端开发日记']):
+    for i, line in enumerate(['KKQuant · 桌面端开发日记']):
         tw3 = d.textlength(line, font=ft3)
         d.text(((W - tw3) / 2, 1060), line, font=ft3, fill=(112, 110, 106))
     d.text((64, 1786), '演示数据 · 不构成投资建议', font=f(FONT_RG, 23), fill=(96, 94, 92))
@@ -259,11 +259,11 @@ def main():
                 out.writeframes(wv.readframes(wv.getnframes()))
             out.writeframes(b'\x00' * max(0, tail) * params.nchannels * params.sampwidth)
 
-    final = os.path.join(OUT_DIR, 'KK量化-日记体-竖屏v3.mp4')
+    final = os.path.join(OUT_DIR, 'KKQuant-日记体-竖屏v3.mp4')
     subprocess.run([ff, '-y', '-i', silent, '-i', out_wav, '-c:v', 'copy',
                     '-c:a', 'aac', '-b:a', '160k', '-shortest', final],
                    check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    with open(os.path.join(OUT_DIR, 'KK量化-日记体-v3.srt'), 'w', encoding='utf-8') as fp:
+    with open(os.path.join(OUT_DIR, 'KKQuant-日记体-v3.srt'), 'w', encoding='utf-8') as fp:
         fp.write('\n'.join(srt))
     shutil.copy(cover, os.path.join(OUT_DIR, '封面-日记体-v3.png'))
     print('video:', final, os.path.getsize(final) // 1024, 'KB', f'{t:.1f}s')

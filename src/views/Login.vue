@@ -8,7 +8,7 @@
       <span
         class="tb-title"
         data-tauri-drag-region
-      >KK量化</span>
+      >KKQuant</span>
       <div class="tb-controls">
         <button
           class="tb-btn"
@@ -42,7 +42,7 @@
 
     <div class="login-body">
       <div class="login-card">
-      <h2>KK量化</h2>
+      <h2>KKQuant</h2>
       <el-form :model="form" @submit.prevent="handleLogin">
         <el-form-item>
           <el-input v-model="form.username" placeholder="用户名" prefix-icon="User" />

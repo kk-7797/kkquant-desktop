@@ -98,7 +98,7 @@ function fallbackStandalone() {
 <template>
   <div class="login-entry">
     <div class="le-card">
-      <div class="le-logo">KK 量化</div>
+      <div class="le-logo">KKQuant</div>
       <p class="le-sub">AI 辅助策略研究 · 个人量化交易桌面端 · 请选择本次要用的模式</p>
 
       <div class="le-modes">

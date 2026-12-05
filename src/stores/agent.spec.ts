@@ -28,18 +28,32 @@ describe('agent-model store 计算属性', () => {
     setActivePinia(createPinia())
   })
 
-  it('默认含网关与演示脚本；BYOK 列表排除网关，初始无带密钥 BYOK', () => {
+  it('默认只有网关配置；BYOK 列表排除网关，初始无带密钥 BYOK', () => {
     const store = useAgentModelStore()
     expect(store.configs.some((c) => c.id === GATEWAY_CONFIG.id)).toBe(true)
     expect(store.byokConfigs.some((c) => c.id === GATEWAY_CONFIG.id)).toBe(false)
-    expect(store.enabledCount).toBe(2)
+    expect(store.enabledCount).toBe(1)
     expect(store.hasByok).toBe(false)
   })
 
-  it('单机可用列表不含网关；演示脚本免密钥计入，standaloneReady 为 true', () => {
+  it('客户端不内置演示模型：历史 scripted 配置一律丢弃，没有 BYOK 时单机不可用', () => {
+    localStorage.setItem(
+      'agent_model_configs',
+      JSON.stringify([
+        {
+          id: 'cfg-scripted-demo', vendor: 'custom', providerType: 'scripted',
+          label: '演示模式', apiKey: '', baseUrl: '',
+          models: [{ id: 'scripted-v1', label: 'Scripted', capabilities: { toolUse: true, minContextK: 8 }, price: { inputPerM: 0, outputPerM: 0 }, tier: 1 }],
+          priority: 1, enabled: true,
+        },
+      ]),
+    )
+    setActivePinia(createPinia())
     const store = useAgentModelStore()
+    expect(store.configs.some((c) => (c.providerType as string) === 'scripted')).toBe(false)
+    expect(store.enabledCount).toBe(1)
     expect(store.standaloneConfigs.some((c) => c.id === GATEWAY_CONFIG.id)).toBe(false)
-    expect(store.standaloneReady).toBe(true)
+    expect(store.standaloneReady).toBe(false)
   })
 
   it('保存带密钥 BYOK 后 hasByok 为 true', async () => {

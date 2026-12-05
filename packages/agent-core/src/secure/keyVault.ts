@@ -141,7 +141,7 @@ export function validateModelConfig(config: ModelConfig): ModelConfigProblem[] {
   if (!config.id) push('id', 'empty')
   if (!config.label) push('label', 'empty')
   if (!config.models.length) push('models', 'empty')
-  if (config.providerType !== 'gateway' && config.providerType !== 'scripted') {
+  if (config.providerType !== 'gateway') {
     if (!config.baseUrl) push('baseUrl', 'required for BYOK provider')
     if (!config.apiKey) push('apiKey', 'required for BYOK provider')
   }

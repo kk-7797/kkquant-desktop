@@ -2,7 +2,7 @@
 
 P2 起包含本地仓与取数路由；P3a 起包含证券画像/涨跌停池的派生规则，
 P3b 起把派生结果投递进策略数据线并接入商城门禁（见
-``KK量化_数据能力层_实施计划.md``，编号 KKQ-IMP-DATA-001）。
+``KKQuant_数据能力层_实施计划.md``，编号 KKQ-IMP-DATA-001）。
 """
 from __future__ import annotations
 

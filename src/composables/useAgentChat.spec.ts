@@ -436,25 +436,6 @@ describe('useAgentChat 工具结果摘要', () => {
     expect(tool?.content).toBe('跑本机回测 · 失败：数据目录没有该标的日线')
   })
 
-  it('未知本机工具不显示红色失败，而是提示正在换用本机能力', async () => {
-    const ca = setup()
-    core.run.mockImplementation((_h: unknown, _t: string, _o: unknown, cb: EngineCallbacks) => {
-      cb.onToolCall({ name: 'strategy.create_version' })
-      cb.onToolResult(
-        { name: 'strategy.create_version' },
-        { error: '工具调用失败：单机模式没有工具 strategy.create_version。要生成策略请改用 strategy.draft_local' }
-      )
-      return Promise.resolve()
-    })
-
-    ca.input.value = '写个策略'
-    await ca.sendMessage()
-
-    const tool = useChatStore().messages.find((m) => m.role === 'tool')
-    expect(tool?.content).toBe('strategy.create_version · 本机无此工具，正在换用本机能力…')
-    expect(tool?.content).not.toContain('失败')
-  })
-
   it('不可序列化结果回退为兜底文案', async () => {
     const ca = setup()
     const cyclic: { self: unknown } = { self: null }

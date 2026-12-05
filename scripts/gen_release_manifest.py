@@ -113,7 +113,7 @@ def main(argv: list[str] | None = None) -> int:
 
     manifest = {
         "manifest_version": 1,
-        "product": "KK 量化桌面客户端",
+        "product": "KKQuant 桌面客户端",
         "version": args.version,
         "tag": f"v{args.version}",
         "commit": git_commit(),

@@ -1,5 +1,5 @@
 {
-  "project": "KK量化桌面客户端",
+  "project": "KKQuant桌面客户端",
   "canonical_repo": "https://gitee.com/qink3636/kkquant-desktop",
   "mirror": "https://github.com/kk-7797/kkquant-desktop",
   "note": "kind: sentinel=人为埋的哨兵串；copy=产品独有文案；identifier=独有标识符/地址组合。通用词（如 strategy、account）不要加进来，噪音会淹没真命中。",
@@ -37,7 +37,7 @@
     {
       "id": "copy-product-desc",
       "kind": "copy",
-      "pattern": "KK 量化交易桌面客户端",
+      "pattern": "KKQuant 量化交易桌面客户端",
       "where": "tauri.conf.json shortDescription、README、安装包显示名"
     },
     {
