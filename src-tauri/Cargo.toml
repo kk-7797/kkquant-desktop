@@ -36,6 +36,17 @@ dirs = "5"
 thiserror = "1"
 base64 = "0.22"
 os_info = "1"
+# 设备指纹：sha2/hex 跨平台；winreg/windows-sys 只在 Windows 编译。
+sha2 = "0.10"
+hex = "0.4"
+
+[target.'cfg(windows)'.dependencies]
+winreg = "0.55"
+windows-sys = { version = "0.59", features = [
+    "Win32_Foundation",
+    "Win32_Storage_FileSystem",
+    "Win32_System_SystemInformation",
+] }
 
 [features]
 custom-protocol = ["tauri/custom-protocol"]

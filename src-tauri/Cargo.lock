@@ -2816,11 +2816,13 @@ version = "2.0.6"
 dependencies = [
  "base64 0.22.1",
  "dirs 5.0.1",
+ "hex",
  "iota_stronghold",
  "os_info",
  "reqwest 0.12.28",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "tauri",
  "tauri-build",
  "tauri-plugin-clipboard-manager",
@@ -2834,6 +2836,8 @@ dependencies = [
  "tauri-plugin-store",
  "tauri-plugin-updater",
  "thiserror 1.0.69",
+ "windows-sys 0.59.0",
+ "winreg",
  "zeroize",
 ]
 
