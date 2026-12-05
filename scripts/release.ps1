@@ -129,6 +129,40 @@ $commits
 "@
 }
 
+function Invoke-TauriBuildWithRetry {
+  # Windows 错误 1224（user-mapped section open）：rustc 写入 .o 时文件正被
+  # 其他进程映射——常见于并发构建，或杀软/索引器扫描刚写出的产物。
+  # 清掉冲突 crate 的 deps/.fingerprint 后重试一次，避免整轮发布中断。
+  param([string]$Dir, [string]$LogPath)
+  for ($attempt = 1; $attempt -le 2; $attempt++) {
+    & cmd.exe /c ('npx tauri build > "' + $LogPath + '" 2>&1')
+    $code = $LASTEXITCODE
+    if ($code -eq 0) { return 0 }
+
+    $text = ''
+    if (Test-Path $LogPath) { $text = [IO.File]::ReadAllText($LogPath) }
+    if ($attempt -eq 1 -and $text -match 'user-mapped section open') {
+      Write-Host '   写入被占用（Windows 1224），清理冲突 crate 后重试一次...'
+      $target = Join-Path $Dir 'src-tauri\target\release'
+      $crates = @()
+      foreach ($m in [regex]::Matches($text, 'deps\\([^\\]+)-[0-9a-f]{16}')) {
+        $crate = $m.Groups[1].Value
+        if ($crates -notcontains $crate) { $crates += $crate }
+      }
+      foreach ($crate in $crates) {
+        Get-ChildItem (Join-Path $target 'deps') -Filter ($crate + '-*') -ErrorAction SilentlyContinue |
+          Remove-Item -Force -ErrorAction SilentlyContinue
+        Get-ChildItem (Join-Path $target '.fingerprint') -Filter ($crate + '-*') -ErrorAction SilentlyContinue |
+          Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+      }
+      Start-Sleep -Seconds 3
+      continue
+    }
+    return $code
+  }
+  return 1
+}
+
 # ---------------------------------------------------------------- 0. preflight
 Step "release $tag"
 Write-Host "   repo      : $root"
@@ -226,6 +260,24 @@ if ($SkipBuild) {
   Ok "reusing existing bundles, log: $buildLog"
 } else {
   Get-Process k-desktop-unified -ErrorAction SilentlyContinue | Stop-Process -Force
+  # 同一个 target 目录上并发跑 cargo/rustc 会触发 Windows 1224，先确认没有别的构建
+  $busy = @(Get-CimInstance Win32_Process -Filter "Name='cargo.exe' OR Name='rustc.exe'" |
+    Where-Object { $_.CommandLine -and $_.CommandLine -like ('*' + $BuildDir + '*') })
+  if ($busy.Count -gt 0) {
+    $pids = ($busy | ForEach-Object { $_.ProcessId }) -join ', '
+    Fail "仍有构建在占用 $BuildDir（PID $pids），请等待其结束或先终止后再发布"
+  }
+
+  # release.ps1 之间的互斥：锁文件记 PID，异常退出时下一次会给出明确提示
+  $lockPath = Join-Path $BuildDir '.build.lock'
+  if (Test-Path $lockPath) {
+    $holder = Get-Content $lockPath -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($holder -and (Get-Process -Id $holder -ErrorAction SilentlyContinue)) {
+      Fail "另一个 release 构建仍在运行（PID $holder），锁文件：$lockPath"
+    }
+  }
+  Set-Content -Path $lockPath -Value $PID
+
   Push-Location $BuildDir
   try {
     $env:NODE_OPTIONS = '--max-old-space-size=3072'
@@ -245,9 +297,12 @@ if ($SkipBuild) {
     # Windows PowerShell 5.1 wraps every native stderr line in an ErrorRecord,
     # and with $ErrorActionPreference='Stop' one cargo warning aborts the script
     # even though the build succeeds. Let cmd.exe do the redirection.
-    & cmd.exe /c ('npx tauri build > "' + $buildLog + '" 2>&1')
-    if ($LASTEXITCODE -ne 0) { Fail "tauri build failed (exit $LASTEXITCODE), see $buildLog" }
-  } finally { Pop-Location }
+    $code = Invoke-TauriBuildWithRetry -Dir $BuildDir -LogPath $buildLog
+    if ($code -ne 0) { Fail "tauri build failed (exit $code), see $buildLog" }
+  } finally {
+    Remove-Item $lockPath -Force -ErrorAction SilentlyContinue
+    Pop-Location
+  }
   Ok 'bundles built'
 }
 
