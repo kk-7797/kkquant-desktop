@@ -21,7 +21,7 @@ BOUNDARY = ROOT / "boundary.toml"
 FRONTEND_SUFFIXES = {".ts", ".vue", ".js", ".mjs"}
 IGNORED_DIRS = {"__pycache__"}
 # 已收敛到 core.py 门面的私有模块：api 不得再直接 import
-FACADE_MODULES = ("advice", "memory", "monitor", "risk.overview", "runner")
+FACADE_MODULES = ("advice", "memory", "monitor", "risk", "runner", "strategy", "trading", "trust")
 
 
 def load_lists(path: Path) -> tuple[list[str], list[str]]:

@@ -13,7 +13,7 @@ import math
 import os
 import re
 import time
-from contextlib import asynccontextmanager, suppress
+from contextlib import asynccontextmanager
 from dataclasses import asdict
 from datetime import date as _date
 from datetime import datetime, timedelta
@@ -48,6 +48,7 @@ from ..clients.fqgate_trade import infer_market, security_from_order_row
 from ..clients.kktrade import KKTradeConfig
 from ..config import get_settings
 from ..core import (
+    CONTRACT_GATE_ENFORCED,
     LIVE_CHANNELS,
     AdviceCreate,
     AdviceDecide,
@@ -56,24 +57,35 @@ from ..core import (
     AdviceStateError,
     AdviceStore,
     AlertCreate,
+    AllocationService,
+    ChannelRegistry,
+    DecayService,
     MemoryCreate,
     MemoryService,
     MemoryStore,
     MemoryUpdate,
     MonitorEngine,
+    PlazaService,
     PositionRow,
+    RiskControlService,
+    RiskGate,
     Rule,
     RuleEngine,
     RunManager,
     RunStore,
     SettleTask,
+    StrategyControlService,
+    StrategyService,
     StrategySignalCreate,
+    StrategyStore,
+    TrustService,
     apply_quotes,
     build_daily_review,
     build_risk_overview,
     build_weekly_review,
     ensure_default_rules,
     explain_alert,
+    get_registry,
     normalize_positions,
     sync_stop_loss_rules,
 )
@@ -125,20 +137,9 @@ from ..relay import local_fqgate as lf  # noqa: F401  legacy 兼容：部分历�
 from ..relay import local_trader as lt  # noqa: F401  legacy 兼容：部分历史接口仍引用该模块
 from ..relay.hub import TraderOffline, TraderTimeout
 from ..rewards import RewardError, RewardStore
-from ..risk import RiskControlService, RiskGate
-from ..strategy import (
-    AllocationService,
-    DecayService,
-    StrategyControlService,
-    StrategyService,
-    StrategyStore,
-)
-from ..strategy.plaza import PlazaService
 from ..strategy_risk import StrategyRiskConfig, StrategyRiskGate
-from ..trading import CONTRACT_GATE_ENFORCED, ChannelRegistry, get_registry
 from ..trading_calendar import sync_holidays
 from ..trading_rules import TradingRules
-from ..trust import TrustService
 from .context import OwnerContext, get_owner_context
 from .routers import backtest as backtest_router
 from .routers import data_capability as data_capability_router
