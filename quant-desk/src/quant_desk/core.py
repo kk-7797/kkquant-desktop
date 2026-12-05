@@ -31,6 +31,7 @@ from .agent import AgentService
 from .agent.llm_client import LlmClient
 from .ai import AIEngine
 from .backtest import MARKET_SOURCE_OFFLINE
+from .config import RiskConfig
 from .core_transport import call as _core_call
 from .core_transport import core_mode as _core_mode
 from .core_transport import open_handle as _core_open
@@ -57,7 +58,7 @@ from .strategy import (
 )
 from .strategy.plaza import PlazaService
 from .trading import CONTRACT_GATE_ENFORCED, ChannelRegistry, get_registry
-from .trust import TrustService
+from .trust import TrustService, TrustStatus
 
 # --- 双通道能力（B3）--------------------------------------------------------
 #
@@ -95,10 +96,10 @@ def explain_alert(
     return local(alert, rule, stats)
 
 
-class _RemoteMemoryService:
-    """memory 服务的句柄代理（仅 http 模式）：签名与 ``MemoryService`` 一致。"""
+class _RemoteService:
+    """句柄代理基类：首次调用时在 kkcore 打开对应服务。"""
 
-    handle = "memory"
+    handle: str
 
     def __init__(self) -> None:
         self._opened = False
@@ -109,6 +110,12 @@ class _RemoteMemoryService:
             await asyncio.to_thread(_core_open, self.handle)
             self._opened = True
         return await asyncio.to_thread(_core_rpc, self.handle, method, *args, **kwargs)
+
+
+class _RemoteMemoryService(_RemoteService):
+    """memory 服务的句柄代理（仅 http 模式）：签名与 ``MemoryService`` 一致。"""
+
+    handle = "memory"
 
     async def create(self, req: MemoryCreate, *, owner_scope: str = "GUEST") -> Memory:
         return Memory.model_validate(await self._call("create", req, owner_scope=owner_scope))
@@ -143,6 +150,22 @@ def make_memory_service(db_path: Path) -> tuple[Any, MemoryStore | None]:
         return _RemoteMemoryService(), None
     store = MemoryStore(db_path)
     return MemoryService(store), store
+
+
+class _RemoteTrustService(_RemoteService):
+    """trust 服务的句柄代理（仅 http 模式）。"""
+
+    handle = "trust"
+
+    async def status(self) -> TrustStatus:
+        return TrustStatus(**await self._call("status"))
+
+
+def make_trust_service(risk_cfg: RiskConfig, advice: Any, memory: Any) -> Any:
+    """http 模式下 trust 连同它依赖的 advice/memory 一起由 kkcore 持有。"""
+    if _core_mode() == "http":
+        return _RemoteTrustService()
+    return TrustService(risk_cfg, advice, memory)
 
 
 __all__ = [
@@ -191,6 +214,7 @@ __all__ = [
     "explain_alert",
     "get_registry",
     "make_memory_service",
+    "make_trust_service",
     "normalize_positions",
     "sample_klines",
     "sync_stop_loss_rules",

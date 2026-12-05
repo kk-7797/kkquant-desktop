@@ -73,7 +73,6 @@ from ..core import (
     StrategyService,
     StrategySignalCreate,
     StrategyStore,
-    TrustService,
     apply_quotes,
     build_daily_review,
     build_risk_overview,
@@ -82,6 +81,7 @@ from ..core import (
     explain_alert,
     get_registry,
     make_memory_service,
+    make_trust_service,
     normalize_positions,
     sample_klines,
     sync_stop_loss_rules,
@@ -900,7 +900,7 @@ async def lifespan(app: FastAPI):
     advice_service = AdviceService(advice_store)
     memory_service, memory_store = make_memory_service(
         settings.data_dir / "quant_desk.sqlite3")
-    trust_service = TrustService(settings.risk, advice_service, memory_service)
+    trust_service = make_trust_service(settings.risk, advice_service, memory_service)
     strategy_store = StrategyStore(settings.data_dir / "quant_desk.sqlite3")
     strategy_service = StrategyService(strategy_store)
     strategy_control_service = StrategyControlService(strategy_store)

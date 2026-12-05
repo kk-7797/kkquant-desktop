@@ -16,7 +16,8 @@ from pydantic import BaseModel, Field
 
 from ..backtest import sample_klines
 from ..monitor import explain_alert
-from .registry import Registry, UnknownMethodError, UnknownServiceError, default_registry
+from .bootstrap import default_registry
+from .registry import Registry, UnknownMethodError, UnknownServiceError
 
 CORE_VERSION = "1.1"
 CAPABILITIES = ("backtest.sample_klines", "monitor.explain_alert")

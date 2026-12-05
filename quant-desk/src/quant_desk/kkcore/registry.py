@@ -108,16 +108,3 @@ class Registry:
                 except Exception:  # noqa: BLE001 - 关闭失败不阻断其余服务回收
                     logger.warning("关闭内核服务 %s 失败", name, exc_info=True)
         self._instances.clear()
-
-
-def default_registry() -> Registry:
-    registry = Registry()
-
-    def memory() -> Any:
-        from ..config import get_settings
-        from ..memory import MemoryService, MemoryStore
-
-        return MemoryService(MemoryStore(get_settings().data_dir / "quant_desk.sqlite3"))
-
-    registry.register("memory", memory)
-    return registry
