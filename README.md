@@ -8,7 +8,7 @@
 ![KK 量化](docs/brand/repo-cover.png)
 
 [![License: PolyForm Noncommercial](https://img.shields.io/badge/License-PolyForm%20Noncommercial-orange.svg)](LICENSE)
-[![Version](https://img.shields.io/badge/version-2.0.1-blue.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-2.0.5-blue.svg)](CHANGELOG.md)
 [![Tauri](https://img.shields.io/badge/Tauri-2.x-24C8DB.svg)](https://v2.tauri.app/)
 [![Vue](https://img.shields.io/badge/Vue-3-42B883.svg)](https://vuejs.org/)
 [![Platform](https://img.shields.io/badge/platform-Windows%20x64-lightgrey.svg)](#下载与安装)
@@ -93,7 +93,7 @@ Tauri 2 + Vue 3 + TypeScript，安装包随带 Python 运行时，双击即用�
 
 ## 下载与安装
 
-当前最新版 **v1.0.53**，安装包在 [Release v1.0.53](https://gitee.com/qink3636/kkquant-desktop/releases/tag/v1.0.53) 直接下载：
+源码当前版本 **v2.0.5**（见 [CHANGELOG](CHANGELOG.md)）；下表为最近已发布安装包 **v1.0.53**，在 [Release v1.0.53](https://gitee.com/qink3636/kkquant-desktop/releases/tag/v1.0.53) 直接下载。两者口径不同：版本号以 CHANGELOG 为准，可下载产物以 Gitee Release 为准。
 
 | 平台 | 文件 | 说明 |
 | --- | --- | --- |

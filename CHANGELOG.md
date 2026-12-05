@@ -5,6 +5,18 @@
 
 > 1.0.46 / 1.0.47 / 1.0.48 三条于 2026-11-30 按发布提交回溯补写，细节以对应 tag 的提交记录为准。
 
+## [2.0.5] - 2026-12-05
+
+### 修复
+
+- **回测「收益率曲线 / 基准收益对比」两张图不再空白**：真机（WebView2）里两张图只剩标题和右侧数字，图表区一片黑。根因不在图表代码，而在 CSP——`tauri.conf.json` 的 `style-src` 写了 `'unsafe-inline'`，但 Tauri v2 构建/启动时会往同一条指令追加 `'nonce-...'`；CSP 规定 `style-src` 里一旦出现 nonce，`'unsafe-inline'` 就整条被忽略，于是 ECharts 初始化时写的 `canvas.style.width/height`（运行时内联样式）全被拦掉，canvas 变成 0 尺寸。现在在 `app.security.dangerousDisableAssetCspModification` 里只关掉 `style-src` 的 nonce 改写（`script-src` 的 nonce 保护保留），实测 canvas 恢复 1322×240、曲线正常绘制。
+- **同一处根因的连带问题一并消失**：Element Plus 的运行时内联样式（弹窗定位、loading 遮罩、`width:220px` 这类动态样式）此前也在被拦，只是不易察觉；现在恢复。
+
+### 说明
+
+- 这是**安全策略的一处取舍**：`style-src` 放开 `'unsafe-inline'` 等于允许运行时改样式，样式注入类 XSS 风险远低于脚本注入；`script-src` 仍是 `'self'` + nonce，没有放开。以后改 CSP 请保留 `dangerousDisableAssetCspModification: ["style-src"]`。
+- 新增单测 `src/utils/__tests__/tauri-csp.spec.ts` 锁死这条配置，防止后续"顺手清理"把 nonce 改写又打开。
+
 ## [2.0.4] - 2026-12-05
 
 ### 修复

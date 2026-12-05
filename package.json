@@ -1,6 +1,6 @@
 {
   "name": "k-desktop-unified",
-  "version": "2.0.4",
+  "version": "2.0.5",
   "private": true,
   "license": "SEE LICENSE IN LICENSE",
   "type": "module",
@@ -22,7 +22,7 @@
     "build": "vue-tsc --noEmit && vite build",
     "preview": "vite preview",
     "dev:tauri": "tauri dev",
-    "build:tauri": "tauri build",
+    "build:tauri": "tauri build && powershell -NoProfile -ExecutionPolicy Bypass -File scripts/normalize_bundle.ps1",
     "type-check": "vue-tsc --noEmit",
     "lint": "eslint . --fix",
     "lint:check": "eslint .",
