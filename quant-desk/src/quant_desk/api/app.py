@@ -66,10 +66,7 @@ from ..core import (
     RunManager,
     RunStore,
     SettleTask,
-    StrategyControlService,
-    StrategyService,
     StrategySignalCreate,
-    StrategyStore,
     apply_quotes,
     build_daily_review,
     build_risk_overview,
@@ -81,6 +78,8 @@ from ..core import (
     make_allocation_service,
     make_memory_service,
     make_plaza_service,
+    make_strategy_control_service,
+    make_strategy_service,
     make_trust_service,
     normalize_positions,
     sample_klines,
@@ -901,9 +900,9 @@ async def lifespan(app: FastAPI):
     memory_service, memory_store = make_memory_service(
         settings.data_dir / "quant_desk.sqlite3")
     trust_service = make_trust_service(settings.risk, advice_service, memory_service)
-    strategy_store = StrategyStore(settings.data_dir / "quant_desk.sqlite3")
-    strategy_service = StrategyService(strategy_store)
-    strategy_control_service = StrategyControlService(strategy_store)
+    strategy_service, strategy_store = make_strategy_service(
+        settings.data_dir / "quant_desk.sqlite3")
+    strategy_control_service = make_strategy_control_service(strategy_store)
     decay_service = DecayService(advice_service, strategy_service)
     account_service = AccountService(settings.data_dir / "accounts.json")
     plaza_service = make_plaza_service(settings.data_dir / "quant_desk.sqlite3")
@@ -1200,7 +1199,8 @@ async def lifespan(app: FastAPI):
         await kktrade_trade.aclose()
         if advice_store is not None:
             advice_store.close()
-        strategy_store.close()
+        if strategy_store is not None:
+            strategy_store.close()
         if memory_store is not None:
             memory_store.close()
         plaza_service.close()

@@ -23,6 +23,17 @@ class CoreTransportError(RuntimeError):
     """kkcore 不可达，或返回结构不符合约定。"""
 
 
+class CoreRpcError(RuntimeError):
+    """kkcore 内的业务异常：跨进程只剩类型名与错误码，由各代理翻译成本地异常类。"""
+
+    def __init__(self, type_name: str, message: str,
+                 extra: dict[str, Any] | None = None) -> None:
+        super().__init__(message)
+        self.type_name = type_name
+        self.message = message
+        self.extra = dict(extra or {})
+
+
 def core_mode() -> str:
     mode = os.environ.get("QD_CORE_MODE", "inproc").strip().lower()
     return "http" if mode == "http" else "inproc"
@@ -51,6 +62,12 @@ def call(path: str, payload: dict[str, Any], timeout: float = 5.0) -> Any:
         error = data.get("error") if isinstance(data, dict) else None
         if isinstance(error, dict) and error.get("type") == "ValueError":
             raise ValueError(str(error.get("msg") or ""))
+        if isinstance(error, dict) and error.get("code"):
+            # 带错误码的业务异常（如 StrategyControlError）：端点要按 code/status 回错误
+            extra = {key: value for key, value in error.items()
+                     if key not in ("type", "msg")}
+            raise CoreRpcError(str(error.get("type") or "CoreError"),
+                               str(error.get("msg") or ""), extra)
         raise CoreTransportError(f"内核返回异常（{path}）：{str(data)[:160]}")
     return data.get("result")
 

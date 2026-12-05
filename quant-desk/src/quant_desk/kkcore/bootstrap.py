@@ -93,6 +93,28 @@ class Kernel:
 
         return self._get("plaza", build)
 
+    def strategy_store(self) -> Any:
+        from ..strategy import StrategyStore
+
+        def build() -> Any:
+            self._ensure_db()
+            return StrategyStore(self.db_path)
+
+        return self._get("strategy_store", build)
+
+    def strategy(self) -> Any:
+        from ..strategy import StrategyService
+
+        return self._get("strategy", lambda: StrategyService(self.strategy_store()))
+
+    def strategy_control(self) -> Any:
+        """启停控制与策略服务共用同一个 store（幂等表、状态流转必须同库同事务语义）。"""
+        from ..strategy import StrategyControlService
+
+        return self._get(
+            "strategy_control",
+            lambda: StrategyControlService(self.strategy_store()))
+
     def allocation(self) -> Any:
         from ..strategy import AllocationService
 
@@ -107,6 +129,8 @@ def default_registry(kernel: Kernel | None = None) -> Registry:
     registry.register("memory", k.memory)
     registry.register("advice", k.advice)
     registry.register("trust", k.trust)
+    registry.register("strategy", k.strategy)
+    registry.register("strategy_control", k.strategy_control)
     registry.register("plaza", k.plaza)
     registry.register("allocation", k.allocation)
     return registry

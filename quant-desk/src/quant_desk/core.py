@@ -49,6 +49,7 @@ from .backtest import (
     run_portfolio_backtest,
 )
 from .config import RiskConfig
+from .core_transport import CoreRpcError as _CoreRpcError
 from .core_transport import call as _core_call
 from .core_transport import core_mode as _core_mode
 from .core_transport import open_handle as _core_open
@@ -69,10 +70,14 @@ from .runner import LIVE_CHANNELS, RunManager, RunStore
 from .strategy import (
     TEMPLATES,
     AllocationService,
+    BacktestExplanation,
     DecayService,
     DraftClarifyError,
     DraftRequest,
     DraftSaveRequest,
+    ItemRollbackResult,
+    Strategy,
+    StrategyBacktest,
     StrategyControlError,
     StrategyControlService,
     StrategyCreate,
@@ -80,6 +85,8 @@ from .strategy import (
     StrategyStateError,
     StrategyStore,
     StrategyUpdate,
+    StrategyVersion,
+    VersionDiff,
     build_draft,
     build_save_payload,
     check_sandbox,
@@ -442,6 +449,139 @@ def make_allocation_service(config_path: Path) -> Any:
     return AllocationService(config_path)
 
 
+class _RemoteStrategyService(_RemoteService):
+    """strategy 服务的句柄代理（仅 http 模式）：签名与 ``StrategyService`` 一致。"""
+
+    handle = "strategy"
+
+    async def _rpc(self, method: str, *args: Any, **kwargs: Any) -> Any:
+        # StrategyStateError 继承 ValueError（非法状态流转 409）：跨进程只剩 ValueError 语义，
+        # 这里补回本地异常类，路由里的 except StrategyStateError 才不会漏成 500。
+        try:
+            return await self._call(method, *args, **kwargs)
+        except ValueError as exc:
+            raise StrategyStateError(str(exc)) from exc
+
+    async def create(self, req: StrategyCreate, *,
+                     owner_scope: str = "GUEST", owner_id: str = "") -> Strategy:
+        data = await self._rpc("create", req, owner_scope=owner_scope, owner_id=owner_id)
+        return Strategy.model_validate(data)
+
+    async def get(self, strategy_id: str) -> Strategy | None:
+        data = await self._rpc("get", strategy_id)
+        return Strategy.model_validate(data) if data else None
+
+    async def get_owner(self, strategy_id: str) -> tuple[str, str] | None:
+        data = await self._rpc("get_owner", strategy_id)
+        return (str(data[0]), str(data[1])) if data else None
+
+    async def list(self, *, status: str | None = None,
+                   tag: str | None = None,
+                   owner_scope: str | None = None,
+                   owner_id: str | None = None) -> list[Strategy]:
+        data = await self._rpc(
+            "list", status=status, tag=tag,
+            owner_scope=owner_scope, owner_id=owner_id)
+        return [Strategy.model_validate(item) for item in data or []]
+
+    async def update(self, strategy_id: str, req: StrategyUpdate) -> Strategy | None:
+        data = await self._rpc("update", strategy_id, req)
+        return Strategy.model_validate(data) if data else None
+
+    async def link_to_cloud(self, strategy_id: str, cloud_id: str,
+                            rev: int = 1) -> Strategy | None:
+        data = await self._rpc("link_to_cloud", strategy_id, cloud_id, rev)
+        return Strategy.model_validate(data) if data else None
+
+    async def unlink_from_cloud(self, strategy_id: str) -> Strategy | None:
+        data = await self._rpc("unlink_from_cloud", strategy_id)
+        return Strategy.model_validate(data) if data else None
+
+    async def delete(self, strategy_id: str) -> bool:
+        return bool(await self._rpc("delete", strategy_id))
+
+    async def transition_status(self, strategy_id: str, new_status: str) -> Strategy:
+        data = await self._rpc("transition_status", strategy_id, new_status)
+        return Strategy.model_validate(data)
+
+    async def list_versions(self, strategy_id: str) -> list[StrategyVersion]:
+        data = await self._rpc("list_versions", strategy_id)
+        return [StrategyVersion.model_validate(item) for item in data or []]
+
+    async def get_version(self, strategy_id: str,
+                          version: int) -> StrategyVersion | None:
+        data = await self._rpc("get_version", strategy_id, version)
+        return StrategyVersion.model_validate(data) if data else None
+
+    async def diff_versions(self, strategy_id: str, from_version: int,
+                            to_version: int | None = None) -> VersionDiff | None:
+        data = await self._rpc("diff_versions", strategy_id, from_version, to_version)
+        return VersionDiff.model_validate(data) if data else None
+
+    async def rollback_items(self, strategy_id: str, from_version: int,
+                             keys: list[str]) -> ItemRollbackResult:
+        data = await self._rpc("rollback_items", strategy_id, from_version, keys)
+        return ItemRollbackResult.model_validate(data)
+
+    async def rollback(self, strategy_id: str, version: int) -> Strategy | None:
+        data = await self._rpc("rollback", strategy_id, version)
+        return Strategy.model_validate(data) if data else None
+
+    async def save_backtest(self, strategy_id: str, market: str, code: str,
+                            count: int, result: dict,
+                            *, owner_scope: str = "GUEST") -> StrategyBacktest:
+        data = await self._rpc(
+            "save_backtest", strategy_id, market, code, count, result,
+            owner_scope=owner_scope)
+        return StrategyBacktest.model_validate(data)
+
+    async def list_backtests(self, strategy_id: str) -> list[StrategyBacktest]:
+        data = await self._rpc("list_backtests", strategy_id)
+        return [StrategyBacktest.model_validate(item) for item in data or []]
+
+    async def explain_backtest(self, strategy_id: str,
+                               backtest_id: str | None = None
+                               ) -> BacktestExplanation | None:
+        data = await self._rpc("explain_backtest", strategy_id, backtest_id)
+        return BacktestExplanation.model_validate(data) if data else None
+
+
+def make_strategy_service(db_path: Path) -> tuple[Any, StrategyStore | None]:
+    """返回 (service, store)。http 模式下库由 kkcore 持有，store 为 None。"""
+    if _core_mode() == "http":
+        return _RemoteStrategyService(), None
+    store = StrategyStore(db_path)
+    return StrategyService(store), store
+
+
+class _RemoteStrategyControlService(_RemoteService):
+    """strategy_control 服务的句柄代理（仅 http 模式）：同步接口一致。"""
+
+    handle = "strategy_control"
+
+    def control(self, strategy_id: str, cmd: ControlCommand, *,
+                owner_scope: str, owner_id: str,
+                trust_level: str = "L2", risk_blocked: bool = True) -> dict[str, Any]:
+        try:
+            data = self._sync(
+                "control", strategy_id, cmd, owner_scope=owner_scope, owner_id=owner_id,
+                trust_level=trust_level, risk_blocked=risk_blocked)
+        except _CoreRpcError as exc:
+            # 端点按 code/status 回 403/404/409/429：错误码必须原样还回来
+            raise StrategyControlError(
+                str(exc.extra.get("code") or "CORE_ERROR"), exc.message,
+                int(exc.extra.get("status") or 409)) from exc
+        return dict(data or {})
+
+
+def make_strategy_control_service(store: StrategyStore | None) -> Any:
+    """http 模式下控制服务与策略服务同库，由 kkcore 持有。"""
+    if _core_mode() == "http":
+        return _RemoteStrategyControlService()
+    assert store is not None
+    return StrategyControlService(store)
+
+
 __all__ = [
     "Advice",
     "AdviceCreate",
@@ -458,6 +598,7 @@ __all__ = [
     "AlertCreate",
     "AllocationService",
     "AssumptionsMissing",
+    "BacktestExplanation",
     "BacktestUnavailable",
     "CONTRACT_GATE_ENFORCED",
     "ChannelRegistry",
@@ -466,6 +607,7 @@ __all__ = [
     "DraftClarifyError",
     "DraftRequest",
     "DraftSaveRequest",
+    "ItemRollbackResult",
     "LIVE_CHANNELS",
     "LlmClient",
     "MARKET_SOURCE_OFFLINE",
@@ -487,6 +629,8 @@ __all__ = [
     "RunStore",
     "STRATEGIES",
     "SettleTask",
+    "Strategy",
+    "StrategyBacktest",
     "StrategyControlError",
     "StrategyControlService",
     "StrategyCreate",
@@ -496,9 +640,11 @@ __all__ = [
     "StrategyStateError",
     "StrategyStore",
     "StrategyUpdate",
+    "StrategyVersion",
     "StrategyAllocation",
     "TEMPLATES",
     "TrustService",
+    "VersionDiff",
     "apply_quotes",
     "build_daily_review",
     "build_draft",
@@ -515,7 +661,9 @@ __all__ = [
     "make_allocation_service",
     "make_memory_service",
     "make_plaza_service",
+    "make_strategy_control_service",
     "make_strategy_factory",
+    "make_strategy_service",
     "make_trust_service",
     "normalize_positions",
     "run_backtest",

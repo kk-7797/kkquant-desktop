@@ -95,6 +95,15 @@ def create_core_app(registry: Registry | None = None) -> FastAPI:
         except ValueError as exc:
             # 业务校验错误需要端到端语义一致（如 incident 记忆不可删除 → 409）
             return {"ok": False, "error": {"type": "ValueError", "msg": str(exc)}}
+        except Exception as exc:  # noqa: BLE001 - 带错误码的业务异常按原样回传
+            code = getattr(exc, "code", None)
+            status = getattr(exc, "status_code", None)
+            if not code or not status:
+                raise
+            # StrategyControlError 之类：端点要按 code/status 回 403/404/409/429
+            return {"ok": False, "error": {
+                "type": type(exc).__name__, "msg": str(exc),
+                "code": str(code), "status": int(status)}}
         return {"ok": True, "result": result}
 
     return app
