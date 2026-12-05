@@ -1,0 +1,43 @@
+# 发布产物剥离守卫（S3 / B3）
+#
+# 规则：
+# 1) 客户端发布目录中不得出现私有模块的源码文件（.py / .pyc）
+# 2) 二进制/文本产物中不得出现下列特征符号（类名），否则说明私有逻辑被打包进客户端
+#
+# 符号要选“只在私有模块出现”的类名，避免误伤同名公开类。
+
+private_modules = [
+  "strategy",
+  "risk",
+  "backtest",
+  "advice",
+  "trading",
+  "runner",
+  "training",
+  "memory",
+  "ai",
+  "agent",
+  "monitor",
+  "trust",
+]
+
+symbols = [
+  "RiskControlService",
+  "StrategyControlService",
+  "StrategyService",
+  "StrategyStore",
+  "AllocationService",
+  "DecayService",
+  "PlazaService",
+  "RunManager",
+  "RunStore",
+  "AdviceService",
+  "AdviceStore",
+  "MemoryService",
+  "AgentService",
+  "AIEngine",
+  "MonitorEngine",
+  "TrustService",
+]
+
+max_scan_bytes = 268435456  # 单文件 256 MB，超出跳过并计入提示
