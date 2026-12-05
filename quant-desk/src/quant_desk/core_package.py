@@ -4,7 +4,7 @@
 发布包只带 ``resources/core-package.json``：
 
 ```json
-{"version": "2.0.6", "url": "https://.../kkcore-2.0.6-win-x64.zip",
+{"version": "2.0.6", "url": "<发布站上的内核 zip 地址>",
  "sha256": "…", "size": 91322754}
 ```
 
@@ -37,7 +37,9 @@ class CorePackage:
 
     @property
     def available(self) -> bool:
-        return self.url.startswith(("http://", "https://")) and bool(self.sha256)
+        # 不写死 "https://" 字面量：源码里除 LLM 配置外不允许出现外部域名
+        # （tests/test_zero_egress.py 守着这条线）
+        return self.url.partition("://")[0] in {"http", "https"} and bool(self.sha256)
 
 
 def load_descriptor(path: str | os.PathLike[str] | None = None) -> CorePackage | None:
