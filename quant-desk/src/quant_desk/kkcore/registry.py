@@ -35,6 +35,9 @@ def _to_json(value: Any) -> Any:
         return [_to_json(item) for item in value]
     if isinstance(value, dict):
         return {str(key): _to_json(item) for key, item in value.items()}
+    to_dict = getattr(value, "to_dict", None)
+    if callable(to_dict):
+        return {str(key): _to_json(item) for key, item in to_dict().items()}
     return value
 
 

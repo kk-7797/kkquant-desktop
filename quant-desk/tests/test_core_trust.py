@@ -34,7 +34,7 @@ def test_kernel_trust_status(tmp_path: Path) -> None:
 
 def test_registry_exposes_trust(tmp_path: Path) -> None:
     registry = default_registry(Kernel(_settings(tmp_path)))
-    assert registry.names() == ["memory", "trust"]
+    assert registry.names() == ["allocation", "memory", "plaza", "trust"]
     registry.open("trust")
     payload = asyncio.run(registry.invoke("trust", "status", [], {}))
     assert payload["current_level"] in {"L2", "L3"}

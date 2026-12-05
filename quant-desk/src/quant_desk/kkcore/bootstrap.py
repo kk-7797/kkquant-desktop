@@ -58,10 +58,24 @@ class Kernel:
         return self._get(
             "trust", lambda: TrustService(self.settings.risk, self.advice(), self.memory()))
 
+    def plaza(self) -> Any:
+        from ..strategy.plaza import PlazaService
+
+        return self._get("plaza", lambda: PlazaService(self.db_path))
+
+    def allocation(self) -> Any:
+        from ..strategy import AllocationService
+
+        return self._get(
+            "allocation",
+            lambda: AllocationService(self.settings.data_dir / "allocation.json"))
+
 
 def default_registry(kernel: Kernel | None = None) -> Registry:
     k = kernel or Kernel()
     registry = Registry()
     registry.register("memory", k.memory)
     registry.register("trust", k.trust)
+    registry.register("plaza", k.plaza)
+    registry.register("allocation", k.allocation)
     return registry

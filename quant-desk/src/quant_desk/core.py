@@ -11,6 +11,8 @@ S3（单仓私有 + 发布物剥离）要求 api 不直接依赖私有模块，�
   改走 kkcore；其余符号仍为进程内实现，默认 inproc 行为不变
 """
 
+from __future__ import annotations
+
 import asyncio
 from pathlib import Path
 from typing import Any
@@ -79,9 +81,10 @@ from .strategy import (
     generate_from_template,
     make_strategy_factory,
 )
+from .strategy.allocation import StrategyAllocation
 from .strategy.control import ControlCommand
 from .strategy.draft import AssumptionsMissing
-from .strategy.plaza import PlazaService
+from .strategy.plaza import PlazaService, PlazaStrategy
 from .trading import CONTRACT_GATE_ENFORCED, ChannelRegistry, get_registry
 from .trust import TrustService, TrustStatus
 
@@ -135,6 +138,13 @@ class _RemoteService:
             await asyncio.to_thread(_core_open, self.handle)
             self._opened = True
         return await asyncio.to_thread(_core_rpc, self.handle, method, *args, **kwargs)
+
+    def _sync(self, method: str, *args: Any, **kwargs: Any) -> Any:
+        # 同步接口（如广场/分配）沿用原有的同步调用形态
+        if not self._opened:
+            _core_open(self.handle)
+            self._opened = True
+        return _core_rpc(self.handle, method, *args, **kwargs)
 
 
 class _RemoteMemoryService(_RemoteService):
@@ -193,6 +203,82 @@ def make_trust_service(risk_cfg: RiskConfig, advice: Any, memory: Any) -> Any:
     return TrustService(risk_cfg, advice, memory)
 
 
+def _plaza_from_row(data: dict[str, Any]) -> PlazaStrategy:
+    return PlazaStrategy(
+        id=data["id"], name=data["name"], description=data.get("description") or "",
+        code=data["code"], author=data["author"], tags=list(data.get("tags") or []),
+        source=data["source"], created_at=data["created_at"],
+        downloads=int(data.get("downloads") or 0),
+        explanation=data.get("explanation") or "",
+        data_requirements=data.get("dataRequirements"))
+
+
+class _RemotePlazaService(_RemoteService):
+    """plaza 服务的句柄代理（仅 http 模式）：同步接口与 PlazaService 一致。"""
+
+    handle = "plaza"
+
+    def list(self, *, source: str | None = None, tag: str | None = None) -> list[PlazaStrategy]:
+        rows = self._sync("list", source=source, tag=tag) or []
+        return [_plaza_from_row(row) for row in rows]
+
+    def get(self, plaza_id: str) -> PlazaStrategy | None:
+        row = self._sync("get", plaza_id)
+        return _plaza_from_row(row) if row else None
+
+    def publish(self, name: str, description: str, code: str, author: str,
+                tags: list[str], explanation: str,
+                data_requirements: dict[str, Any] | None = None) -> PlazaStrategy:
+        row = self._sync(
+            "publish", name, description, code, author, tags, explanation,
+            data_requirements=data_requirements)
+        return _plaza_from_row(row)
+
+    def increment_download(self, plaza_id: str) -> None:
+        self._sync("increment_download", plaza_id)
+
+    def close(self) -> None:
+        """库由 kkcore 持有，这里无需回收。"""
+
+
+def make_plaza_service(db_path: Path) -> Any:
+    if _core_mode() == "http":
+        return _RemotePlazaService()
+    return PlazaService(db_path)
+
+
+class _RemoteAllocationService(_RemoteService):
+    """allocation 服务的句柄代理（仅 http 模式）：同步接口一致。"""
+
+    handle = "allocation"
+
+    def summary(self) -> dict[str, Any]:
+        return dict(self._sync("summary") or {})
+
+    def get_allocation(self, strategy_id: str) -> StrategyAllocation | None:
+        data = self._sync("get_allocation", strategy_id)
+        return StrategyAllocation(**data) if data else None
+
+    def set_strategy_allocation(self, strategy_id: str, method: str,
+                                fixed_capital: float = 0.0,
+                                weight: float = 1.0) -> StrategyAllocation:
+        data = self._sync(
+            "set_strategy_allocation", strategy_id, method, fixed_capital, weight)
+        return StrategyAllocation(**data)
+
+    def get_available_capital(self, strategy_id: str) -> float:
+        return float(self._sync("get_available_capital", strategy_id))
+
+    def reset_daily_usage(self) -> None:
+        self._sync("reset_daily_usage")
+
+
+def make_allocation_service(config_path: Path) -> Any:
+    if _core_mode() == "http":
+        return _RemoteAllocationService()
+    return AllocationService(config_path)
+
+
 __all__ = [
     "AdviceCreate",
     "AdviceDecide",
@@ -223,6 +309,7 @@ __all__ = [
     "MarketSnapshot",
     "MonitorEngine",
     "PlazaService",
+    "PlazaStrategy",
     "PositionRow",
     "QuoteData",
     "RiskControlService",
@@ -241,6 +328,7 @@ __all__ = [
     "StrategyStateError",
     "StrategyStore",
     "StrategyUpdate",
+    "StrategyAllocation",
     "TEMPLATES",
     "TrustService",
     "apply_quotes",
@@ -255,7 +343,9 @@ __all__ = [
     "explain_alert",
     "generate_from_template",
     "get_registry",
+    "make_allocation_service",
     "make_memory_service",
+    "make_plaza_service",
     "make_strategy_factory",
     "make_trust_service",
     "normalize_positions",

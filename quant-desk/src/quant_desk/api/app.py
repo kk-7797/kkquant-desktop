@@ -53,14 +53,12 @@ from ..core import (
     AgentService,
     AIEngine,
     AlertCreate,
-    AllocationService,
     ChannelRegistry,
     DecayService,
     LlmClient,
     MemoryCreate,
     MemoryUpdate,
     MonitorEngine,
-    PlazaService,
     PositionRow,
     RiskControlService,
     RiskGate,
@@ -80,7 +78,9 @@ from ..core import (
     ensure_default_rules,
     explain_alert,
     get_registry,
+    make_allocation_service,
     make_memory_service,
+    make_plaza_service,
     make_trust_service,
     normalize_positions,
     sample_klines,
@@ -906,7 +906,7 @@ async def lifespan(app: FastAPI):
     strategy_control_service = StrategyControlService(strategy_store)
     decay_service = DecayService(advice_service, strategy_service)
     account_service = AccountService(settings.data_dir / "accounts.json")
-    plaza_service = PlazaService(settings.data_dir / "quant_desk.sqlite3")
+    plaza_service = make_plaza_service(settings.data_dir / "quant_desk.sqlite3")
     # PA-02 本地库迁移：owner_scope 加列 + local_profile/sync_outbox/local_audit 三张新表
     from ..local.migration import run_migration
     run_migration(settings.data_dir / "quant_desk.sqlite3")
@@ -943,7 +943,7 @@ async def lifespan(app: FastAPI):
     # 只推登录态（PERSON）行——单机/游客零出网；预警不进这条通道：预警是设备级
     # 提醒、本机权威，alert 表也没有归属列，推上去只会让云端存一堆分不清是谁的行。
     advice_store.on_change = BusinessSyncBridge(sync_outbox).emit_row
-    allocation_service = AllocationService(settings.data_dir / "allocation.json")
+    allocation_service = make_allocation_service(settings.data_dir / "allocation.json")
     emergency_service = EmergencyService()
     trading_rules = TradingRules()
     paper_book = PaperAccountBook(settings.data_dir)
