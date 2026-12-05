@@ -12,7 +12,6 @@ private_modules = [
   "risk",
   "backtest",
   "advice",
-  "trading",
   "runner",
   "training",
   "memory",

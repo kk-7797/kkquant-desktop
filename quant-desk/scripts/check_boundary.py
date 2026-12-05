@@ -31,7 +31,6 @@ FACADE_MODULES = (
     "risk",
     "runner",
     "strategy",
-    "trading",
     "training",
     "trust",
 )

@@ -11,6 +11,7 @@ public = [
   "data",     # 行情落库与读取
   "local",    # 本地设置、诊断、日志
   "relay",    # 本机行情上云的中继客户端
+  "trading",  # 通道协议规格 + 可达性探测 + 契约校验（与前端/Java 侧共享，随客户端分发）
 ]
 
 private = [
@@ -19,7 +20,6 @@ private = [
   "risk",      # 风控规则与阈值
   "backtest",  # 回测口径与撮合假设
   "advice",    # 建议生成逻辑
-  "trading",   # 执行编排
   "runner",    # 任务调度与状态机
   "training",  # 参数训练
   "memory",    # 状态记忆
