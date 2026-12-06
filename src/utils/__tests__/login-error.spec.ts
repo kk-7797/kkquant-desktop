@@ -35,6 +35,20 @@ describe('resolveLoginError', () => {
     expect(resolveLoginError({ response: { status: 403 } }).kind).toBe('credentials')
   })
 
+  it('400 带字符串响应体时解析出服务端原文（如「用户不存在」）', () => {
+    const v = resolveLoginError({
+      response: { status: 400, data: '{"code":400,"msg":"用户不存在","success":false}' }
+    })
+    expect(v.text).toBe('用户不存在')
+    expect(v.hint).toContain('服务端拒绝')
+  })
+
+  it('400 无响应体时明确标出 HTTP 400，并提示可改用单机模式', () => {
+    const v = resolveLoginError({ response: { status: 400 } })
+    expect(v.text).toContain('HTTP 400')
+    expect(v.hint).toContain('单机模式')
+  })
+
   it('5xx 明确写成服务端问题，不误导用户改密码', () => {
     const v = resolveLoginError({ response: { status: 502 } })
     expect(v.kind).toBe('server')

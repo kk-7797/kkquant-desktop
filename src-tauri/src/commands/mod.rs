@@ -4,6 +4,7 @@ pub mod clipboard;
 pub mod crash_report;
 pub mod dependency;
 pub mod file;
+pub mod license;
 pub mod market_app;
 pub mod net;
 pub mod notification;

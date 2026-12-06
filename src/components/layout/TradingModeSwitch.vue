@@ -40,6 +40,7 @@ import { useUserStore } from '@/stores/user'
 import type { TradingMode } from '@/types/trading-mode'
 import { getLocalTradeChannels, type LocalTradeChannel } from '@/api/modules/local'
 import { useEngineStatus } from '@/composables/useEngineStatus'
+import { ensureLicenseFeature } from '@/license/gate'
 
 /**
  * 模拟 / 实盘 账户视图开关（桌面端常驻状态栏）
@@ -169,6 +170,12 @@ async function switchMode(next: TradingMode) {
   switching.value = true
   try {
     if (next === 'LIVE') {
+      // 许可闸门先于确认框：没授权就别让用户以为点两下就能用真钱跑
+      const gate = await ensureLicenseFeature('live')
+      if (!gate.ok) {
+        ElMessage.error(`${gate.reason || '实盘需要有效许可'}；可在「设置 → 关于 → 导入许可」激活`)
+        return
+      }
       // 用已有通道状态立即弹确认；force 探测放后台（FQGate 实测 1~3s，不能卡住按钮）
       void probeChannels(true)
       const noReady = channelProbed.value && readyList.value.length === 0

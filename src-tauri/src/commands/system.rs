@@ -22,3 +22,10 @@ pub async fn get_system_info() -> Result<SystemInfo, String> {
         arch: std::env::consts::ARCH.to_string(),
     })
 }
+
+/// 设备指纹（许可绑定用）：只回哈希值 + 组件强度，不返回任何原始硬件标识。
+/// 读注册表 / 固件表是一次性的毫秒级调用，放在设置页"关于"卡片按需触发。
+#[tauri::command]
+pub async fn get_device_fingerprint() -> Result<crate::fingerprint::DeviceFingerprint, String> {
+    crate::fingerprint::device_fingerprint()
+}

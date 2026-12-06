@@ -255,6 +255,8 @@ pub async fn net_request(req: NetRequest) -> Result<NetResponse, String> {
         .method
         .as_deref()
         .unwrap_or("GET")
+        // HTTP 方法大小写敏感：小写会被当作扩展方法原样发出，网关直接 400 且无响应体
+        .to_ascii_uppercase()
         .parse::<reqwest::Method>()
         .map_err(|e| format!("非法请求方法：{e}"))?;
 
@@ -283,6 +285,7 @@ pub async fn net_stream(
         .method
         .as_deref()
         .unwrap_or("GET")
+        .to_ascii_uppercase()
         .parse::<reqwest::Method>()
         .map_err(|e| format!("非法请求方法：{e}"))?;
 

@@ -133,23 +133,21 @@
         <el-form-item label="名称">
           <el-input v-model="form.label" placeholder="例如：DeepSeek / 通义千问" />
         </el-form-item>
-        <template>
-          <el-form-item label="Base URL">
-            <el-input v-model="form.baseUrl" placeholder="https://api.deepseek.com/v1；也可粘完整 /chat/completions 地址" />
-            <div class="field-hint">支持 /v1、/v2；LongCat 的 /openai 会自动补 /v1。粘贴完整 endpoint 也会自动去掉。</div>
-          </el-form-item>
-          <el-form-item label="API Key">
-            <el-input
-              v-model="form.apiKey"
-              type="password"
-              show-password
-              :placeholder="editingId ? '留空则保持原密钥' : 'sk-...'"
-            />
-          </el-form-item>
-          <el-form-item label="模型名">
-            <el-input v-model="form.modelId" placeholder="deepseek-chat / gpt-4o-mini / claude-3-5-sonnet-20241022" />
-          </el-form-item>
-        </template>
+        <el-form-item label="Base URL">
+          <el-input v-model="form.baseUrl" placeholder="https://api.deepseek.com/v1；也可粘完整 /chat/completions 地址" />
+          <div class="field-hint">支持 /v1、/v2；LongCat 的 /openai 会自动补 /v1。粘贴完整 endpoint 也会自动去掉。</div>
+        </el-form-item>
+        <el-form-item label="API Key">
+          <el-input
+            v-model="form.apiKey"
+            type="password"
+            show-password
+            :placeholder="editingId ? '留空则保持原密钥' : 'sk-...'"
+          />
+        </el-form-item>
+        <el-form-item label="模型名">
+          <el-input v-model="form.modelId" placeholder="deepseek-chat / gpt-4o-mini / claude-3-5-sonnet-20241022" />
+        </el-form-item>
         <el-form-item>
           <div class="form-actions">
             <el-button type="primary" :disabled="!canSave" @click="save">

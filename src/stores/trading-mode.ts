@@ -10,6 +10,7 @@ import {
 } from '@/types/trading-mode'
 import type { TradingMode } from '@/types/trading-mode'
 import { applyTradingModeTheme } from '@/utils/tradingTheme'
+import { ensureLicenseFeature } from '@/license/gate'
 
 /**
  * 交易运行模式偏好 Store（实盘 / 模拟，quant_menu_merge）
@@ -22,6 +23,8 @@ export const useTradingModeStore = defineStore('trading-mode', () => {
   /** 后端同步状态：false 表示当前值为本地兜底 */
   const synced = ref(false)
   const saving = ref(false)
+  /** 最近一次因许可不足而拒绝进入实盘的原因（界面可提示） */
+  const blockedReason = ref('')
 
   const isLive = computed(() => mode.value === 'LIVE')
   const isSim = computed(() => mode.value === 'SIM')
@@ -55,6 +58,16 @@ export const useTradingModeStore = defineStore('trading-mode', () => {
     const previous = mode.value
     if (previous === value) return { synced: synced.value }
 
+    // 实盘入口许可闸门：未授权 / 指纹不符 / 已到期 / 不含 live 权限一律拒绝。
+    if (value === 'LIVE') {
+      const gate = await ensureLicenseFeature('live')
+      if (!gate.ok) {
+        blockedReason.value = gate.reason || '实盘需要有效许可'
+        throw new Error(blockedReason.value)
+      }
+    }
+    blockedReason.value = ''
+
     apply(value)
     if (options.localOnly) {
       synced.value = false
@@ -84,15 +97,37 @@ export const useTradingModeStore = defineStore('trading-mode', () => {
   const initTradingMode = async () => {
     const stored = getStored()
     if (stored) {
-      apply(stored)
+      // 本地残留的 LIVE 也要过许可闸门：避免"改本地缓存就进实盘"。
+      if (stored === 'LIVE') {
+        const gate = await ensureLicenseFeature('live')
+        if (gate.ok) {
+          apply(stored)
+        } else {
+          blockedReason.value = gate.reason || '实盘需要有效许可'
+        }
+      } else {
+        apply(stored)
+      }
     }
     try {
       const res = await getUserSettings()
       const settings = res?.data?.data as Record<string, string> | undefined
       const remote = settings?.[TRADING_MODE_SETTING_KEY]
       if (isTradingMode(remote)) {
-        apply(remote)
-        synced.value = true
+        // 别的端把偏好改成 LIVE 也要在本机过许可，否则跨端同步成了绕过口子。
+        if (remote === 'LIVE') {
+          const gate = await ensureLicenseFeature('live')
+          if (gate.ok) {
+            apply(remote)
+            synced.value = true
+          } else {
+            blockedReason.value = gate.reason || '实盘需要有效许可'
+            synced.value = false
+          }
+        } else {
+          apply(remote)
+          synced.value = true
+        }
       }
     } catch (e) {
       synced.value = false
@@ -114,6 +149,7 @@ export const useTradingModeStore = defineStore('trading-mode', () => {
     mode,
     synced,
     saving,
+    blockedReason,
     isLive,
     isSim,
     setMode,

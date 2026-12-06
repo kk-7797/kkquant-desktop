@@ -19,11 +19,22 @@ export interface LoginErrorView {
 interface AxiosLikeError {
   message?: string
   code?: string
-  response?: { status?: number; data?: { message?: string; msg?: string; error?: string } }
+  response?: { status?: number; data?: { message?: string; msg?: string; error?: string } | string }
 }
 
 function backendMessage(err: AxiosLikeError): string {
   const data = err.response?.data
+  if (typeof data === 'string') {
+    // Rust 代理路径有时把响应体原样交回，axios 不会帮我们解析成对象
+    const text = data.trim()
+    if (!text) return ''
+    try {
+      const parsed = JSON.parse(text) as { message?: string; msg?: string; error?: string }
+      return String(parsed.message || parsed.msg || parsed.error || '').trim()
+    } catch {
+      return text.slice(0, 160)
+    }
+  }
   return String(data?.message || data?.msg || data?.error || '').trim()
 }
 
@@ -63,7 +74,10 @@ export function resolveLoginError(err: unknown, apiBaseUrl = ''): LoginErrorView
   }
 
   if (status === 400) {
-    return { kind: 'credentials', text: raw || '登录参数被拒绝', hint: '检查账号、密码与租户/空间是否正确；若刚改过密码，用新密码登录。' }
+    const hint = raw
+      ? '服务端拒绝了这组参数：核对用户名/密码与租户或空间；刚改过密码请用新密码。'
+      : '服务端只回了 HTTP 400、没给原因：先确认该网关上有这个账号，或直接用单机模式（不需要登录）。'
+    return { kind: 'credentials', text: raw || '登录参数被拒绝（HTTP 400）', hint }
   }
 
   if (status >= 500) {

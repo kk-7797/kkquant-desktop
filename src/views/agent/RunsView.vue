@@ -42,6 +42,7 @@ import StateBlock from '@/components/common/StateBlock.vue'
 import OnlineRunsPanel from './components/OnlineRunsPanel.vue'
 import StrategyDataReqEditor from './components/StrategyDataReqEditor.vue'
 import { channelLabelText } from '@/utils/channel-label'
+import { ensureLicenseFeature } from '@/license/gate'
 import { strategyDisplayName, rememberStrategyNames } from '@/utils/strategy-name'
 import { checkRunTarget } from '@/config/runTarget'
 import { capabilityLabel } from '@/utils/capability-labels'
@@ -127,12 +128,25 @@ const form = ref({
   /** 执行账户 slot（0=不指定）：启动时落库，回答"跑在哪个账户" */
   accountSlot: 0,
 })
+/** 弹窗内切到实盘也要立即过许可：不能让用户填完表才发现没授权 */
+watch(() => form.value.mode, () => { void refreshLiveLicense() })
 
 /** 本机账户（启动弹窗里选"执行账户"，并默认带出该账户的分配资金） */
 const accounts = ref<LocalAccount[]>([])
 const currentSlot = ref(0)
 /** 实盘需要用户显式勾选确认（对应实施文档的实盘启动确认卡） */
 const liveConfirmed = ref(false)
+/** 实盘许可门禁：空 = 已授权可启动；非空 = 不能启动的原因 */
+const liveLicenseReason = ref('')
+
+async function refreshLiveLicense() {
+  if (form.value.mode !== 'live') {
+    liveLicenseReason.value = ''
+    return
+  }
+  const gate = await ensureLicenseFeature('live')
+  liveLicenseReason.value = gate.ok ? '' : gate.reason || '实盘需要有效许可'
+}
 
 // --- 实盘资金（券商/受控端为准）---------------------------------------------
 // 单机账户里的「分配资金」只是本机台账的额度；实盘真正能下多少单取决于券商可用资金。
@@ -304,6 +318,7 @@ const canSubmit = computed(() => {
     return form.value.mode === 'sim'
   }
   if (form.value.mode === 'live') {
+    if (liveLicenseReason.value) return false
     if (!form.value.channel) return false
     // 两个实盘通道都必须读到真实可用资金：读不到就不让点（引擎侧同样 fail-closed）
     if (liveFundsLoading.value) return false
@@ -332,6 +347,7 @@ const submitDisabledReason = computed(() => {
     return ''
   }
   if (form.value.mode === 'live') {
+    if (liveLicenseReason.value) return `实盘需要有效许可：${liveLicenseReason.value}`
     if (!form.value.channel) return '选择实盘交易通道。'
     const chName = channelLabelText(form.value.channel)
     if (liveFundsLoading.value) return `正在读取${chName}可用资金…`
@@ -595,6 +611,8 @@ function openStart() {
     accountSlot: 0,
   }
   liveConfirmed.value = false
+  liveLicenseReason.value = ''
+  void refreshLiveLicense()
   // 每次打开弹窗探一次云端通道（登录态/部署可能刚变），别让上次的结论一直留着
   cloudRunnerReady.value = null
   cloudProbeError.value = ''
@@ -659,6 +677,11 @@ async function submitStart() {
     // 云端 runner 可能正在跑同一策略，两处同时跑会把账本写成两套。
     if (userStore.sessionMode === 'ONLINE' && cloudStrategyId.value !== null) {
       pendingLease = await acquireRunLease(cloudStrategyId.value)
+    }
+    if (form.value.mode === 'live') {
+      // 提交前再验一次：弹窗打开期间许可可能被换掉或到期
+      const gate = await ensureLicenseFeature('live')
+      if (!gate.ok) throw new Error(gate.reason || '实盘需要有效许可')
     }
     const run = await startLocalRun({
       strategyId: form.value.strategyId,

@@ -88,6 +88,36 @@
             KKQuant 桌面客户端 · 统一实现版
           </p>
           <p class="about-line about-muted">基于 Tauri 2.0 + Vue 3 + TypeScript 构建</p>
+          <div class="fingerprint-block">
+            <p class="about-line about-muted">设备指纹（许可绑定 / 技术支持用）</p>
+            <div class="fingerprint-row">
+              <code class="fingerprint-value">{{ fingerprintText }}</code>
+              <el-button v-if="fingerprint" size="small" text @click="copyFingerprint">复制</el-button>
+            </div>
+            <p v-if="fingerprint?.weak" class="fingerprint-tip">
+              只读到 1 个硬件组件，绑定强度较弱（常见于虚拟机或系统信息被清理的环境）。
+            </p>
+            <p v-else class="fingerprint-tip">整机迁移 / 重装系统后指纹会变化，需要重新签发许可。</p>
+          </div>
+          <div class="license-block">
+            <p class="about-line about-muted">离线许可（可选）</p>
+            <p class="about-line">
+              <el-tag :type="license?.authorized ? 'success' : 'info'" size="small">
+                {{ license?.authorized ? '已授权' : '未授权' }}
+              </el-tag>
+              <span class="license-text">{{ licenseText }}</span>
+              <el-button
+                v-if="desktopEnv"
+                size="small"
+                text
+                type="primary"
+                :loading="importingLicense"
+                @click="importLicense"
+              >
+                导入许可
+              </el-button>
+            </p>
+          </div>
         </el-card>
       </el-col>
     </el-row>
@@ -107,6 +137,11 @@ import { useUiModeStore } from '@/stores/ui-mode'
 import { useTradingModeStore } from '@/stores/trading-mode'
 import type { TradingMode } from '@/types/trading-mode'
 import { isTauriEnv, getApiBaseUrl, setApiBaseUrl } from '@/config/server'
+import { getDeviceFingerprint, type DeviceFingerprint } from '@/api/modules/device'
+import { getLicenseStatus, installLicense, type LicenseStatus } from '@/api/modules/license'
+import { isLicenseEnforcementEnabled } from '@/license/policy'
+import { useClipboard } from '@/composables/useClipboard'
+import { invoke } from '@tauri-apps/api/core'
 import PreferencesDialog from '@/components/layout/PreferencesDialog.vue'
 
 defineOptions({ name: 'AccountSettings' })
@@ -167,8 +202,80 @@ function openPrefs() {
 
 const serverUrl = ref('')
 const savingUrl = ref(false)
+const fingerprint = ref<DeviceFingerprint | null>(null)
+const fingerprintLoaded = ref(false)
+const license = ref<LicenseStatus | null>(null)
+const licenseLoaded = ref(false)
+const importingLicense = ref(false)
+const desktopEnv = isTauriEnv()
+const enforced = isLicenseEnforcementEnabled()
+const clipboard = useClipboard()
+
+const fingerprintText = computed(() => {
+  if (fingerprint.value) return fingerprint.value.fingerprint
+  if (!fingerprintLoaded.value) return '读取中…'
+  return '仅桌面客户端可用'
+})
+
+const LICENSE_REASON_TEXT: Record<string, string> = {
+  no_license: '未导入许可文件',
+  bad_signature: '许可签名校验失败（文件被改动或非本产品签发）',
+  fingerprint_mismatch: '许可与本机设备指纹不匹配',
+  bad_format: '许可文件格式不支持',
+}
+
+const licenseText = computed(() => {
+  const status = license.value
+  if (!status) return licenseLoaded.value ? '仅桌面客户端可用' : '读取中…'
+  if (status.authorized) {
+    const expiry = status.expiresAt ? `至 ${status.expiresAt.slice(0, 10)}` : '永久'
+    const left = typeof status.daysLeft === 'number' ? `（剩 ${status.daysLeft} 天）` : ''
+    return `${status.edition || '标准版'} ${expiry}${left}`
+  }
+  const reason = LICENSE_REASON_TEXT[status.reason] || status.detail || '未授权'
+  // 默认发行版不强制许可：未授权只是信息，别让普通用户以为功能被锁
+  return enforced ? reason : `${reason}（当前未开启许可校验，不影响使用）`
+})
+
+async function loadFingerprint() {
+  fingerprint.value = await getDeviceFingerprint()
+  fingerprintLoaded.value = true
+  license.value = await getLicenseStatus()
+  licenseLoaded.value = true
+}
+
+async function importLicense() {
+  importingLicense.value = true
+  try {
+    const path = await invoke<string | null>('open_dialog', {
+      mode: 'open',
+      filters: [['许可文件', 'json']],
+    })
+    if (!path) return
+    license.value = await installLicense(path)
+    licenseLoaded.value = true
+    ElMessage.success('许可已导入')
+  } catch (e) {
+    ElMessage.error((e as Error).message || '许可导入失败')
+  } finally {
+    importingLicense.value = false
+  }
+}
+
+async function copyFingerprint() {
+  const value = fingerprint.value?.fingerprint
+  if (!value) return
+  try {
+    await clipboard.write(value)
+    ElMessage.success('设备指纹已复制')
+  } catch {
+    ElMessage.error('复制失败，请手动选中复制')
+  }
+}
+
 onMounted(() => {
   serverUrl.value = isTauriEnv() ? getApiBaseUrl() : ''
+  void loadFingerprint()
 })
 async function saveServerUrl() {
   savingUrl.value = true
@@ -215,4 +322,16 @@ async function saveServerUrl() {
 .form-tip { font-size: 12px; color: var(--el-text-color-secondary); margin-left: 12px; }
 .about-card .about-line { display: flex; align-items: center; gap: 8px; margin: 6px 0; font-size: 13px; color: var(--el-text-color-primary); }
 .about-muted { color: var(--el-text-color-secondary); }
+.fingerprint-block { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--el-border-color-lighter); }
+.fingerprint-row { display: flex; align-items: center; gap: 10px; margin-top: 6px; }
+.fingerprint-value {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 13px;
+  letter-spacing: 0.5px;
+  color: var(--el-text-color-primary);
+  user-select: all;
+}
+.fingerprint-tip { margin: 6px 0 0; font-size: 12px; color: var(--el-text-color-secondary); }
+.license-block { margin-top: 10px; }
+.license-text { font-size: 13px; color: var(--el-text-color-primary); }
 </style>

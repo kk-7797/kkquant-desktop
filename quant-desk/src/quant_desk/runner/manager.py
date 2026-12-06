@@ -347,9 +347,20 @@ class RunManager:
     # --- 生命周期 -------------------------------------------------------------
 
     async def recover(self) -> int:
-        """引擎重启后恢复 running 状态的运行实例。返回恢复数量。"""
+        """引擎重启后恢复 running 状态的运行实例。返回恢复数量。
+
+        实盘实例恢复前要再验许可：否则"到期后重启引擎"就成了绕过口子。
+        """
+        from ..licensing import live_allowed
+
         recovered = 0
         for run in self.store.list(status="running"):
+            if run.mode == "live":
+                allowed, why = live_allowed()
+                if not allowed:
+                    logger.warning("实盘实例 %s 未恢复：%s", run.id, why)
+                    self.store.update_status(run.id, "error", f"许可不足，实盘实例未恢复：{why}")
+                    continue
             try:
                 self._launch(run)
                 recovered += 1

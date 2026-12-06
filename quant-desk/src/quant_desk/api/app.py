@@ -101,6 +101,7 @@ from ..data.store import canonical_symbol
 from ..emergency import EmergencyCooldownError, EmergencyService
 from ..fees import FeeProfile
 from ..fingerprint import BUILD_FINGERPRINT_ENGINE, log_startup_fingerprint
+from ..licensing import live_allowed
 from ..llm_config import LlmConfigService
 from ..local.adopt import AdoptError, adopt_guest_data, preview_guest_data
 from ..local.business_sync import BusinessSyncBridge
@@ -2454,6 +2455,11 @@ def create_app() -> FastAPI:
             if not acct.enabled:
                 raise HTTPException(
                     400, f"执行账户「{acct.name or '账户 ' + str(account_slot)}」已停用，先启用再启动")
+        # 实盘准入：默认不强制（普通用户安装即用）；受控发行版可用环境变量开启。
+        if req.mode == "live":
+            allowed, why = live_allowed()
+            if not allowed:
+                raise HTTPException(400, why)
         try:
             run = await manager.start_run(
                 strategy_id=req.strategyId, mode=req.mode,

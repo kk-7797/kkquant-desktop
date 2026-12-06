@@ -39,6 +39,8 @@ os_info = "1"
 # 设备指纹：sha2/hex 跨平台；winreg/windows-sys 只在 Windows 编译。
 sha2 = "0.10"
 hex = "0.4"
+# 离线许可验签（Ed25519），只做 verify，签名在发布脚本里用 Python 完成。
+ring = "0.17"
 
 [target.'cfg(windows)'.dependencies]
 winreg = "0.55"

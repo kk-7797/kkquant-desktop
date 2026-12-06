@@ -106,6 +106,23 @@ describe('AiModelDialog 模型设置', () => {
     msg.warning.mockReset()
   })
 
+  it('新增态渲染 Base URL / API Key / 模型名 三个输入框（不能包在原生 <template> 里）', async () => {
+    const wrapper = mountDialog()
+    ;(wrapper.vm as unknown as { open: () => void }).open()
+    await flushPromises()
+
+    // 裸 <template> 会被编译成原生 template 元素，子节点进 .content 后浏览器里不渲染，
+    // 表现为“协议/名称能填，地址和密钥输入框整个消失”。
+    expect(wrapper.findAll('template')).toHaveLength(0)
+
+    const inputs = wrapper.findAll('input')
+    expect(inputs).toHaveLength(4) // 名称 + Base URL + API Key + 模型名
+    expect(wrapper.text()).toContain('Base URL')
+    expect(wrapper.text()).toContain('API Key')
+    expect(wrapper.text()).toContain('模型名')
+    wrapper.unmount()
+  })
+
   it('编辑已有配置：回填表单，留空密钥沿用旧 key，保存沿用 id', async () => {
     const wrapper = mountDialog()
     ;(wrapper.vm as unknown as { open: () => void }).open()

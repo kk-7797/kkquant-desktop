@@ -72,6 +72,7 @@
       "../quant-desk/pyproject.toml": "quant-desk/pyproject.toml",
       "../quant-desk/README.md": "quant-desk/README.md",
       "../updates/core-package.json": "core-package.json",
+      "resources/kkcore/": "kkcore/",
       "resources/python/3.11.9": "python/3.11.9",
       "resources/wheels": "wheels",
       "resources/wheels-extra/*": "wheels-extra/",

@@ -67,7 +67,9 @@ export const tauriAdapter: AxiosAdapter = async (config) => {
     const body = config.data === undefined ? undefined : (config.data as BodyInit)
 
     const resp = await platformFetch(url, {
-      method: (config.method ?? 'get') as string,
+      // axios 的 method 一律小写；HTTP 方法区分大小写，小写会被网关当成扩展方法
+      // 直接 400（且无响应体），必须转成大写再发。
+      method: (config.method ?? 'get').toUpperCase(),
       headers: extractHeaders(config),
       body,
       signal: controller.signal

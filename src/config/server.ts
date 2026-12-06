@@ -192,12 +192,22 @@ async function toNetRequest(url: string, init?: RequestInit) {
   const isText = init?.body === undefined || typeof init.body === 'string'
   return {
     url,
-    method: init?.method ?? 'GET',
+    // HTTP 方法大小写敏感：小写 post/get 会被网关当成扩展方法直接 400（响应体为空），
+    // 所以这里统一转大写，避免所有非回环请求被网关拒绝。
+    method: (init?.method ?? 'GET').toUpperCase(),
     headers: headersToRecord(init?.headers),
     body: isText ? ((init?.body as string | undefined) ?? null) : null,
     body_base64: !isText ? await bodyToBase64(init!.body as BodyInit) : null,
     timeout_ms: null
   }
+}
+
+/** method 统一大写；其余字段原样保留 */
+function normalizeInit(init?: RequestInit): RequestInit | undefined {
+  if (!init?.method) return init
+  const upper = String(init.method).toUpperCase()
+  if (upper === init.method) return init
+  return { ...init, method: upper }
 }
 
 /** 把 init.signal 的 abort 语义接到 invoke 的 Promise 上（axios 超时依赖它） */
@@ -238,7 +248,7 @@ export function platformFetch(url: string, init?: RequestInit): Promise<Response
   const host = parseHost(url)
   if (!isRemoteProxyEnabled() || !host || isLoopbackHost(host)) {
     // 动态导入避免污染浏览器 dev bundle；Tauri 下模块已随应用加载
-    return import('@tauri-apps/plugin-http').then((m) => m.fetch(url, init))
+    return import('@tauri-apps/plugin-http').then((m) => m.fetch(url, normalizeInit(init)))
   }
   return proxyFetch(url, init)
 }

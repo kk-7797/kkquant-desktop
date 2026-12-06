@@ -1,9 +1,11 @@
 mod commands;
+pub mod fingerprint;
+pub mod license;
 mod runtime;
 
 use commands::{
-    auth, cache, clipboard, crash_report, dependency, file, market_app, net, notification, system,
-    update, window
+    auth, cache, clipboard, crash_report, dependency, file, license as license_cmd, market_app,
+    net, notification, system, update, window
 };
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -845,6 +847,9 @@ pub fn run() {
             update::open_release_page,
             system::get_app_version,
             system::get_system_info,
+            system::get_device_fingerprint,
+            license_cmd::get_license_status,
+            license_cmd::install_license,
             market_app::start_market_app,
             runtime::get_local_ai_token,
             runtime::local_ai_port,

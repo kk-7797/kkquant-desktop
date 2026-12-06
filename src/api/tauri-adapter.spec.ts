@@ -54,8 +54,15 @@ describe('tauriAdapter', () => {
     expect(resp.status).toBe(201)
     expect(resp.data).toEqual({ ok: true })
     const callArgs = vi.mocked(platformFetch).mock.calls[0][1] as any
-    expect(callArgs.method).toBe('post')
+    expect(callArgs.method).toBe('POST')
     expect(callArgs.body).toBe('{"name":"x"}')
+  })
+
+  it('方法统一转大写：小写 post 会被网关当扩展方法回 400 空体', async () => {
+    vi.mocked(platformFetch).mockResolvedValue(mockResponse(200, 'OK', '{"ok":true}') as any)
+    await tauriAdapter(makeConfig({ method: 'put', data: '{"a":1}' }))
+    const callArgs = vi.mocked(platformFetch).mock.calls[0][1] as any
+    expect(callArgs.method).toBe('PUT')
   })
 
   it('超时触发 ECONNABORTED', async () => {

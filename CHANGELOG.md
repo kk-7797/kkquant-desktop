@@ -5,6 +5,26 @@
 
 > 1.0.46 / 1.0.47 / 1.0.48 三条于 2026-11-30 按发布提交回溯补写，细节以对应 tag 的提交记录为准。
 
+## [2.0.6] - 2026-12-05
+
+### 新增
+
+- **引擎侧实盘准入（与桌面端同格式许可）**：新增 `quant-desk/src/quant_desk/licensing.py`，用同一套 `kkquant-license-file-v1` 格式、同一 Ed25519 公钥、同一设备指纹算法（Python 复刻 MachineGuid + 卷序列号 + SMBIOS UUID → SHA-256 分组值，真机核对与 Rust 输出逐位一致）在引擎内验签。`POST /api/runs` 的 `mode=live` 请求不通过即 400；引擎重启恢复 running 实盘实例前再验一次，避免"许可到期后重启照跑"。模拟/回测与云端入口不拦。之所以加这一层：桌面端闸门可被拆包绕过，本机引擎端口也能直连；不过 Python 代码本身可改，真正防线仍是 kktrade 下单令牌。
+
+- **实盘接入许可准入（模拟/回测/云端仍免费开放）**：新增 `src/license/gate.ts`，以 `ensureLicenseFeature('live')` 统一判定"已授权且许可含 live 权限"；非 Tauri 调试环境放行。拦截点覆盖顶部「模拟/实盘」开关（先过闸门再弹确认框）、本地缓存残留的 LIVE 初始化、运行页启动弹窗（实盘禁用提交 + 提交前复验）。新增 Tauri 命令 `install_license`：设置页「关于 → 导入许可」选文件后，Rust 侧先验签、绑定指纹、查到期，全部通过才写入本机，失败不落盘并把原因抛给界面。注意这是前端准入层，挡不住拆包或直连本机引擎的人，真正防线仍是 kktrade/kkdate 服务端鉴权（下一步）。
+
+- **设备指纹（许可绑定基础）**：新增 `src-tauri/src/fingerprint.rs`，从 `MachineGuid` + 系统盘卷序列号 + SMBIOS Type-1 UUID 取件，归一化后加盐 SHA-256；前端只能拿到 32 位分组值（如 `2CA1-8C57-…`）与"组件数 / 是否弱绑定"，原始硬件标识不出内存、不进日志、不上传。三项里只读到一项时标 `weak`，许可签发侧应拒绝弱绑定。设置页「关于」新增设备指纹展示与一键复制；签发侧可用 `cargo run --example device_fingerprint` 直接核对。本版只做"指纹 + 取样"，尚未接许可验签与强制校验。
+
+- **离线许可（Ed25519 签名 + 设备指纹绑定）**：新增 `src-tauri/src/license.rs` 与 `scripts/license_tool.py`。许可文件 `license.json`（`payload` 原始字节 + `sig`）由发布者私钥签发，客户端只用内置公钥本地验签，不联网激活；校验覆盖文件格式、签名、绑定指纹、签发时间与到期日，未授权返回结构化 `reason`（`no_license / bad_format / bad_signature / fingerprint_mismatch / expired / not_yet_valid / fingerprint_unavailable`）。许可默认放 `%APPDATA%\com.kk.desktop\license.json`，`KKQUANT_LICENSE_FILE` 可覆盖；设置页「关于」新增许可状态与到期提示；`cargo run --example license_status` 可自检。本版只做判定与展示，实盘/云端拦截留待下一步。
+
+### 修复
+
+- **在线模式登录一律「登录参数被拒绝（HTTP 400）」且响应体为空**：根因是 HTTP 方法大小写。axios 会把 `config.method` 归一成小写（`post` / `get`），`tauri-adapter` 原样交给 `platformFetch`，非回环地址再转 Rust `net_request`；`http::Method` 对标准方法名**大小写敏感**，小写会被当作扩展方法原样发出，`kk-gateway` 直接回 400 且不带 body（日志里 `bodyLen=0` 即此）。同一请求用大写 `POST` 走 curl/Node 都是 200，用小写 `post` 复现 400/0 字节，即可闭环。修复三层：`tauri-adapter` 发送前 `toUpperCase()`；`config/server.ts` 的 `toNetRequest` 与 plugin-http 分支统一大写（覆盖所有直接调用 `platformFetch` / `platformStreamFetch` 的路径）；`net.rs` 的 `net_request` / `net_stream` 解析方法前先 `to_ascii_uppercase()` 兜底。`tauri-adapter.spec.ts` 增加"方法统一转大写"回归。
+
+- **「策略智能体 · 模型设置」里 Base URL / API Key / 模型名 三个输入框整个不显示**：这三项被裹在一对无指令的 `<template>` 里，Vue 会把它编译成原生 `<template>` 元素（`createElementVNode("template")`），子节点按规范被塞进该元素的 `.content`，浏览器里根本不渲染；jsdom 不做这层搬运，所以单测一直是绿的。表现为弹出的「添加自有模型（BYOK）」只剩协议、名称两项，下面直接是「保存并启用」，还提示"填写接口地址（Base URL）。"却找不到能填的地方。现在去掉这层包裹，三个输入框回到正常层级；`AiModelDialog.spec.ts` 新增断言——渲染结果里不得出现 `<template>` 元素、四个输入框齐备，盯住这类"单测过、真机空"的回归。
+
+- **安装后本机引擎一直停在「启动中」**：发布包只带 `core-package.json` 描述文件，内核 `kkcore`（87 MB）要靠首启从发布站下载；下载慢或失败时 `runtime/kkcore` 里只剩 0 字节的 `.part`，引擎以 `QD_CORE_MODE=http` 启动却连不上 18791（`WinError 10061 拒绝连接`），`Application startup failed` 后 60 秒健康窗口超时 ×3，界面永远「启动中」。现在 `tauri.conf.json` 的 `bundle.resources` 增加 `resources/kkcore`，安装包自带完整内核（+62.8 MB），首启直接走随包内核、不再联网下载。
+
 ## [2.0.5] - 2026-12-05
 
 ### 修复
@@ -21,6 +41,8 @@
 
 ### 变更
 
+- **许可校验默认关闭，普通用户安装即用**：新增 `src/license/policy.ts`（`LICENSE_ENFORCEMENT_DEFAULT = false`）与引擎侧 `KKQUANT_LICENSE_ENFORCE` 开关。默认不读许可、不拦任何入口，设置页只把许可当信息展示（未授权会注明"当前未开启许可校验，不影响使用"）；受控发行版把常量改成 `true`、引擎环境变量置 `1` 后才启用实盘拦截。
+- **登录失败提示带上服务端原文**：Rust 代理路径有时把响应体以字符串交回，axios 不会解析成对象，之前 400 只能落到"登录参数被拒绝"的兜底文案。现在会尝试解析字符串 JSON 并显示 `msg`（例如「用户不存在」）；确实没有响应体时明确标 `HTTP 400`，并提示可改用单机模式（无需登录）。
 - **软件名称统一为 KKQuant**：窗口标题、登录/引导/关于页、托盘菜单与通知、安装包显示名、应用简介、README 与用户指南里的「KK 量化 / KK量化」全部改为 **KKQuant**。`tauri.conf.json` 的 `productName` 同步改为 `KKQuant`，安装包文件名随之变成 `KKQuant_<版本>_x64-setup.exe`；应用标识 `com.kk.desktop` 不变，按标识存储的用户数据继续沿用。
 - **移除客户端内置的「演示模型」**：模型设置里那条「演示模式（无需密钥 · 测试版自带）」是测试期用脚本产出工具调用的假模型，不属于客户端能力，现已从模型列表、provider 注册表和 BYOK 判据里整体删除。单机模式的策略智能体只认用户自己配置的 BYOK 模型；历史存储里残留的 `providerType=scripted` 配置在读取时直接丢弃，不会显示也不会被路由。需要不填密钥就能对话时，请切到在线模式走 KK 网关。
 
