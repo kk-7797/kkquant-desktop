@@ -151,14 +151,14 @@ async function submit() {
 <style scoped lang="scss">
 .cpd-desc {
   margin: 0 0 6px;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--kk-text-muted);
   line-height: 1.6;
 }
 
 .cpd-action {
   margin: 0 0 10px;
-  font-size: 13px;
+  font-size: var(--kk-font-size-body);
   color: var(--kk-text-primary);
 }
 
@@ -166,13 +166,13 @@ async function submit() {
   :deep(input) {
     font-family: var(--kk-mono, ui-monospace, monospace);
     letter-spacing: 4px;
-    font-size: 16px;
+    font-size: var(--kk-font-size-lg);
   }
 }
 
 .cpd-meta {
   margin: 8px 0 0;
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   color: var(--kk-text-muted);
 }
 
@@ -182,7 +182,7 @@ async function submit() {
 
 .cpd-error {
   margin: 8px 0 0;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--el-color-danger);
 }
 

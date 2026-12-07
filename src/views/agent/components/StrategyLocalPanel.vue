@@ -649,7 +649,7 @@ onMounted(() => {
 }
 
 .pane-title {
-  font-size: 13px;
+  font-size: var(--kk-font-size-body);
   font-weight: 600;
   color: var(--kk-text-primary);
 }
@@ -663,7 +663,7 @@ onMounted(() => {
   flex: 1;
   min-width: 0;
   padding: 6px 10px;
-  font-size: 13px;
+  font-size: var(--kk-font-size-body);
   color: var(--kk-text-primary);
   background: var(--kk-bg-page);
   border: 1px solid var(--kk-border-card);
@@ -683,12 +683,12 @@ onMounted(() => {
 
 .chip {
   padding: 2px 10px;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--kk-text-secondary);
   cursor: pointer;
   background: var(--kk-bg-card-hover);
   border: 1px solid var(--kk-border-card);
-  border-radius: 12px;
+  border-radius: var(--kk-radius-card-sm);
 
   &:hover {
     border-color: var(--kk-color-primary);
@@ -702,16 +702,16 @@ onMounted(() => {
   justify-content: space-between;
   gap: 8px;
   padding: 8px 10px;
-  border: 1px solid var(--kk-color-danger-light-5, #f3b7b7);
-  border-radius: 10px;
-  background: var(--kk-color-danger-light-9, #fdf1f1);
+  border: 1px solid var(--kk-danger-border);
+  border-radius: var(--kk-radius-sm);
+  background: var(--kk-danger-surface);
 }
 
 .strategy-gap-text {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--kk-text-secondary);
 
   strong {
@@ -731,13 +731,13 @@ onMounted(() => {
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
 }
 
 .select {
   min-width: 160px;
   padding: 5px 8px;
-  font-size: 13px;
+  font-size: var(--kk-font-size-body);
   color: var(--kk-text-primary);
   background: var(--kk-bg-page);
   border: 1px solid var(--kk-border-card);
@@ -747,11 +747,11 @@ onMounted(() => {
 .questions {
   margin: 4px 0 0;
   padding-left: 16px;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
 }
 
 .muted {
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--kk-text-muted);
 }
 
@@ -763,10 +763,10 @@ onMounted(() => {
 .req-editor {
   margin-top: 8px;
   padding: 10px 12px;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   background: var(--kk-bg-page);
   border: 1px solid var(--kk-border-card);
-  border-radius: 8px;
+  border-radius: var(--kk-radius-control);
 }
 
 .req-editor-hint {
@@ -783,7 +783,7 @@ onMounted(() => {
   margin-bottom: 8px;
   padding: 6px 8px;
   border: 1px dashed var(--kk-border);
-  border-radius: 8px;
+  border-radius: var(--kk-radius-control);
 }
 
 .req-editor-row {
@@ -809,24 +809,24 @@ onMounted(() => {
 
 .req-editor-id {
   padding: 0 4px;
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   color: var(--kk-text-muted);
   background: var(--kk-bg-card-hover);
-  border-radius: 4px;
+  border-radius: var(--kk-radius-2xs);
 }
 
 .req-editor-unsupported {
   padding: 0 5px;
-  font-size: 10px;
+  font-size: var(--kk-font-size-2xs);
   line-height: 18px;
   color: var(--el-color-warning);
   border: 1px solid color-mix(in srgb, var(--el-color-warning) 45%, transparent);
-  border-radius: 4px;
+  border-radius: var(--kk-radius-2xs);
 }
 
 .req-editor-state {
   margin-left: auto;
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   color: var(--kk-text-muted);
 
   &.is-missing {
@@ -840,7 +840,7 @@ onMounted(() => {
   line-height: 1.5;
   color: var(--el-color-warning);
   background: var(--el-color-warning-light-9);
-  border-radius: 6px;
+  border-radius: var(--kk-radius-xs);
 }
 
 .req-editor-actions {

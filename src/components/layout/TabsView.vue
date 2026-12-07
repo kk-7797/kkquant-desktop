@@ -142,7 +142,7 @@ watch(() => props.activePath, async () => {
 }
 
 .tab-icon {
-  font-size: 14px;
+  font-size: var(--kk-font-size-base);
   flex-shrink: 0;
 }
 

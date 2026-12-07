@@ -179,7 +179,7 @@ const handleCompare = async () => {
 
     .hint {
       color: var(--el-text-color-secondary);
-      font-size: 13px;
+      font-size: var(--kk-font-size-body);
     }
   }
 
@@ -197,12 +197,12 @@ const handleCompare = async () => {
         flex-direction: column;
 
         .legend-name {
-          font-size: 13px;
+          font-size: var(--kk-font-size-body);
           color: var(--el-text-color-regular);
         }
 
         .legend-code {
-          font-size: 12px;
+          font-size: var(--kk-font-size-sm);
           color: var(--el-text-color-secondary);
         }
       }

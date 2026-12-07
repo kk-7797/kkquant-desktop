@@ -394,30 +394,30 @@ onMounted(() => { loadData() })
 </script>
 
 <style scoped>
-.version-badge { display: inline-block; background: #f0f4ff; color: #4D6BFE; font-weight: 600; font-size: 12px; padding: 2px 6px; border-radius: 6px; font-family: monospace; }
+.version-badge { display: inline-block; background: #f0f4ff; color: #4D6BFE; font-weight: 600; font-size: var(--kk-font-size-sm); padding: 2px 6px; border-radius: var(--kk-radius-xs); font-family: monospace; }
 .text-muted { color: #909399; }
-.strategy-info-row { background: linear-gradient(135deg, #f8fafc 0%, #f0f4ff 100%); border: 1px solid #e4e7ed; border-radius: 12px; padding: 16px 20px; margin-bottom: 16px; }
+.strategy-info-row { background: linear-gradient(135deg, #f8fafc 0%, #f0f4ff 100%); border: 1px solid #e4e7ed; border-radius: var(--kk-radius-card-sm); padding: 16px 20px; margin-bottom: 16px; }
 .strategy-name-tag { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
-.strategy-name-text { font-size: 18px; font-weight: 700; color: #303133; }
+.strategy-name-text { font-size: var(--kk-font-size-xl); font-weight: 700; color: #303133; }
 .strategy-meta-row { display: grid; grid-template-columns: repeat(3, auto); gap: 6px 32px; }
-.meta-item { display: flex; gap: 6px; font-size: 13px; }
+.meta-item { display: flex; gap: 6px; font-size: var(--kk-font-size-body); }
 .m-label { color: #909399; }
 .m-val { color: #303133; font-weight: 500; }
-.m-val.mono { font-family: monospace; font-size: 12px; }
-.section-title { font-size: 13px; font-weight: 600; color: #303133; margin-bottom: 10px; padding-bottom: 8px; border-bottom: 1px solid #f0f0f0; }
+.m-val.mono { font-family: monospace; font-size: var(--kk-font-size-sm); }
+.section-title { font-size: var(--kk-font-size-body); font-weight: 600; color: #303133; margin-bottom: 10px; padding-bottom: 8px; border-bottom: 1px solid #f0f0f0; }
 .source-section, .desc-section, .params-section { margin-bottom: 16px; }
-.code-preview { background: #0d1419; color: #e0e0e0; padding: 12px 16px; border-radius: 10px; font-family: monospace; font-size: 12px; line-height: 1.6; max-height: 300px; overflow: auto; white-space: pre-wrap; word-break: break-all; }
-.desc-text { background: #f8fafc; border: 1px solid #e4e7ed; border-radius: 8px; padding: 10px 12px; font-size: 13px; color: #606266; }
+.code-preview { background: #0d1419; color: #e0e0e0; padding: 12px 16px; border-radius: var(--kk-radius-sm); font-family: monospace; font-size: var(--kk-font-size-sm); line-height: 1.6; max-height: 300px; overflow: auto; white-space: pre-wrap; word-break: break-all; }
+.desc-text { background: #f8fafc; border: 1px solid #e4e7ed; border-radius: var(--kk-radius-control); padding: 10px 12px; font-size: var(--kk-font-size-body); color: #606266; }
 .params-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 10px; }
-.param-card { background: #f8fafc; border: 1px solid #e4e7ed; border-radius: 8px; padding: 10px 12px; }
-.param-name { font-size: 12px; color: #4D6BFE; font-weight: 600; margin-bottom: 4px; font-family: monospace; }
-.param-value { font-size: 14px; color: #303133; font-weight: 600; margin-bottom: 2px; }
-.param-type { font-size: 11px; color: #909399; }
-.schedule-config { background: #f8fafc; border: 1px solid #e4e7ed; border-radius: 12px; padding: 16px 20px; margin-bottom: 16px; }
+.param-card { background: #f8fafc; border: 1px solid #e4e7ed; border-radius: var(--kk-radius-control); padding: 10px 12px; }
+.param-name { font-size: var(--kk-font-size-sm); color: #4D6BFE; font-weight: 600; margin-bottom: 4px; font-family: monospace; }
+.param-value { font-size: var(--kk-font-size-base); color: #303133; font-weight: 600; margin-bottom: 2px; }
+.param-type { font-size: var(--kk-font-size-xs); color: #909399; }
+.schedule-config { background: #f8fafc; border: 1px solid #e4e7ed; border-radius: var(--kk-radius-card-sm); padding: 16px 20px; margin-bottom: 16px; }
 .schedule-row { display: flex; align-items: center; flex-wrap: wrap; gap: 16px; margin-bottom: 12px; }
 .schedule-item { display: flex; align-items: center; gap: 8px; }
-.schedule-label { font-size: 13px; color: #606266; white-space: nowrap; min-width: 64px; }
-.cron-hint { font-size: 12px; color: #909399; font-style: italic; }
+.schedule-label { font-size: var(--kk-font-size-body); color: #606266; white-space: nowrap; min-width: 64px; }
+.cron-hint { font-size: var(--kk-font-size-sm); color: #909399; font-style: italic; }
 .schedule-actions { display: flex; gap: 10px; flex-wrap: wrap; padding-top: 4px; }
 .recent-backtest { margin-top: 4px; }
 </style>

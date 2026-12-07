@@ -39,7 +39,7 @@ function typeLabel(type: ThoughtStep['type']): string {
 .test-msg-thought {
   width: 100%;
   border: 1px solid var(--el-border-color-lighter);
-  border-radius: 8px;
+  border-radius: var(--kk-radius-control);
   overflow: hidden;
 
   &.expanded .test-msg-thought-body { display: block; }
@@ -52,7 +52,7 @@ function typeLabel(type: ThoughtStep['type']): string {
   padding: 6px 10px;
   cursor: pointer;
   background: var(--el-fill-color-light);
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--el-text-color-secondary);
 
   .toggle-icon { margin-left: auto; }
@@ -68,7 +68,7 @@ function typeLabel(type: ThoughtStep['type']): string {
   display: flex;
   gap: 8px;
   padding: 4px 0;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   border-bottom: 1px solid var(--el-border-color-lighter);
 
   &.error { color: var(--el-color-danger); }

@@ -330,7 +330,7 @@ async function handleLogin() {
   background: transparent;
   text-align: center;
   font: inherit;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--el-text-color-secondary);
   cursor: pointer;
   user-select: none;
@@ -342,13 +342,13 @@ async function handleLogin() {
   &:focus-visible {
     outline: 2px solid var(--el-color-primary);
     outline-offset: 2px;
-    border-radius: 6px;
+    border-radius: var(--kk-radius-xs);
   }
 }
 
 .server-config-tip {
   margin: 0 0 8px 90px;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--el-text-color-secondary);
   line-height: 1.5;
 }
@@ -358,7 +358,7 @@ async function handleLogin() {
   padding-top: 14px;
   border-top: 1px solid var(--kk-border-highlight, rgba(255, 255, 255, 0.08));
   text-align: center;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--el-text-color-secondary);
 }
 .mode-exit-tip {
@@ -368,7 +368,7 @@ async function handleLogin() {
   border: none;
   background: transparent;
   padding: 0;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--el-color-primary);
   cursor: pointer;
   &:hover { text-decoration: underline; }
@@ -400,7 +400,7 @@ async function handleLogin() {
 }
 
 .tb-title {
-  font-size: 13px;
+  font-size: var(--kk-font-size-body);
   font-weight: 600;
   color: var(--text-secondary, #909399);
 }
@@ -476,7 +476,7 @@ async function handleLogin() {
   height: 40px;
   flex-shrink: 0;
   border: 1px solid var(--border-base, #dcdfe6);
-  border-radius: 8px;
+  border-radius: var(--kk-radius-control);
   background: var(--bg-content, #f5f7fa);
   display: flex;
   align-items: center;
@@ -501,14 +501,14 @@ async function handleLogin() {
   align-items: center;
   gap: 2px;
   color: var(--text-secondary, #909399);
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   .el-icon {
-    font-size: 16px;
+    font-size: var(--kk-font-size-lg);
   }
 }
 .captcha-hint {
   margin-top: 6px;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--text-secondary, #909399);
   cursor: pointer;
   user-select: none;

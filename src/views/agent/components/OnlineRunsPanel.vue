@@ -352,18 +352,18 @@ onMounted(() => { void load() })
 <style scoped>
 .online-runs .online-badge {
   margin-left: 8px;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--el-text-color-secondary, #909399);
 }
 .online-chips {
   display: flex;
   gap: 16px;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--el-text-color-secondary, #909399);
 }
 .online-chips b { color: var(--el-text-color-primary, #303133); margin-left: 2px; }
 .mono {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
 }
 </style>

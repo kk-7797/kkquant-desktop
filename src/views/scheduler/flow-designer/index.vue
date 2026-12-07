@@ -203,5 +203,5 @@ onMounted(() => { loadFlows(); loadInstances() })
 <style scoped>
 .task-flow-page { padding: 20px; }
 .filters { display: flex; gap: 12px; margin-bottom: 16px; flex-wrap: wrap; align-items: center; }
-.detail { max-height: 420px; overflow: auto; background: var(--el-fill-color-light); padding: 12px; border-radius: 6px; font-size: 12px; white-space: pre-wrap; }
+.detail { max-height: 420px; overflow: auto; background: var(--el-fill-color-light); padding: 12px; border-radius: var(--kk-radius-xs); font-size: var(--kk-font-size-sm); white-space: pre-wrap; }
 </style>

@@ -132,7 +132,7 @@ watch(
 }
 
 .tape-idle {
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   color: var(--kk-text-muted);
   opacity: 0.75;
   white-space: nowrap;
@@ -169,14 +169,14 @@ watch(
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   line-height: 1;
   cursor: default;
 }
 
 .tape-buy {
   padding: 1px 5px;
-  border-radius: 4px;
+  border-radius: var(--kk-radius-2xs);
   font-weight: 600;
   color: #ff6b6b;
   background: rgba(229, 72, 77, 0.14);
@@ -184,7 +184,7 @@ watch(
 
 .tape-sell {
   padding: 1px 5px;
-  border-radius: 4px;
+  border-radius: var(--kk-radius-2xs);
   font-weight: 600;
   color: #3fc27a;
   background: rgba(63, 194, 122, 0.14);

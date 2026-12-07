@@ -90,23 +90,23 @@ const hasBreakdown = computed(() =>
   gap: 6px;
   padding: 14px 16px;
   border: 1px dashed var(--kk-border-subtle, rgba(255, 255, 255, 0.12));
-  border-radius: 12px;
+  border-radius: var(--kk-radius-card-sm);
   align-self: stretch;
 }
 .fb-title {
-  font-size: 13px;
+  font-size: var(--kk-font-size-body);
   font-weight: 600;
   color: var(--kk-text-secondary);
 }
 .fb-desc {
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   line-height: 1.7;
   color: var(--kk-text-muted);
 }
 .analytics-empty {
   padding: 28px 0;
   text-align: center;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--kk-text-muted);
 }
 @media (max-width: 1100px) {

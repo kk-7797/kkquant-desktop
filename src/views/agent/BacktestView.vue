@@ -1138,7 +1138,7 @@ onMounted(async () => {
 }
 .bt-date {
   font-family: var(--kk-font-mono);
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   color: var(--kk-text-faint);
   letter-spacing: 0.04em;
   margin-bottom: 2px;
@@ -1155,9 +1155,9 @@ onMounted(async () => {
   flex-wrap: wrap;
 }
 .chip {
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   padding: 2px 8px;
-  border-radius: 999px;
+  border-radius: var(--kk-radius-pill);
   border: 1px solid var(--kk-border-card);
   color: var(--kk-text-muted);
   background: var(--kk-bg-card);
@@ -1184,12 +1184,12 @@ onMounted(async () => {
   margin-bottom: 10px;
 }
 .panel-title {
-  font-size: 13px;
+  font-size: var(--kk-font-size-body);
   font-weight: 600;
   color: var(--kk-text-primary);
 }
 .panel-note {
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   color: var(--kk-text-faint);
 }
 .form-row {
@@ -1202,7 +1202,7 @@ onMounted(async () => {
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--kk-text-secondary);
 }
 .hist-failed {
@@ -1210,9 +1210,9 @@ onMounted(async () => {
 }
 .hist-fail-tag {
   color: var(--kk-danger, #e0653f);
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   border: 1px solid currentColor;
-  border-radius: 6px;
+  border-radius: var(--kk-radius-xs);
   padding: 0 5px;
 }
 .hist-fail-msg {
@@ -1221,7 +1221,7 @@ onMounted(async () => {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   color: var(--kk-text-faint);
 }
 .bt-required {
@@ -1242,7 +1242,7 @@ onMounted(async () => {
   box-shadow: 0 0 0 1px var(--kk-danger, #e0653f) inset;
 }
 .empty-hint {
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--kk-text-faint);
   padding: 4px 0;
 }
@@ -1254,22 +1254,22 @@ onMounted(async () => {
 }
 .strategy-meta {
   margin-top: 8px;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--kk-text-secondary);
 }
 .err-text {
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: #e0653f;
   white-space: pre-wrap;
 }
 .err-tip {
   margin-top: 6px;
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   color: var(--kk-text-faint);
 }
 .err-diagnostic {
   margin-top: 8px;
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   color: var(--kk-text-faint);
 }
 .err-diagnostic summary {
@@ -1297,11 +1297,11 @@ onMounted(async () => {
   margin-bottom: 8px;
 }
 .robust-note {
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   color: var(--kk-text-muted);
 }
 .robust-warn {
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   color: #e0653f;
 }
 
@@ -1317,12 +1317,12 @@ onMounted(async () => {
   gap: 2px;
 }
 .kpi .k {
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   color: var(--kk-text-muted);
 }
 .kpi b {
   font-family: var(--kk-font-mono);
-  font-size: 15px;
+  font-size: var(--kk-font-size-md);
   font-weight: 600;
   color: var(--kk-text-primary);
 }
@@ -1340,7 +1340,7 @@ onMounted(async () => {
   margin: 6px 0 14px;
   padding: 10px 12px 6px;
   border: 1px solid var(--kk-border);
-  border-radius: 8px;
+  border-radius: var(--kk-radius-control);
   background: var(--kk-bg-elevated);
 }
 .market-head {
@@ -1351,12 +1351,12 @@ onMounted(async () => {
   margin-bottom: 2px;
 }
 .market-title {
-  font-size: 13px;
+  font-size: var(--kk-font-size-body);
   font-weight: 600;
   color: var(--kk-text-primary);
 }
 .market-note {
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   color: var(--kk-text-muted);
 }
 .analytics-block {
@@ -1365,7 +1365,7 @@ onMounted(async () => {
   border-top: 1px solid var(--kk-border-subtle, rgba(255, 255, 255, 0.08));
 }
 .label {
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--kk-text-secondary);
   margin-bottom: 6px;
 }
@@ -1386,7 +1386,7 @@ onMounted(async () => {
   border: 1px solid transparent;
   background: var(--kk-bg-card-hover);
   color: var(--kk-text-secondary);
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   cursor: pointer;
 }
 .hist-row:hover {

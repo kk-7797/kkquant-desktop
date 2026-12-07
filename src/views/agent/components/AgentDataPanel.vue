@@ -313,7 +313,7 @@ defineExpose({ refresh: loadPositionsAndRisks })
   gap: 10px;
   height: 30px;
   padding: 0 14px;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--el-text-color-regular);
   cursor: pointer;
   user-select: none;
@@ -326,7 +326,7 @@ defineExpose({ refresh: loadPositionsAndRisks })
 
 .head-sub {
   color: var(--el-text-color-secondary);
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
 }
 
 .head-arrow {
@@ -349,7 +349,7 @@ defineExpose({ refresh: loadPositionsAndRisks })
   :deep(.el-tabs__item) {
     height: 28px;
     line-height: 28px;
-    font-size: 12px;
+    font-size: var(--kk-font-size-sm);
   }
 }
 
@@ -357,7 +357,7 @@ defineExpose({ refresh: loadPositionsAndRisks })
   display: flex;
   align-items: center;
   justify-content: space-between;
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
 }
 
 .row {
@@ -365,7 +365,7 @@ defineExpose({ refresh: loadPositionsAndRisks })
   grid-template-columns: 1.4fr 0.8fr 0.8fr;
   gap: 12px;
   padding: 4px 0;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   border-bottom: 1px dashed var(--el-border-color-lighter);
 }
 
@@ -392,7 +392,7 @@ defineExpose({ refresh: loadPositionsAndRisks })
 
 .muted {
   color: var(--el-text-color-secondary);
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
 }
 
 .ellipsis {
@@ -403,7 +403,7 @@ defineExpose({ refresh: loadPositionsAndRisks })
 
 .hint {
   margin-top: 6px;
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   line-height: 1.5;
 }
 
@@ -427,7 +427,7 @@ defineExpose({ refresh: loadPositionsAndRisks })
 .log {
   margin: 0;
   font-family: var(--kk-font-mono, ui-monospace, monospace);
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   line-height: 1.5;
   color: var(--el-text-color-secondary);
   white-space: pre-wrap;

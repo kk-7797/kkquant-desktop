@@ -402,15 +402,15 @@ watch(() => props.modelValue, (v) => {
   width: 100%;
   padding: 8px 12px;
   border: 1px solid var(--border-color-lighter);
-  border-radius: 6px;
+  border-radius: var(--kk-radius-xs);
   background: var(--bg-color-tertiary);
-  font-size: 13px;
+  font-size: var(--kk-font-size-body);
   line-height: 1.6;
 }
 .editor-wrap {
   width: 100%;
   border: 1px solid var(--border-color-lighter);
-  border-radius: 6px;
+  border-radius: var(--kk-radius-xs);
   z-index: 20;
 }
 .editor-wrap :deep(.w-e-toolbar) {

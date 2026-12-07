@@ -35,6 +35,6 @@ withDefaults(defineProps<{
 
 <style scoped>
 .result-table { width: 100%; }
-.total-tip { text-align: right; color: var(--el-text-color-secondary); font-size: 12px; padding-top: 8px; }
+.total-tip { text-align: right; color: var(--el-text-color-secondary); font-size: var(--kk-font-size-sm); padding-top: 8px; }
 .empty-tip { color: var(--el-text-color-secondary); }
 </style>

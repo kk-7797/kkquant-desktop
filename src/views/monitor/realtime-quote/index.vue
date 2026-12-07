@@ -153,13 +153,13 @@ onUnmounted(() => timer && clearInterval(timer))
 
 <style scoped lang="scss">
 .section-card {
-  border-radius: 10px;
+  border-radius: var(--kk-radius-sm);
 }
 .auto {
   margin-left: 12px;
 }
 .src-card {
-  border-radius: 10px;
+  border-radius: var(--kk-radius-sm);
   text-align: center;
 }
 .src-name {
@@ -167,7 +167,7 @@ onUnmounted(() => timer && clearInterval(timer))
   margin-bottom: 8px;
 }
 .src-meta {
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--el-text-color-secondary);
   margin-top: 4px;
 }

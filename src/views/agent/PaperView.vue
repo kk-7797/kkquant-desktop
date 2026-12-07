@@ -446,7 +446,7 @@ onMounted(load)
 }
 .pp-date {
   font-family: var(--kk-font-mono);
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   color: var(--kk-text-faint);
   letter-spacing: 0.04em;
   margin-bottom: 2px;
@@ -463,9 +463,9 @@ onMounted(load)
   flex-wrap: wrap;
 }
 .chip {
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   padding: 2px 8px;
-  border-radius: 999px;
+  border-radius: var(--kk-radius-pill);
   border: 1px solid var(--kk-border-card);
   color: var(--kk-text-muted);
   background: var(--kk-bg-card);
@@ -504,12 +504,12 @@ onMounted(load)
   margin-bottom: 10px;
 }
 .panel-title {
-  font-size: 13px;
+  font-size: var(--kk-font-size-body);
   font-weight: 600;
   color: var(--kk-text-primary);
 }
 .panel-note {
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   color: var(--kk-text-faint);
 }
 .kpis {
@@ -523,17 +523,17 @@ onMounted(load)
   gap: 2px;
 }
 .kpi .k {
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   color: var(--kk-text-muted);
 }
 .kpi b {
   font-family: var(--kk-font-mono);
-  font-size: 15px;
+  font-size: var(--kk-font-size-md);
   font-weight: 600;
   color: var(--kk-text-primary);
 }
 .empty-hint {
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--kk-text-faint);
   padding: 4px 0;
 }
@@ -557,7 +557,7 @@ onMounted(load)
   align-items: baseline;
   gap: 10px;
   font-family: var(--kk-font-mono);
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   color: var(--kk-text-muted);
 }
 .flow-time {
@@ -593,7 +593,7 @@ onMounted(load)
   white-space: nowrap;
 }
 .dlg-tip {
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   color: var(--kk-text-faint);
   line-height: 1.6;
   margin-bottom: 8px;
@@ -603,7 +603,7 @@ onMounted(load)
 }
 .foot-note {
   margin-top: 8px;
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   color: var(--kk-text-faint);
 }
 .blockers {
@@ -613,21 +613,21 @@ onMounted(load)
   margin-top: 10px;
 }
 .blocker {
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   padding: 2px 8px;
-  border-radius: 999px;
+  border-radius: var(--kk-radius-pill);
   border: 1px solid rgba(224, 101, 63, 0.35);
   color: #e0653f;
   background: rgba(224, 101, 63, 0.08);
 }
 .err-text {
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: #e0653f;
   white-space: pre-wrap;
 }
 .err-tip {
   margin-top: 6px;
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   color: var(--kk-text-faint);
 }
 </style>

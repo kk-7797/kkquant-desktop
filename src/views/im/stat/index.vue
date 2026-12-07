@@ -63,11 +63,11 @@ onMounted(load)
   margin-bottom: 16px;
 }
 .stat-card {
-  border-radius: 10px;
+  border-radius: var(--kk-radius-sm);
   text-align: center;
 }
 .stat-label {
-  font-size: 13px;
+  font-size: var(--kk-font-size-body);
   color: var(--el-text-color-regular);
 }
 .stat-value {
@@ -76,17 +76,17 @@ onMounted(load)
   margin: 6px 0;
 }
 .stat-sub {
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--el-text-color-secondary);
 }
 .section-card {
-  border-radius: 10px;
+  border-radius: var(--kk-radius-sm);
 }
 .notes {
   margin: 0;
   padding-left: 18px;
   color: var(--el-text-color-secondary);
-  font-size: 13px;
+  font-size: var(--kk-font-size-body);
   line-height: 1.8;
 }
 </style>

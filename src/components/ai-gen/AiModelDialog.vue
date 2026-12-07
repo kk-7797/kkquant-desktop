@@ -701,14 +701,14 @@ defineExpose({ open })
 .field-hint {
   width: 100%;
   margin-top: 2px;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   line-height: 1.5;
   color: var(--el-text-color-secondary);
 }
 
 .save-reason {
   margin-left: 10px;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--el-color-warning);
 }
 
@@ -722,7 +722,7 @@ defineExpose({ open })
 .form-test {
   width: 100%;
   margin-top: 6px;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   line-height: 1.5;
   color: var(--el-color-success);
   word-break: break-all;
@@ -744,20 +744,20 @@ defineExpose({ open })
   justify-content: space-between;
   padding: 8px 12px;
   border: 1px solid var(--el-border-color-lighter);
-  border-radius: 10px;
+  border-radius: var(--kk-radius-sm);
 }
 
 .model-item-title {
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 13px;
+  font-size: var(--kk-font-size-body);
   font-weight: 600;
 }
 
 .model-item-sub {
   margin-top: 4px;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--el-text-color-secondary);
 }
 
@@ -770,7 +770,7 @@ defineExpose({ open })
 
 .model-item-test {
   margin-top: 4px;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--el-color-success);
   word-break: break-all;
 }
@@ -792,7 +792,7 @@ defineExpose({ open })
   gap: 10px;
   padding: 8px 12px;
   border: 1px solid var(--el-border-color-lighter);
-  border-radius: 10px;
+  border-radius: var(--kk-radius-sm);
 }
 
 .channel-main {
@@ -803,13 +803,13 @@ defineExpose({ open })
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 13px;
+  font-size: var(--kk-font-size-body);
   font-weight: 600;
 }
 
 .channel-sub {
   margin-top: 4px;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--el-text-color-secondary);
   word-break: break-all;
 }
@@ -820,7 +820,7 @@ defineExpose({ open })
 
 .channel-empty {
   padding: 6px 2px;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--el-text-color-secondary);
 }
 </style>

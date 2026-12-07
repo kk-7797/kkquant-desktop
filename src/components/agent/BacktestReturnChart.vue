@@ -140,13 +140,13 @@ const option = computed(() => {
 }
 
 .rc-title {
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   font-weight: 600;
-  color: var(--kk-text);
+  color: var(--kk-text-primary);
 }
 
 .rc-note {
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   color: var(--kk-text-muted);
   font-family: var(--kk-font-mono);
 }
@@ -157,7 +157,7 @@ const option = computed(() => {
 
 .rc-empty {
   padding: 18px 4px 22px;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   line-height: 1.6;
   color: var(--kk-text-faint, var(--kk-text-muted));
 }

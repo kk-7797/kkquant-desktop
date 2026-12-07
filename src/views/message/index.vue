@@ -232,10 +232,10 @@ onMounted(loadAll)
 }
 .sum-card {
   text-align: center;
-  border-radius: 10px;
+  border-radius: var(--kk-radius-sm);
 }
 .sum-label {
-  font-size: 13px;
+  font-size: var(--kk-font-size-body);
   color: var(--el-text-color-secondary);
 }
 .sum-value {
@@ -244,7 +244,7 @@ onMounted(loadAll)
   margin-top: 6px;
 }
 .list-card {
-  border-radius: 10px;
+  border-radius: var(--kk-radius-sm);
 }
 .toolbar {
   display: flex;
@@ -253,7 +253,7 @@ onMounted(loadAll)
   margin-bottom: 12px;
 }
 .tip {
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--el-text-color-secondary);
 }
 .unread {
@@ -267,14 +267,14 @@ onMounted(loadAll)
   display: flex;
   gap: 16px;
   flex-wrap: wrap;
-  font-size: 13px;
+  font-size: var(--kk-font-size-body);
   color: var(--el-text-color-regular);
   margin-bottom: 12px;
 }
 .detail-content {
   white-space: pre-wrap;
   word-break: break-all;
-  font-size: 13px;
+  font-size: var(--kk-font-size-body);
   line-height: 1.6;
 }
 </style>

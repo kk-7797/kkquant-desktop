@@ -175,12 +175,12 @@ const caption = computed(() => {
   flex-wrap: wrap;
 }
 .cp-title {
-  font-size: 14px;
+  font-size: var(--kk-font-size-base);
   font-weight: 600;
   color: var(--kk-text-primary);
 }
 .cp-sub {
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   color: var(--kk-text-muted);
   font-variant-numeric: tabular-nums;
 }
@@ -189,7 +189,7 @@ const caption = computed(() => {
   height: 300px;
 }
 .cp-note {
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   line-height: 1.6;
   color: var(--kk-text-muted);
 }

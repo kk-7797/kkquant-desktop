@@ -377,12 +377,12 @@ const scatterOption = computed(() => {
 .chart-section {
   background: #fafbfd;
   border: 1px solid #f0f0f0;
-  border-radius: 10px;
+  border-radius: var(--kk-radius-sm);
   padding: 16px 12px 8px;
 }
 
 .chart-title {
-  font-size: 14px;
+  font-size: var(--kk-font-size-base);
   font-weight: 600;
   color: var(--el-text-color-primary, #303133);
   margin-bottom: 4px;
@@ -393,7 +393,7 @@ const scatterOption = computed(() => {
 .title-icon { color: var(--accent, #4D6BFE); flex-shrink: 0; }
 
 .chart-desc {
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: #909399;
   margin-bottom: 8px;
 }

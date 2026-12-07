@@ -174,7 +174,7 @@ function goTo(path: string) {
 }
 
 .sidebar-title {
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   text-transform: uppercase;
   letter-spacing: 0.6px;
   color: var(--kk-text-muted);
@@ -279,7 +279,7 @@ function goTo(path: string) {
 }
 
 .qa-icon {
-  font-size: 16px;
+  font-size: var(--kk-font-size-lg);
   flex-shrink: 0;
 }
 

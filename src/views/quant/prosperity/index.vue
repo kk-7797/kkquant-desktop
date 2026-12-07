@@ -58,5 +58,5 @@ onMounted(() => { industry.value = '半导体'; rankInput.value = '半导体\n�
 <style scoped>
 .prosperity-page { padding: 20px; }
 .row { display: flex; gap: 12px; align-items: flex-start; margin-bottom: 12px; flex-wrap: wrap; }
-.box { background: var(--el-fill-color-light); padding: 12px; border-radius: 6px; font-size: 12px; max-height: 320px; overflow: auto; }
+.box { background: var(--el-fill-color-light); padding: 12px; border-radius: var(--kk-radius-xs); font-size: var(--kk-font-size-sm); max-height: 320px; overflow: auto; }
 </style>

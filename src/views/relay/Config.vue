@@ -81,19 +81,19 @@ onMounted(load)
   margin-bottom: 16px;
 }
 .section-card {
-  border-radius: 10px;
+  border-radius: var(--kk-radius-sm);
   margin-bottom: 16px;
 }
 .light-card {
   text-align: center;
 }
 .light-label {
-  font-size: 13px;
+  font-size: var(--kk-font-size-body);
   color: var(--el-text-color-regular);
   margin-bottom: 8px;
 }
 .light-sub {
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--el-text-color-secondary);
   margin-top: 8px;
 }

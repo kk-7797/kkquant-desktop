@@ -142,7 +142,7 @@ const countChips = computed(() => {
 <style scoped lang="scss">
 .rv {
   border: 1px solid var(--kk-border-highlight);
-  border-radius: 14px;
+  border-radius: var(--kk-radius-md);
   background: var(--kk-bg-card);
   padding: 14px 16px 16px;
   display: flex;
@@ -158,7 +158,7 @@ const countChips = computed(() => {
 
   h2 {
     margin: 0;
-    font-size: 15px;
+    font-size: var(--kk-font-size-md);
     font-weight: 650;
   }
 }
@@ -166,18 +166,18 @@ const countChips = computed(() => {
 .rv-date {
   color: var(--kk-text-secondary);
   font-weight: 400;
-  font-size: 13px;
+  font-size: var(--kk-font-size-body);
   margin-left: 6px;
 }
 
 .rv-schedule {
   margin: 4px 0 0;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--kk-text-secondary);
 }
 
 .rv-status {
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   padding: 2px 8px;
   border-radius: 11px;
   border: 1px solid currentColor;
@@ -203,9 +203,9 @@ const countChips = computed(() => {
 .rv-error {
   border: 1px solid var(--kk-color-danger);
   background: color-mix(in srgb, var(--kk-color-danger) 8%, transparent);
-  border-radius: 10px;
+  border-radius: var(--kk-radius-sm);
   padding: 8px 10px;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--kk-color-danger);
   display: flex;
   flex-direction: column;
@@ -222,13 +222,13 @@ const countChips = computed(() => {
 }
 
 .rv-loading {
-  font-size: 13px;
+  font-size: var(--kk-font-size-body);
   color: var(--kk-text-secondary);
 }
 
 .rv-headline {
   margin: 0;
-  font-size: 13px;
+  font-size: var(--kk-font-size-body);
   line-height: 1.6;
 }
 
@@ -243,15 +243,15 @@ const countChips = computed(() => {
   align-items: baseline;
   gap: 5px;
   padding: 4px 10px;
-  border-radius: 10px;
+  border-radius: var(--kk-radius-sm);
   background: var(--kk-bg-hover);
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--kk-text-secondary);
 
   em {
     font-style: normal;
     font-family: var(--kk-font-mono, ui-monospace, monospace);
-    font-size: 14px;
+    font-size: var(--kk-font-size-base);
     color: var(--kk-text-primary);
   }
 }
@@ -259,7 +259,7 @@ const countChips = computed(() => {
 .rv-notes {
   margin: 0;
   padding-left: 16px;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--kk-text-secondary);
   line-height: 1.7;
 }
@@ -279,12 +279,12 @@ const countChips = computed(() => {
 }
 
 .rv-week-title {
-  font-size: 13px;
+  font-size: var(--kk-font-size-body);
   font-weight: 600;
 }
 
 .rv-week-range {
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--kk-text-secondary);
 }
 
@@ -296,25 +296,25 @@ const countChips = computed(() => {
 
 .rv-week-cell {
   border: 1px solid var(--kk-border-highlight);
-  border-radius: 10px;
+  border-radius: var(--kk-radius-sm);
   padding: 8px 10px;
   display: flex;
   flex-direction: column;
   gap: 2px;
 
   b {
-    font-size: 18px;
+    font-size: var(--kk-font-size-xl);
     font-weight: 650;
   }
 }
 
 .rv-week-label {
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--kk-text-secondary);
 }
 
 .rv-week-sub {
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   color: var(--kk-text-secondary);
 }
 
@@ -325,7 +325,7 @@ const countChips = computed(() => {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
 
   li {
     display: flex;

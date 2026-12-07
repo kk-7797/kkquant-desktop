@@ -115,19 +115,19 @@ onMounted(load)
   margin-bottom: 16px;
 }
 .stat-card {
-  border-radius: 10px;
+  border-radius: var(--kk-radius-sm);
   text-align: center;
 }
 .stat-label {
-  font-size: 13px;
+  font-size: var(--kk-font-size-body);
   color: var(--el-text-color-regular);
 }
 .stat-value {
-  font-size: 22px;
+  font-size: var(--kk-font-size-2xl);
   font-weight: 700;
   margin-top: 6px;
 }
 .section-card {
-  border-radius: 10px;
+  border-radius: var(--kk-radius-sm);
 }
 </style>

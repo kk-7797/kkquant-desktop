@@ -196,7 +196,7 @@ function onAction(card: EnvCard) {
   gap: 8px;
   padding: 10px 14px;
   border-radius: var(--kk-radius-md);
-  font-size: 13px;
+  font-size: var(--kk-font-size-body);
   border: 1px solid var(--kk-border-card);
   background: var(--kk-bg-card);
 
@@ -243,7 +243,7 @@ function onAction(card: EnvCard) {
 
 .card-desc {
   margin: 0;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   line-height: 1.6;
   color: var(--kk-text-secondary);
 }
@@ -261,7 +261,7 @@ function onAction(card: EnvCard) {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
 }
 
 .item-label {
@@ -270,15 +270,15 @@ function onAction(card: EnvCard) {
 
 .card-note {
   margin: 0;
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   line-height: 1.5;
   color: var(--kk-text-faint, var(--kk-text-muted));
 }
 
 .pill {
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   padding: 1px 8px;
-  border-radius: 12px;
+  border-radius: var(--kk-radius-card-sm);
   border: 1px solid var(--kk-border-card);
 }
 

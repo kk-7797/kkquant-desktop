@@ -121,5 +121,5 @@ onMounted(() => { loadHealth(); loadHistory() })
 <style scoped>
 .dev-studio-page { padding: 20px; }
 .row { display: flex; gap: 12px; align-items: center; margin-bottom: 12px; flex-wrap: wrap; }
-.result { background: var(--el-fill-color-light); padding: 12px; border-radius: 6px; font-size: 12px; max-height: 320px; overflow: auto; white-space: pre-wrap; }
+.result { background: var(--el-fill-color-light); padding: 12px; border-radius: var(--kk-radius-xs); font-size: var(--kk-font-size-sm); max-height: 320px; overflow: auto; white-space: pre-wrap; }
 </style>

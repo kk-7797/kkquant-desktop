@@ -538,7 +538,7 @@ onUnmounted(() => {
       </div>
 
       <div v-if="source !== 'server'" style="display:flex;gap:8px;align-items:center;margin-top:8px;flex-wrap:wrap">
-        <span style="font-size:12px;opacity:.75">网关地址</span>
+        <span style="font-size: var(--kk-font-size-sm);opacity:.75">网关地址</span>
         <el-input v-model="endpointDraft.kkdateUrl" size="small" placeholder="行情 http://127.0.0.1:8787" style="width:220px" />
         <el-input v-model="endpointDraft.kktradeUrl" size="small" placeholder="下单 http://127.0.0.1:17800" style="width:220px" />
         <el-button size="small" :loading="endpointSaving" @click="saveEndpoints">保存并重新探测</el-button>
@@ -702,13 +702,13 @@ onUnmounted(() => {
 
   h2 {
     margin: 0 0 4px;
-    font-size: 18px;
+    font-size: var(--kk-font-size-xl);
   }
 
   .sub {
     margin: 0;
     color: var(--el-text-color-secondary);
-    font-size: 12px;
+    font-size: var(--kk-font-size-sm);
     max-width: 760px;
     line-height: 1.6;
   }
@@ -717,8 +717,8 @@ onUnmounted(() => {
 .source {
   margin-left: 8px;
   padding: 1px 8px;
-  border-radius: 12px;
-  font-size: 11px;
+  border-radius: var(--kk-radius-card-sm);
+  font-size: var(--kk-font-size-xs);
   font-weight: 500;
   vertical-align: 2px;
   color: var(--el-color-info);
@@ -748,7 +748,7 @@ onUnmounted(() => {
 /* 长文案（"未与服务端同步：没有权限访问该资源（当前显示本机探测结果…）"）在
    Element Plus 默认 24px 行高 + 单行盒里会被裁成半截，这里放宽行高并允许换行。 */
 .note :deep(.el-alert__title) {
-  font-size: 13px;
+  font-size: var(--kk-font-size-body);
   line-height: 1.6;
   white-space: normal;
   word-break: break-word;
@@ -759,7 +759,7 @@ onUnmounted(() => {
 }
 
 .note :deep(.el-alert__description) {
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   line-height: 1.6;
 }
 
@@ -778,13 +778,13 @@ onUnmounted(() => {
 }
 
 .panel-title {
-  font-size: 13px;
+  font-size: var(--kk-font-size-body);
   font-weight: 600;
   color: var(--kk-text-primary);
 }
 
 .panel-note {
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   color: var(--kk-text-faint);
 }
 
@@ -808,7 +808,7 @@ onUnmounted(() => {
 }
 
 .state-text {
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--kk-text-primary);
 }
 
@@ -824,15 +824,15 @@ onUnmounted(() => {
   gap: 4px;
   padding: 8px 10px;
   border: 1px solid var(--el-border-color-lighter);
-  border-radius: 10px;
+  border-radius: var(--kk-radius-sm);
 
   label {
-    font-size: 11px;
+    font-size: var(--kk-font-size-xs);
     color: var(--kk-text-faint);
   }
 
   b {
-    font-size: 13px;
+    font-size: var(--kk-font-size-body);
     color: var(--kk-text-primary);
   }
 }
@@ -852,24 +852,24 @@ onUnmounted(() => {
   margin-top: 10px;
   padding: 8px 10px;
   border: 1px dashed var(--el-border-color);
-  border-radius: 10px;
+  border-radius: var(--kk-radius-sm);
 }
 
 .fqgate-path {
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   color: var(--kk-text-faint);
   word-break: break-all;
 }
 
 .fqgate-notice {
   flex-basis: 100%;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   line-height: 1.6;
   color: var(--el-color-warning);
 }
 
 .blocker-line {
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--el-color-danger);
   line-height: 1.6;
 
@@ -879,13 +879,13 @@ onUnmounted(() => {
 }
 
 .hint-line {
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--el-color-warning);
   line-height: 1.6;
 }
 
 .ok-line {
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--el-color-success);
   margin-top: 6px;
 }
@@ -898,7 +898,7 @@ onUnmounted(() => {
 
 .channel-card {
   border: 1px solid var(--el-border-color-lighter);
-  border-radius: 10px;
+  border-radius: var(--kk-radius-sm);
   padding: 10px 12px;
   display: flex;
   flex-direction: column;
@@ -918,11 +918,11 @@ onUnmounted(() => {
   gap: 6px;
 
   b {
-    font-size: 13px;
+    font-size: var(--kk-font-size-body);
   }
 
   .code {
-    font-size: 11px;
+    font-size: var(--kk-font-size-xs);
     color: var(--kk-text-faint);
   }
 }
@@ -931,7 +931,7 @@ onUnmounted(() => {
   display: flex;
   flex-wrap: wrap;
   gap: 10px;
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   color: var(--el-text-color-secondary);
 
   &.warn {
@@ -946,7 +946,7 @@ onUnmounted(() => {
   gap: 10px;
   padding: 7px 10px;
   border: 1px solid var(--el-border-color-lighter);
-  border-radius: 10px;
+  border-radius: var(--kk-radius-sm);
 
   .al-text {
     display: flex;
@@ -954,12 +954,12 @@ onUnmounted(() => {
     gap: 2px;
 
     b {
-      font-size: 12px;
+      font-size: var(--kk-font-size-sm);
       color: var(--kk-text-primary);
     }
 
     span {
-      font-size: 11px;
+      font-size: var(--kk-font-size-xs);
       color: var(--kk-text-faint);
       line-height: 1.5;
     }
@@ -979,18 +979,18 @@ onUnmounted(() => {
   padding: 8px 10px 9px;
   border: 1px solid var(--kk-border-control);
   border-left-width: 3px;
-  border-radius: 10px;
+  border-radius: var(--kk-radius-sm);
   background: rgba(148, 163, 184, 0.06);
 
   .cs-title {
-    font-size: 13px;
+    font-size: var(--kk-font-size-body);
     font-weight: 600;
     color: var(--kk-text-primary);
   }
 
   .cs-action {
     margin-top: 3px;
-    font-size: 12px;
+    font-size: var(--kk-font-size-sm);
     line-height: 1.65;
     color: var(--el-text-color-secondary);
   }
@@ -1022,12 +1022,12 @@ onUnmounted(() => {
 
 .raw-detail {
   margin-top: 6px;
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
 
   summary {
     cursor: pointer;
     color: var(--kk-text-faint);
-    font-size: 11px;
+    font-size: var(--kk-font-size-xs);
     user-select: none;
 
     &:hover {
@@ -1042,7 +1042,7 @@ onUnmounted(() => {
 
 .market-note {
   margin: 8px 0 0;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   line-height: 1.7;
   color: var(--kk-text-faint);
 }
@@ -1051,27 +1051,27 @@ onUnmounted(() => {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   color: var(--el-color-warning);
 }
 
 .channel-notes {
   margin: 0;
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   color: var(--kk-text-faint);
   line-height: 1.6;
 }
 
 .empty {
   color: var(--el-text-color-secondary);
-  font-size: 13px;
+  font-size: var(--kk-font-size-body);
   padding: 8px 0;
 }
 
 .foot-note {
   margin: 0;
   color: var(--kk-text-faint);
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   line-height: 1.7;
 }
 </style>

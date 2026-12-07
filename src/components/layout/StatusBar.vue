@@ -201,7 +201,7 @@ onUnmounted(() => {
   align-items: center;
   gap: 6px;
   .el-icon {
-    font-size: 13px;
+    font-size: var(--kk-font-size-body);
     color: var(--kk-text-tertiary);
   }
 }

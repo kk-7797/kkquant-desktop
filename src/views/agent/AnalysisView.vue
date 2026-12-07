@@ -107,8 +107,8 @@ function exportReport() {
     .join('')
   const html = `<!doctype html><html lang="zh"><head><meta charset="utf-8"><title>量化决策分析报告</title>
 <style>body{font-family:system-ui,'Microsoft YaHei',sans-serif;max-width:900px;margin:40px auto;padding:0 20px;color:#1f2329;line-height:1.6}
-h1{border-bottom:2px solid #2f6fed;padding-bottom:8px}.card{background:#f7f9fc;border:1px solid #e3e8f0;border-radius:12px;padding:16px;margin:14px 0}
-.k{color:#8a94a6;font-size:12px}.up{color:#e23c3c}.down{color:#16a34a}pre{white-space:pre-wrap;background:#0f172a;color:#e2e8f0;padding:14px;border-radius:10px;overflow:auto}
+h1{border-bottom:2px solid #2f6fed;padding-bottom:8px}.card{background:#f7f9fc;border:1px solid #e3e8f0;border-radius: var(--kk-radius-card-sm);padding:16px;margin:14px 0}
+.k{color:#8a94a6;font-size:12px}.up{color:#e23c3c}.down{color:#16a34a}pre{white-space:pre-wrap;background:#0f172a;color:#e2e8f0;padding:14px;border-radius: var(--kk-radius-sm);overflow:auto}
 ul{margin:6px 0;padding-left:20px}</style></head><body>
 <h1>量化决策分析报告</h1>
 <div class="card"><div class="k">分析请求</div><div>${query.value.replace(/</g, '&lt;')}</div></div>
@@ -216,13 +216,13 @@ ul{margin:6px 0;padding-left:20px}</style></head><body>
 
 .an-head h2 {
   margin: 0;
-  font-size: 18px;
+  font-size: var(--kk-font-size-xl);
   color: var(--kk-text-primary);
 }
 
 .sub {
   margin: 4px 0 16px;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--kk-text-muted);
 }
 
@@ -237,7 +237,7 @@ ul{margin:6px 0;padding-left:20px}</style></head><body>
 .an-tip {
   margin: 0;
   padding-left: 112px;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   line-height: 1.5;
   color: var(--el-color-warning);
 }
@@ -258,7 +258,7 @@ ul{margin:6px 0;padding-left:20px}</style></head><body>
 
 .k {
   margin-bottom: 6px;
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   color: var(--kk-text-muted);
 }
 
@@ -266,7 +266,7 @@ pre {
   max-height: 420px;
   margin: 0;
   overflow: auto;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   line-height: 1.6;
   white-space: pre-wrap;
 }

@@ -1,4 +1,4 @@
-﻿<template>
+<template>
   <div class="page-container">
     <!-- 页面标题 -->
     <TitleArea title="API映射管理" />
@@ -235,6 +235,6 @@ loadData()
 .stat-content { display: flex; align-items: center; gap: 16px; }
 .stat-icon { flex-shrink: 0; }
 .stat-info { display: flex; flex-direction: column; }
-.stat-label { font-size: 14px; color: #909399; }
+.stat-label { font-size: var(--kk-font-size-base); color: #909399; }
 .stat-value { font-size: 28px; font-weight: 600; color: #303133; line-height: 1.2; }
 </style>

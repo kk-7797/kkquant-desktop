@@ -103,7 +103,7 @@ const sampleOutRatio = computed(() => {
 }
 
 .group-title {
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   color: var(--kk-text-faint, var(--kk-text-muted));
   letter-spacing: 0.04em;
 }
@@ -121,12 +121,12 @@ const sampleOutRatio = computed(() => {
 }
 
 .k {
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   color: var(--kk-text-muted);
 }
 
 .v {
-  font-size: 16px;
+  font-size: var(--kk-font-size-lg);
   font-weight: 600;
   font-family: var(--kk-font-mono);
 }
@@ -154,7 +154,7 @@ const sampleOutRatio = computed(() => {
 }
 
 .summary {
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--kk-text-secondary);
   margin-top: 6px;
 }

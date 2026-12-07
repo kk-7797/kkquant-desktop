@@ -89,13 +89,13 @@ function navigate() {
   align-items: center;
   gap: 8px;
   padding: 10px 16px 6px;
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.5px;
   color: var(--kk-text-muted);
   .group-icon {
-    font-size: 13px;
+    font-size: var(--kk-font-size-body);
   }
 }
 
@@ -109,7 +109,7 @@ function navigate() {
   align-items: center;
   gap: 10px;
   padding: 8px 16px;
-  font-size: 13px;
+  font-size: var(--kk-font-size-body);
   color: var(--kk-text-secondary);
   background: transparent;
   border: none;
@@ -120,7 +120,7 @@ function navigate() {
   width: 100%;
 
   .nav-icon {
-    font-size: 15px;
+    font-size: var(--kk-font-size-md);
     color: var(--kk-text-muted);
     flex-shrink: 0;
     transition: color var(--kk-transition-fast);

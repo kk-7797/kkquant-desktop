@@ -1,0 +1,287 @@
+{
+  "scannedAt": "2026-12-07",
+  "repoName": "k-desktop-unified",
+  "mode": "brownfield",
+  "stack": {
+    "projectName": "k-desktop-unified",
+    "frameworks": [
+      "Vue"
+    ],
+    "uiLibraries": [
+      "Element Plus / UI"
+    ],
+    "styling": [
+      "Sass/SCSS"
+    ],
+    "icons": [
+      "Element Plus Icons"
+    ]
+  },
+  "css": {
+    "scannedCssFiles": 6,
+    "cssVariablesCount": 301,
+    "sampleVariables": {
+      "--el-color-primary": "#6366f1",
+      "--el-color-primary-light-3": "#8b8ef5",
+      "--el-color-primary-light-5": "#a5a8f8",
+      "--el-color-primary-light-7": "#c4c6fb",
+      "--el-color-primary-light-8": "#d6d8fc",
+      "--el-color-primary-light-9": "#eceefd",
+      "--el-color-primary-dark-2": "#4f52d4",
+      "--bk-ink-0": "#0e1116",
+      "--bk-ink-1": "#141821",
+      "--bk-ink-2": "#1a1f29",
+      "--bk-ink-3": "#0f131a",
+      "--bk-line": "rgba(255, 255, 255, 0.075)",
+      "--bk-line-2": "rgba(255, 255, 255, 0.14)",
+      "--bk-text": "#e7e9ec",
+      "--bk-muted": "#98a0ac",
+      "--bk-faint": "#6c7480",
+      "--bk-accent": "#d8a24a",
+      "--bk-accent-soft": "rgba(216, 162, 74, 0.12)",
+      "--bk-accent-line": "rgba(216, 162, 74, 0.34)",
+      "--bk-up": "#e5484d",
+      "--bk-down": "#2e9e6b",
+      "--bk-warn": "#d8a24a",
+      "--bk-sans": "\"PingFang SC\", \"Hiragino Sans GB\", \"Microsoft YaHei\", system-ui, -apple-system, sans-serif",
+      "--bk-mono": "ui-monospace, \"SFMono-Regular\", \"Cascadia Mono\", \"JetBrains Mono\", Menlo, Consolas, monospace",
+      "--kk-transition-fast": "150ms cubic-bezier(0.4, 0, 0.2, 1)",
+      "--kk-transition-base": "220ms cubic-bezier(0.4, 0, 0.2, 1)",
+      "--kk-transition-slow": "320ms cubic-bezier(0.4, 0, 0.2, 1)",
+      "--kk-transition-spring": "420ms cubic-bezier(0.34, 1.56, 0.64, 1)",
+      "--kk-titlebar-h": "46px",
+      "--kk-activity-w": "56px"
+    }
+  },
+  "existingComponentsCount": 57,
+  "existingComponents": [
+    {
+      "name": "BacktestMarketChart",
+      "path": "src/components/agent/BacktestMarketChart.vue"
+    },
+    {
+      "name": "BacktestReport",
+      "path": "src/components/agent/BacktestReport.vue"
+    },
+    {
+      "name": "BacktestReturnChart",
+      "path": "src/components/agent/BacktestReturnChart.vue"
+    },
+    {
+      "name": "CodeEditor",
+      "path": "src/components/agent/CodeEditor.vue"
+    },
+    {
+      "name": "EnvironmentCards",
+      "path": "src/components/agent/EnvironmentCards.vue"
+    },
+    {
+      "name": "LinkStepper",
+      "path": "src/components/agent/LinkStepper.vue"
+    },
+    {
+      "name": "AiChatWindow",
+      "path": "src/components/ai-gen/AiChatWindow.vue"
+    },
+    {
+      "name": "AiFloatingButton",
+      "path": "src/components/ai-gen/AiFloatingButton.vue"
+    },
+    {
+      "name": "AiModelDialog",
+      "path": "src/components/ai-gen/AiModelDialog.vue"
+    },
+    {
+      "name": "BreadcrumbNav",
+      "path": "src/components/business/BreadcrumbNav.vue"
+    },
+    {
+      "name": "BrokerSelect",
+      "path": "src/components/business/BrokerSelect.vue"
+    },
+    {
+      "name": "ClearLocalDataDialog",
+      "path": "src/components/business/ClearLocalDataDialog.vue"
+    },
+    {
+      "name": "CloudServiceNoticeDialog",
+      "path": "src/components/business/CloudServiceNoticeDialog.vue"
+    },
+    {
+      "name": "CommandPalette",
+      "path": "src/components/business/CommandPalette.vue"
+    },
+    {
+      "name": "DataImportDialog",
+      "path": "src/components/business/DataImportDialog.vue"
+    },
+    {
+      "name": "DataTable",
+      "path": "src/components/business/DataTable.vue"
+    },
+    {
+      "name": "EnvironmentSetupDialog",
+      "path": "src/components/business/EnvironmentSetupDialog.vue"
+    },
+    {
+      "name": "GuestDataAdoptDialog",
+      "path": "src/components/business/GuestDataAdoptDialog.vue"
+    },
+    {
+      "name": "ModuleWorkspace",
+      "path": "src/components/business/ModuleWorkspace.vue"
+    },
+    {
+      "name": "NewUserTour",
+      "path": "src/components/business/NewUserTour.vue"
+    },
+    {
+      "name": "PaginationBar",
+      "path": "src/components/business/PaginationBar.vue"
+    },
+    {
+      "name": "RelayChecklistCard",
+      "path": "src/components/business/relay/RelayChecklistCard.vue"
+    },
+    {
+      "name": "ResultTable",
+      "path": "src/components/business/ResultTable.vue"
+    },
+    {
+      "name": "RiskConfirmDialog",
+      "path": "src/components/business/RiskConfirmDialog.vue"
+    },
+    {
+      "name": "RunTargetSwitch",
+      "path": "src/components/business/RunTargetSwitch.vue"
+    },
+    {
+      "name": "SearchArea",
+      "path": "src/components/business/SearchArea.vue"
+    },
+    {
+      "name": "TitleArea",
+      "path": "src/components/business/TitleArea.vue"
+    },
+    {
+      "name": "BootOverlay",
+      "path": "src/components/common/BootOverlay.vue"
+    },
+    {
+      "name": "ErrorBoundary",
+      "path": "src/components/common/ErrorBoundary.vue"
+    },
+    {
+      "name": "NextStepBar",
+      "path": "src/components/common/NextStepBar.vue"
+    },
+    {
+      "name": "PlaceholderText",
+      "path": "src/components/common/PlaceholderText.vue"
+    },
+    {
+      "name": "StateBlock",
+      "path": "src/components/common/StateBlock.vue"
+    },
+    {
+      "name": "TermBubble",
+      "path": "src/components/common/TermBubble.vue"
+    },
+    {
+      "name": "ActivityBar",
+      "path": "src/components/layout/ActivityBar.vue"
+    },
+    {
+      "name": "GlobalSearchDialog",
+      "path": "src/components/layout/GlobalSearchDialog.vue"
+    },
+    {
+      "name": "LiveTradingBanner",
+      "path": "src/components/layout/LiveTradingBanner.vue"
+    },
+    {
+      "name": "ModeBadge",
+      "path": "src/components/layout/ModeBadge.vue"
+    },
+    {
+      "name": "NavGlyph",
+      "path": "src/components/layout/NavGlyph.vue"
+    },
+    {
+      "name": "PersonalNav",
+      "path": "src/components/layout/PersonalNav.vue"
+    },
+    {
+      "name": "PreferencesDialog",
+      "path": "src/components/layout/PreferencesDialog.vue"
+    },
+    {
+      "name": "Sidebar",
+      "path": "src/components/layout/Sidebar.vue"
+    },
+    {
+      "name": "StatusBar",
+      "path": "src/components/layout/StatusBar.vue"
+    },
+    {
+      "name": "TabsView",
+      "path": "src/components/layout/TabsView.vue"
+    },
+    {
+      "name": "TitleBar",
+      "path": "src/components/layout/TitleBar.vue"
+    },
+    {
+      "name": "TopToolbar",
+      "path": "src/components/layout/TopToolbar.vue"
+    },
+    {
+      "name": "TradeTapeMarquee",
+      "path": "src/components/layout/TradeTapeMarquee.vue"
+    },
+    {
+      "name": "TradingModeSwitch",
+      "path": "src/components/layout/TradingModeSwitch.vue"
+    },
+    {
+      "name": "UpdateDialog",
+      "path": "src/components/layout/UpdateDialog.vue"
+    },
+    {
+      "name": "UpdatePrompt",
+      "path": "src/components/layout/UpdatePrompt.vue"
+    },
+    {
+      "name": "DisclaimerGate",
+      "path": "src/components/legal/DisclaimerGate.vue"
+    },
+    {
+      "name": "BacktestAnalytics",
+      "path": "src/components/quant/BacktestAnalytics.vue"
+    },
+    {
+      "name": "CostBreakdownPanel",
+      "path": "src/components/quant/CostBreakdownPanel.vue"
+    },
+    {
+      "name": "CostProfitChart",
+      "path": "src/components/quant/CostProfitChart.vue"
+    },
+    {
+      "name": "LiveGateCard",
+      "path": "src/components/quant/LiveGateCard.vue"
+    },
+    {
+      "name": "MonthlyHeatmap",
+      "path": "src/components/quant/MonthlyHeatmap.vue"
+    },
+    {
+      "name": "SidebarItem",
+      "path": "src/components/SidebarItem.vue"
+    },
+    {
+      "name": "DataTableSkeleton",
+      "path": "src/components/skeleton/DataTableSkeleton.vue"
+    }
+  ]
+}

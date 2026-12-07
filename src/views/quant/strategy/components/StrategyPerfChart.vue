@@ -359,7 +359,7 @@ function metricClass(v?: number): string {
 }
 .chart-section {
   background: var(--el-bg-color, #fff);
-  border-radius: 10px;
+  border-radius: var(--kk-radius-sm);
   padding: 12px;
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.06);
 }
@@ -370,12 +370,12 @@ function metricClass(v?: number): string {
 .chart-card {
   flex: 1;
   background: var(--el-bg-color, #fff);
-  border-radius: 10px;
+  border-radius: var(--kk-radius-sm);
   padding: 12px;
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.06);
 }
 .chart-title {
-  font-size: 14px;
+  font-size: var(--kk-font-size-base);
   font-weight: 600;
   margin-bottom: 8px;
   color: var(--el-text-color-primary, #303133);
@@ -393,15 +393,15 @@ function metricClass(v?: number): string {
   gap: 4px;
   padding: 10px 12px;
   background: #f8fafc;
-  border-radius: 8px;
+  border-radius: var(--kk-radius-control);
   border: 1px solid #f0f0f0;
 }
 .metric-label {
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: #909399;
 }
 .metric-value {
-  font-size: 18px;
+  font-size: var(--kk-font-size-xl);
   font-weight: 700;
   color: #303133;
 }

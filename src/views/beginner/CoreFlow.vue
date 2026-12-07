@@ -184,7 +184,7 @@ function go(path: string) {
 .flow-progress {
   border: 1px solid var(--bk-accent-line);
   background: var(--bk-accent-soft);
-  border-radius: 12px;
+  border-radius: var(--kk-radius-card-sm);
   padding: 8px 14px;
   display: flex;
   align-items: baseline;
@@ -193,7 +193,7 @@ function go(path: string) {
 .fp-num {
   font-family: var(--bk-mono);
   color: var(--bk-accent);
-  font-size: 16px;
+  font-size: var(--kk-font-size-lg);
 }
 .fp-label {
   font-size: 11.5px;
@@ -206,11 +206,11 @@ function go(path: string) {
   margin-bottom: 12px;
   padding: 10px 12px;
   border: 1px dashed var(--bk-accent-line);
-  border-radius: 12px;
+  border-radius: var(--kk-radius-card-sm);
   background: var(--bk-accent-soft);
 }
 .fn-label {
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--bk-muted);
 }
 .flow-chips {
@@ -244,7 +244,7 @@ function go(path: string) {
   font-weight: 600;
 }
 .sc-state {
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   border-radius: 7px;
   padding: 1px 7px;
   border: 1px solid var(--bk-line-2);
@@ -260,14 +260,14 @@ function go(path: string) {
   gap: 4px;
   background: var(--bk-ink-3);
   border: 1px solid var(--bk-line);
-  border-radius: 12px;
+  border-radius: var(--kk-radius-card-sm);
   padding: 10px 12px;
 }
 .check-item {
   display: flex;
   align-items: baseline;
   gap: 8px;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--bk-muted);
 }
 .check-item .ci {
@@ -330,7 +330,7 @@ function go(path: string) {
 }
 .fold-note {
   margin: 10px 0 0;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--bk-faint);
   line-height: 1.6;
 }
@@ -346,7 +346,7 @@ function go(path: string) {
   font-size: 12.5px;
   color: var(--bk-muted);
   border: 1px solid var(--bk-line);
-  border-radius: 12px;
+  border-radius: var(--kk-radius-card-sm);
   padding: 9px 14px;
   background: transparent;
   cursor: pointer;
@@ -362,7 +362,7 @@ function go(path: string) {
 }
 .empty-hint {
   margin-top: 16px;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--bk-faint);
 }
 </style>

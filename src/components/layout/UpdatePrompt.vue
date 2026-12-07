@@ -155,7 +155,7 @@ async function doOpenRelease() {
   }
 
   &__title {
-    font-size: 15px;
+    font-size: var(--kk-font-size-md);
     font-weight: 600;
     color: var(--text-primary);
     line-height: 1.5;
@@ -163,7 +163,7 @@ async function doOpenRelease() {
 
   &__sub {
     margin-top: 2px;
-    font-size: 12px;
+    font-size: var(--kk-font-size-sm);
     color: var(--text-tertiary);
   }
 
@@ -177,7 +177,7 @@ async function doOpenRelease() {
 
     pre {
       margin: 0;
-      font-size: 12px;
+      font-size: var(--kk-font-size-sm);
       line-height: 1.6;
       color: var(--text-secondary);
       white-space: pre-wrap;
@@ -210,7 +210,7 @@ async function doOpenRelease() {
     margin-top: 14px;
     padding-top: 12px;
     border-top: 1px solid var(--border-color-lighter);
-    font-size: 12px;
+    font-size: var(--kk-font-size-sm);
     color: var(--text-tertiary);
   }
 }

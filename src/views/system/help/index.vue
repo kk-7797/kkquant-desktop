@@ -269,7 +269,7 @@ onMounted(async () => {
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 14px;
+  font-size: var(--kk-font-size-base);
 }
 
 .tree-node-label.is-category {
@@ -312,7 +312,7 @@ onMounted(async () => {
 }
 
 :deep(.markdown-body) {
-  font-size: 15px;
+  font-size: var(--kk-font-size-md);
   line-height: 1.8;
   color: var(--el-text-color-primary);
 }
@@ -348,16 +348,16 @@ onMounted(async () => {
 :deep(.markdown-body code) {
   background: var(--el-fill-color-light);
   padding: 2px 6px;
-  border-radius: 6px;
+  border-radius: var(--kk-radius-xs);
   font-family: 'Fira Code', 'Consolas', monospace;
-  font-size: 13px;
+  font-size: var(--kk-font-size-body);
 }
 
 :deep(.markdown-body pre) {
   background: var(--el-fill-color-darker, #1e1e1e);
   color: #d4d4d4;
   padding: 16px;
-  border-radius: 10px;
+  border-radius: var(--kk-radius-sm);
   overflow-x: auto;
   margin: 16px 0;
 }
@@ -366,7 +366,7 @@ onMounted(async () => {
   background: none;
   padding: 0;
   color: inherit;
-  font-size: 13px;
+  font-size: var(--kk-font-size-body);
 }
 
 :deep(.markdown-body blockquote) {
@@ -381,7 +381,7 @@ onMounted(async () => {
   width: 100%;
   border-collapse: collapse;
   margin: 16px 0;
-  font-size: 14px;
+  font-size: var(--kk-font-size-base);
 }
 
 :deep(.markdown-body th),

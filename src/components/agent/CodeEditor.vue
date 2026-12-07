@@ -83,7 +83,7 @@ function indent() {
   color: var(--kk-text-muted);
   background: var(--kk-bg-activity);
   font-family: var(--kk-font-mono);
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   overflow: hidden;
 }
 .gutter-inner {
@@ -104,7 +104,7 @@ function indent() {
   margin: 0;
   padding: 10px;
   font-family: var(--kk-font-mono);
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   line-height: 1.5;
   white-space: pre;
   tab-size: 4;

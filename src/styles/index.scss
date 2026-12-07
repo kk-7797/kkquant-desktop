@@ -218,7 +218,7 @@ body {
     radial-gradient(640px 540px at 104% 4%, var(--kk-aurora-2), transparent 58%),
     radial-gradient(900px 720px at 50% 124%, var(--kk-aurora-3), transparent 60%);
   background-attachment: fixed;
-  border-radius: 10px;
+  border-radius: var(--kk-radius-sm);
   overflow: hidden;
 }
 
@@ -268,7 +268,7 @@ a {
 }
 ::-webkit-scrollbar-thumb {
   background: var(--border-divider);
-  border-radius: 6px;
+  border-radius: var(--kk-radius-xs);
   transition: background var(--transition-base);
 }
 ::-webkit-scrollbar-thumb:hover {

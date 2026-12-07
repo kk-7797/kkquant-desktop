@@ -343,7 +343,7 @@ onMounted(() => {
   margin-bottom: 16px;
 }
 .section-card {
-  border-radius: 10px;
+  border-radius: var(--kk-radius-sm);
 }
 .toolbar {
   display: flex;
@@ -367,7 +367,7 @@ onMounted(() => {
 }
 .mono {
   font-family: 'Courier New', monospace;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   word-break: break-all;
 }
 .server-pub {
@@ -377,7 +377,7 @@ onMounted(() => {
 }
 .server-err {
   color: var(--el-color-danger);
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
 }
 .muted {
   color: var(--el-text-color-secondary);

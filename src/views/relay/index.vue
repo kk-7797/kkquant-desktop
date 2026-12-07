@@ -76,6 +76,6 @@ onMounted(load)
 .relay-page { padding: 20px; }
 .card-head { display: flex; justify-content: space-between; align-items: center; }
 .light-card { text-align: center; }
-.light-label { font-size: 13px; color: var(--el-text-color-regular); margin-bottom: 8px; }
-.light-sub { font-size: 12px; color: var(--el-text-color-secondary); margin-top: 8px; }
+.light-label { font-size: var(--kk-font-size-body); color: var(--el-text-color-regular); margin-bottom: 8px; }
+.light-sub { font-size: var(--kk-font-size-sm); color: var(--el-text-color-secondary); margin-top: 8px; }
 </style>

@@ -234,7 +234,7 @@ onUnmounted(() => {
 }
 
 .tm-hint {
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   line-height: 1;
   color: var(--kk-text-muted);
   max-width: 320px;
@@ -260,7 +260,7 @@ onUnmounted(() => {
   align-items: center;
   gap: 3px;
   padding: 3px;
-  border-radius: 999px;
+  border-radius: var(--kk-radius-pill);
   background: var(--kk-bg-elevated, rgba(148, 163, 184, 0.12));
   border: 1px solid transparent;
   transition: border-color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
@@ -282,10 +282,10 @@ onUnmounted(() => {
   height: 22px;
   padding: 0 10px;
   border: none;
-  border-radius: 999px;
+  border-radius: var(--kk-radius-pill);
   background: transparent;
   color: var(--kk-text-muted);
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   line-height: 22px;
   cursor: pointer;
   transition: background 0.15s ease, color 0.15s ease;

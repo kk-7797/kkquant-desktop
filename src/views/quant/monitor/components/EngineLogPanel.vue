@@ -98,10 +98,10 @@ usePolling(loadLogs, { intervalMs: 3_000 })
   max-height: 400px;
   overflow-y: auto;
   background: #1e1e1e;
-  border-radius: 8px;
+  border-radius: var(--kk-radius-control);
   padding: 8px 12px;
   font-family: 'Monaco', 'Menlo', 'Consolas', monospace;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   line-height: 1.6;
 }
 .log-line { display: flex; gap: 6px; padding: 1px 0; color: #d4d4d4; }

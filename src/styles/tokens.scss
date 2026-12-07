@@ -46,6 +46,16 @@
   --kk-font-size-lg: 16px;
   --kk-font-size-xl: 18px;
   --kk-font-size-2xl: 22px;
+  --kk-font-size-body: 13px;
+  --kk-font-size-2xs: 10px;
+  /* 紧凑密度层（2026-12-07，1.2.0）：kkdate 行情/K线表格使用半像素字号，属刻意密度，不是误差 */
+  --kk-font-size-dense-2xs: 9.5px;
+  --kk-font-size-dense-xs: 10.5px;
+  --kk-font-size-dense-sm: 11.5px;
+  --kk-font-size-dense-md: 12.5px;
+  --kk-font-size-dense-lg: 13.5px;
+  --kk-font-size-xxl: 24px;
+  --kk-font-size-3xl: 26px;
 
   // ---------- 按钮（设计系统口径：尺寸 / 字重 / 交互）----------
   // xs 供表格行内操作，sm 供工具栏，md 供表单，lg 供主行动区
@@ -101,6 +111,8 @@ html.dark {
   --kk-bg-activity: #14161c;
   --kk-bg-sidebar: #1A1D24;
   --kk-bg-content: #0f1116;
+  /* 代码块/内嵌凹槽底：半透明黑叠在父容器上，与各层背景都能压暗一档 */
+  --kk-bg-sunken: rgba(0, 0, 0, 0.18);
   --kk-bg-card: #1C1C1E;
   --kk-bg-card-hover: #252830;
   --kk-bg-nav-active: #252830;
@@ -247,6 +259,7 @@ html.ink {
 
   // ---------- 品牌 / 强调 ----------
   --kk-brand: #D8A24A;
+  --kk-brand-rgb: 216, 162, 74;
   --kk-brand-2: #E0A15F;
   --kk-accent: #D8A24A;
   --kk-color-primary: #D8A24A;
@@ -544,6 +557,27 @@ html.light {
   --kk-success: var(--kk-color-success);
   --kk-primary: var(--kk-color-primary);
   --kk-mono: var(--kk-font-mono);
+  // 细小控件与卡片内层的圆角档位（与主刻度同值，属于同一尺度）
+  --kk-radius-2xs: 4px;
+  --kk-radius-xs: 6px;
+  --kk-radius-control: 8px;
+  --kk-radius-card-sm: 12px;
+  /* 细档圆角（2026-12-07，1.2.2）：标签 5 / chip 9 / 徽标 11 / 面板 16，与主刻度同尺度 */
+  --kk-radius-tag: 5px;
+  --kk-radius-chip: 9px;
+  --kk-radius-badge: 11px;
+  --kk-radius-panel: 16px;
+  /* 二维码/截图承载白底与媒体底上的弱文字：不随主题反转，否则扫码识别失败 */
+  --kk-media-canvas: #ffffff;
+  --kk-media-text-muted: #999999;
+  /* 白色水洗层：窗口内高光、网格线、玻璃反光 */
+  --kk-wash: rgba(255, 255, 255, 0.045);
+  --kk-wash-strong: rgba(255, 255, 255, 0.07);
+  --kk-hairline: rgba(255, 255, 255, 0.014);
+  --kk-font-weight-medium: 500;
+  --kk-accent-soft: color-mix(in srgb, var(--kk-accent) 12%, transparent);
+  --kk-danger-border: color-mix(in srgb, var(--kk-color-danger) 45%, var(--kk-bg-card));
+  --kk-danger-surface: color-mix(in srgb, var(--kk-color-danger) 12%, var(--kk-bg-card));
 
   // 更早期的 kk-vue / 企业端命名
   --border-base: var(--kk-border-divider);

@@ -194,12 +194,12 @@ usePolling(loadData, { intervalMs: 10_000 })
 }
 
 .section-card {
-  border-radius: 10px;
+  border-radius: var(--kk-radius-sm);
 }
 
 .code-display {
   font-family: 'Courier New', monospace;
-  font-size: 18px;
+  font-size: var(--kk-font-size-xl);
   letter-spacing: 4px;
   color: var(--el-color-primary);
   font-weight: 600;

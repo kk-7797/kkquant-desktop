@@ -118,7 +118,7 @@ onMounted(load)
 
 <style scoped lang="scss">
 .section-card {
-  border-radius: 10px;
+  border-radius: var(--kk-radius-sm);
 }
 .filters {
   display: flex;

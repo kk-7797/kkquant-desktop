@@ -88,11 +88,11 @@ const chatStore = useChatStore()
   position: absolute;
   bottom: -2px;
   right: -2px;
-  font-size: 10px;
+  font-size: var(--kk-font-size-2xs);
   font-weight: 700;
   background: var(--el-color-danger);
   color: var(--text-color-inverse);
-  border-radius: 10px;
+  border-radius: var(--kk-radius-sm);
   padding: 1px 5px;
   line-height: 1.2;
   border: 1.5px solid var(--bg-color-primary, var(--gray-950));
@@ -107,7 +107,7 @@ const chatStore = useChatStore()
   border-radius: 11px;
   background: var(--el-color-danger);
   color: var(--text-color-inverse);
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   font-weight: 600;
   display: flex;
   align-items: center;

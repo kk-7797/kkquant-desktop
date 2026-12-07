@@ -100,6 +100,6 @@ onMounted(load)
 <style scoped>
 .engine-page { padding: 20px; }
 .card-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
-.box { background: var(--el-fill-color-light); padding: 12px; border-radius: 6px; font-size: 12px; max-height: 360px; overflow: auto; }
+.box { background: var(--el-fill-color-light); padding: 12px; border-radius: var(--kk-radius-xs); font-size: var(--kk-font-size-sm); max-height: 360px; overflow: auto; }
 .log { white-space: pre-wrap; }
 </style>

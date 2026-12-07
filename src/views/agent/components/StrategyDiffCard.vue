@@ -128,7 +128,7 @@ const showText = (v: unknown) => (v === null || v === undefined || v === '' ? 'â
 }
 
 .ver {
-  font-size: 13px;
+  font-size: var(--kk-font-size-body);
   font-weight: 600;
   color: var(--kk-text-primary);
 }
@@ -140,7 +140,7 @@ const showText = (v: unknown) => (v === null || v === undefined || v === '' ? 'â
 }
 
 .label {
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--kk-text-tertiary);
 }
 
@@ -150,7 +150,7 @@ const showText = (v: unknown) => (v === null || v === undefined || v === '' ? 'â
   align-items: center;
   gap: 6px;
   padding: 3px 4px;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   border-radius: var(--kk-radius-sm);
 
   &.changed {
@@ -187,7 +187,7 @@ const showText = (v: unknown) => (v === null || v === undefined || v === '' ? 'â
 .meta {
   flex-direction: row;
   gap: 8px;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
 }
 
 .code {
@@ -195,7 +195,7 @@ const showText = (v: unknown) => (v === null || v === undefined || v === '' ? 'â
   margin: 0;
   padding: 10px;
   overflow: auto;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   line-height: 1.5;
   background: var(--kk-bg-page);
   border: 1px solid var(--kk-border-card);
@@ -224,7 +224,7 @@ const showText = (v: unknown) => (v === null || v === undefined || v === '' ? 'â
 }
 
 .muted {
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--kk-text-muted);
 }
 </style>

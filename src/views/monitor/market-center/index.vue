@@ -130,14 +130,14 @@ onUnmounted(() => timer && clearInterval(timer))
 
 <style scoped lang="scss">
 .section-card {
-  border-radius: 10px;
+  border-radius: var(--kk-radius-sm);
   margin-top: 16px;
 }
 .auto {
   margin-left: 12px;
 }
 .src-card {
-  border-radius: 10px;
+  border-radius: var(--kk-radius-sm);
   border-left: 4px solid var(--el-color-success);
 }
 .card-bad {

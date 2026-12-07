@@ -84,7 +84,7 @@ function termDef(id: string): string {
   display: flex;
   align-items: center;
   justify-content: center;
-  border-radius: 14px;
+  border-radius: var(--kk-radius-md);
   color: var(--kk-text-secondary);
   transition: all var(--kk-transition-base);
   position: relative;
@@ -137,7 +137,7 @@ function termDef(id: string): string {
 }
 .nav-tip__desc {
   max-width: 220px;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   line-height: 1.5;
   opacity: 0.85;
   white-space: normal;

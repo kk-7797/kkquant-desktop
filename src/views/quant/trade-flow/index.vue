@@ -318,5 +318,5 @@ onMounted(() => {
 .card-header-flex { display: flex; justify-content: space-between; align-items: center; }
 .header-actions { display: flex; align-items: center; gap: 8px; }
 .filter-form { margin-bottom: 8px; }
-.account-id { margin-left: 6px; color: var(--el-text-color-secondary); font-size: 12px; }
+.account-id { margin-left: 6px; color: var(--el-text-color-secondary); font-size: var(--kk-font-size-sm); }
 </style>

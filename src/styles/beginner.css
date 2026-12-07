@@ -23,7 +23,7 @@
 
   color: var(--bk-text);
   font-family: var(--bk-sans);
-  font-size: 14px;
+  font-size: var(--kk-font-size-base);
   line-height: 1.6;
 }
 
@@ -35,8 +35,8 @@
 /* 按钮 */
 .bk-btn {
   font-family: inherit;
-  font-size: 14px;
-  border-radius: 12px;
+  font-size: var(--kk-font-size-base);
+  border-radius: var(--kk-radius-card-sm);
   min-height: 44px;
   padding: 0 20px;
   cursor: pointer;
@@ -78,7 +78,7 @@
   min-height: 36px;
   padding: 0 13px;
   font-size: 12.5px;
-  border-radius: 10px;
+  border-radius: var(--kk-radius-sm);
 }
 
 /* 状态 chip */
@@ -91,10 +91,10 @@
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--bk-muted);
   border: 1px solid var(--bk-line);
-  border-radius: 999px;
+  border-radius: var(--kk-radius-pill);
   padding: 5px 11px;
   background: rgba(255, 255, 255, 0.02);
 }
@@ -136,7 +136,7 @@
   height: 15px;
   border: 1px solid var(--bk-line-2);
   border-radius: 50%;
-  font-size: 10px;
+  font-size: var(--kk-font-size-2xs);
   color: var(--bk-faint);
   cursor: help;
   margin-left: 3px;
@@ -154,9 +154,9 @@
   width: 210px;
   background: var(--bk-ink-3);
   border: 1px solid var(--bk-line-2);
-  border-radius: 12px;
+  border-radius: var(--kk-radius-card-sm);
   padding: 10px 12px;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--bk-muted);
   line-height: 1.55;
   z-index: 20;
@@ -172,7 +172,7 @@
 /* 折叠区 */
 .bk-fold {
   border: 1px solid var(--bk-line);
-  border-radius: 14px;
+  border-radius: var(--kk-radius-md);
   background: var(--bk-ink-1);
   margin-top: 12px;
   overflow: hidden;
@@ -184,7 +184,7 @@
   display: flex;
   align-items: center;
   gap: 12px;
-  font-size: 13px;
+  font-size: var(--kk-font-size-body);
   color: var(--bk-muted);
 }
 .bk-fold summary::-webkit-details-marker {

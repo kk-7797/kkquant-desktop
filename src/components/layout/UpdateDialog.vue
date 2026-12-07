@@ -156,7 +156,7 @@ defineExpose({ open })
   display: flex;
   align-items: flex-start;
   gap: 8px;
-  font-size: 14px;
+  font-size: var(--kk-font-size-base);
   line-height: 1.6;
   color: var(--text-primary);
 }
@@ -167,7 +167,7 @@ defineExpose({ open })
   margin-top: 16px;
   padding-top: 12px;
   border-top: 1px solid var(--border-color-lighter);
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--text-tertiary);
   flex-wrap: wrap;
   .update-version {
@@ -181,7 +181,7 @@ defineExpose({ open })
     display: flex;
     align-items: center;
     gap: 8px;
-    font-size: 14px;
+    font-size: var(--kk-font-size-base);
     font-weight: 500;
     margin-bottom: 12px;
   }
@@ -194,7 +194,7 @@ defineExpose({ open })
     margin-bottom: 16px;
     pre {
       margin: 0;
-      font-size: 12px;
+      font-size: var(--kk-font-size-sm);
       line-height: 1.6;
       color: var(--text-secondary);
       white-space: pre-wrap;

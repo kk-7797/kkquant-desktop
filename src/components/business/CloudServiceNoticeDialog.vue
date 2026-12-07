@@ -83,7 +83,7 @@ function onQrError(card: SponsorCard) {
 
 <style scoped lang="scss">
 .cn-body {
-  font-size: 13px;
+  font-size: var(--kk-font-size-body);
   line-height: 1.75;
   color: var(--kk-text-secondary);
 
@@ -112,7 +112,7 @@ function onQrError(card: SponsorCard) {
   gap: 6px;
 
   figcaption {
-    font-size: 12px;
+    font-size: var(--kk-font-size-sm);
     color: var(--kk-text-muted);
   }
 }
@@ -138,13 +138,13 @@ function onQrError(card: SponsorCard) {
   justify-content: center;
   width: 100%;
   height: 100%;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: #999;
 }
 
 .cn-foot {
   margin: 6px 0 0;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--kk-text-muted);
   text-align: center;
 }

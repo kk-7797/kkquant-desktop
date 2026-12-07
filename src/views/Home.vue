@@ -394,7 +394,7 @@ usePolling(refreshAll, { intervalMs: 5_000 })
 }
 .welcome-text p {
   margin: 0;
-  font-size: 13px;
+  font-size: var(--kk-font-size-body);
   color: var(--kk-text-muted);
 }
 .quick-actions {
@@ -406,18 +406,18 @@ usePolling(refreshAll, { intervalMs: 5_000 })
   align-items: center;
   gap: 6px;
   padding: 6px 14px;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   font-weight: 500;
   color: var(--kk-text-secondary);
   background: var(--kk-bg-card);
   border: 1px solid var(--kk-border);
-  border-radius: 22px;
+  border-radius: var(--kk-radius-xl);
   cursor: pointer;
   transition: all var(--kk-transition-fast);
-  .el-icon { font-size: 12px; }
+  .el-icon { font-size: var(--kk-font-size-sm); }
   &:hover {
     background: var(--kk-bg-hover);
-    border-color: var(--kk-up);
+    border-color: var(--kk-accent);
     color: var(--kk-text-primary);
   }
 }
@@ -457,26 +457,26 @@ usePolling(refreshAll, { intervalMs: 5_000 })
     align-items: center;
     gap: 6px;
     margin: 0;
-    font-size: 13px;
+    font-size: var(--kk-font-size-body);
     font-weight: 500;
     color: var(--kk-text-muted);
     text-transform: uppercase;
     letter-spacing: 0.3px;
-    .el-icon { font-size: 14px; color: var(--kk-brand); }
+    .el-icon { font-size: var(--kk-font-size-base); color: var(--kk-brand); }
     .card-scope {
-      font-size: 10px;
+      font-size: var(--kk-font-size-2xs);
       font-weight: 500;
       letter-spacing: 0;
       text-transform: none;
       color: var(--kk-text-faint);
       padding: 1px 6px;
       border: 1px solid var(--kk-border);
-      border-radius: 12px;
+      border-radius: var(--kk-radius-card-sm);
     }
   }
 }
 .card-arrow {
-  font-size: 14px;
+  font-size: var(--kk-font-size-base);
   color: var(--kk-text-faint);
   cursor: pointer;
 }
@@ -490,19 +490,19 @@ usePolling(refreshAll, { intervalMs: 5_000 })
   line-height: 1.2;
   margin-bottom: 6px;
   .metric-unit {
-    font-size: 16px;
+    font-size: var(--kk-font-size-lg);
     font-weight: 400;
     color: var(--kk-text-muted);
   }
-  &.normal { color: var(--kk-up); }
+  &.normal { color: var(--kk-color-success); }
   &.warning { color: var(--kk-warning); }
-  &.danger { color: var(--kk-down); }
+  &.danger { color: var(--kk-color-danger); }
 }
 .metric-label {
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 13px;
+  font-size: var(--kk-font-size-body);
   color: var(--kk-text-faint);
   margin-bottom: 12px;
 }
@@ -515,7 +515,7 @@ usePolling(refreshAll, { intervalMs: 5_000 })
   display: flex;
   justify-content: space-between;
   align-items: center;
-  font-size: 13px;
+  font-size: var(--kk-font-size-body);
   color: var(--kk-text-muted);
   margin-top: 12px;
   padding-top: 10px;
@@ -537,7 +537,7 @@ usePolling(refreshAll, { intervalMs: 5_000 })
   display: flex;
   justify-content: space-between;
   align-items: center;
-  font-size: 13px;
+  font-size: var(--kk-font-size-body);
   padding: 8px 0;
   border-bottom: 1px solid var(--kk-border);
   &:last-child { border-bottom: none; }
@@ -552,13 +552,13 @@ usePolling(refreshAll, { intervalMs: 5_000 })
   }
 }
 .list-footer {
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   color: var(--kk-text-faint);
   margin-top: 6px;
   text-align: right;
 }
 .list-empty {
-  font-size: 13px;
+  font-size: var(--kk-font-size-body);
   color: var(--kk-text-faint);
   padding: 12px 0;
   text-align: center;

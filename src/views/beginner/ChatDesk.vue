@@ -281,7 +281,7 @@ function sideOf(a: LocalAdvice) {
   color: var(--bk-muted);
   background: transparent;
   border: 1px solid transparent;
-  border-radius: 999px;
+  border-radius: var(--kk-radius-pill);
   padding: 6px 14px;
   cursor: pointer;
 }
@@ -298,7 +298,7 @@ function sideOf(a: LocalAdvice) {
   font-size: 11.5px;
   color: var(--bk-faint);
   border: 1px solid var(--bk-line);
-  border-radius: 999px;
+  border-radius: var(--kk-radius-pill);
   padding: 3px 10px;
 }
 .desk-main {
@@ -342,7 +342,7 @@ function sideOf(a: LocalAdvice) {
 }
 .chat-head h2 {
   margin: 0 0 4px;
-  font-size: 16px;
+  font-size: var(--kk-font-size-lg);
   color: var(--bk-text);
 }
 .chat-head p {
@@ -362,7 +362,7 @@ function sideOf(a: LocalAdvice) {
 }
 .ce-title {
   margin: 0;
-  font-size: 15px;
+  font-size: var(--kk-font-size-md);
   color: var(--bk-text);
 }
 .ce-sub {
@@ -392,7 +392,7 @@ function sideOf(a: LocalAdvice) {
 .avatar {
   width: 28px;
   height: 28px;
-  border-radius: 10px;
+  border-radius: var(--kk-radius-sm);
   display: grid;
   place-items: center;
   font-family: var(--bk-mono);
@@ -409,9 +409,9 @@ function sideOf(a: LocalAdvice) {
 .bubble {
   background: var(--bk-ink-2);
   border: 1px solid var(--bk-line);
-  border-radius: 14px;
+  border-radius: var(--kk-radius-md);
   padding: 10px 14px;
-  font-size: 13px;
+  font-size: var(--kk-font-size-body);
   line-height: 1.7;
   color: var(--bk-text);
   min-width: 0;
@@ -427,7 +427,7 @@ function sideOf(a: LocalAdvice) {
 /* 工具调用条：灰一点、虚线边框，和 AI 正文明确分开，避免被误读成"回答" */
 .bubble.tool {
   border-style: dashed;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   line-height: 1.6;
   opacity: 0.9;
 }
@@ -436,7 +436,7 @@ function sideOf(a: LocalAdvice) {
 
   summary {
     cursor: pointer;
-    font-size: 11px;
+    font-size: var(--kk-font-size-xs);
     opacity: 0.65;
     user-select: none;
   }
@@ -446,10 +446,10 @@ function sideOf(a: LocalAdvice) {
     padding: 6px 8px;
     max-height: 220px;
     overflow: auto;
-    border-radius: 8px;
+    border-radius: var(--kk-radius-control);
     border: 1px solid var(--bk-line);
     background: var(--bk-ink-2);
-    font-size: 11px;
+    font-size: var(--kk-font-size-xs);
     line-height: 1.5;
     white-space: pre-wrap;
     word-break: break-all;
@@ -478,11 +478,11 @@ function sideOf(a: LocalAdvice) {
 }
 .chip {
   font-family: inherit;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--bk-muted);
   background: var(--bk-ink-2);
   border: 1px solid var(--bk-line);
-  border-radius: 999px;
+  border-radius: var(--kk-radius-pill);
   padding: 6px 12px;
   cursor: pointer;
 }
@@ -502,7 +502,7 @@ function sideOf(a: LocalAdvice) {
   flex: 1;
   background: var(--bk-ink-3);
   border: 1px solid var(--bk-line-2);
-  border-radius: 12px;
+  border-radius: var(--kk-radius-card-sm);
   color: var(--bk-text);
   padding: 11px 14px;
   font-size: 13.5px;
@@ -519,7 +519,7 @@ function sideOf(a: LocalAdvice) {
   font-family: inherit;
   font-size: 13.5px;
   min-width: 96px;
-  border-radius: 12px;
+  border-radius: var(--kk-radius-card-sm);
   border: 1px solid var(--bk-accent);
   background: var(--bk-accent);
   color: #1b1405;
@@ -543,7 +543,7 @@ function sideOf(a: LocalAdvice) {
 }
 .panel h3 {
   margin: 0 0 10px;
-  font-size: 13px;
+  font-size: var(--kk-font-size-body);
   color: var(--bk-text);
   display: flex;
   align-items: center;
@@ -551,19 +551,19 @@ function sideOf(a: LocalAdvice) {
 }
 .count {
   font-family: var(--bk-mono);
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   color: var(--bk-accent);
   border: 1px solid var(--bk-accent-line);
-  border-radius: 999px;
+  border-radius: var(--kk-radius-pill);
   padding: 0 7px;
 }
 .panel-empty {
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--bk-faint);
 }
 .queue-item {
   border: 1px solid var(--bk-line);
-  border-radius: 12px;
+  border-radius: var(--kk-radius-card-sm);
   padding: 10px 12px;
   margin-bottom: 10px;
   display: flex;
@@ -577,13 +577,13 @@ function sideOf(a: LocalAdvice) {
   gap: 8px;
 }
 .qi-name {
-  font-size: 13px;
+  font-size: var(--kk-font-size-body);
   color: var(--bk-text);
   font-weight: 600;
 }
 .qi-dir {
   font-size: 10.5px;
-  border-radius: 6px;
+  border-radius: var(--kk-radius-xs);
   padding: 0 5px;
   border: 1px solid var(--bk-line-2);
   color: var(--bk-muted);
@@ -616,7 +616,7 @@ function sideOf(a: LocalAdvice) {
 }
 .panel-note {
   margin: 4px 0 0;
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   color: var(--bk-faint);
   line-height: 1.5;
 }
@@ -626,7 +626,7 @@ function sideOf(a: LocalAdvice) {
   gap: 10px;
   padding: 7px 0;
   border-bottom: 1px solid var(--bk-line);
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--bk-muted);
 }
 .acc-row:last-child {

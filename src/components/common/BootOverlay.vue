@@ -120,7 +120,7 @@ onUnmounted(() => {
   justify-content: center;
   background: #0e0e0e;
   /* 窗口是 transparent + CSS 圆角，fixed 层不受 body 的圆角约束，这里自己裁一次 */
-  border-radius: 10px;
+  border-radius: var(--kk-radius-sm);
   overflow: hidden;
   user-select: none;
   cursor: default;
@@ -147,7 +147,7 @@ onUnmounted(() => {
   flex-direction: column;
   align-items: center;
   gap: 13px;
-  border-radius: 22px;
+  border-radius: var(--kk-radius-xl);
   background: rgba(23, 23, 23, 0.86);
   border: 1px solid rgba(216, 162, 74, 0.14);
   box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.04);
@@ -177,7 +177,7 @@ onUnmounted(() => {
   justify-content: center;
   width: 64px;
   height: 64px;
-  border-radius: 18px;
+  border-radius: var(--kk-radius-lg);
   background: linear-gradient(135deg, #e3b063 0%, #d8a24a 55%, #b0802f 100%);
   color: #fff;
   box-shadow: 0 10px 30px rgba(216, 162, 74, 0.32);
@@ -192,7 +192,7 @@ onUnmounted(() => {
 }
 
 .boot-subtitle {
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   letter-spacing: 0.5px;
   color: #8d8b84;
 }
@@ -200,7 +200,7 @@ onUnmounted(() => {
 .boot-progress {
   width: 220px;
   height: 3px;
-  border-radius: 999px;
+  border-radius: var(--kk-radius-pill);
   background: rgba(255, 255, 255, 0.06);
   overflow: hidden;
 }
@@ -208,7 +208,7 @@ onUnmounted(() => {
 .boot-progress-bar {
   width: 38%;
   height: 100%;
-  border-radius: 999px;
+  border-radius: var(--kk-radius-pill);
   background: linear-gradient(90deg, transparent, #d8a24a, transparent);
   animation: boot-slide 1.6s ease-in-out infinite;
 }
@@ -222,7 +222,7 @@ onUnmounted(() => {
 }
 
 .boot-meta {
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   color: #6f6d67;
   font-variant-numeric: tabular-nums;
 }

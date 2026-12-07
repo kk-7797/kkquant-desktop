@@ -115,7 +115,7 @@ onUnmounted(() => {
   height: 26px;
   flex: 0 0 auto;
   padding: 0 12px;
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   color: var(--el-text-color-secondary);
   background: var(--kk-bg-card);
   border-top: 1px solid var(--el-border-color-light);
@@ -138,7 +138,7 @@ onUnmounted(() => {
 .market {
   :deep(.el-radio-button__inner) {
     padding: 2px 10px;
-    font-size: 11px;
+    font-size: var(--kk-font-size-xs);
   }
 }
 

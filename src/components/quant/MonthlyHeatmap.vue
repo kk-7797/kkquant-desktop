@@ -97,12 +97,12 @@ const totalMonths = computed(() =>
   gap: 12px;
 }
 .hm-title {
-  font-size: 14px;
+  font-size: var(--kk-font-size-base);
   font-weight: 600;
   color: var(--kk-text-primary);
 }
 .hm-sub {
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--kk-text-muted);
 }
 .hm-scroll {
@@ -118,14 +118,14 @@ const totalMonths = computed(() =>
 }
 .hm-month {
   text-align: center;
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   color: var(--kk-text-muted);
   padding-bottom: 2px;
 }
 .hm-year {
   display: flex;
   align-items: center;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   font-variant-numeric: tabular-nums;
   color: var(--kk-text-tertiary);
 }
@@ -134,8 +134,8 @@ const totalMonths = computed(() =>
   align-items: center;
   justify-content: center;
   height: 26px;
-  border-radius: 6px;
-  font-size: 11px;
+  border-radius: var(--kk-radius-xs);
+  font-size: var(--kk-font-size-xs);
   font-variant-numeric: tabular-nums;
   color: var(--kk-text-primary);
   cursor: default;
@@ -146,19 +146,19 @@ const totalMonths = computed(() =>
 }
 .dense .hm-cell {
   height: 24px;
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
 }
 .hm-empty {
   padding: 24px 0;
   text-align: center;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--kk-text-muted);
 }
 .hm-legend {
   display: flex;
   align-items: center;
   gap: 14px;
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   color: var(--kk-text-muted);
   flex-wrap: wrap;
 }

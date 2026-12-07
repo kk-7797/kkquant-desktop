@@ -385,14 +385,14 @@ onMounted(async () => {
 
 .ac-count {
   margin-left: 8px;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--kk-text-secondary);
   font-weight: 400;
 }
 
 .ac-sub {
   margin: 4px 0 0;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--kk-text-secondary);
 }
 
@@ -406,9 +406,9 @@ onMounted(async () => {
   border: 1px solid var(--kk-brand);
   background: color-mix(in srgb, var(--kk-brand) 10%, transparent);
   color: var(--kk-text-primary);
-  border-radius: 8px;
+  border-radius: var(--kk-radius-control);
   padding: 4px 12px;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   cursor: pointer;
 
   &:hover:not(:disabled) {
@@ -425,17 +425,17 @@ onMounted(async () => {
   border: 1px solid var(--kk-border-control);
   background: transparent;
   color: var(--kk-text-secondary);
-  border-radius: 8px;
+  border-radius: var(--kk-radius-control);
   padding: 4px 12px;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   cursor: pointer;
 }
 
 .ac-notify {
   margin: 0;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   line-height: 1.6;
-  border-radius: 10px;
+  border-radius: var(--kk-radius-sm);
   padding: 6px 10px;
 
   &.warn {
@@ -452,9 +452,9 @@ onMounted(async () => {
 .ac-error {
   border: 1px solid var(--kk-color-danger);
   background: color-mix(in srgb, var(--kk-color-danger) 8%, transparent);
-  border-radius: 10px;
+  border-radius: var(--kk-radius-sm);
   padding: 8px 10px;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--kk-color-danger);
   display: flex;
   flex-direction: column;
@@ -474,9 +474,9 @@ onMounted(async () => {
   gap: 6px;
   border: 1px solid var(--kk-border-highlight);
   background: transparent;
-  border-radius: 10px;
+  border-radius: var(--kk-radius-sm);
   padding: 5px 10px;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--kk-text-secondary);
   cursor: pointer;
 
@@ -494,13 +494,13 @@ onMounted(async () => {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--kk-text-secondary);
   margin-left: auto;
 }
 
 .ac-empty {
-  font-size: 13px;
+  font-size: var(--kk-font-size-body);
   color: var(--kk-text-secondary);
   padding: 16px 0;
 }
@@ -520,7 +520,7 @@ onMounted(async () => {
   gap: 4px 12px;
   border: 1px solid var(--kk-border-highlight);
   border-left-width: 3px;
-  border-radius: 10px;
+  border-radius: var(--kk-radius-sm);
   padding: 8px 12px;
 
   &.lv-p0 {
@@ -548,7 +548,7 @@ onMounted(async () => {
 }
 
 .ac-badge {
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   font-weight: 700;
   border-radius: 7px;
   padding: 0 6px;
@@ -568,7 +568,7 @@ onMounted(async () => {
 }
 
 .ac-msg {
-  font-size: 13px;
+  font-size: var(--kk-font-size-body);
   line-height: 1.5;
 }
 
@@ -577,7 +577,7 @@ onMounted(async () => {
   display: flex;
   flex-wrap: wrap;
   gap: 10px;
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   color: var(--kk-text-secondary);
 }
 
@@ -589,7 +589,7 @@ onMounted(async () => {
 .ac-repeat {
   color: var(--kk-text-secondary);
   border: 1px dashed var(--kk-border, rgba(0, 0, 0, 0.18));
-  border-radius: 6px;
+  border-radius: var(--kk-radius-xs);
   padding: 0 4px;
 }
 
@@ -610,9 +610,9 @@ onMounted(async () => {
   border: 1px solid var(--kk-border-control);
   background: transparent;
   color: var(--kk-text-secondary);
-  border-radius: 8px;
+  border-radius: var(--kk-radius-control);
   padding: 3px 10px;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   cursor: pointer;
   white-space: nowrap;
 
@@ -628,7 +628,7 @@ onMounted(async () => {
   margin-top: 6px;
   padding: 8px 10px;
   border-top: 1px dashed var(--kk-border-highlight);
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   line-height: 1.7;
   color: var(--kk-text-secondary);
 }
@@ -670,23 +670,23 @@ onMounted(async () => {
   flex-wrap: wrap;
   gap: 10px;
   margin: 6px 0 0;
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
 }
 
 .ac-ack {
   border: 1px solid var(--kk-border-control);
   background: transparent;
   color: var(--kk-text-primary);
-  border-radius: 8px;
+  border-radius: var(--kk-radius-control);
   padding: 3px 10px;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   cursor: pointer;
   white-space: nowrap;
 }
 
 .ac-digest {
   margin: 0;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--kk-text-secondary);
   line-height: 1.7;
   border-top: 1px dashed var(--kk-border-highlight);
@@ -706,9 +706,9 @@ onMounted(async () => {
 .ac-rules-toggle {
   background: none;
   border: 1px solid var(--kk-border-control);
-  border-radius: 8px;
+  border-radius: var(--kk-radius-control);
   padding: 4px 12px;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--kk-text-secondary);
   cursor: pointer;
 }
@@ -720,14 +720,14 @@ onMounted(async () => {
 
 .ac-rules-error {
   margin: 8px 0 0;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--kk-danger, #c0392b);
 }
 
 .ac-rules-empty,
 .ac-rules-list {
   margin: 8px 0 0;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--kk-text-secondary);
 }
 

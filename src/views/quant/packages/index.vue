@@ -1,4 +1,4 @@
-﻿<template>
+<template>
   <div class="packages-page">
     <TitleArea title="pip 包管理" subtitle="当前用户 venv 内 Python 包的安装 / 卸载 / 历史（异步任务轮询）" />
 
@@ -37,10 +37,10 @@
         </el-form-item>
       </el-form>
       <div style="margin-bottom: 12px">
-        <div style="font-size: 12px; color: var(--el-text-color-secondary); margin-bottom: 6px">推荐白名单</div>
+        <div style="font-size: var(--kk-font-size-sm); color: var(--el-text-color-secondary); margin-bottom: 6px">推荐白名单</div>
         <el-tag v-for="w in whitelist" :key="w" size="small" class="rec" @click="addPkg(w)">{{ w }}</el-tag>
         <el-divider v-if="blacklist.length" />
-        <div v-if="blacklist.length" style="font-size: 12px; color: var(--el-text-color-secondary); margin: 6px 0">禁用黑名单</div>
+        <div v-if="blacklist.length" style="font-size: var(--kk-font-size-sm); color: var(--el-text-color-secondary); margin: 6px 0">禁用黑名单</div>
         <el-tag v-for="b in blacklist" :key="b" size="small" type="danger" class="rec">{{ b }}</el-tag>
       </div>
       <template #footer>

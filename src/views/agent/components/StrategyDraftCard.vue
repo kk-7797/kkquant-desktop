@@ -240,7 +240,7 @@ function suggestOptions(key: string): string[] | null {
 }
 
 .intent {
-  font-size: 14px;
+  font-size: var(--kk-font-size-base);
   font-weight: 600;
   color: var(--kk-text-primary);
 }
@@ -248,8 +248,8 @@ function suggestOptions(key: string): string[] | null {
 .sandbox {
   flex: none;
   padding: 2px 8px;
-  font-size: 12px;
-  border-radius: 12px;
+  font-size: var(--kk-font-size-sm);
+  border-radius: var(--kk-radius-card-sm);
 
   &.ok {
     color: var(--kk-color-success, #12b76a);
@@ -269,7 +269,7 @@ function suggestOptions(key: string): string[] | null {
 }
 
 .label {
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--kk-text-tertiary);
 }
 
@@ -277,7 +277,7 @@ function suggestOptions(key: string): string[] | null {
   flex: 1;
   min-width: 0;
   padding: 5px 8px;
-  font-size: 13px;
+  font-size: var(--kk-font-size-body);
   color: var(--kk-text-primary);
   background: var(--kk-bg-page);
   border: 1px solid var(--kk-border-card);
@@ -328,7 +328,7 @@ function suggestOptions(key: string): string[] | null {
 .a-label {
   flex: none;
   width: 78px;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--kk-text-secondary);
 }
 
@@ -339,7 +339,7 @@ function suggestOptions(key: string): string[] | null {
 
 .src {
   flex: none;
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
 
   &.inferred { color: var(--kk-color-warning, #dc6803); }
   &.user { color: var(--kk-color-success, #12b76a); }
@@ -351,18 +351,18 @@ function suggestOptions(key: string): string[] | null {
   ul {
     margin: 4px 0 0;
     padding-left: 16px;
-    font-size: 12px;
+    font-size: var(--kk-font-size-sm);
     color: var(--kk-text-secondary);
   }
 }
 
 .backtest-hint {
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--kk-text-tertiary);
 }
 
 .code-toggle {
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--kk-color-primary);
   cursor: pointer;
 }
@@ -372,7 +372,7 @@ function suggestOptions(key: string): string[] | null {
   margin: 0;
   padding: 10px;
   overflow: auto;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   line-height: 1.5;
   color: var(--kk-text-secondary);
   background: var(--kk-bg-page);
@@ -386,8 +386,8 @@ function suggestOptions(key: string): string[] | null {
   gap: 8px;
   flex-wrap: wrap;
   padding: 8px 10px;
-  border-radius: 8px;
-  background: var(--kk-bg-subtle, rgba(64, 158, 255, 0.06));
+  border-radius: var(--kk-radius-control);
+  background: var(--kk-bg-hover);
 }
 
 .foot {
@@ -399,14 +399,14 @@ function suggestOptions(key: string): string[] | null {
 
 .why {
   overflow: hidden;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--kk-text-muted);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .muted {
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--kk-text-tertiary);
 }
 </style>

@@ -69,7 +69,7 @@ const sideLabel = computed(() => {
 <style scoped>
 .confirm-card {
   border: 1px solid var(--kk-border);
-  border-radius: 10px;
+  border-radius: var(--kk-radius-sm);
   padding: 10px 12px;
   background: var(--kk-bg-card);
 }
@@ -91,14 +91,14 @@ const sideLabel = computed(() => {
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 13px;
+  font-size: var(--kk-font-size-body);
   font-weight: 600;
 }
 
 .confirm-side {
   padding: 1px 6px;
-  border-radius: 6px;
-  font-size: 12px;
+  border-radius: var(--kk-radius-xs);
+  font-size: var(--kk-font-size-sm);
 }
 
 .confirm-side.side-buy { color: var(--el-color-danger); background: var(--el-color-danger-light-9); }
@@ -106,7 +106,7 @@ const sideLabel = computed(() => {
 .confirm-side:not(.side-buy):not(.side-sell) { color: var(--kk-text-muted); background: var(--kk-bg-card-hover); }
 
 .confirm-time {
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   color: var(--kk-text-muted);
 }
 
@@ -124,7 +124,7 @@ const sideLabel = computed(() => {
 }
 
 .confirm-element dt {
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--kk-text-muted);
 }
 
@@ -136,7 +136,7 @@ const sideLabel = computed(() => {
 }
 
 .confirm-value {
-  font-size: 13px;
+  font-size: var(--kk-font-size-body);
   color: var(--kk-text-primary);
   word-break: break-all;
 }
@@ -146,14 +146,14 @@ const sideLabel = computed(() => {
 }
 
 .confirm-hint {
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   line-height: 1.5;
   color: var(--kk-text-muted);
 }
 
 .confirm-note {
   margin: 8px 0 0;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--kk-text-muted);
 }
 
@@ -164,7 +164,7 @@ const sideLabel = computed(() => {
 .confirm-blockers {
   margin: 6px 0 0;
   padding-left: 16px;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--el-color-danger);
 }
 </style>

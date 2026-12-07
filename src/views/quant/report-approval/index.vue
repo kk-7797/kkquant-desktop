@@ -129,16 +129,16 @@ onMounted(load)
 .report-approval-page { padding: 20px; }
 .card-head { display: flex; justify-content: space-between; align-items: center; }
 .detail-meta { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; }
-.meta-author { font-size: 13px; color: var(--el-text-color-secondary); }
-.meta-time { font-size: 13px; color: var(--el-text-color-secondary); }
+.meta-author { font-size: var(--kk-font-size-body); color: var(--el-text-color-secondary); }
+.meta-time { font-size: var(--kk-font-size-body); color: var(--el-text-color-secondary); }
 .detail-body {
   white-space: pre-wrap;
   word-break: break-word;
-  font-size: 13px;
+  font-size: var(--kk-font-size-body);
   line-height: 1.7;
   color: var(--el-text-color-primary);
   background: var(--el-fill-color-light);
   padding: 12px;
-  border-radius: 10px;
+  border-radius: var(--kk-radius-sm);
 }
 </style>

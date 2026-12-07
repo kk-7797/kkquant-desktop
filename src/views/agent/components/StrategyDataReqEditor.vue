@@ -218,10 +218,10 @@ async function save() {
 }
 .sdr.is-compact { padding: 8px 10px; margin: 6px 0; }
 .sdr-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.sdr-title { font-size: 12px; color: var(--kk-text-secondary); }
-.sdr-note { font-size: 11px; color: var(--kk-text-muted); }
+.sdr-title { font-size: var(--kk-font-size-sm); color: var(--kk-text-secondary); }
+.sdr-note { font-size: var(--kk-font-size-xs); color: var(--kk-text-muted); }
 .sdr-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
-.sdr-empty { margin-top: 4px; font-size: 12px; color: var(--kk-text-muted); }
+.sdr-empty { margin-top: 4px; font-size: var(--kk-font-size-sm); color: var(--kk-text-muted); }
 .req-editor { max-height: 46vh; overflow: auto; }
 .req-editor-row {
   display: flex;
@@ -231,13 +231,13 @@ async function save() {
   padding: 6px 2px;
   border-bottom: 1px dashed var(--kk-border);
 }
-.req-name { font-size: 13px; color: var(--kk-text-primary); }
-.req-status { margin-left: 6px; font-size: 11px; font-style: normal; color: var(--kk-text-muted); }
+.req-name { font-size: var(--kk-font-size-body); color: var(--kk-text-primary); }
+.req-status { margin-left: 6px; font-size: var(--kk-font-size-xs); font-style: normal; color: var(--kk-text-muted); }
 .req-status.is-missing { color: var(--kk-danger, #ef4444); }
 .req-warn {
   margin: 10px 0 0;
   padding: 8px 10px;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   line-height: 1.5;
   color: var(--kk-warning, #f59e0b);
   border: 1px solid color-mix(in srgb, #f59e0b 35%, transparent);

@@ -701,9 +701,9 @@ onMounted(() => { void load(); void ensureCaps() })
   border-radius: var(--kk-radius-md);
   background: color-mix(in srgb, var(--el-color-warning) 8%, transparent);
 }
-.ow-error-title { font-size: 13px; font-weight: 600; }
-.ow-error-sub { margin-top: 4px; font-size: 12px; color: var(--el-text-color-secondary); line-height: 1.6; }
-.ow-error-more { margin-top: 6px; font-size: 12px; color: var(--el-text-color-secondary); }
+.ow-error-title { font-size: var(--kk-font-size-body); font-weight: 600; }
+.ow-error-sub { margin-top: 4px; font-size: var(--kk-font-size-sm); color: var(--el-text-color-secondary); line-height: 1.6; }
+.ow-error-more { margin-top: 6px; font-size: var(--kk-font-size-sm); color: var(--el-text-color-secondary); }
 .ow-error-more summary { cursor: pointer; }
 .ow-error-more ul { margin: 6px 0 0 18px; line-height: 1.7; word-break: break-all; }
 
@@ -720,8 +720,8 @@ onMounted(() => { void load(); void ensureCaps() })
   padding: 24px 12px;
   text-align: center;
 }
-.ow-empty-title { font-size: 13px; color: var(--el-text-color-regular); }
-.ow-empty-sub { max-width: 320px; font-size: 12px; color: var(--el-text-color-secondary); line-height: 1.6; }
+.ow-empty-title { font-size: var(--kk-font-size-body); color: var(--el-text-color-regular); }
+.ow-empty-sub { max-width: 320px; font-size: var(--kk-font-size-sm); color: var(--el-text-color-secondary); line-height: 1.6; }
 
 .ow-card { min-width: 0; display: flex; flex-direction: column; }
 
@@ -741,12 +741,12 @@ onMounted(() => { void load(); void ensureCaps() })
   align-items: center;
   gap: 3px;
   padding: 2px 8px;
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   line-height: 1.5;
   color: var(--el-color-primary, #409eff);
   background: rgba(64, 158, 255, 0.1);
   border: 1px solid rgba(64, 158, 255, 0.25);
-  border-radius: 999px;
+  border-radius: var(--kk-radius-pill);
   white-space: nowrap;
 }
 
@@ -789,19 +789,19 @@ onMounted(() => { void load(); void ensureCaps() })
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   letter-spacing: 0.3px;
   color: var(--kk-text-muted);
 }
 
 .ow-badge {
   padding: 2px 8px;
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   line-height: 1.5;
   color: var(--el-color-primary, #409eff);
   background: rgba(64, 158, 255, 0.1);
   border: 1px solid rgba(64, 158, 255, 0.25);
-  border-radius: 999px;
+  border-radius: var(--kk-radius-pill);
   white-space: nowrap;
 }
 
@@ -817,12 +817,12 @@ onMounted(() => { void load(); void ensureCaps() })
   align-items: center;
   gap: 4px;
   padding: 2px 9px;
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   line-height: 1.5;
   color: var(--kk-text-secondary);
   background: transparent;
   border: 1px solid var(--kk-border);
-  border-radius: 999px;
+  border-radius: var(--kk-radius-pill);
   cursor: pointer;
   transition: border-color 0.15s ease, color 0.15s ease;
 }
@@ -844,7 +844,7 @@ onMounted(() => { void load(); void ensureCaps() })
 .ow-equity { min-width: 200px; }
 
 .ow-equity-label {
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   color: var(--kk-text-muted);
 }
 
@@ -859,7 +859,7 @@ onMounted(() => { void load(); void ensureCaps() })
 
 /* 无账户：不拿 0.00 当资产，缩成弱化占位，视觉上不跟真实金额抢位置 */
 .ow-equity-value.is-empty {
-  font-size: 22px;
+  font-size: var(--kk-font-size-2xl);
   font-weight: 500;
   letter-spacing: 0;
   color: var(--kk-text-muted);
@@ -883,7 +883,7 @@ onMounted(() => { void load(); void ensureCaps() })
   min-width: 100px;
   padding: 9px 14px;
   border: 1px solid var(--kk-border);
-  border-radius: 10px;
+  border-radius: var(--kk-radius-sm);
   /* 用中性抬升面，不用 --kk-bg-badge：那是蓝色徽章底，三张卡一起会发蓝 */
   background: var(--kk-bg-hover, rgba(127, 127, 127, 0.08));
 }
@@ -940,7 +940,7 @@ onMounted(() => { void load(); void ensureCaps() })
   justify-content: space-between;
   gap: 10px;
   margin-bottom: 4px;
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   letter-spacing: 0.06em;
   color: var(--kk-text-muted);
 
@@ -969,7 +969,7 @@ onMounted(() => { void load(); void ensureCaps() })
   min-width: 104px;
   padding: 9px 13px 10px;
   border: 1px solid var(--kk-border);
-  border-radius: 10px;
+  border-radius: var(--kk-radius-sm);
   background: var(--kk-bg-card);
 }
 .ow-tile-label {
@@ -988,7 +988,7 @@ onMounted(() => { void load(); void ensureCaps() })
 }
 .ow-tile-total {
   margin-left: 1px;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   font-style: normal;
   font-weight: 500;
   color: var(--kk-text-muted);
@@ -1017,7 +1017,7 @@ onMounted(() => { void load(); void ensureCaps() })
 }
 .ow-money-item b {
   overflow: hidden;
-  font-size: 18px;
+  font-size: var(--kk-font-size-xl);
   font-weight: 650;
   line-height: 1.2;
   color: var(--kk-text-primary);
@@ -1044,8 +1044,8 @@ onMounted(() => { void load(); void ensureCaps() })
   margin-bottom: 8px;
 }
 .ow-pulse-head .el-radio-group { margin-left: auto; }
-.ow-pulse-hint { font-size: 11px; color: var(--kk-text-tertiary); }
-.ow-section-title { font-size: 15px; font-weight: 600; }
+.ow-pulse-hint { font-size: var(--kk-font-size-xs); color: var(--kk-text-tertiary); }
+.ow-section-title { font-size: var(--kk-font-size-md); font-weight: 600; }
 .ow-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1053,10 +1053,10 @@ onMounted(() => { void load(); void ensureCaps() })
   align-items: stretch;
 }
 .ow-list { max-height: 280px; overflow: auto; }
-.ow-mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; }
+.ow-mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: var(--kk-font-size-sm); }
 .ow-up { color: #e45656; }
 .ow-down { color: #2f9e44; }
-.ow-foot { margin-top: 16px; font-size: 12px; color: var(--el-text-color-secondary, #909399); }
+.ow-foot { margin-top: 16px; font-size: var(--kk-font-size-sm); color: var(--el-text-color-secondary, #909399); }
 @media (max-width: 1100px) {
   .ow-grid { grid-template-columns: 1fr; }
   .ow-hero-body { align-items: flex-start; }

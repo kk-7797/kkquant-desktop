@@ -54,7 +54,7 @@ async function backToSim() {
   flex: 0 0 auto;
   height: 32px;
   padding: 0 14px;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: #fff;
   background: linear-gradient(90deg, #c62828 0%, #e5484d 55%, #ff7a45 100%);
   border-bottom: 1px solid rgba(0, 0, 0, 0.25);
@@ -65,14 +65,14 @@ async function backToSim() {
 .lb-tag {
   flex: 0 0 auto;
   padding: 1px 7px;
-  border-radius: 999px;
+  border-radius: var(--kk-radius-pill);
   background: rgba(0, 0, 0, 0.28);
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   font-weight: 700;
 }
 
 .lb-icon {
-  font-size: 14px;
+  font-size: var(--kk-font-size-base);
   animation: live-pulse 2s ease-in-out infinite;
 }
 
@@ -93,10 +93,10 @@ async function backToSim() {
   height: 22px;
   padding: 0 10px;
   border: 1px solid rgba(255, 255, 255, 0.65);
-  border-radius: 999px;
+  border-radius: var(--kk-radius-pill);
   background: rgba(255, 255, 255, 0.12);
   color: #fff;
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   cursor: pointer;
   transition: background-color var(--kk-transition-fast);
 

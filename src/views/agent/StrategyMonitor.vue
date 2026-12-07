@@ -584,7 +584,7 @@ onUnmounted(() => {
   align-items: center;
   gap: 8px;
   margin: 0;
-  font-size: 18px;
+  font-size: var(--kk-font-size-xl);
   color: var(--kk-text-primary);
 }
 
@@ -601,7 +601,7 @@ onUnmounted(() => {
 .sm-sub {
   max-width: 640px;
   margin: 4px 0 0;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   line-height: 1.6;
   color: var(--kk-text-muted);
 }
@@ -638,7 +638,7 @@ onUnmounted(() => {
 }
 
 .sm-card-label {
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--kk-text-tertiary);
 }
 
@@ -653,7 +653,7 @@ onUnmounted(() => {
 }
 
 .sm-card-note {
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   color: var(--kk-text-muted);
 }
 
@@ -669,7 +669,7 @@ onUnmounted(() => {
 }
 
 .sm-count {
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--kk-text-muted);
 }
 
@@ -682,7 +682,7 @@ onUnmounted(() => {
 
 .sm-hint {
   margin: 0;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--kk-text-muted);
 }
 
@@ -714,7 +714,7 @@ onUnmounted(() => {
   display: flex;
   gap: 8px;
   min-width: 0;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
 }
 
 .sm-detail-grid span {
@@ -735,7 +735,7 @@ onUnmounted(() => {
 
 .sm-detail h4 {
   margin: 0;
-  font-size: 13px;
+  font-size: var(--kk-font-size-body);
   color: var(--kk-text-secondary);
 }
 
@@ -743,7 +743,7 @@ onUnmounted(() => {
   display: flex;
   align-items: baseline;
   gap: 6px;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   line-height: 1.6;
 }
 </style>

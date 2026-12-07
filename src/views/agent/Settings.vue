@@ -1768,7 +1768,7 @@ onMounted(() => {
 
 .st-sub {
   margin: 4px 0 0;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--kk-text-muted);
 }
 
@@ -1802,7 +1802,7 @@ onMounted(() => {
   align-items: center;
   gap: 8px;
   padding: 11px 16px;
-  font-size: 13px;
+  font-size: var(--kk-font-size-body);
   font-weight: 600;
   color: var(--kk-text-primary);
   border-bottom: 1px solid var(--kk-border-card);
@@ -1830,13 +1830,13 @@ onMounted(() => {
 }
 
 .row-title {
-  font-size: 13px;
+  font-size: var(--kk-font-size-body);
   color: var(--kk-text-primary);
 }
 
 .row-desc {
   margin-top: 3px;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   line-height: 1.55;
   color: var(--kk-text-muted);
 }
@@ -1856,10 +1856,10 @@ onMounted(() => {
 
 .st-pill {
   padding: 1px 9px;
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   line-height: 18px;
   border: 1px solid var(--kk-border-card);
-  border-radius: 12px;
+  border-radius: var(--kk-radius-card-sm);
 }
 
 .pill--ok {
@@ -1891,7 +1891,7 @@ onMounted(() => {
   :deep(.el-collapse-item__header) {
     height: auto;
     padding: 11px 16px;
-    font-size: 13px;
+    font-size: var(--kk-font-size-body);
     font-weight: 600;
     line-height: 1.4;
     color: var(--kk-text-primary);
@@ -1914,7 +1914,7 @@ onMounted(() => {
 }
 
 .adv-hint {
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   font-weight: 400;
   color: var(--kk-text-muted);
 }
@@ -1941,7 +1941,7 @@ onMounted(() => {
   align-items: center;
   justify-content: space-between;
   margin-bottom: 8px;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   font-weight: 600;
   color: var(--kk-text-secondary);
 }
@@ -1961,13 +1961,13 @@ onMounted(() => {
   align-items: center;
   gap: 16px;
   padding: 12px 14px;
-  border-radius: 8px;
+  border-radius: var(--kk-radius-control);
   background: rgba(255, 255, 255, 0.03);
   border: 1px solid rgba(255, 255, 255, 0.07);
 }
 
 .adv-empty .row-title {
-  font-size: 13px;
+  font-size: var(--kk-font-size-body);
 }
 
 .adv-empty .row-desc {
@@ -2021,7 +2021,7 @@ onMounted(() => {
   gap: 8px;
 
   figcaption {
-    font-size: 12px;
+    font-size: var(--kk-font-size-sm);
     color: var(--kk-text-secondary);
   }
 }
@@ -2053,12 +2053,12 @@ onMounted(() => {
 }
 
 .sp-placeholder-tip {
-  font-size: 13px;
+  font-size: var(--kk-font-size-body);
   font-weight: 600;
 }
 
 .sp-placeholder-sub {
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   color: var(--kk-text-faint, var(--kk-text-muted));
 }
 
@@ -2077,18 +2077,18 @@ onMounted(() => {
 }
 
 .ch-name {
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--kk-text-primary);
 }
 
 .ch-sub {
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   color: var(--kk-text-muted);
 }
 
 .muted {
   margin: 0;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--kk-text-muted);
 }
 
@@ -2137,7 +2137,7 @@ onMounted(() => {
   margin-top: 12px;
   padding-top: 10px;
   border-top: 1px dashed var(--kk-border-card);
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--kk-text-muted);
 }
 
@@ -2186,7 +2186,7 @@ onMounted(() => {
   gap: 8px;
   min-width: 0;
   padding: 8px 16px;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
 
   &:nth-child(odd) {
     border-right: 1px solid rgba(255, 255, 255, 0.045);
@@ -2266,7 +2266,7 @@ onMounted(() => {
 /* 数据能力明细：行内只看状态，内容/最近成功/失败原因放悬停，避免一行塞成小作文 */
 .dc-help-btn {
   margin-left: auto;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
 }
 
 .dc-card--focus {
@@ -2280,7 +2280,7 @@ onMounted(() => {
   justify-content: space-between;
   width: 100%;
   padding: 8px 16px;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--kk-text-muted);
   cursor: pointer;
   background: transparent;
@@ -2312,7 +2312,7 @@ onMounted(() => {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
 }
 
 .dc-pop-head {
@@ -2323,17 +2323,17 @@ onMounted(() => {
 }
 
 .dc-pop-name {
-  font-size: 13px;
+  font-size: var(--kk-font-size-body);
   font-weight: 600;
   color: var(--kk-text-primary);
 }
 
 .dc-pop-id {
   padding: 1px 6px;
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   color: var(--kk-text-muted);
   background: var(--kk-bg-card-hover);
-  border-radius: 4px;
+  border-radius: var(--kk-radius-2xs);
 }
 
 .dc-pop-state {
@@ -2359,7 +2359,7 @@ onMounted(() => {
   }
 
   span {
-    font-size: 11px;
+    font-size: var(--kk-font-size-xs);
     color: var(--kk-text-muted);
   }
 
@@ -2383,7 +2383,7 @@ onMounted(() => {
 }
 
 .dc-help {
-  font-size: 13px;
+  font-size: var(--kk-font-size-body);
   line-height: 1.7;
   color: var(--kk-text-secondary);
 
@@ -2393,7 +2393,7 @@ onMounted(() => {
 
   h4 {
     margin: 0 0 6px;
-    font-size: 13px;
+    font-size: var(--kk-font-size-body);
     color: var(--kk-text-primary);
   }
 

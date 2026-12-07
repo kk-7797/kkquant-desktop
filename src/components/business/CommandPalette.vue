@@ -210,7 +210,7 @@ defineExpose({ scoredResults })
   max-width: 92vw;
   max-height: 70vh;
   background: var(--kk-bg-card, var(--el-bg-color));
-  border-radius: 12px;
+  border-radius: var(--kk-radius-card-sm);
   box-shadow: 0 16px 48px rgba(0, 0, 0, 0.22);
   overflow: hidden;
   display: flex;
@@ -229,15 +229,15 @@ defineExpose({ scoredResults })
   flex: 1;
   border: none;
   outline: none;
-  font-size: 15px;
+  font-size: var(--kk-font-size-md);
   background: transparent;
   color: var(--kk-text-primary, var(--el-text-color-primary));
 }
 .cmd-input::placeholder { color: var(--kk-text-secondary, var(--el-text-color-placeholder)); }
 .cmd-kbd {
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   padding: 2px 6px;
-  border-radius: 6px;
+  border-radius: var(--kk-radius-xs);
   background: var(--kk-bg-hover, var(--el-fill-color-light));
   color: var(--kk-text-secondary, var(--el-text-color-secondary));
   border: 1px solid var(--kk-border-light, var(--el-border-color-lighter));
@@ -249,7 +249,7 @@ defineExpose({ scoredResults })
   padding: 6px;
 }
 .cmd-group-label {
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   color: var(--kk-text-secondary, var(--el-text-color-secondary));
   padding: 8px 12px 4px;
   letter-spacing: 0.04em;
@@ -259,9 +259,9 @@ defineExpose({ scoredResults })
   align-items: center;
   gap: 8px;
   padding: 8px 12px;
-  border-radius: 10px;
+  border-radius: var(--kk-radius-sm);
   cursor: pointer;
-  font-size: 14px;
+  font-size: var(--kk-font-size-base);
   color: var(--kk-text-primary, var(--el-text-color-primary));
   animation: cmd-item-in 200ms cubic-bezier(0.16, 1, 0.3, 1) both;
   animation-delay: var(--stagger, 0ms);
@@ -293,7 +293,7 @@ defineExpose({ scoredResults })
   border-radius: 0;
 }
 .cmd-shortcut {
-  font-size: 10px;
+  font-size: var(--kk-font-size-2xs);
   padding: 1px 5px;
   border-radius: 5px;
   border: 1px solid var(--kk-border-light, var(--el-border-color-lighter));
@@ -301,15 +301,15 @@ defineExpose({ scoredResults })
   flex-shrink: 0;
 }
 .cmd-item-cat {
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   color: var(--kk-text-secondary, var(--el-text-color-secondary));
   padding: 1px 6px;
-  border-radius: 6px;
+  border-radius: var(--kk-radius-xs);
   background: var(--kk-bg-hover, var(--el-fill-color-light));
   flex-shrink: 0;
 }
 .cmd-item-path {
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--kk-text-tertiary, var(--el-text-color-placeholder));
   margin-left: auto;
   font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
@@ -325,19 +325,19 @@ defineExpose({ scoredResults })
   align-items: center;
   gap: 8px;
   color: var(--kk-text-secondary, var(--el-text-color-secondary));
-  font-size: 13px;
+  font-size: var(--kk-font-size-body);
 }
 .cmd-footer {
   display: flex;
   gap: 16px;
   padding: 8px 16px;
   border-top: 1px solid var(--kk-border-light, var(--el-border-color-lighter));
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--kk-text-secondary, var(--el-text-color-secondary));
   align-items: center;
 }
 .cmd-footer kbd {
-  font-size: 10px;
+  font-size: var(--kk-font-size-2xs);
   padding: 1px 4px;
   border-radius: 5px;
   background: var(--kk-bg-hover, var(--el-fill-color-light));

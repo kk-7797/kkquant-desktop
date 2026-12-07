@@ -186,11 +186,11 @@ async function onCommand(cmd: string) {
   .user-avatar {
     background: linear-gradient(135deg, var(--kk-brand), var(--kk-brand-2));
     color: #fff;
-    font-size: 12px;
+    font-size: var(--kk-font-size-sm);
     font-weight: 600;
   }
   .user-name {
-    font-size: 13px;
+    font-size: var(--kk-font-size-body);
     color: var(--kk-text-primary);
   }
 }

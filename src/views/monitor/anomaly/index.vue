@@ -158,7 +158,7 @@ onUnmounted(stopTimer)
 
 <style scoped lang="scss">
 .section-card {
-  border-radius: 10px;
+  border-radius: var(--kk-radius-sm);
 }
 .fix-card {
   margin-top: 16px;
@@ -177,7 +177,7 @@ onUnmounted(stopTimer)
   margin: 0;
   max-height: 320px;
   overflow: auto;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   line-height: 1.5;
   white-space: pre-wrap;
   word-break: break-all;

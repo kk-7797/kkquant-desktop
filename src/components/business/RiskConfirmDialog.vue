@@ -93,7 +93,7 @@ defineExpose({ open })
 }
 
 .risk-text {
-  font-size: 14px;
+  font-size: var(--kk-font-size-base);
   line-height: 1.8;
   color: var(--el-text-color-primary);
 

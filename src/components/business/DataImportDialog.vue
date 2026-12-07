@@ -367,44 +367,44 @@ watch(capability, () => {
 
 <style scoped>
 .di-body { max-height: 68vh; overflow-y: auto; padding-right: 4px; }
-.di-hint { font-size: 12px; line-height: 1.7; color: var(--el-text-color-secondary); margin-bottom: 14px; }
+.di-hint { font-size: var(--kk-font-size-sm); line-height: 1.7; color: var(--el-text-color-secondary); margin-bottom: 14px; }
 .di-form { display: grid; grid-template-columns: 72px 1fr; gap: 10px 12px; align-items: center; }
-.di-label { font-size: 13px; color: var(--el-text-color-regular); }
+.di-label { font-size: var(--kk-font-size-body); color: var(--el-text-color-regular); }
 .di-cap { width: 240px; }
 .di-file { display: flex; gap: 8px; }
 .di-alert { margin-top: 12px; }
 .di-stats { display: flex; flex-wrap: wrap; gap: 10px; margin: 14px 0 10px; }
 .di-stat {
-  min-width: 92px; padding: 8px 12px; border-radius: 8px;
+  min-width: 92px; padding: 8px 12px; border-radius: var(--kk-radius-control);
   background: var(--el-fill-color-light); display: flex; flex-direction: column; gap: 2px;
 }
-.di-stat b { font-size: 16px; }
-.di-stat span { font-size: 11px; color: var(--el-text-color-secondary); }
-.di-stat--wide b { font-size: 13px; }
-.di-issues { border: 1px solid var(--el-color-danger-light-7); border-radius: 8px; padding: 8px 10px; }
-.di-issue { display: flex; gap: 10px; font-size: 12px; color: var(--el-color-danger); line-height: 1.8; }
+.di-stat b { font-size: var(--kk-font-size-lg); }
+.di-stat span { font-size: var(--kk-font-size-xs); color: var(--el-text-color-secondary); }
+.di-stat--wide b { font-size: var(--kk-font-size-body); }
+.di-issues { border: 1px solid var(--el-color-danger-light-7); border-radius: var(--kk-radius-control); padding: 8px 10px; }
+.di-issue { display: flex; gap: 10px; font-size: var(--kk-font-size-sm); color: var(--el-color-danger); line-height: 1.8; }
 .di-issue-row { flex: none; color: var(--el-text-color-secondary); }
-.di-warnings { font-size: 12px; color: var(--el-color-warning-dark-2); line-height: 1.8; }
+.di-warnings { font-size: var(--kk-font-size-sm); color: var(--el-color-warning-dark-2); line-height: 1.8; }
 .di-section-title {
   display: flex; align-items: center; gap: 10px; margin: 16px 0 8px;
-  font-size: 13px; font-weight: 600;
+  font-size: var(--kk-font-size-body); font-weight: 600;
 }
-.di-dirty { font-size: 11px; font-weight: 400; color: var(--el-color-warning); }
+.di-dirty { font-size: var(--kk-font-size-xs); font-weight: 400; color: var(--el-color-warning); }
 .di-map-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 16px; }
 .di-map-row { display: flex; align-items: center; gap: 8px; }
-.di-map-name { width: 108px; flex: none; font-size: 12px; color: var(--el-text-color-regular); }
-.di-map-name em { font-style: normal; color: var(--el-color-danger); font-size: 10px; margin-left: 4px; }
+.di-map-name { width: 108px; flex: none; font-size: var(--kk-font-size-sm); color: var(--el-text-color-regular); }
+.di-map-name em { font-style: normal; color: var(--el-color-danger); font-size: var(--kk-font-size-2xs); margin-left: 4px; }
 .di-map-select { flex: 1; }
 .di-table { margin-top: 4px; }
 .di-datasets-title { border-top: 1px solid var(--el-border-color-lighter); padding-top: 14px; }
-.di-empty { font-size: 12px; color: var(--el-text-color-secondary); }
+.di-empty { font-size: var(--kk-font-size-sm); color: var(--el-text-color-secondary); }
 .di-dataset {
   display: flex; align-items: center; justify-content: space-between; gap: 12px;
-  padding: 8px 10px; border: 1px solid var(--el-border-color-lighter); border-radius: 8px;
+  padding: 8px 10px; border: 1px solid var(--el-border-color-lighter); border-radius: var(--kk-radius-control);
   margin-bottom: 8px;
 }
 .di-dataset-main { min-width: 0; }
-.di-dataset-name { font-size: 13px; font-weight: 500; }
-.di-dataset-meta { font-size: 11px; color: var(--el-text-color-secondary); margin-top: 2px; }
+.di-dataset-name { font-size: var(--kk-font-size-body); font-weight: 500; }
+.di-dataset-meta { font-size: var(--kk-font-size-xs); color: var(--el-text-color-secondary); margin-top: 2px; }
 .di-dataset-warn { color: var(--el-color-warning); }
 </style>

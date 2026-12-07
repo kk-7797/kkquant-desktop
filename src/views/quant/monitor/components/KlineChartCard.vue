@@ -237,7 +237,7 @@ onUnmounted(() => {
 .card-header-flex { display: flex; justify-content: space-between; align-items: center; }
 .logs-row { margin-bottom: 16px; }
 .logs-controls { display: flex; align-items: center; gap: 10px; }
-.fallback-tip { margin-top: 8px; font-size: 12px; color: var(--finance-warn); }
+.fallback-tip { margin-top: 8px; font-size: var(--kk-font-size-sm); color: var(--finance-warn); }
 .kline-wrap { position: relative; }
 .kline-container { width: 100%; height: 380px; }
 .kline-empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: var(--bg-color-secondary); }

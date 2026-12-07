@@ -1,4 +1,4 @@
-﻿<template>
+<template>
   <div class="sim-performance-page">
     <TitleArea title="模拟绩效" subtitle="按策略查询模拟交易绩效指标与汇总" />
 
@@ -147,5 +147,5 @@ onMounted(() => { strategyId.value = '1'; load() })
 .summary-row { margin-bottom: 16px; }
 .summary-card { text-align: center; }
 .summary-value { font-size: 20px; font-weight: 700; line-height: 1.2; }
-.summary-label { font-size: 13px; color: var(--el-text-color-secondary); margin-top: 4px; }
+.summary-label { font-size: var(--kk-font-size-body); color: var(--el-text-color-secondary); margin-top: 4px; }
 </style>

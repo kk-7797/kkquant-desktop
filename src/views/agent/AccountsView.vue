@@ -1429,13 +1429,13 @@ onMounted(() => {
 
   h2 {
     margin: 0 0 4px;
-    font-size: 18px;
+    font-size: var(--kk-font-size-xl);
   }
 
   .sub {
     margin: 0;
     color: var(--el-text-color-secondary);
-    font-size: 12px;
+    font-size: var(--kk-font-size-sm);
     max-width: 760px;
     line-height: 1.6;
   }
@@ -1445,8 +1445,8 @@ onMounted(() => {
 .source {
   margin-left: 8px;
   padding: 1px 8px;
-  border-radius: 12px;
-  font-size: 11px;
+  border-radius: var(--kk-radius-card-sm);
+  font-size: var(--kk-font-size-xs);
   font-weight: 500;
   vertical-align: 2px;
   color: var(--el-color-info);
@@ -1480,14 +1480,14 @@ onMounted(() => {
 }
 
 .outbox-hint {
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--el-text-color-secondary);
 }
 
 /* 冲突条目：一条一段，动作紧跟说明，避免"点了不知道后果" */
 .conflict-item {
   border: 1px solid var(--el-border-color-light);
-  border-radius: 8px;
+  border-radius: var(--kk-radius-control);
   padding: 10px 12px;
   margin-bottom: 10px;
 }
@@ -1499,19 +1499,19 @@ onMounted(() => {
 }
 
 .conflict-kind {
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--el-color-warning);
 }
 
 .conflict-diff {
   margin-top: 6px;
-  font-size: 13px;
+  font-size: var(--kk-font-size-body);
   line-height: 1.6;
 }
 
 .conflict-meta {
   margin-top: 4px;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--el-text-color-secondary);
 }
 
@@ -1525,14 +1525,14 @@ onMounted(() => {
 
 .outbox-drawer-note {
   margin: 0 0 10px;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   line-height: 1.6;
   color: var(--el-text-color-secondary);
 }
 
 .outbox-coid {
   font-family: var(--el-font-family-mono, monospace);
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
 }
 
 /* 失败过的行给底色：排障时一眼能挑出"重试过还是没成功"的那几笔；
@@ -1566,13 +1566,13 @@ onMounted(() => {
 }
 
 .panel-title {
-  font-size: 13px;
+  font-size: var(--kk-font-size-body);
   font-weight: 600;
   color: var(--kk-text-primary);
 }
 
 .panel-note {
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   color: var(--kk-text-faint);
   display: inline-flex;
   align-items: center;
@@ -1582,9 +1582,9 @@ onMounted(() => {
 
 /* P0-2 本机 slot 是云端账户的执行句柄，用低饱和标记，避免和金额抢注意力 */
 .slot-link {
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   padding: 1px 7px;
-  border-radius: 10px;
+  border-radius: var(--kk-radius-sm);
   color: var(--el-color-primary);
   border: 1px solid var(--el-color-primary-light-7);
   background: var(--el-color-primary-light-9);
@@ -1595,9 +1595,9 @@ onMounted(() => {
 }
 
 .reconcile-sev {
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   padding: 1px 7px;
-  border-radius: 10px;
+  border-radius: var(--kk-radius-sm);
   color: var(--el-color-info);
   border: 1px solid var(--el-border-color);
 
@@ -1608,9 +1608,9 @@ onMounted(() => {
 }
 
 .badge {
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   padding: 1px 8px;
-  border-radius: 12px;
+  border-radius: var(--kk-radius-card-sm);
   color: var(--el-color-success);
   border: 1px solid var(--el-color-success-light-5);
 
@@ -1637,7 +1637,7 @@ onMounted(() => {
   flex-wrap: wrap;
   gap: 14px;
   margin-top: 10px;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--kk-text-faint);
 }
 
@@ -1651,7 +1651,7 @@ onMounted(() => {
 
 .live-panel .hint {
   margin-top: 8px;
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   color: var(--kk-text-faint);
 }
 
@@ -1666,22 +1666,22 @@ onMounted(() => {
   gap: 4px;
   padding: 8px 10px;
   border: 1px solid var(--el-border-color-lighter);
-  border-radius: 10px;
+  border-radius: var(--kk-radius-sm);
 
   label {
-    font-size: 11px;
+    font-size: var(--kk-font-size-xs);
     color: var(--kk-text-faint);
   }
 
   b {
-    font-size: 14px;
+    font-size: var(--kk-font-size-base);
     color: var(--kk-text-primary);
   }
 }
 
 .empty {
   color: var(--el-text-color-secondary);
-  font-size: 13px;
+  font-size: var(--kk-font-size-body);
   padding: 8px 0;
 }
 
@@ -1689,7 +1689,7 @@ onMounted(() => {
 .acct-empty {
   padding: 18px 8px;
   color: var(--el-text-color-secondary);
-  font-size: 13px;
+  font-size: var(--kk-font-size-body);
   p { margin: 0 0 10px; }
 }
 .acct-empty-actions {
@@ -1703,7 +1703,7 @@ onMounted(() => {
 }
 
 .acct-fee {
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   color: var(--kk-text-muted);
   white-space: nowrap;
 }
@@ -1721,13 +1721,13 @@ onMounted(() => {
 .foot-note {
   margin: 0;
   color: var(--kk-text-faint);
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   line-height: 1.7;
 }
 
 .hint {
   margin-left: 8px;
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   color: var(--kk-text-faint);
 }
 </style>

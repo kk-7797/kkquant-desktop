@@ -1,4 +1,4 @@
-﻿<template>
+<template>
   <div class="perf-page">
     <TitleArea title="性能监控" subtitle="服务器、数据库与缓存的综合性能概览" />
 
@@ -115,11 +115,11 @@ onMounted(load)
 .perf-page { padding: 20px; }
 .toolbar { margin-bottom: 16px; }
 .center { display: flex; justify-content: center; }
-.text-muted { color: var(--el-text-color-secondary); font-size: 13px; margin-top: 8px; }
+.text-muted { color: var(--el-text-color-secondary); font-size: var(--kk-font-size-body); margin-top: 8px; }
 .disk-row { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
-.disk-name { width: 180px; font-size: 13px; }
-.disk-meta { width: 160px; font-size: 12px; color: var(--el-text-color-secondary); text-align: right; }
+.disk-name { width: 180px; font-size: var(--kk-font-size-body); }
+.disk-meta { width: 160px; font-size: var(--kk-font-size-sm); color: var(--el-text-color-secondary); text-align: right; }
 .kv { list-style: none; padding: 0; margin: 0; }
-.kv li { display: flex; justify-content: space-between; padding: 6px 0; font-size: 14px; border-bottom: 1px dashed var(--el-border-color-lighter); }
+.kv li { display: flex; justify-content: space-between; padding: 6px 0; font-size: var(--kk-font-size-base); border-bottom: 1px dashed var(--el-border-color-lighter); }
 .card-head { display: flex; justify-content: space-between; align-items: center; }
 </style>

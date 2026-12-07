@@ -113,6 +113,6 @@ onMounted(load)
 .test-report-page { padding: 20px; }
 .filters { display: flex; gap: 12px; margin-bottom: 16px; flex-wrap: wrap; align-items: center; }
 .mb { margin-bottom: 16px; }
-.section-title { margin: 12px 0 8px; font-size: 14px; color: var(--el-text-color-primary); }
-.box { background: var(--el-fill-color-light); padding: 12px; border-radius: 6px; font-size: 12px; max-height: 320px; overflow: auto; white-space: pre-wrap; }
+.section-title { margin: 12px 0 8px; font-size: var(--kk-font-size-base); color: var(--el-text-color-primary); }
+.box { background: var(--el-fill-color-light); padding: 12px; border-radius: var(--kk-radius-xs); font-size: var(--kk-font-size-sm); max-height: 320px; overflow: auto; white-space: pre-wrap; }
 </style>

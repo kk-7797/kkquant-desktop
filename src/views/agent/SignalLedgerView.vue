@@ -475,12 +475,12 @@ onUnmounted(() => {
   gap: 16px;
   flex: 0 0 auto;
 
-  h2 { margin: 0; font-size: 16px; font-weight: 600; }
+  h2 { margin: 0; font-size: var(--kk-font-size-lg); font-weight: 600; }
 }
 
 .sig-sub {
   margin: 4px 0 0;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--kk-text-muted);
 }
 
@@ -504,12 +504,12 @@ onUnmounted(() => {
   padding: 2px 8px;
   border: 1px solid var(--kk-border-light, var(--kk-border));
   border-radius: var(--kk-radius-sm);
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   color: var(--kk-text-secondary);
 }
 
 .sig-scope-note {
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   color: var(--kk-text-muted);
 }
 
@@ -522,14 +522,14 @@ onUnmounted(() => {
 
 .sig-summary {
   margin-left: auto;
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   color: var(--kk-text-muted);
   white-space: nowrap;
 }
 
 .sig-price-note {
   margin-left: 3px;
-  font-size: 10px;
+  font-size: var(--kk-font-size-2xs);
   color: var(--kk-text-muted);
 }
 
@@ -540,7 +540,7 @@ onUnmounted(() => {
 
 .sig-fee-detail {
   padding: 8px 18px 10px;
-  background: var(--kk-fill-light, rgba(127, 127, 127, 0.06));
+  background: var(--kk-bg-hover);
 }
 
 .sig-fee-grid {
@@ -552,7 +552,7 @@ onUnmounted(() => {
     display: flex;
     align-items: baseline;
     gap: 6px;
-    font-size: 12px;
+    font-size: var(--kk-font-size-sm);
   }
 
   span { color: var(--kk-text-muted); }
@@ -561,7 +561,7 @@ onUnmounted(() => {
 
 .sig-fee-note {
   margin: 6px 0 0;
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   color: var(--kk-text-muted);
 }
 

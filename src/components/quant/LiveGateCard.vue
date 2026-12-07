@@ -96,8 +96,8 @@ const canApply = computed(() => gate.value.state === 'appliable' && blockers.val
 <style scoped>
 .live-gate-card {
   border: 1px solid var(--bk-line, var(--line-1));
-  background: var(--bk-ink-1, var(--bg-2));
-  border-radius: 14px;
+  background: var(--bk-ink-1, var(--kk-bg-card));
+  border-radius: var(--kk-radius-md);
   padding: 14px 16px;
   display: flex;
   flex-direction: column;
@@ -110,12 +110,12 @@ const canApply = computed(() => gate.value.state === 'appliable' && blockers.val
   gap: 10px;
 }
 .lgc-title {
-  font-size: 13px;
+  font-size: var(--kk-font-size-body);
   font-weight: 600;
   color: var(--bk-text, var(--tx-1));
 }
 .lgc-state {
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   border-radius: 7px;
   padding: 1px 8px;
   border: 1px solid var(--bk-line-2, var(--line-2));
@@ -131,7 +131,7 @@ const canApply = computed(() => gate.value.state === 'appliable' && blockers.val
 }
 .lgc-detail {
   margin: 0;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--bk-muted, var(--tx-2));
   line-height: 1.6;
 }
@@ -139,15 +139,15 @@ const canApply = computed(() => gate.value.state === 'appliable' && blockers.val
   display: flex;
   flex-direction: column;
   gap: 4px;
-  background: var(--bk-ink-3, var(--bg-3));
-  border-radius: 10px;
+  background: var(--bk-ink-3, var(--kk-bg-content));
+  border-radius: var(--kk-radius-sm);
   padding: 8px 10px;
 }
 .lgc-row {
   display: flex;
   justify-content: space-between;
   gap: 12px;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--bk-muted, var(--tx-2));
 }
 .lgc-row b {
@@ -174,7 +174,7 @@ const canApply = computed(() => gate.value.state === 'appliable' && blockers.val
   color: var(--bk-muted, var(--tx-2));
   border-radius: 9px;
   padding: 5px 10px;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   cursor: pointer;
   font-family: inherit;
 }
@@ -188,7 +188,7 @@ const canApply = computed(() => gate.value.state === 'appliable' && blockers.val
   color: var(--finance-up);
   border-radius: 9px;
   padding: 5px 12px;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   cursor: pointer;
   font-family: inherit;
 }

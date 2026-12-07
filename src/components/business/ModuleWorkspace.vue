@@ -46,13 +46,13 @@ const title = computed(() => props.title || (route.meta?.title as string) || 'åŠ
   margin: 0 auto;
   text-align: center;
   padding: 32px 24px;
-  border-radius: 14px;
+  border-radius: var(--kk-radius-md);
 }
 .ws-badge {
   width: 64px;
   height: 64px;
   margin: 0 auto 16px;
-  border-radius: 18px;
+  border-radius: var(--kk-radius-lg);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -60,7 +60,7 @@ const title = computed(() => props.title || (route.meta?.title as string) || 'åŠ
   background: linear-gradient(135deg, var(--el-color-primary), var(--el-color-primary-light-3));
 }
 .ws-title { margin: 0 0 8px; font-size: 20px; font-weight: 600; color: var(--el-text-color-primary); }
-.ws-desc { margin: 0 0 16px; font-size: 14px; color: var(--el-text-color-secondary); line-height: 1.7; }
+.ws-desc { margin: 0 0 16px; font-size: var(--kk-font-size-base); color: var(--el-text-color-secondary); line-height: 1.7; }
 .ws-alert { text-align: left; margin-bottom: 16px; }
 .ws-features {
   list-style: none;
@@ -73,7 +73,7 @@ const title = computed(() => props.title || (route.meta?.title as string) || 'åŠ
     align-items: center;
     gap: 8px;
     padding: 4px 0;
-    font-size: 14px;
+    font-size: var(--kk-font-size-base);
     color: var(--el-text-color-regular);
     .el-icon { color: var(--el-color-primary); }
   }

@@ -154,14 +154,14 @@ async function onClose() {
   padding: 0 1px;
   color: var(--kk-brand);
   font-family: var(--kk-font-family-numeric);
-  font-size: 15px;
+  font-size: var(--kk-font-size-md);
   font-weight: 800;
   letter-spacing: 0.04em;
   flex-shrink: 0;
 }
 
 .app-title {
-  font-size: 13px;
+  font-size: var(--kk-font-size-body);
   font-weight: 500;
   color: var(--kk-text-secondary);
 }
@@ -174,7 +174,7 @@ async function onClose() {
   border-radius: var(--kk-radius-pill);
   background: var(--kk-warning-bg);
   color: var(--kk-warning);
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   font-weight: 600;
   line-height: 1;
   svg { width: 11px; height: 11px; }
@@ -236,11 +236,11 @@ async function onClose() {
   .user-avatar {
     background: linear-gradient(135deg, var(--kk-brand), var(--kk-brand-2));
     color: #fff;
-    font-size: 12px;
+    font-size: var(--kk-font-size-sm);
     font-weight: 600;
   }
   .user-name {
-    font-size: 13px;
+    font-size: var(--kk-font-size-body);
     color: var(--kk-text-primary);
   }
 }

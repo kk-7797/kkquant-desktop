@@ -124,7 +124,7 @@ defineExpose({ open })
 
 .cd-block-title {
   margin-bottom: 6px;
-  font-size: 13px;
+  font-size: var(--kk-font-size-body);
   font-weight: 600;
   color: var(--kk-text-primary, var(--el-text-color-primary));
 

@@ -138,16 +138,16 @@ defineExpose({ target, gate, cloudBlockedReason })
   flex-wrap: wrap;
 }
 .rts-label {
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--kk-text-tertiary, #8b9198);
 }
 .rts-opt {
   padding: 4px 12px;
-  border-radius: 8px;
+  border-radius: var(--kk-radius-control);
   border: 1px solid var(--kk-border, #2a2a2a);
   background: transparent;
   color: var(--kk-text-secondary, #cfd3d8);
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   cursor: pointer;
 }
 .rts-opt.active {
@@ -160,7 +160,7 @@ defineExpose({ target, gate, cloudBlockedReason })
   cursor: not-allowed;
 }
 .rts-reason {
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--kk-text-muted, #6b7178);
   max-width: 460px;
 }

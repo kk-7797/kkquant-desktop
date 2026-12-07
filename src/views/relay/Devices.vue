@@ -267,7 +267,7 @@ onMounted(loadData)
 
 <style scoped lang="scss">
 .section-card {
-  border-radius: 10px;
+  border-radius: var(--kk-radius-sm);
 }
 .pager {
   display: flex;
@@ -278,19 +278,19 @@ onMounted(loadData)
   margin-top: 12px;
 }
 .form-hint {
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--el-text-color-secondary);
   margin-top: 4px;
   line-height: 1.4;
 }
 .mono {
   font-family: 'Courier New', monospace;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   word-break: break-all;
 }
 .relay-msg {
   margin-left: 8px;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--el-text-color-secondary);
 }
 </style>

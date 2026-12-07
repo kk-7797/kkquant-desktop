@@ -174,7 +174,7 @@ async function disagree() {
   background: rgba(8, 8, 10, 0.92);
   backdrop-filter: blur(4px);
   /* fixed 层不受 #app 圆角裁剪，自己裁一次，避免四角是方角 */
-  border-radius: 10px;
+  border-radius: var(--kk-radius-sm);
 }
 .dg-panel {
   width: min(760px, 100%);
@@ -196,20 +196,20 @@ async function disagree() {
 }
 .dg-sub {
   margin: 6px 0 0;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--kk-text-muted);
 }
 .dg-body {
   overflow: auto;
   padding: 14px 16px;
-  border-radius: 12px;
+  border-radius: var(--kk-radius-card-sm);
   background: var(--kk-bg-content);
   border: 1px solid var(--kk-border);
   max-height: 42vh;
 }
 .dg-para {
   margin: 0 0 10px;
-  font-size: 13px;
+  font-size: var(--kk-font-size-body);
   line-height: 1.7;
   color: var(--kk-text-secondary);
 }
@@ -230,7 +230,7 @@ async function disagree() {
   align-items: center;
   gap: 10px;
   padding: 10px 12px;
-  border-radius: 10px;
+  border-radius: var(--kk-radius-sm);
   border: 1px dashed var(--kk-border-control);
   background: var(--kk-bg-card-hover);
 }
@@ -246,11 +246,11 @@ async function disagree() {
 .dg-copy {
   flex: 0 0 auto;
   padding: 5px 10px;
-  border-radius: 8px;
+  border-radius: var(--kk-radius-control);
   border: 1px solid var(--kk-border-control);
   background: var(--kk-border);
   color: var(--kk-text-secondary);
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   cursor: pointer;
 }
 .dg-copy-hint {
@@ -262,7 +262,7 @@ async function disagree() {
   width: 100%;
   resize: none;
   padding: 9px 11px;
-  border-radius: 10px;
+  border-radius: var(--kk-radius-sm);
   border: 1px solid var(--kk-border-control);
   background: var(--kk-bg-card-hover);
   color: var(--kk-text-primary);
@@ -275,7 +275,7 @@ async function disagree() {
 }
 .dg-state {
   margin: 0;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
 }
 .dg-state.ok {
   color: var(--kk-color-success);
@@ -292,8 +292,8 @@ async function disagree() {
 }
 .dg-btn {
   padding: 8px 16px;
-  border-radius: 10px;
-  font-size: 13px;
+  border-radius: var(--kk-radius-sm);
+  font-size: var(--kk-font-size-body);
   cursor: pointer;
 }
 .dg-btn.ghost {

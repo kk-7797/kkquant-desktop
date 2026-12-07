@@ -98,7 +98,7 @@ function finalStatusType(spans: SignalTrace[]): 'primary' | 'success' | 'warning
   margin-bottom: 16px;
   padding: 10px 12px;
   background: #fafafa;
-  border-radius: 8px;
+  border-radius: var(--kk-radius-control);
   border: 1px solid #f0f0f0;
 }
 .trace-group-header {
@@ -106,11 +106,11 @@ function finalStatusType(spans: SignalTrace[]): 'primary' | 'success' | 'warning
   align-items: center;
   gap: 8px;
   margin-bottom: 8px;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: #606266;
 }
-.signal-id { font-size: 11px; color: #909399; }
-.trace-time { margin-left: auto; color: #c0c4cc; font-size: 11px; }
+.signal-id { font-size: var(--kk-font-size-xs); color: #909399; }
+.trace-time { margin-left: auto; color: #c0c4cc; font-size: var(--kk-font-size-xs); }
 .trace-spans {
   display: flex;
   flex-wrap: wrap;
@@ -125,7 +125,7 @@ function finalStatusType(spans: SignalTrace[]): 'primary' | 'success' | 'warning
   padding: 4px 8px;
   border-radius: 6px 6px 0 0;
   text-align: center;
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   color: #fff;
   white-space: nowrap;
   overflow: hidden;
@@ -141,7 +141,7 @@ function finalStatusType(spans: SignalTrace[]): 'primary' | 'success' | 'warning
   border: 1px solid #ebeef5;
   border-top: none;
   border-radius: 0 0 6px 6px;
-  font-size: 10px;
+  font-size: var(--kk-font-size-2xs);
   color: #909399;
   line-height: 1.5;
   word-break: break-all;

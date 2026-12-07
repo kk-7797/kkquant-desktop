@@ -117,7 +117,7 @@ const emit = defineEmits<{ (e: 'refresh'): void }>()
 <style scoped lang="scss">
 .rc {
   border: 1px solid var(--kk-border);
-  border-radius: 8px;
+  border-radius: var(--kk-radius-control);
   background: var(--kk-bg-raised);
   padding: 12px 14px;
 }
@@ -133,18 +133,18 @@ const emit = defineEmits<{ (e: 'refresh'): void }>()
 
 .rc-symbol {
   font-family: var(--kk-mono, ui-monospace, monospace);
-  font-size: 14px;
+  font-size: var(--kk-font-size-base);
   font-weight: 600;
   color: var(--kk-text-primary);
 }
 
 .rc-side {
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--kk-text-muted);
 }
 
 .rc-state {
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   padding: 1px 6px;
   border-radius: 5px;
   border: 1px solid currentColor;
@@ -172,7 +172,7 @@ const emit = defineEmits<{ (e: 'refresh'): void }>()
 
 .rc-time {
   margin-left: auto;
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   color: var(--kk-text-muted);
   font-variant-numeric: tabular-nums;
 }
@@ -191,31 +191,31 @@ const emit = defineEmits<{ (e: 'refresh'): void }>()
 }
 
 .rc-cell dt {
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   color: var(--kk-text-muted);
 }
 
 .rc-cell dd {
   margin: 2px 0 0;
-  font-size: 13px;
+  font-size: var(--kk-font-size-body);
   color: var(--kk-text-primary);
 }
 
 .rc-mono {
   font-family: var(--kk-mono, ui-monospace, monospace);
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   word-break: break-all;
 }
 
 .rc-dim {
   color: var(--kk-text-muted);
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
 }
 
 .rc-notes {
   margin: 10px 0 0;
   padding-left: 16px;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--kk-text-muted);
   line-height: 1.7;
 }

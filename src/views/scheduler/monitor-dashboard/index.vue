@@ -110,5 +110,5 @@ onMounted(loadAll)
 .monitor-dashboard-page { padding: 20px; }
 .actions { margin-bottom: 12px; }
 .metric { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }
-.metric > span { width: 120px; font-size: 13px; color: var(--el-text-color-regular); }
+.metric > span { width: 120px; font-size: var(--kk-font-size-body); color: var(--el-text-color-regular); }
 </style>

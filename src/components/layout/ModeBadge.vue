@@ -54,7 +54,7 @@ function onClick() {
   border-radius: var(--kk-radius-pill);
   background: transparent;
   color: var(--kk-text-secondary);
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   line-height: 1;
   cursor: pointer;
   transition: background-color var(--kk-transition-fast), color var(--kk-transition-fast);

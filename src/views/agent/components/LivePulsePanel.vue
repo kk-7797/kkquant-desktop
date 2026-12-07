@@ -422,20 +422,20 @@ onUnmounted(() => {
 }
 
 .lp-title {
-  font-size: 13px;
+  font-size: var(--kk-font-size-body);
   font-weight: 600;
   color: var(--kk-text-primary);
 }
 
 .lp-sub {
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   color: var(--kk-text-tertiary);
 }
 
 .lp-scope {
   padding: 1px 7px;
-  font-size: 10px;
-  border-radius: 999px;
+  font-size: var(--kk-font-size-2xs);
+  border-radius: var(--kk-radius-pill);
   border: 1px solid var(--kk-border-highlight, rgba(216, 162, 74, 0.18));
   color: var(--kk-text-secondary);
   background: var(--kk-bg-card-hover, rgba(255, 255, 255, 0.03));
@@ -444,9 +444,9 @@ onUnmounted(() => {
 .lp-badge,
 .lp-counter {
   margin-left: auto;
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   padding: 2px 8px;
-  border-radius: 999px;
+  border-radius: var(--kk-radius-pill);
   border: 1px solid transparent;
 
   &.up {
@@ -480,12 +480,12 @@ onUnmounted(() => {
 
   em {
     font-style: normal;
-    font-size: 11px;
+    font-size: var(--kk-font-size-xs);
     color: var(--kk-text-tertiary);
   }
 
   b {
-    font-size: 13px;
+    font-size: var(--kk-font-size-body);
     font-weight: 600;
     color: var(--kk-text-primary);
 
@@ -534,8 +534,8 @@ onUnmounted(() => {
   flex-direction: column;
   gap: 2px;
   padding: 4px 8px;
-  font-size: 11px;
-  border-radius: 6px;
+  font-size: var(--kk-font-size-xs);
+  border-radius: var(--kk-radius-xs);
   background: var(--kk-bg-overlay-solid, #17171a);
   border: 1px solid var(--kk-border-highlight);
 
@@ -553,7 +553,7 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--kk-text-tertiary);
   border: 1px dashed var(--kk-border-highlight);
   border-radius: var(--kk-radius-sm, 8px);
@@ -575,16 +575,16 @@ onUnmounted(() => {
 
   em {
     font-style: normal;
-    font-size: 11px;
+    font-size: var(--kk-font-size-xs);
     color: var(--kk-text-tertiary);
   }
 
   b {
-    font-size: 14px;
+    font-size: var(--kk-font-size-base);
   }
 
   span {
-    font-size: 11px;
+    font-size: var(--kk-font-size-xs);
     color: var(--kk-text-secondary);
   }
 
@@ -608,7 +608,7 @@ onUnmounted(() => {
   grid-template-columns: 64px 1fr 76px 96px;
   align-items: center;
   gap: 8px;
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
 }
 
 .lp-bar-name {
@@ -621,7 +621,7 @@ onUnmounted(() => {
   position: relative;
   display: flex;
   height: 6px;
-  border-radius: 999px;
+  border-radius: var(--kk-radius-pill);
   overflow: hidden;
   background: var(--kk-bg-card-hover, rgba(255, 255, 255, 0.05));
 
@@ -658,7 +658,7 @@ onUnmounted(() => {
   gap: 10px;
   margin-top: auto;
   padding-top: 6px;
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   color: var(--kk-text-tertiary);
 }
 
@@ -677,7 +677,7 @@ onUnmounted(() => {
 
 .lp-refresh {
   padding: 3px 10px;
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   border-radius: var(--kk-radius-sm, 8px);
   border: 1px solid var(--kk-border-control, rgba(255, 255, 255, 0.12));
   background: var(--kk-bg-card-hover, rgba(255, 255, 255, 0.04));

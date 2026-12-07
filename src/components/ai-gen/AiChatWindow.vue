@@ -444,14 +444,14 @@ watch(
     flex-direction: column;
     gap: 10px;
     padding: 16px;
-    font-size: 13px;
+    font-size: var(--kk-font-size-body);
     line-height: 1.7;
     color: var(--el-text-color-regular);
 
     p { margin: 0; }
 
     code {
-      font-size: 12px;
+      font-size: var(--kk-font-size-sm);
       padding: 1px 4px;
       border-radius: 5px;
       background: var(--el-fill-color-light);

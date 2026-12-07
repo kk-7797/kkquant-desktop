@@ -163,12 +163,12 @@ function handleItemClick(item: BreadcrumbItem, index: number) {
 }
 
 .breadcrumb-icon {
-  font-size: 14px;
+  font-size: var(--kk-font-size-base);
 }
 
 .breadcrumb-sep {
   margin: 0 2px;
   color: var(--el-text-color-placeholder);
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
 }
 </style>

@@ -106,11 +106,11 @@ usePolling(loadCalls, { intervalMs: 15_000 })
   margin-bottom: 16px;
 }
 .stat-card {
-  border-radius: 10px;
+  border-radius: var(--kk-radius-sm);
   text-align: center;
 }
 .stat-label {
-  font-size: 13px;
+  font-size: var(--kk-font-size-body);
   color: var(--el-text-color-regular);
 }
 .stat-value {
@@ -119,7 +119,7 @@ usePolling(loadCalls, { intervalMs: 15_000 })
   margin: 6px 0;
 }
 .stat-sub {
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--el-text-color-secondary);
 }
 .card-head {
@@ -128,12 +128,12 @@ usePolling(loadCalls, { intervalMs: 15_000 })
   align-items: center;
 }
 .section-card {
-  border-radius: 10px;
+  border-radius: var(--kk-radius-sm);
 }
 .raw-json {
   margin: 0;
   padding: 8px 16px;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   white-space: pre-wrap;
   word-break: break-all;
 }

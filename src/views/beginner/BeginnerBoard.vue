@@ -620,7 +620,7 @@ defineExpose({ load })
 .phase-head p {
   margin: 0 0 16px;
   color: var(--bk-muted);
-  font-size: 13px;
+  font-size: var(--kk-font-size-body);
 }
 .phase-steps {
   display: flex;
@@ -632,7 +632,7 @@ defineExpose({ load })
   flex: 1;
   background: var(--bk-ink-2);
   border: 1px solid var(--bk-line);
-  border-radius: 14px;
+  border-radius: var(--kk-radius-md);
   padding: 12px 14px;
   display: flex;
   flex-direction: column;
@@ -643,12 +643,12 @@ defineExpose({ load })
   color: var(--bk-text);
 }
 .ps span {
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--bk-muted);
 }
 .ps-no {
   font-family: var(--bk-mono);
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   color: var(--bk-faint);
   letter-spacing: 0.02em;
 }
@@ -744,7 +744,7 @@ defineExpose({ load })
   gap: 14px;
 }
 .hc-tag {
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   color: var(--bk-accent);
   border: 1px solid var(--bk-accent-line);
   border-radius: 7px;
@@ -765,7 +765,7 @@ defineExpose({ load })
 .hc-metric {
   background: var(--bk-ink-3);
   border: 1px solid var(--bk-line);
-  border-radius: 12px;
+  border-radius: var(--kk-radius-card-sm);
   padding: 12px 14px;
 }
 .hc-metric .v {
@@ -806,23 +806,23 @@ defineExpose({ load })
 }
 .hc-explain {
   margin: 0;
-  font-size: 13px;
+  font-size: var(--kk-font-size-body);
   color: var(--bk-muted);
   line-height: 1.65;
 }
 .hc-explain-more {
   margin-left: 8px;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   white-space: nowrap;
 }
 .hc-how {
   background: var(--bk-ink-3);
   border: 1px solid var(--bk-line);
-  border-radius: 12px;
+  border-radius: var(--kk-radius-card-sm);
   padding: 12px 14px;
 }
 .how-t {
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--bk-faint);
   margin-bottom: 6px;
 }
@@ -862,7 +862,7 @@ defineExpose({ load })
   color: var(--bk-text);
 }
 .acc-t span {
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--bk-faint);
 }
 .hold-row {
@@ -895,7 +895,7 @@ defineExpose({ load })
 }
 .fold-note {
   margin: 10px 0 0;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--bk-faint);
   line-height: 1.6;
 }
@@ -919,7 +919,7 @@ defineExpose({ load })
   min-width: 0;
 }
 .s-info b {
-  font-size: 13px;
+  font-size: var(--kk-font-size-body);
   color: var(--bk-text);
 }
 .s-sub {
@@ -956,7 +956,7 @@ defineExpose({ load })
   align-items: center;
   gap: 10px;
   padding: 7px 0;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--bk-muted);
 }
 .trust-bar b {
@@ -993,7 +993,7 @@ defineExpose({ load })
   font-size: 12.5px;
   color: var(--bk-muted);
   border: 1px solid var(--bk-line);
-  border-radius: 12px;
+  border-radius: var(--kk-radius-card-sm);
   padding: 9px 14px;
   background: transparent;
   cursor: pointer;
@@ -1009,7 +1009,7 @@ defineExpose({ load })
 }
 .empty-hint {
   margin-top: 16px;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--bk-faint);
 }
 </style>

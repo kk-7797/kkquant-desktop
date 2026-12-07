@@ -109,12 +109,12 @@ const iconSize = computed(() => (props.size === 'large' ? 32 : props.size === 's
   opacity: 0.85;
 }
 .state-block__title {
-  font-size: 14px;
+  font-size: var(--kk-font-size-base);
   color: var(--tx-2);
   line-height: 22px;
 }
 .state-block__desc {
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--tx-3);
   line-height: 18px;
   max-width: 360px;

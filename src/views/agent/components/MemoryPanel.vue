@@ -203,14 +203,14 @@ onMounted(() => {
 
   h2 {
     margin: 0;
-    font-size: 15px;
+    font-size: var(--kk-font-size-md);
     font-weight: 650;
   }
 }
 
 .mm-sub {
   margin: 4px 0 0;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--kk-text-secondary);
   line-height: 1.6;
 }
@@ -219,9 +219,9 @@ onMounted(() => {
   border: 1px solid var(--kk-border-control);
   background: transparent;
   color: var(--kk-text-secondary);
-  border-radius: 8px;
+  border-radius: var(--kk-radius-control);
   padding: 4px 10px;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   cursor: pointer;
   flex-shrink: 0;
 }
@@ -229,9 +229,9 @@ onMounted(() => {
 .mm-error {
   border: 1px solid var(--kk-color-danger);
   background: color-mix(in srgb, var(--kk-color-danger) 8%, transparent);
-  border-radius: 10px;
+  border-radius: var(--kk-radius-sm);
   padding: 8px 10px;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--kk-color-danger);
   display: flex;
   flex-direction: column;
@@ -239,10 +239,10 @@ onMounted(() => {
 }
 
 .mm-status {
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--kk-color-success);
   border: 1px solid var(--kk-color-success);
-  border-radius: 10px;
+  border-radius: var(--kk-radius-sm);
   padding: 6px 10px;
 }
 
@@ -261,18 +261,18 @@ onMounted(() => {
 }
 
 .mm-group-title {
-  font-size: 13px;
+  font-size: var(--kk-font-size-body);
   font-weight: 600;
 }
 
 .mm-group-count {
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--kk-text-secondary);
 }
 
 .mm-empty {
   margin: 0;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--kk-text-secondary);
   line-height: 1.6;
 }
@@ -302,19 +302,19 @@ onMounted(() => {
 }
 
 .mm-key {
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--kk-text-secondary);
 }
 
 .mm-value {
-  font-size: 13px;
+  font-size: var(--kk-font-size-body);
 }
 
 .mm-tag {
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   color: var(--kk-color-warning, #d48806);
   border: 1px solid currentColor;
-  border-radius: 8px;
+  border-radius: var(--kk-radius-control);
   padding: 0 6px;
 }
 
@@ -326,7 +326,7 @@ onMounted(() => {
   grid-column: 1;
   display: flex;
   gap: 10px;
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   color: var(--kk-text-secondary);
 }
 
@@ -343,9 +343,9 @@ onMounted(() => {
   border: 1px solid var(--kk-border-control);
   background: transparent;
   color: var(--kk-text-secondary);
-  border-radius: 8px;
+  border-radius: var(--kk-radius-control);
   padding: 3px 9px;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   cursor: pointer;
 }
 
@@ -353,23 +353,23 @@ onMounted(() => {
   border: 1px solid var(--kk-color-danger);
   background: transparent;
   color: var(--kk-color-danger);
-  border-radius: 8px;
+  border-radius: var(--kk-radius-control);
   padding: 3px 9px;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   cursor: pointer;
 }
 
 .mm-lock {
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   color: var(--kk-text-secondary);
   border: 1px dashed var(--kk-border-highlight);
-  border-radius: 8px;
+  border-radius: var(--kk-radius-control);
   padding: 2px 8px;
 }
 
 .mm-empty-all {
   margin: 0;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--kk-text-secondary);
 }
 

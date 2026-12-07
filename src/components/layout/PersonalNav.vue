@@ -369,7 +369,7 @@ onUnmounted(() => {
   }
 
   &::-webkit-scrollbar-thumb {
-    border-radius: 4px;
+    border-radius: var(--kk-radius-2xs);
     background: var(--kk-border);
   }
 }
@@ -441,7 +441,7 @@ onUnmounted(() => {
 .pn-label {
   flex: 1;
   min-width: 0;
-  font-size: 13px;
+  font-size: var(--kk-font-size-body);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -450,10 +450,10 @@ onUnmounted(() => {
 .pn-locked {
   flex-shrink: 0;
   padding: 0 4px;
-  border-radius: 6px;
+  border-radius: var(--kk-radius-xs);
   border: 1px solid var(--kk-border);
   color: var(--kk-text-muted);
-  font-size: 10px;
+  font-size: var(--kk-font-size-2xs);
   line-height: 15px;
   white-space: nowrap;
 }
@@ -465,7 +465,7 @@ onUnmounted(() => {
   border-radius: 11px;
   background: var(--kk-color-danger);
   color: #fff;
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   line-height: 18px;
   text-align: center;
 }
@@ -500,21 +500,21 @@ onUnmounted(() => {
 
 .pn-trust-bar {
   height: 4px;
-  border-radius: 4px;
+  border-radius: var(--kk-radius-2xs);
   background: rgba(255, 255, 255, 0.08);
   overflow: hidden;
 
   i {
     display: block;
     height: 100%;
-    border-radius: 4px;
+    border-radius: var(--kk-radius-2xs);
     background: var(--kk-brand);
   }
 }
 
 .pn-trust-note {
   margin-top: 7px;
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   line-height: 1.45;
   color: var(--kk-text-muted);
 }

@@ -174,7 +174,7 @@ function fallbackStandalone() {
 .le-sub {
   color: var(--kk-text-muted);
   margin: 8px 0 24px;
-  font-size: 13px;
+  font-size: var(--kk-font-size-body);
 }
 .le-modes {
   display: grid;
@@ -186,7 +186,7 @@ function fallbackStandalone() {
   flex-direction: column;
   gap: 6px;
   padding: 18px;
-  border-radius: 12px;
+  border-radius: var(--kk-radius-card-sm);
   text-align: left;
   cursor: pointer;
 }
@@ -201,15 +201,15 @@ function fallbackStandalone() {
   color: var(--kk-text-secondary);
 }
 .le-mode-name {
-  font-size: 16px;
+  font-size: var(--kk-font-size-lg);
   font-weight: 600;
 }
 .le-mode-desc {
-  font-size: 13px;
+  font-size: var(--kk-font-size-body);
   opacity: 0.9;
 }
 .le-mode-points {
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   opacity: 0.7;
   line-height: 1.5;
 }
@@ -217,7 +217,7 @@ function fallbackStandalone() {
   width: 100%;
   margin-top: 20px;
   border-collapse: collapse;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--kk-text-secondary);
 }
 .le-compare th,
@@ -228,7 +228,7 @@ function fallbackStandalone() {
   line-height: 1.5;
 }
 .le-compare thead th {
-  font-size: 13px;
+  font-size: var(--kk-font-size-body);
   font-weight: 600;
   color: var(--kk-text-primary);
   border-bottom: 1px solid var(--kk-border-control);
@@ -260,7 +260,7 @@ function fallbackStandalone() {
 }
 .le-tip {
   color: var(--kk-text-muted);
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   margin-top: 16px;
   line-height: 1.6;
   text-align: left;

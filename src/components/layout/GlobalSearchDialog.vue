@@ -111,7 +111,7 @@ defineExpose({ open })
   text-align: center;
   color: var(--text-tertiary);
   padding: 24px 0;
-  font-size: 13px;
+  font-size: var(--kk-font-size-body);
 }
 .search-item {
   display: flex;
@@ -126,15 +126,15 @@ defineExpose({ open })
   }
   &__icon {
     color: var(--text-secondary);
-    font-size: 16px;
+    font-size: var(--kk-font-size-lg);
   }
   &__name {
-    font-size: 13px;
+    font-size: var(--kk-font-size-body);
     color: var(--text-primary);
   }
   &__path {
     margin-left: auto;
-    font-size: 12px;
+    font-size: var(--kk-font-size-sm);
     color: var(--text-tertiary);
     font-family: var(--font-family-numeric);
   }

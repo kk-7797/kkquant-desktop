@@ -41,8 +41,8 @@ function go() {
   flex-wrap: wrap;
   padding: 9px 12px;
   border: 1px dashed var(--bk-accent-line, var(--accent));
-  background: var(--bk-accent-soft, var(--accent-soft));
-  border-radius: 12px;
+  background: var(--bk-accent-soft, var(--kk-accent-soft));
+  border-radius: var(--kk-radius-card-sm);
   font-size: 12.5px;
   color: var(--bk-text, var(--tx-1));
 }
@@ -60,18 +60,18 @@ function go() {
   color: var(--bk-accent, var(--accent));
   border-radius: 9px;
   padding: 5px 10px;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   cursor: pointer;
   font-family: inherit;
 }
 .nsb-go:hover {
-  background: var(--bk-accent-soft, var(--accent-soft));
+  background: var(--bk-accent-soft, var(--kk-accent-soft));
 }
 .nsb-close {
   border: 0;
   background: transparent;
   color: var(--bk-faint, var(--tx-3));
-  font-size: 14px;
+  font-size: var(--kk-font-size-base);
   cursor: pointer;
   line-height: 1;
   padding: 2px 4px;

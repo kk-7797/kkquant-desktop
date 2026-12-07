@@ -306,32 +306,32 @@ async function saveServerUrl() {
   color: #fff;
   background: linear-gradient(135deg, var(--el-color-primary), var(--el-color-primary-light-3));
 }
-.profile-name { font-size: 18px; font-weight: 600; color: var(--el-text-color-primary); }
-.profile-sub { font-size: 13px; color: var(--el-text-color-secondary); margin-top: 4px; }
+.profile-name { font-size: var(--kk-font-size-xl); font-weight: 600; color: var(--el-text-color-primary); }
+.profile-sub { font-size: var(--kk-font-size-body); color: var(--el-text-color-secondary); margin-top: 4px; }
 .profile-meta { list-style: none; padding: 0; margin: 0; text-align: left; }
 .profile-meta li {
   display: flex;
   justify-content: space-between;
   padding: 8px 4px;
-  font-size: 13px;
+  font-size: var(--kk-font-size-body);
   border-bottom: 1px solid var(--el-border-color-lighter);
 }
 .profile-meta li span { color: var(--el-text-color-secondary); }
 .profile-meta li b { color: var(--el-text-color-primary); font-weight: 500; }
 .settings-card { margin-bottom: 16px; }
-.form-tip { font-size: 12px; color: var(--el-text-color-secondary); margin-left: 12px; }
-.about-card .about-line { display: flex; align-items: center; gap: 8px; margin: 6px 0; font-size: 13px; color: var(--el-text-color-primary); }
+.form-tip { font-size: var(--kk-font-size-sm); color: var(--el-text-color-secondary); margin-left: 12px; }
+.about-card .about-line { display: flex; align-items: center; gap: 8px; margin: 6px 0; font-size: var(--kk-font-size-body); color: var(--el-text-color-primary); }
 .about-muted { color: var(--el-text-color-secondary); }
 .fingerprint-block { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--el-border-color-lighter); }
 .fingerprint-row { display: flex; align-items: center; gap: 10px; margin-top: 6px; }
 .fingerprint-value {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 13px;
+  font-size: var(--kk-font-size-body);
   letter-spacing: 0.5px;
   color: var(--el-text-color-primary);
   user-select: all;
 }
-.fingerprint-tip { margin: 6px 0 0; font-size: 12px; color: var(--el-text-color-secondary); }
+.fingerprint-tip { margin: 6px 0 0; font-size: var(--kk-font-size-sm); color: var(--el-text-color-secondary); }
 .license-block { margin-top: 10px; }
-.license-text { font-size: 13px; color: var(--el-text-color-primary); }
+.license-text { font-size: var(--kk-font-size-body); color: var(--el-text-color-primary); }
 </style>

@@ -1656,13 +1656,13 @@ onUnmounted(() => {
     align-items: center;
     gap: 8px;
     margin: 0 0 4px;
-    font-size: 18px;
+    font-size: var(--kk-font-size-xl);
   }
 
   .sub {
     margin: 0;
     color: var(--el-text-color-secondary);
-    font-size: 12px;
+    font-size: var(--kk-font-size-sm);
   }
 }
 
@@ -1684,7 +1684,7 @@ onUnmounted(() => {
 
 .scope-note {
   color: var(--el-text-color-secondary);
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
 }
 
 .row-actions {
@@ -1704,7 +1704,7 @@ onUnmounted(() => {
 .muted {
   margin-top: 10px;
   color: var(--el-text-color-secondary);
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
 }
 
 .err {
@@ -1716,7 +1716,7 @@ onUnmounted(() => {
   margin-top: 14px;
   padding: 12px 14px;
   border: 1px solid var(--kk-border-card);
-  border-radius: 10px;
+  border-radius: var(--kk-radius-sm);
   background: var(--kk-bg-card);
 }
 
@@ -1728,7 +1728,7 @@ onUnmounted(() => {
   margin-bottom: 8px;
 
   b {
-    font-size: 13px;
+    font-size: var(--kk-font-size-body);
     color: var(--kk-text-primary);
   }
 
@@ -1753,7 +1753,7 @@ onUnmounted(() => {
   justify-content: space-between;
   gap: 10px;
   padding: 7px 10px;
-  border-radius: 8px;
+  border-radius: var(--kk-radius-control);
   background: var(--kk-bg-card-hover);
 }
 
@@ -1762,11 +1762,11 @@ onUnmounted(() => {
   flex-wrap: wrap;
   gap: 6px 12px;
   align-items: baseline;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--kk-text-secondary);
 
   b {
-    font-size: 13px;
+    font-size: var(--kk-font-size-body);
     color: var(--kk-text-primary);
   }
 }
@@ -1780,18 +1780,18 @@ onUnmounted(() => {
 .opt-side {
   float: right;
   color: var(--el-text-color-secondary);
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
 }
 
 /* 本机数据标识：与「渠道管理」页的未同步提示同色系（琥珀告警），不抢主体内容 */
 .local-badge {
   flex-shrink: 0;
   padding: 0 6px;
-  border-radius: 6px;
+  border-radius: var(--kk-radius-xs);
   border: 1px solid rgba(216, 162, 74, 0.4);
   background: rgba(216, 162, 74, 0.1);
   color: var(--kk-brand, #d8a24a);
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   font-weight: 400;
   line-height: 18px;
   white-space: nowrap;
@@ -1814,13 +1814,13 @@ onUnmounted(() => {
   width: 100%;
   margin-top: 4px;
   color: var(--el-color-warning);
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
 }
 
 .field-note {
   margin-left: 8px;
   color: var(--el-text-color-secondary);
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
 
   &.block {
     display: block;
@@ -1846,7 +1846,7 @@ onUnmounted(() => {
     align-items: baseline;
     justify-content: space-between;
     margin-bottom: 6px;
-    font-size: 12px;
+    font-size: var(--kk-font-size-sm);
     color: var(--el-text-color-regular);
 
     em {
@@ -1872,7 +1872,7 @@ onUnmounted(() => {
   margin-bottom: 8px;
 
   .lf-name {
-    font-size: 13px;
+    font-size: var(--kk-font-size-body);
     font-weight: 600;
     color: var(--kk-text-primary);
   }
@@ -1880,9 +1880,9 @@ onUnmounted(() => {
   .lf-tag {
     padding: 0 6px;
     border: 1px solid rgba(216, 162, 74, 0.34);
-    border-radius: 6px;
+    border-radius: var(--kk-radius-xs);
     color: var(--kk-brand);
-    font-size: 11px;
+    font-size: var(--kk-font-size-xs);
     line-height: 18px;
 
     &.off {
@@ -1910,7 +1910,7 @@ onUnmounted(() => {
   }
 
   b {
-    font-size: 15px;
+    font-size: var(--kk-font-size-md);
     font-weight: 600;
     color: var(--kk-text-primary);
     font-family: var(--kk-font-family-numeric);
@@ -1920,7 +1920,7 @@ onUnmounted(() => {
 .lf-warn {
   margin-top: 8px;
   color: var(--el-color-warning);
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
 }
 
 .lf-note {
@@ -1938,7 +1938,7 @@ onUnmounted(() => {
   flex-wrap: wrap;
 
   b {
-    font-size: 15px;
+    font-size: var(--kk-font-size-md);
     font-weight: 600;
     color: var(--kk-text-primary);
     font-family: var(--kk-font-family-numeric);
@@ -1959,18 +1959,18 @@ onUnmounted(() => {
   margin: 0 0 16px;
   padding: 10px 12px;
   border: 1px solid var(--el-color-danger-light-5);
-  border-radius: 8px;
+  border-radius: var(--kk-radius-control);
   background: var(--el-color-danger-light-9);
 
   b {
     color: var(--el-color-danger);
-    font-size: 13px;
+    font-size: var(--kk-font-size-body);
   }
 
   p {
     margin: 4px 0 0;
     color: var(--el-text-color-secondary);
-    font-size: 12px;
+    font-size: var(--kk-font-size-sm);
   }
 }
 
@@ -1978,7 +1978,7 @@ onUnmounted(() => {
   margin-bottom: 10px;
 
   :deep(.el-collapse-item__header) {
-    font-size: 12px;
+    font-size: var(--kk-font-size-sm);
     color: var(--el-text-color-secondary);
   }
 }
@@ -2013,7 +2013,7 @@ onUnmounted(() => {
 .submit-reason {
   margin-right: auto;
   text-align: left;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   line-height: 1.5;
   color: var(--el-color-warning);
 }
@@ -2030,11 +2030,11 @@ onUnmounted(() => {
 
     span {
       color: var(--el-text-color-secondary);
-      font-size: 12px;
+      font-size: var(--kk-font-size-sm);
     }
 
     b {
-      font-size: 13px;
+      font-size: var(--kk-font-size-body);
       word-break: break-all;
     }
   }
@@ -2042,21 +2042,21 @@ onUnmounted(() => {
 
 h4 {
   margin: 16px 0 8px;
-  font-size: 13px;
+  font-size: var(--kk-font-size-body);
 }
 
 .ev-line {
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
 }
 
 .emergency {
   margin: 0 0 12px;
   padding: 10px 12px;
   border: 1px solid var(--el-color-danger-light-5);
-  border-radius: 8px;
+  border-radius: var(--kk-radius-control);
   background: var(--el-color-danger-light-9);
 }
 
@@ -2068,19 +2068,19 @@ h4 {
 
   b {
     color: var(--el-color-danger);
-    font-size: 13px;
+    font-size: var(--kk-font-size-body);
   }
 }
 
 .emergency-sub {
   margin-left: 8px;
   color: var(--el-text-color-secondary);
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
 }
 
 .emergency-channel {
   color: var(--el-text-color-secondary);
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   font-family: var(--kk-font-mono);
 }
 
@@ -2096,9 +2096,9 @@ h4 {
   padding: 8px;
   max-height: 140px;
   overflow: auto;
-  border-radius: 6px;
+  border-radius: var(--kk-radius-xs);
   background: var(--el-fill-color-blank);
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   color: var(--el-text-color-regular);
 }
 
@@ -2107,7 +2107,7 @@ h4 {
   flex-direction: column;
   gap: 2px;
   margin-top: 8px;
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   color: var(--el-text-color-secondary);
 }
 

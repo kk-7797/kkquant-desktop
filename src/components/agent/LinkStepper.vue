@@ -147,7 +147,7 @@ function stepState(index: number, step: LinkStep): 'done' | 'current' | 'todo' |
   height: 20px;
   border-radius: 50%;
   border: 1px solid var(--kk-border-card);
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   font-family: var(--kk-font-family-numeric, inherit);
   background: var(--kk-bg-card-hover, transparent);
 }

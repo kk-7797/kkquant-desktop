@@ -201,19 +201,19 @@ onMounted(loadData)
 
 <style scoped lang="scss">
 .section-card {
-  border-radius: 10px;
+  border-radius: var(--kk-radius-sm);
 }
 .mt-12 {
   margin-top: 12px;
 }
 .mono {
   font-family: 'Courier New', monospace;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   word-break: break-all;
 }
 .sync-msg {
   margin-left: 8px;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--el-text-color-secondary);
 }
 </style>

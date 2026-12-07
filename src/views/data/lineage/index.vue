@@ -127,8 +127,8 @@ onMounted(() => { /* 等待用户输入数据源编码 */ })
 .data-lineage-page { padding: 20px; }
 .toolbar { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
 .mt { margin-top: 16px; }
-.hint { color: var(--el-text-color-secondary); font-size: 13px; }
+.hint { color: var(--el-text-color-secondary); font-size: var(--kk-font-size-body); }
 .graph-wrap { margin-top: 12px; }
-.graph-svg { background: var(--el-fill-color-light); border-radius: 10px; }
-.node-label { font-size: 12px; fill: #fff; }
+.graph-svg { background: var(--el-fill-color-light); border-radius: var(--kk-radius-sm); }
+.node-label { font-size: var(--kk-font-size-sm); fill: #fff; }
 </style>

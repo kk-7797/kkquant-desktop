@@ -1564,13 +1564,13 @@ onMounted(load)
 
 .sd-head h2 {
   margin: 0;
-  font-size: 18px;
+  font-size: var(--kk-font-size-xl);
   color: var(--kk-text-primary);
 }
 
 .sd-sub {
   margin: 4px 0 0;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--kk-text-muted);
 }
 .sd-name-alert {
@@ -1612,7 +1612,7 @@ onMounted(load)
 }
 
 .sd-count {
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--kk-text-muted);
 }
 
@@ -1621,7 +1621,7 @@ onMounted(load)
 }
 
 .sd-only-dup :deep(.el-checkbox__label) {
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
 }
 
 .sd-table {
@@ -1656,24 +1656,24 @@ onMounted(load)
 
 .sd-shared-head h3 {
   margin: 0;
-  font-size: 15px;
+  font-size: var(--kk-font-size-md);
   color: var(--kk-text-primary);
 }
 
 .sd-shared-head em {
   font-style: normal;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--kk-text-muted);
 }
 
 .sd-shared-hint {
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--kk-text-muted);
 }
 
 .sd-hint {
   margin: 0;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--kk-text-muted);
 }
 
@@ -1681,7 +1681,7 @@ onMounted(load)
   display: inline-block;
   padding: 1px 6px;
   font-family: var(--kk-font-mono);
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--kk-color-primary);
   background: var(--kk-bg-card-hover);
   border-radius: var(--kk-radius-sm);
@@ -1692,7 +1692,7 @@ onMounted(load)
 <style lang="scss">
 .sd-create .sd-note {
   margin: 0 0 10px;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   line-height: 1.6;
   color: var(--kk-text-muted);
 }
@@ -1712,12 +1712,12 @@ onMounted(load)
 
 .sd-create .sd-chip {
   padding: 2px 10px;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--kk-text-secondary);
   cursor: pointer;
   background: var(--kk-bg-card-hover);
   border: 1px solid var(--kk-border-card);
-  border-radius: 12px;
+  border-radius: var(--kk-radius-card-sm);
 }
 
 .sd-create .sd-chip:hover {
@@ -1727,7 +1727,7 @@ onMounted(load)
 .sd-create .sd-questions {
   margin: 4px 0 0;
   padding-left: 16px;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
 }
 
 .sd-detail .sd-detail-head {
@@ -1738,7 +1738,7 @@ onMounted(load)
 }
 
 .sd-detail .sd-detail-name {
-  font-size: 16px;
+  font-size: var(--kk-font-size-lg);
   font-weight: 600;
   color: var(--kk-text-primary);
 }
@@ -1747,7 +1747,7 @@ onMounted(load)
   display: inline-block;
   padding: 1px 6px;
   font-family: var(--kk-font-mono);
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--kk-color-primary);
   background: var(--kk-bg-card-hover);
   border-radius: var(--kk-radius-sm);
@@ -1768,7 +1768,7 @@ onMounted(load)
   display: flex;
   gap: 8px;
   min-width: 0;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
 }
 
 .sd-detail .sd-meta span {
@@ -1787,7 +1787,7 @@ onMounted(load)
 
 .sd-detail .sd-meta b.mono {
   font-family: var(--kk-font-mono);
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
 }
 
 .sd-detail .sd-sec {
@@ -1796,14 +1796,14 @@ onMounted(load)
 
 .sd-detail .sd-sec h4 {
   margin: 0 0 6px;
-  font-size: 13px;
+  font-size: var(--kk-font-size-body);
   font-weight: 600;
   color: var(--kk-text-secondary);
 }
 
 .sd-detail .sd-text {
   padding: 10px 12px;
-  font-size: 13px;
+  font-size: var(--kk-font-size-body);
   line-height: 1.7;
   color: var(--kk-text-primary);
   white-space: pre-wrap;
@@ -1818,7 +1818,7 @@ onMounted(load)
   padding: 12px;
   overflow: auto;
   font-family: var(--kk-font-mono);
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   line-height: 1.6;
   color: var(--kk-text-secondary);
   white-space: pre-wrap;

@@ -306,10 +306,10 @@ const footerText = computed(() => {
   height: 100%;
   background: #1e1e24;
   border: 1px solid #3a3a44;
-  border-radius: 10px;
+  border-radius: var(--kk-radius-sm);
   color: #e0e0e6;
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -340,7 +340,7 @@ const footerText = computed(() => {
 
   &__title {
     font-weight: 600;
-    font-size: 13px;
+    font-size: var(--kk-font-size-body);
     letter-spacing: 0.3px;
   }
 
@@ -352,7 +352,7 @@ const footerText = computed(() => {
 
   &__version {
     color: #6b6b76;
-    font-size: 11px;
+    font-size: var(--kk-font-size-xs);
   }
 
   &__body {

@@ -1,4 +1,4 @@
-﻿<template>
+<template>
   <div class="online-page">
     <TitleArea title="在线用户" subtitle="实时查看在线会话，并可强制下线" />
 
@@ -86,7 +86,7 @@ onMounted(load)
 .online-page { padding: 20px; }
 .stat-card { text-align: center; }
 .stat-value { font-size: 28px; font-weight: 700; color: var(--el-color-primary); }
-.stat-label { font-size: 13px; color: var(--el-text-color-secondary); margin-top: 4px; }
+.stat-label { font-size: var(--kk-font-size-body); color: var(--el-text-color-secondary); margin-top: 4px; }
 .stat-row { margin-bottom: 16px; }
 .card-head { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; }
 .head-actions { display: flex; gap: 8px; }

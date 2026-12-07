@@ -100,5 +100,5 @@ onMounted(load)
 <style scoped>
 .execution-page { padding: 20px; }
 .filters { display: flex; gap: 12px; margin-bottom: 16px; flex-wrap: wrap; align-items: center; }
-.log { max-height: 300px; overflow: auto; background: var(--el-fill-color-light); padding: 12px; border-radius: 6px; font-size: 12px; white-space: pre-wrap; }
+.log { max-height: 300px; overflow: auto; background: var(--el-fill-color-light); padding: 12px; border-radius: var(--kk-radius-xs); font-size: var(--kk-font-size-sm); white-space: pre-wrap; }
 </style>

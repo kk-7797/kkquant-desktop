@@ -233,7 +233,7 @@ onMounted(() => {
 
   h2 {
     margin: 6px 0 6px;
-    font-size: 18px;
+    font-size: var(--kk-font-size-xl);
     font-weight: 600;
     color: var(--kk-text-primary);
   }
@@ -247,10 +247,10 @@ onMounted(() => {
 
 .lv-badge {
   padding: 1px 7px;
-  border-radius: 999px;
+  border-radius: var(--kk-radius-pill);
   background: var(--kk-mode-accent, #e5484d);
   color: #fff;
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   font-weight: 700;
 }
 
@@ -294,7 +294,7 @@ onMounted(() => {
 }
 
 .lv-panel-title {
-  font-size: 14px;
+  font-size: var(--kk-font-size-base);
   font-weight: 600;
   color: var(--kk-text-primary);
 }
@@ -326,7 +326,7 @@ onMounted(() => {
 }
 
 .lv-kpi-value {
-  font-size: 16px;
+  font-size: var(--kk-font-size-lg);
   font-weight: 600;
   color: var(--kk-text-primary);
 }

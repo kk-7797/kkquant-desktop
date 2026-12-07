@@ -102,7 +102,7 @@ function select(key: string) {
   border: 1px solid transparent;
   border-radius: var(--kk-radius-sm);
   color: var(--kk-text-tertiary);
-  font-size: 13px;
+  font-size: var(--kk-font-size-body);
   line-height: 1.4;
   transition: background var(--kk-transition-base), color var(--kk-transition-base),
     border-color var(--kk-transition-base);

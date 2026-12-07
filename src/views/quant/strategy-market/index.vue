@@ -587,7 +587,7 @@ onMounted(() => {
 
 <style scoped lang="scss">
 .listing-title {
-  font-weight: var(--font-weight-medium, 500);
+  font-weight: var(--kk-font-weight-medium);
   margin-right: 8px;
 }
 
@@ -619,7 +619,7 @@ onMounted(() => {
 
 .section-title {
   font-size: var(--font-size-sm, 13px);
-  font-weight: var(--font-weight-medium, 500);
+  font-weight: var(--kk-font-weight-medium);
   color: var(--el-text-color-regular);
   margin-bottom: 8px;
 }
@@ -636,17 +636,17 @@ onMounted(() => {
   margin: 0;
   padding: 12px;
   border-radius: var(--kk-radius-sm, 6px);
-  background: var(--kk-bg-code, var(--el-fill-color-light));
+  background: var(--kk-bg-content);
   color: var(--el-text-color-primary);
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   line-height: 1.6;
 }
 
 /* 单机态出口说明：弱化，只在门禁块里出现，别抢「选择在线模式」的注意力 */
 .sm-fallback-tip {
   margin: 8px 0 0;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--el-text-color-secondary);
   line-height: 1.6;
 }

@@ -1181,7 +1181,7 @@ onMounted(async () => {
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: #909399;
   padding: 0 8px;
 }
@@ -1214,7 +1214,7 @@ onMounted(async () => {
 }
 
 .progress-label {
-  font-size: 10px;
+  font-size: var(--kk-font-size-2xs);
   color: #909399;
   text-align: left;
 }
@@ -1231,9 +1231,9 @@ onMounted(async () => {
   background: #f0f9eb;
   border: 1px solid #e1f3d8;
   color: #67c23a;
-  border-radius: 12px;
+  border-radius: var(--kk-radius-card-sm);
   padding: 1px 6px;
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   font-weight: 600;
 }
 
@@ -1253,7 +1253,7 @@ onMounted(async () => {
 
 .signal-count-zero {
   color: #c0c4cc;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
 }
 
 /* ── 实时净值标签 ────────────────────────────── */
@@ -1261,7 +1261,7 @@ onMounted(async () => {
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: #67c23a;
   margin-bottom: 8px;
 }
@@ -1273,9 +1273,9 @@ onMounted(async () => {
   gap: 6px;
   background: #f0f9eb;
   border: 1px solid #e1f3d8;
-  border-radius: 6px;
+  border-radius: var(--kk-radius-xs);
   padding: 6px 12px;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: #67c23a;
   margin-bottom: 8px;
 }
@@ -1286,8 +1286,8 @@ onMounted(async () => {
   overflow: auto;
   background: #f5f7fa;
   padding: 12px;
-  border-radius: 6px;
-  font-size: 13px;
+  border-radius: var(--kk-radius-xs);
+  font-size: var(--kk-font-size-body);
   white-space: pre-wrap;
   word-break: break-all;
 }
@@ -1302,19 +1302,19 @@ onMounted(async () => {
 .metric-card {
   background: linear-gradient(135deg, #f8fafc 0%, #f0f4ff 100%);
   border: 1px solid #e4e7ed;
-  border-radius: 10px;
+  border-radius: var(--kk-radius-sm);
   padding: 14px 16px 12px;
   transition: box-shadow 0.2s;
 }
 
 .metric-card:hover { box-shadow: 0 2px 12px rgba(77, 107, 254, 0.12); }
 
-.metric-label { font-size: 12px; color: #909399; margin-bottom: 6px; font-weight: 400; }
-.metric-value { font-size: 22px; font-weight: 700; color: #303133; line-height: 1; font-variant-numeric: tabular-nums; }
+.metric-label { font-size: var(--kk-font-size-sm); color: #909399; margin-bottom: 6px; font-weight: 400; }
+.metric-value { font-size: var(--kk-font-size-2xl); font-weight: 700; color: #303133; line-height: 1; font-variant-numeric: tabular-nums; }
 
-.chart-wrapper { background: #fafbfd; border: 1px solid #f0f0f0; border-radius: 10px; padding: 12px 8px 4px; }
-.chart-loading { text-align: center; color: #909399; padding: 60px 0; font-size: 14px; }
-.signal-table { border: 1px solid #f0f0f0; border-radius: 10px; overflow: hidden; }
+.chart-wrapper { background: #fafbfd; border: 1px solid #f0f0f0; border-radius: var(--kk-radius-sm); padding: 12px 8px 4px; }
+.chart-loading { text-align: center; color: #909399; padding: 60px 0; font-size: var(--kk-font-size-base); }
+.signal-table { border: 1px solid #f0f0f0; border-radius: var(--kk-radius-sm); overflow: hidden; }
 
 /* ── 回测抽屉两栏布局 ── */
 .bt-drawer-body {
@@ -1340,13 +1340,13 @@ onMounted(async () => {
   padding-right: 8px;
 }
 .bt-progress { margin-top: 4px; }
-.bt-progress-meta { font-size: 12px; color: #909399; margin-top: 4px; text-align: center; }
+.bt-progress-meta { font-size: var(--kk-font-size-sm); color: #909399; margin-top: 4px; text-align: center; }
 .bt-log {
   background: #0d1419;
-  border-radius: 8px;
+  border-radius: var(--kk-radius-control);
   padding: 10px 12px;
   font-family: 'Consolas', 'Monaco', monospace;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   line-height: 1.6;
   flex: 1;
   min-height: 200px;

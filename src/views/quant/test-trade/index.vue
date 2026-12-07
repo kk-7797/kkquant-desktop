@@ -37,5 +37,5 @@ async function send() {
 <style scoped>
 .test-trade-page { padding: 20px; }
 .row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
-.box { background: var(--el-fill-color-light); padding: 12px; border-radius: 6px; font-size: 12px; max-height: 420px; overflow: auto; white-space: pre-wrap; }
+.box { background: var(--el-fill-color-light); padding: 12px; border-radius: var(--kk-radius-xs); font-size: var(--kk-font-size-sm); max-height: 420px; overflow: auto; white-space: pre-wrap; }
 </style>

@@ -89,15 +89,15 @@ const verdictText = { ok: '通过', warn: '留意', unknown: '判不了' } as co
 }
 
 .title {
-  font-size: 13px;
+  font-size: var(--kk-font-size-body);
   font-weight: 600;
   color: var(--kk-text-primary);
 }
 
 .verify {
   padding: 2px 8px;
-  font-size: 12px;
-  border-radius: 12px;
+  font-size: var(--kk-font-size-sm);
+  border-radius: var(--kk-radius-card-sm);
 
   &.ok {
     color: var(--kk-color-success, #12b76a);
@@ -113,7 +113,7 @@ const verdictText = { ok: '通过', warn: '留意', unknown: '判不了' } as co
 .unverified,
 .no-report {
   padding: 8px 10px;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--kk-color-danger, #d92d20);
   border: 1px solid color-mix(in oklab, var(--kk-color-danger, #d92d20) 40%, transparent);
   border-radius: var(--kk-radius-sm);
@@ -121,7 +121,7 @@ const verdictText = { ok: '通过', warn: '留意', unknown: '判不了' } as co
 
 .sample-note {
   padding: 6px 10px;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--kk-color-warning, #dc6803);
   border: 1px solid color-mix(in oklab, var(--kk-color-warning, #dc6803) 40%, transparent);
   border-radius: var(--kk-radius-sm);
@@ -134,7 +134,7 @@ const verdictText = { ok: '通过', warn: '留意', unknown: '判不了' } as co
 }
 
 .label {
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--kk-text-tertiary);
 }
 
@@ -143,7 +143,7 @@ const verdictText = { ok: '通过', warn: '留意', unknown: '判不了' } as co
   flex-direction: column;
   gap: 1px;
   padding: 3px 0;
-  font-size: 13px;
+  font-size: var(--kk-font-size-body);
   color: var(--kk-text-primary);
 }
 
@@ -156,8 +156,8 @@ const verdictText = { ok: '通过', warn: '留意', unknown: '判不了' } as co
 .verdict {
   flex: none;
   padding: 1px 6px;
-  font-size: 11px;
-  border-radius: 10px;
+  font-size: var(--kk-font-size-xs);
+  border-radius: var(--kk-radius-sm);
 
   &.ok { color: var(--kk-color-success, #12b76a); background: color-mix(in oklab, var(--kk-color-success, #12b76a) 10%, transparent); }
   &.warn { color: var(--kk-color-warning, #dc6803); background: color-mix(in oklab, var(--kk-color-warning, #dc6803) 10%, transparent); }
@@ -165,7 +165,7 @@ const verdictText = { ok: '通过', warn: '留意', unknown: '判不了' } as co
 }
 
 .refs {
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   color: var(--kk-text-muted);
   word-break: break-all;
 }
@@ -173,7 +173,7 @@ const verdictText = { ok: '通过', warn: '留意', unknown: '判不了' } as co
 ul {
   margin: 2px 0 0;
   padding-left: 16px;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--kk-text-secondary);
 }
 

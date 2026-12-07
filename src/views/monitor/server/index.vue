@@ -1,4 +1,4 @@
-﻿<template>
+<template>
   <div class="server-page">
     <TitleArea title="服务器监控" subtitle="JVM 与主机运行指标：CPU、内存、磁盘与系统信息" />
 
@@ -117,9 +117,9 @@ onMounted(load)
 .metric-card { margin-bottom: 16px; }
 .metric-body { display: flex; flex-direction: column; align-items: center; gap: 10px; }
 .big-pct { font-size: 26px; font-weight: 700; color: var(--el-color-primary); }
-.big-pct small { font-size: 14px; }
+.big-pct small { font-size: var(--kk-font-size-base); }
 .kv { list-style: none; padding: 0; margin: 4px 0 0; width: 100%; }
-.kv li { display: flex; justify-content: space-between; padding: 4px 0; font-size: 13px; border-bottom: 1px dashed var(--el-border-color-lighter); }
-.kv.wide li { font-size: 14px; }
+.kv li { display: flex; justify-content: space-between; padding: 4px 0; font-size: var(--kk-font-size-body); border-bottom: 1px dashed var(--el-border-color-lighter); }
+.kv.wide li { font-size: var(--kk-font-size-base); }
 .disk-card { margin-top: 4px; }
 </style>

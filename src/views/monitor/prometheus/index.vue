@@ -58,7 +58,7 @@ onUnmounted(() => timer && clearInterval(timer))
 
 <style scoped lang="scss">
 .section-card {
-  border-radius: 10px;
+  border-radius: var(--kk-radius-sm);
 }
 .card-head {
   display: flex;
@@ -69,7 +69,7 @@ onUnmounted(() => timer && clearInterval(timer))
   margin: 0;
   max-height: 60vh;
   overflow: auto;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   line-height: 1.5;
   white-space: pre;
   word-break: normal;

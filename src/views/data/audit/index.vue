@@ -77,5 +77,5 @@ onMounted(load)
 <style scoped>
 .data-audit-page { padding: 20px; }
 .filters { display: flex; gap: 12px; margin-bottom: 16px; flex-wrap: wrap; align-items: center; }
-.box { background: var(--el-fill-color-light); padding: 12px; border-radius: 6px; font-size: 12px; max-height: 460px; overflow: auto; white-space: pre-wrap; }
+.box { background: var(--el-fill-color-light); padding: 12px; border-radius: var(--kk-radius-xs); font-size: var(--kk-font-size-sm); max-height: 460px; overflow: auto; white-space: pre-wrap; }
 </style>

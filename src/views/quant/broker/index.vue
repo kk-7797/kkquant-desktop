@@ -327,12 +327,12 @@ onMounted(() => {
 }
 .page-title {
   margin: 0 0 4px;
-  font-size: 18px;
+  font-size: var(--kk-font-size-xl);
 }
 .page-desc {
   margin: 0;
   color: var(--el-text-color-secondary);
-  font-size: 13px;
+  font-size: var(--kk-font-size-body);
   max-width: 720px;
   line-height: 1.6;
 }
@@ -351,7 +351,7 @@ onMounted(() => {
   gap: 4px;
   padding: 8px 14px;
   border: 1px solid var(--el-border-color-lighter);
-  border-radius: 10px;
+  border-radius: var(--kk-radius-sm);
   background: var(--el-fill-color-blank);
 }
 .channel-head {
@@ -364,7 +364,7 @@ onMounted(() => {
   flex-direction: column;
   gap: 2px;
   color: var(--el-color-danger);
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   line-height: 1.5;
 }
 .blocker-line {
@@ -372,15 +372,15 @@ onMounted(() => {
 }
 .channel-name {
   font-weight: 600;
-  font-size: 14px;
+  font-size: var(--kk-font-size-base);
 }
 .empty-tip {
   color: var(--el-text-color-secondary);
-  font-size: 13px;
+  font-size: var(--kk-font-size-body);
 }
 .muted {
   color: var(--el-text-color-secondary);
-  font-size: 13px;
+  font-size: var(--kk-font-size-body);
 }
 .detail-box {
   min-height: 120px;
@@ -389,8 +389,8 @@ onMounted(() => {
   margin: 0;
   padding: 12px;
   background: var(--el-fill-color-light);
-  border-radius: 10px;
-  font-size: 13px;
+  border-radius: var(--kk-radius-sm);
+  font-size: var(--kk-font-size-body);
   line-height: 1.6;
   white-space: pre-wrap;
   word-break: break-all;

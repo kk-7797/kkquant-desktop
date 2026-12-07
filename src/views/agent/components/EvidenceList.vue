@@ -59,23 +59,23 @@ const view = computed(() => evidenceView(props.evidence))
 
 .ev-label {
   color: var(--kk-text-secondary);
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
 }
 
 .ev-value {
-  font-size: 13px;
+  font-size: var(--kk-font-size-body);
   font-variant-numeric: tabular-nums;
 }
 
 .ev-meta {
   grid-column: 2;
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   color: var(--kk-text-secondary);
 }
 
 .ev-hidden {
   margin: 0;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--kk-color-warning, #d48806);
   line-height: 1.6;
 }
@@ -86,7 +86,7 @@ const view = computed(() => evidenceView(props.evidence))
 
 .ev-empty {
   margin: 0;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--kk-text-secondary);
   line-height: 1.6;
 }

@@ -1888,7 +1888,7 @@ onUnmounted(() => {
 }
 
 .wb-hero-kicker {
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   letter-spacing: 0.4px;
   color: var(--kk-text-muted);
 }
@@ -1901,7 +1901,7 @@ onUnmounted(() => {
   border-radius: var(--kk-radius-pill);
   background: var(--kk-mode-accent-soft);
   color: var(--kk-mode-accent);
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   font-weight: 600;
   vertical-align: 1px;
 }
@@ -1938,7 +1938,7 @@ onUnmounted(() => {
 
 .wb-hero-label {
   margin-top: 4px;
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   color: var(--kk-text-muted);
 }
 
@@ -2019,7 +2019,7 @@ onUnmounted(() => {
 }
 
 .wb-chart-sub {
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   color: var(--kk-text-muted);
   white-space: nowrap;
   overflow: hidden;
@@ -2032,7 +2032,7 @@ onUnmounted(() => {
   padding: 2px 9px;
   border: 1px solid var(--kk-border);
   border-radius: var(--kk-radius-pill);
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 
@@ -2157,7 +2157,7 @@ onUnmounted(() => {
   pointer-events: none;
   white-space: nowrap;
 
-  b { font-size: 12px; color: var(--kk-text-primary); }
+  b { font-size: var(--kk-font-size-sm); color: var(--kk-text-primary); }
   span { font-size: 10.5px; color: var(--kk-text-muted); }
 }
 
@@ -2176,7 +2176,7 @@ onUnmounted(() => {
   gap: 10px;
   margin-top: auto;
   padding-top: 8px;
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   color: var(--kk-text-muted);
 }
 
@@ -2206,7 +2206,7 @@ onUnmounted(() => {
   }
 
   b {
-    font-size: 15px;
+    font-size: var(--kk-font-size-md);
     font-weight: 600;
     color: var(--kk-text-primary);
   }
@@ -2221,7 +2221,7 @@ onUnmounted(() => {
   gap: 10px;
   padding: 7px 0;
   border-bottom: 1px dashed var(--kk-border);
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--kk-text-tertiary);
 
   &:last-child { border-bottom: 0; }
@@ -2249,12 +2249,12 @@ onUnmounted(() => {
 .wb-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
 
   th {
     padding: 6px 8px;
     text-align: left;
-    font-size: 11px;
+    font-size: var(--kk-font-size-xs);
     font-weight: 500;
     color: var(--kk-text-muted);
     border-bottom: 1px solid var(--kk-border);
@@ -2290,7 +2290,7 @@ onUnmounted(() => {
 
 .wb-cell-go {
   color: var(--kk-text-muted);
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   white-space: nowrap;
 }
 
@@ -2312,7 +2312,7 @@ onUnmounted(() => {
     gap: 10px;
     padding: 12px 0;
     cursor: pointer;
-    font-size: 13px;
+    font-size: var(--kk-font-size-body);
     font-weight: 600;
     color: var(--kk-text-primary);
     list-style: none;
@@ -2325,7 +2325,7 @@ onUnmounted(() => {
 }
 
 .wb-fold-hint {
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   font-weight: 400;
   color: var(--kk-brand);
 }
@@ -2383,7 +2383,7 @@ onUnmounted(() => {
   display: block;
   margin-bottom: 4px;
   font-family: var(--kk-font-family-numeric);
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   letter-spacing: 0.02em;
   color: var(--kk-text-tertiary);
 }
@@ -2477,25 +2477,25 @@ onUnmounted(() => {
 }
 
 .wb-card-title {
-  font-size: 15px;
+  font-size: var(--kk-font-size-md);
   font-weight: 600;
   color: var(--kk-text-primary);
 
   em {
     font-style: normal;
-    font-size: 13px;
+    font-size: var(--kk-font-size-body);
     color: var(--kk-text-muted);
   }
 }
 
 .wb-card-hint {
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--kk-text-muted);
 }
 
 .wb-link {
   padding: 0;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--kk-brand);
   background: transparent;
   border: none;
@@ -2512,7 +2512,7 @@ onUnmounted(() => {
   align-items: center;
   gap: 4px;
   padding: 12px 0;
-  font-size: 13px;
+  font-size: var(--kk-font-size-body);
   color: var(--kk-text-muted);
 
   &.error {
@@ -2547,7 +2547,7 @@ onUnmounted(() => {
   gap: 10px;
   padding: 10px 12px;
   border: 1px solid var(--kk-border-card);
-  border-radius: 12px;
+  border-radius: var(--kk-radius-card-sm);
 }
 
 .wb-advice-main {
@@ -2556,21 +2556,21 @@ onUnmounted(() => {
 }
 
 .wb-advice-title {
-  font-size: 14px;
+  font-size: var(--kk-font-size-base);
   font-weight: 600;
   color: var(--kk-text-primary);
 }
 
 .wb-advice-thesis {
   margin-top: 3px;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   line-height: 1.5;
   color: var(--kk-text-secondary);
 }
 
 .wb-advice-meta {
   margin-top: 4px;
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   color: var(--kk-text-muted);
 }
 
@@ -2587,23 +2587,23 @@ onUnmounted(() => {
   flex-wrap: wrap;
   gap: 6px;
   padding: 6px 8px;
-  border-radius: 8px;
+  border-radius: var(--kk-radius-control);
   background: var(--kk-bg-card-hover);
 }
 
 .wb-inline-label {
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--kk-text-muted);
 }
 
 .wb-inline-input {
   width: 96px;
   padding: 2px 6px;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--kk-text-primary);
   background: var(--kk-bg-card);
   border: 1px solid var(--kk-border);
-  border-radius: 6px;
+  border-radius: var(--kk-radius-xs);
 }
 
 .wb-receipt {
@@ -2632,7 +2632,7 @@ onUnmounted(() => {
 }
 
 .wb-more-hint {
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   color: var(--kk-text-faint);
 }
 
@@ -2641,7 +2641,7 @@ onUnmounted(() => {
 }
 
 .wb-rejected-title {
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--kk-text-secondary);
 }
 
@@ -2653,11 +2653,11 @@ onUnmounted(() => {
 
 .wb-chip {
   padding: 1px 8px;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--kk-text-secondary);
   background: transparent;
   border: 1px solid var(--kk-border);
-  border-radius: 12px;
+  border-radius: var(--kk-radius-card-sm);
   cursor: pointer;
 }
 
@@ -2676,7 +2676,7 @@ onUnmounted(() => {
   align-items: center;
   gap: 10px;
   padding: 3px 0;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--kk-text-secondary);
 }
 
@@ -2693,7 +2693,7 @@ onUnmounted(() => {
 .wb-rejected-reason {
   margin-left: auto;
   padding: 0 6px;
-  border-radius: 6px;
+  border-radius: var(--kk-radius-xs);
   background: var(--kk-bg-card-hover);
 }
 
@@ -2719,14 +2719,14 @@ onUnmounted(() => {
 }
 
 .wb-metric-value {
-  font-size: 22px;
+  font-size: var(--kk-font-size-2xl);
   font-weight: 600;
   color: var(--kk-text-primary);
 
   /* 不可用/未配置要明显区别于真实数值：降到正文色，避免被当成结论 */
   &.tone-warn { color: var(--el-color-warning); }
   &.tone-error { color: var(--el-color-danger); }
-  &.tone-muted { color: var(--kk-text-muted); font-size: 16px; font-weight: 500; }
+  &.tone-muted { color: var(--kk-text-muted); font-size: var(--kk-font-size-lg); font-weight: 500; }
 
   /* 收益语义色：A 股「赚红亏绿」，与上面的状态色是两套口径，亏损不能落成 danger 红 */
   &.tone-up { color: var(--kk-finance-up); }
@@ -2735,17 +2735,17 @@ onUnmounted(() => {
   &.up { color: var(--kk-finance-up); }
   &.down { color: var(--kk-finance-down); }
   &.flat { color: var(--kk-text-primary); }
-  &.muted { color: var(--kk-text-muted); font-size: 16px; font-weight: 500; }
+  &.muted { color: var(--kk-text-muted); font-size: var(--kk-font-size-lg); font-weight: 500; }
 }
 
 .wb-metric-label {
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   color: var(--kk-text-muted);
 }
 
 .wb-note {
   margin: 8px 0 0;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   line-height: 1.6;
   color: var(--kk-text-muted);
 }
@@ -2762,12 +2762,12 @@ onUnmounted(() => {
 }
 
 .wb-pulse-title {
-  font-size: 15px;
+  font-size: var(--kk-font-size-md);
   font-weight: 600;
 }
 
 .wb-pulse-hint {
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   color: var(--kk-text-tertiary);
 }
 
@@ -2776,7 +2776,7 @@ onUnmounted(() => {
   flex-direction: column;
   gap: 2px;
   margin-top: 6px;
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
 }
 
 .wb-strategy {
@@ -2788,7 +2788,7 @@ onUnmounted(() => {
 .wb-strategy-name {
   flex: 1;
   min-width: 0;
-  font-size: 13px;
+  font-size: var(--kk-font-size-body);
   color: var(--kk-text-primary);
   white-space: nowrap;
   overflow: hidden;
@@ -2798,18 +2798,18 @@ onUnmounted(() => {
 /* 来源小标：本机库可回测、共享库只读，两者混排时必须一眼分清 */
 .wb-strategy-origin {
   flex: 0 0 auto;
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   line-height: 1;
   padding: 2px 5px;
-  border-radius: 6px;
+  border-radius: var(--kk-radius-xs);
   color: var(--kk-text-muted);
   border: 1px solid var(--kk-border-highlight);
 }
 
 .wb-strategy-tag {
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   padding: 1px 6px;
-  border-radius: 10px;
+  border-radius: var(--kk-radius-sm);
   border: 1px solid currentColor;
   flex-shrink: 0;
 
@@ -2820,14 +2820,14 @@ onUnmounted(() => {
 }
 
 .wb-strategy-version {
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   color: var(--kk-text-muted);
   flex-shrink: 0;
 }
 
 .wb-stats-line {
   margin: 2px 0 0;
-  font-size: 13px;
+  font-size: var(--kk-font-size-body);
   color: var(--kk-text-secondary);
 }
 
@@ -2841,7 +2841,7 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--kk-text-primary);
 }
 
@@ -2852,7 +2852,7 @@ onUnmounted(() => {
 .wb-trust-blockers {
   margin: 8px 0 0;
   padding-left: 16px;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   line-height: 1.7;
   color: var(--kk-text-muted);
 }
@@ -2881,33 +2881,33 @@ onUnmounted(() => {
   gap: 8px;
   border: 1px solid var(--kk-color-danger);
   background: color-mix(in srgb, var(--kk-color-danger) 10%, transparent);
-  border-radius: 10px;
+  border-radius: var(--kk-radius-sm);
   padding: 8px 12px;
 }
 
 .wb-p0-tag {
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   font-weight: 700;
   color: var(--kk-color-danger);
   border: 1px solid currentColor;
-  border-radius: 6px;
+  border-radius: var(--kk-radius-xs);
   padding: 0 5px;
 }
 
 .wb-p0-msg {
   flex: 1;
   min-width: 180px;
-  font-size: 13px;
+  font-size: var(--kk-font-size-body);
   color: var(--kk-text-primary);
 }
 
 .wb-p0-more {
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--kk-text-secondary);
 }
 
 .wb-p0-note {
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   color: var(--kk-color-warning, #d48806);
 }
 
@@ -2915,9 +2915,9 @@ onUnmounted(() => {
   border: 1px solid var(--kk-border-control);
   background: transparent;
   color: var(--kk-text-primary);
-  border-radius: 8px;
+  border-radius: var(--kk-radius-control);
   padding: 3px 10px;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   cursor: pointer;
 
   &.primary {

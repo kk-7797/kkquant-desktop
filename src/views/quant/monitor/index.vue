@@ -577,7 +577,7 @@ onUnmounted(() => {
 .panel-section { margin-bottom: 16px; }
 .panel-section:last-child { margin-bottom: 0; }
 .section-title {
-  font-size: 13px; font-weight: 600; color: var(--tx-1, #1c2128);
+  font-size: var(--kk-font-size-body); font-weight: 600; color: var(--tx-1, #1c2128);
   margin-bottom: 10px; padding-bottom: 6px;
   border-bottom: 1px solid var(--line-2, #ebeef5);
 }
@@ -587,8 +587,8 @@ onUnmounted(() => {
 .health-item { display: flex; align-items: center; gap: 10px; }
 .health-icon { font-size: 20px; flex-shrink: 0; }
 .health-body { flex: 1; min-width: 0; }
-.health-label { font-size: 12px; color: var(--tx-3, #909399); margin-bottom: 2px; }
-.health-value { font-size: 15px; font-weight: 600; color: var(--tx-1, #1c2128); }
+.health-label { font-size: var(--kk-font-size-sm); color: var(--tx-3, #909399); margin-bottom: 2px; }
+.health-value { font-size: var(--kk-font-size-md); font-weight: 600; color: var(--tx-1, #1c2128); }
 
 /* 状态点与文本 */
 .stream-indicator { display: flex; align-items: center; gap: 6px; }
@@ -596,14 +596,14 @@ onUnmounted(() => {
 .dot-online { background: var(--up, #67c23a); }
 .dot-offline { background: var(--down, #f56c6c); }
 .dot-connecting { background: var(--finance-warn, #e6a23c); }
-.stream-text { font-size: 13px; color: var(--tx-3, #909399); }
+.stream-text { font-size: var(--kk-font-size-body); color: var(--tx-3, #909399); }
 
 /* 工具类 */
 .card-header-flex { display: flex; justify-content: space-between; align-items: center; }
-.mono { font-family: 'Courier New', monospace; font-size: 12px; }
-.fallback-tip { margin-top: 8px; font-size: 12px; color: var(--finance-warn); }
-.perf-meta { margin-top: 10px; font-size: 12px; color: var(--tx-3, #909399); }
-.risk-more { margin-top: 8px; text-align: right; font-size: 12px; color: var(--tx-3, #909399); }
+.mono { font-family: 'Courier New', monospace; font-size: var(--kk-font-size-sm); }
+.fallback-tip { margin-top: 8px; font-size: var(--kk-font-size-sm); color: var(--finance-warn); }
+.perf-meta { margin-top: 10px; font-size: var(--kk-font-size-sm); color: var(--tx-3, #909399); }
+.risk-more { margin-top: 8px; text-align: right; font-size: var(--kk-font-size-sm); color: var(--tx-3, #909399); }
 
 /* 引擎健康状态语义色 */
 .status-ok { color: var(--up, #67c23a); }

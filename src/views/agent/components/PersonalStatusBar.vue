@@ -128,7 +128,7 @@ onUnmounted(() => {
   height: var(--kk-statusbar-h);
   flex: 0 0 auto;
   padding: 0 14px;
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   color: var(--kk-text-muted);
   background: var(--kk-bg-statusbar);
   border-top: 1px solid var(--kk-border);

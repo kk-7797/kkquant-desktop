@@ -85,32 +85,32 @@ async function onAdopt() {
   max-width: calc(100vw - 32px);
   background: var(--el-bg-color-overlay, #fff);
   color: var(--el-text-color-primary, #303133);
-  border-radius: 12px;
+  border-radius: var(--kk-radius-card-sm);
   padding: 20px 22px 16px;
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.22);
 }
 .gad-card h3 {
   margin: 0 0 10px;
-  font-size: 16px;
+  font-size: var(--kk-font-size-lg);
   font-weight: 600;
 }
 .gad-desc {
   margin: 0 0 8px;
-  font-size: 13px;
+  font-size: var(--kk-font-size-body);
   line-height: 1.6;
   color: var(--el-text-color-regular, #606266);
 }
 .gad-err {
   margin: 6px 0 0;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--el-color-danger, #f56c6c);
 }
 .gad-warn {
   margin: 0 0 8px;
   padding: 6px 8px;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   line-height: 1.6;
-  border-radius: 6px;
+  border-radius: var(--kk-radius-xs);
   color: var(--el-color-warning-dark-2, #b88230);
   background: var(--el-color-warning-light-9, #fdf6ec);
 }
@@ -122,8 +122,8 @@ async function onAdopt() {
 }
 .gad-btn {
   padding: 6px 14px;
-  font-size: 13px;
-  border-radius: 8px;
+  font-size: var(--kk-font-size-body);
+  border-radius: var(--kk-radius-control);
   border: 1px solid var(--el-border-color, #dcdfe6);
   background: transparent;
   color: inherit;

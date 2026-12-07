@@ -482,7 +482,7 @@ onMounted(() => {
 
 .ld-sub {
   margin: 6px 0 0;
-  font-size: 13px;
+  font-size: var(--kk-font-size-body);
   color: var(--kk-text-secondary);
 }
 
@@ -491,10 +491,10 @@ onMounted(() => {
   display: inline-block;
   margin-left: 8px;
   padding: 0 6px;
-  border-radius: 6px;
+  border-radius: var(--kk-radius-xs);
   border: 1px dashed rgba(216, 162, 74, 0.45);
   color: var(--kk-accent);
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   font-weight: 400;
   line-height: 17px;
   vertical-align: 3px;
@@ -506,7 +506,7 @@ onMounted(() => {
   display: flex;
   flex-wrap: wrap;
   gap: 14px;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--kk-text-secondary);
 
   b {
@@ -517,7 +517,7 @@ onMounted(() => {
 
 /* 口径提示：日/周复盘与下方表格窗口不同，用弱化的第三行说清，别让人以为数字算错 */
 .ld-scope-note {
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--kk-text-tertiary, var(--kk-text-secondary));
   opacity: 0.85;
 }
@@ -526,7 +526,7 @@ onMounted(() => {
 .ld-scope-chip {
   padding: 2px 9px;
   border: 1px solid var(--kk-border-highlight);
-  border-radius: 999px;
+  border-radius: var(--kk-radius-pill);
   color: var(--kk-text-primary);
 }
 
@@ -537,7 +537,7 @@ onMounted(() => {
   gap: 10px;
   padding: 12px 14px;
   border: 1px solid var(--kk-border-highlight);
-  border-radius: 12px;
+  border-radius: var(--kk-radius-card-sm);
   background: var(--kk-bg-card);
 }
 
@@ -545,7 +545,7 @@ onMounted(() => {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--kk-text-secondary);
 }
 
@@ -553,10 +553,10 @@ onMounted(() => {
   height: 30px;
   padding: 0 8px;
   border: 1px solid var(--kk-border-control);
-  border-radius: 8px;
+  border-radius: var(--kk-radius-control);
   background: var(--kk-bg-page);
   color: var(--kk-text-primary);
-  font-size: 13px;
+  font-size: var(--kk-font-size-body);
 }
 
 .ld-date {
@@ -579,11 +579,11 @@ onMounted(() => {
 .ld-btn {
   height: 30px;
   padding: 0 14px;
-  border-radius: 8px;
+  border-radius: var(--kk-radius-control);
   border: 1px solid var(--kk-brand);
   background: var(--kk-brand);
   color: #fff;
-  font-size: 13px;
+  font-size: var(--kk-font-size-body);
   cursor: pointer;
 }
 
@@ -602,13 +602,13 @@ onMounted(() => {
   width: 100%;
   table-layout: fixed;
   border-collapse: collapse;
-  font-size: 13px;
+  font-size: var(--kk-font-size-body);
 
   th {
     text-align: left;
     padding: 8px 10px;
     font-weight: 500;
-    font-size: 12px;
+    font-size: var(--kk-font-size-sm);
     color: var(--kk-text-secondary);
     border-bottom: 1px solid var(--kk-border-highlight);
   }
@@ -649,7 +649,7 @@ onMounted(() => {
   display: inline-block;
   padding: 1px 7px;
   border-radius: 11px;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   border: 1px solid currentColor;
 
   &.ok {
@@ -667,7 +667,7 @@ onMounted(() => {
 
 .ld-reason-text {
   margin-left: 6px;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--kk-text-secondary);
 }
 
@@ -681,7 +681,7 @@ onMounted(() => {
 
 .ld-outcome {
   margin-left: 6px;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--kk-text-secondary);
 }
 
@@ -696,7 +696,7 @@ onMounted(() => {
   border-radius: var(--kk-radius-sm);
   background: transparent;
   color: var(--kk-brand);
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   line-height: 22px;
   cursor: pointer;
   transition: border-color 0.15s ease, background 0.15s ease;
@@ -711,10 +711,10 @@ onMounted(() => {
 .ld-error {
   padding: 40px 16px;
   border: 1px dashed var(--kk-border-highlight);
-  border-radius: 12px;
+  border-radius: var(--kk-radius-card-sm);
   text-align: center;
   color: var(--kk-text-secondary);
-  font-size: 13px;
+  font-size: var(--kk-font-size-body);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -747,7 +747,7 @@ onMounted(() => {
     margin-bottom: 12px;
 
     h2 {
-      font-size: 15px;
+      font-size: var(--kk-font-size-md);
       margin: 0;
     }
   }
@@ -757,7 +757,7 @@ onMounted(() => {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  font-size: 13px;
+  font-size: var(--kk-font-size-body);
 }
 
 .ld-kv {
@@ -774,7 +774,7 @@ section {
   margin-top: 6px;
 
   h3 {
-    font-size: 12px;
+    font-size: var(--kk-font-size-sm);
     color: var(--kk-text-secondary);
     font-weight: 600;
     margin: 0 0 6px;
@@ -800,7 +800,7 @@ section {
   justify-content: center;
   min-height: 320px;
   border: 1px dashed var(--kk-border, var(--el-border-color));
-  border-radius: 12px;
+  border-radius: var(--kk-radius-card-sm);
   margin-top: 16px;
 }
 
@@ -810,7 +810,7 @@ section {
   }
 
   .ld-table {
-    font-size: 12px;
+    font-size: var(--kk-font-size-sm);
   }
 }
 </style>

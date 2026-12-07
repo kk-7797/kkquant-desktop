@@ -76,7 +76,7 @@ const capitalText = computed(() => {
 <style scoped>
 .confirm-checks {
   margin-top: 8px;
-  font-size: 13px;
+  font-size: var(--kk-font-size-body);
   line-height: 1.8;
 }
 
@@ -95,7 +95,7 @@ const capitalText = computed(() => {
   display: flex;
   justify-content: space-between;
   gap: 16px;
-  font-size: 13px;
+  font-size: var(--kk-font-size-body);
 }
 
 .confirm-row span {

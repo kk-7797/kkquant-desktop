@@ -109,7 +109,7 @@ defineExpose({ open })
   }
 }
 .form-tip {
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--text-tertiary);
   margin-top: 4px;
 }

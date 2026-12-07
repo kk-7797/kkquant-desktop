@@ -130,12 +130,12 @@ function ratioWidth(v: number): string {
   flex-wrap: wrap;
 }
 .cb-title {
-  font-size: 14px;
+  font-size: var(--kk-font-size-base);
   font-weight: 600;
   color: var(--kk-text-primary);
 }
 .cb-sub {
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   color: var(--kk-text-muted);
 }
 .cb-body {
@@ -157,12 +157,12 @@ function ratioWidth(v: number): string {
   align-items: center;
   justify-content: center;
   height: 100%;
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   line-height: 1.6;
   color: var(--kk-text-muted);
   text-align: center;
   border: 1px dashed var(--kk-border-subtle, rgba(255, 255, 255, 0.12));
-  border-radius: 10px;
+  border-radius: var(--kk-radius-sm);
 }
 .donut-center {
   position: absolute;
@@ -175,11 +175,11 @@ function ratioWidth(v: number): string {
   pointer-events: none;
 }
 .dc-label {
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   color: var(--kk-text-muted);
 }
 .dc-value {
-  font-size: 14px;
+  font-size: var(--kk-font-size-base);
   font-weight: 600;
   color: var(--kk-text-primary);
   font-variant-numeric: tabular-nums;
@@ -208,7 +208,7 @@ function ratioWidth(v: number): string {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--kk-text-secondary);
 }
 .dot {
@@ -224,7 +224,7 @@ function ratioWidth(v: number): string {
   background: #5f8fc4;
 }
 .row-value {
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--kk-text-primary);
   font-variant-numeric: tabular-nums;
 }
@@ -235,13 +235,13 @@ function ratioWidth(v: number): string {
 }
 .bar-track {
   height: 4px;
-  border-radius: 4px;
+  border-radius: var(--kk-radius-2xs);
   background: var(--kk-bg-hover, rgba(255, 255, 255, 0.06));
   overflow: hidden;
 }
 .bar-fill {
   height: 100%;
-  border-radius: 4px;
+  border-radius: var(--kk-radius-2xs);
   transition: width 200ms ease;
 }
 .fill-broker {
@@ -255,7 +255,7 @@ function ratioWidth(v: number): string {
   right: 0;
   top: -1px;
   transform: translateY(-100%);
-  font-size: 10px;
+  font-size: var(--kk-font-size-2xs);
   padding: 0 4px;
   border-radius: 5px;
   opacity: 0;
@@ -283,19 +283,19 @@ function ratioWidth(v: number): string {
   gap: 6px;
 }
 .sum-row dt {
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   color: var(--kk-text-muted);
 }
 .sum-row dd {
   margin: 0;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--kk-text-primary);
   font-variant-numeric: tabular-nums;
 }
 .cb-notes {
   margin: 0;
   padding-left: 16px;
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   line-height: 1.7;
   color: var(--kk-text-muted);
 }

@@ -206,7 +206,7 @@ function exportResult() {
     '<html lang="zh-CN"><head><meta charset="utf-8">',
     '<title>KKQuant · 单机模式报告</title>',
     '<style>body{font-family:"Microsoft YaHei",Arial,sans-serif;max-width:760px;margin:32px auto;padding:0 20px;color:#222;line-height:1.7}',
-    'h1{font-size:24px;margin:0 0 8px}h2{font-size:16px;margin:24px 0 8px;border-left:4px solid #2f6bff;padding-left:8px}',
+    'h1{font-size:24px;margin:0 0 8px}h2{font-size: var(--kk-font-size-lg);margin:24px 0 8px;border-left:4px solid #2f6bff;padding-left:8px}',
     'table{border-collapse:collapse;width:100%;margin:8px 0}td{border:1px solid #ddd;padding:8px}td:first-child{width:38%;color:#555;background:#f7f8fa}',
     '.meta{color:#777;font-size:13px}.note{margin-top:24px;padding:12px;background:#f7f8fa;color:#666;font-size:13px}</style></head><body>',
     '<h1>KKQuant · 单机模式报告</h1>',
@@ -584,7 +584,7 @@ async function runRepair() {
 .gh-brand { font-weight: 600; display: flex; align-items: center; gap: 10px; }
 
 .gh-engine {
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   font-weight: 400;
   padding: 2px 8px;
   border-radius: var(--kk-radius-pill);
@@ -623,7 +623,7 @@ async function runRepair() {
   background: color-mix(in srgb, var(--kk-color-danger) 14%, transparent);
   border-bottom: 1px solid color-mix(in srgb, var(--kk-color-danger) 32%, transparent);
   color: var(--kk-text-primary);
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
 }
 
 .gh-banner-sub { color: var(--kk-text-tertiary); }
@@ -681,7 +681,7 @@ async function runRepair() {
   color: var(--kk-text-on-primary);
 }
 
-.gh-calls { list-style: none; padding-left: 0; margin: 6px 0 0; font-size: 12px; color: var(--kk-text-tertiary); }
+.gh-calls { list-style: none; padding-left: 0; margin: 6px 0 0; font-size: var(--kk-font-size-sm); color: var(--kk-text-tertiary); }
 .gh-call-ok.ok { color: var(--kk-color-success); }
 .gh-call-ok.fail { color: var(--kk-color-danger); }
 .gh-call-result { color: var(--kk-text-secondary); margin-top: 2px; }
@@ -708,14 +708,14 @@ async function runRepair() {
 }
 
 .gh-input button:hover { background: var(--kk-bg-button-primary-hover); }
-.gh-note { color: var(--kk-text-muted); font-size: 12px; margin-top: 8px; }
+.gh-note { color: var(--kk-text-muted); font-size: var(--kk-font-size-sm); margin-top: 8px; }
 
 /* 单机模式三步起手 */
 .gs-agent { margin-top: 28px; border-top: 1px solid var(--kk-border); padding-top: 20px; }
-.gs-agent h2 { font-size: 16px; margin: 0 0 8px; color: var(--kk-text-primary); }
+.gs-agent h2 { font-size: var(--kk-font-size-lg); margin: 0 0 8px; color: var(--kk-text-primary); }
 .gs-agent-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 10px; }
 .gs-steps { margin-top: 28px; border-top: 1px solid var(--kk-border); padding-top: 20px; }
-.gs-steps h2 { font-size: 16px; margin: 0 0 14px; color: var(--kk-text-primary); }
+.gs-steps h2 { font-size: var(--kk-font-size-lg); margin: 0 0 14px; color: var(--kk-text-primary); }
 .gs-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
 
 .gs-card {
@@ -728,8 +728,8 @@ async function runRepair() {
   gap: 6px;
 }
 
-.gs-card h3 { font-size: 14px; margin: 0 0 4px; color: var(--kk-text-secondary); }
-.gs-label { font-size: 12px; color: var(--kk-text-muted); margin-top: 4px; }
+.gs-card h3 { font-size: var(--kk-font-size-base); margin: 0 0 4px; color: var(--kk-text-secondary); }
+.gs-label { font-size: var(--kk-font-size-sm); color: var(--kk-text-muted); margin-top: 4px; }
 
 .gs-field {
   background: var(--kk-bg-card);
@@ -737,10 +737,10 @@ async function runRepair() {
   border: 1px solid var(--kk-border-control);
   border-radius: var(--kk-radius-sm);
   padding: 7px 9px;
-  font-size: 13px;
+  font-size: var(--kk-font-size-body);
 }
 
-.gs-desc { font-size: 12px; color: var(--kk-text-muted); margin: 2px 0 0; }
+.gs-desc { font-size: var(--kk-font-size-sm); color: var(--kk-text-muted); margin: 2px 0 0; }
 
 .gs-btn {
   margin-top: 8px;
@@ -750,7 +750,7 @@ async function runRepair() {
   padding: 8px 12px;
   border-radius: var(--kk-radius-sm);
   cursor: pointer;
-  font-size: 13px;
+  font-size: var(--kk-font-size-body);
   font-weight: 600;
 }
 
@@ -765,10 +765,10 @@ async function runRepair() {
 }
 
 .gs-btn.ghost:hover { background: var(--kk-bg-card-hover); }
-.gs-result { font-size: 12px; color: var(--kk-text-tertiary); margin-top: 6px; }
+.gs-result { font-size: var(--kk-font-size-sm); color: var(--kk-text-tertiary); margin-top: 6px; }
 .gs-ok.ok { color: var(--kk-color-success); }
 .gs-ok.fail { color: var(--kk-color-danger); }
-.gs-metrics { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 10px; margin-top: 8px; font-size: 12px; color: var(--kk-text-tertiary); }
+.gs-metrics { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 10px; margin-top: 8px; font-size: var(--kk-font-size-sm); color: var(--kk-text-tertiary); }
 .gs-metrics b { color: var(--kk-text-primary); margin-left: 4px; }
 
 /* 涨跌跟随 A 股口径：涨红跌绿，与工作台/回测一致 */
@@ -776,11 +776,11 @@ async function runRepair() {
 .gs-metrics b.down { color: var(--kk-finance-down); }
 
 .gs-actions { display: flex; align-items: center; gap: 10px; margin-top: 12px; }
-.gs-hint { font-size: 12px; color: var(--kk-text-muted); }
+.gs-hint { font-size: var(--kk-font-size-sm); color: var(--kk-text-muted); }
 
 /* 本机完整流程卡：点一下就去那一站，全部在本机跑 */
 .gs-flow { margin-top: 28px; border-top: 1px solid var(--kk-border); padding-top: 20px; }
-.gs-flow h2 { font-size: 16px; margin: 0 0 12px; color: var(--kk-text-primary); }
+.gs-flow h2 { font-size: var(--kk-font-size-lg); margin: 0 0 12px; color: var(--kk-text-primary); }
 .gs-flow-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
 
 .gs-flow-card {
@@ -801,13 +801,13 @@ async function runRepair() {
   background: var(--kk-bg-card-hover);
 }
 
-.gs-flow-idx { font-size: 11px; color: var(--kk-text-muted); }
-.gs-flow-name { font-size: 13px; font-weight: 600; color: var(--kk-text-primary); }
+.gs-flow-idx { font-size: var(--kk-font-size-xs); color: var(--kk-text-muted); }
+.gs-flow-name { font-size: var(--kk-font-size-body); font-weight: 600; color: var(--kk-text-primary); }
 .gs-flow-desc { font-size: 11.5px; color: var(--kk-text-tertiary); line-height: 1.45; }
 
 /* T23 单机模式灰显：看得见、按不下去、说明在旁边 */
 .gh-locked { margin-top: 28px; border-top: 1px solid var(--kk-border); padding-top: 20px; }
-.gh-locked h2 { font-size: 16px; margin: 0 0 6px; color: var(--kk-text-primary); }
+.gh-locked h2 { font-size: var(--kk-font-size-lg); margin: 0 0 6px; color: var(--kk-text-primary); }
 .gh-locked-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; margin-top: 10px; }
 
 .gh-locked-card {
@@ -823,16 +823,16 @@ async function runRepair() {
   user-select: none;
 }
 
-.gh-locked-card .gh-locked-name { font-size: 13px; color: var(--kk-text-tertiary); }
-.gh-locked-card .gh-locked-reason { font-size: 12px; color: var(--kk-text-muted); }
-.gh-locked-tip { margin-top: 10px; font-size: 12px; color: var(--kk-text-muted); }
+.gh-locked-card .gh-locked-name { font-size: var(--kk-font-size-body); color: var(--kk-text-tertiary); }
+.gh-locked-card .gh-locked-reason { font-size: var(--kk-font-size-sm); color: var(--kk-text-muted); }
+.gh-locked-tip { margin-top: 10px; font-size: var(--kk-font-size-sm); color: var(--kk-text-muted); }
 
 /* T16 运行环境自检：失败时用户能自己看到差什么 */
 .gh-diag-link {
   background: none;
   border: none;
   color: var(--kk-text-accent);
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   cursor: pointer;
   padding: 0 4px;
 }
@@ -848,7 +848,7 @@ async function runRepair() {
   color: var(--kk-text-secondary);
   padding: 5px 10px;
   border-radius: var(--kk-radius-sm);
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   cursor: pointer;
 }
 
@@ -861,7 +861,7 @@ async function runRepair() {
   background: var(--kk-bg-content);
   border: 1px solid var(--kk-border);
   border-radius: var(--kk-radius-sm);
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   line-height: 1.6;
   color: var(--kk-text-secondary);
   white-space: pre-wrap;
@@ -874,7 +874,7 @@ async function runRepair() {
   background: none;
   border: none;
   color: var(--kk-color-success);
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   cursor: pointer;
   padding: 0 4px;
 }
@@ -891,12 +891,12 @@ async function runRepair() {
   background: color-mix(in srgb, var(--kk-color-success) 10%, transparent);
   border: 1px solid color-mix(in srgb, var(--kk-color-success) 30%, transparent);
   border-radius: var(--kk-radius-sm);
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--kk-text-primary);
 }
 
 .gh-repair-progress { color: var(--kk-color-success); }
-.gh-repair-sub { color: var(--kk-text-tertiary); font-size: 11px; }
+.gh-repair-sub { color: var(--kk-text-tertiary); font-size: var(--kk-font-size-xs); }
 .gh-repair-ok { color: var(--kk-color-success); }
 .gh-repair-fail { color: var(--kk-color-danger); }
 .gh-repair-panel .gh-diag-text { margin: 4px 0 0; }

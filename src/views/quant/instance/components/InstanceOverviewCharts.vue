@@ -213,7 +213,7 @@ const signalRankOption = computed(() => {
 .chart-card {
   flex: 1;
   background: var(--el-bg-color, #fff);
-  border-radius: 10px;
+  border-radius: var(--kk-radius-sm);
   padding: 10px 12px;
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.06);
 }
@@ -222,12 +222,12 @@ const signalRankOption = computed(() => {
 }
 .chart-section {
   background: var(--el-bg-color, #fff);
-  border-radius: 10px;
+  border-radius: var(--kk-radius-sm);
   padding: 10px 12px;
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.06);
 }
 .chart-title {
-  font-size: 13px;
+  font-size: var(--kk-font-size-body);
   font-weight: 600;
   margin-bottom: 4px;
   color: var(--el-text-color-primary, #303133);

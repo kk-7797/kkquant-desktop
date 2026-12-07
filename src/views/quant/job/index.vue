@@ -161,7 +161,7 @@ onMounted(load)
 
 <style scoped lang="scss">
 .section-card {
-  border-radius: 10px;
+  border-radius: var(--kk-radius-sm);
 }
 .filters {
   display: flex;
@@ -175,7 +175,7 @@ onMounted(load)
 .inst-log {
   margin: 0;
   padding: 8px 16px;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   white-space: pre-wrap;
   word-break: break-all;
 }

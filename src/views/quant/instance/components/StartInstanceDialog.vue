@@ -154,7 +154,7 @@
             </template>
           </el-option>
         </el-select>
-        <div style="font-size:12px;color:var(--el-text-color-secondary);line-height:1.5;margin-top:4px;">
+        <div style="font-size: var(--kk-font-size-sm);color:var(--el-text-color-secondary);line-height:1.5;margin-top:4px;">
           仅在线（已登录）客户端可选；当前在线 {{ onlineClientCount }} 台 / 共 {{ relayAccounts.length }} 台。
         </div>
       </el-form-item>
@@ -175,13 +175,13 @@
             :disabled="!ch.available || channelHardBlocked(ch.name)"
           />
         </el-select>
-        <div v-if="execChannelHints.length" class="form-hint" style="color:#f56c6c;font-size:12px;line-height:1.5;margin-top:4px">
+        <div v-if="execChannelHints.length" class="form-hint" style="color:#f56c6c;font-size: var(--kk-font-size-sm);line-height:1.5;margin-top:4px">
           <div v-for="(h, i) in execChannelHints" :key="i">· {{ h }}</div>
         </div>
-        <div v-if="selectedChannelBlocked.length" class="form-hint" style="color:#f56c6c;font-size:12px;line-height:1.5;margin-top:4px">
+        <div v-if="selectedChannelBlocked.length" class="form-hint" style="color:#f56c6c;font-size: var(--kk-font-size-sm);line-height:1.5;margin-top:4px">
           · 当前选中通道「{{ selectedChannelLabel }}」未通过：{{ selectedChannelBlocked.join('、') }}
         </div>
-        <div class="form-hint" style="color:#909399;font-size:12px;line-height:1.5;margin-top:4px">
+        <div class="form-hint" style="color:#909399;font-size: var(--kk-font-size-sm);line-height:1.5;margin-top:4px">
           客户端仅支持 KKTrade 本机交易网关。手选通道后请勿再选券商凭证——凭证通道会覆盖此处选择。
         </div>
       </el-form-item>

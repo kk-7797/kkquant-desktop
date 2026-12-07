@@ -475,13 +475,13 @@ onUnmounted(() => {
 
   h2 {
     margin: 0 0 4px;
-    font-size: 18px;
+    font-size: var(--kk-font-size-xl);
   }
 
   .sub {
     margin: 0;
     color: var(--el-text-color-secondary);
-    font-size: 12px;
+    font-size: var(--kk-font-size-sm);
   }
 }
 
@@ -516,19 +516,19 @@ onUnmounted(() => {
 }
 
 .panel-title {
-  font-size: 13px;
+  font-size: var(--kk-font-size-body);
   font-weight: 600;
   color: var(--kk-text-primary);
 }
 
 .panel-note {
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
   color: var(--kk-text-faint);
 }
 
 /* 开关状态用单行文字表达：原来 active/inactive 两段同时显示，关闭时也能看到"已开启" */
 .switch-state {
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--kk-text-muted);
 
   &.on {
@@ -550,12 +550,12 @@ onUnmounted(() => {
   padding: 7px 8px;
   border-radius: var(--kk-radius-md);
   background: var(--kk-bg-card-hover);
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
 
   &.rule-head {
     background: transparent;
     color: var(--kk-text-faint);
-    font-size: 11px;
+    font-size: var(--kk-font-size-xs);
   }
 }
 
@@ -571,7 +571,7 @@ onUnmounted(() => {
 .unit {
   margin-left: 6px;
   color: var(--kk-text-faint);
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
 }
 
 .up {
@@ -584,6 +584,6 @@ onUnmounted(() => {
 
 .muted {
   color: var(--kk-text-faint);
-  font-size: 11px;
+  font-size: var(--kk-font-size-xs);
 }
 </style>
