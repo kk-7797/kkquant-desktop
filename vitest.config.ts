@@ -23,7 +23,25 @@ export default defineConfig({
     coverage: {
       provider: 'v8',
       reporter: ['text', 'json-summary'],
-      include: ['src/composables/**', 'src/stores/**', 'src/utils/**']
+      // 口径从“三类纯逻辑目录”扩到真实交付面：接口封装、页面、agent-core 包。
+      // 之前 86% 只描述 composables/stores/utils，api 与 views 完全不进统计。
+      include: [
+        'src/api/**',
+        'src/views/**',
+        'src/composables/**',
+        'src/stores/**',
+        'src/utils/**',
+        'packages/agent-core/src/**'
+      ],
+      exclude: ['**/*.spec.ts', '**/*.d.ts', 'src/views/**/__tests__/**', 'src/api/**/__tests__/**'],
+      // 门槛按扩口径后的实测值（2026-12-07 补测后：语句/行 41.27%、分支 76.35%、函数 54.60%）
+      // 下调 1–2 点定基线，目的是“只准升不准降”，而不是把现状当目标。
+      thresholds: {
+        statements: 40,
+        branches: 75,
+        functions: 53,
+        lines: 40
+      }
     }
   }
 })

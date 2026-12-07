@@ -280,7 +280,10 @@ function openCreate() {
 
 async function submitCreate() {
   if (!formRef.value) return
-  await formRef.value.validate()
+  // Element Plus 的 validate() 校验失败时是 reject，不是返回 false；
+  // 不接住会变成未捕获 rejection，触发全局错误页（"页面渲染异常"）盖住表单本身的提示。
+  const valid = await formRef.value.validate().then(() => true).catch(() => false)
+  if (!valid) return
   creating.value = true
   try {
     await brokerApi.createCredential({ ...form })

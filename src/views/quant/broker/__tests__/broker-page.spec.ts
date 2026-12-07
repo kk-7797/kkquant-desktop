@@ -94,4 +94,21 @@ describe('交易渠道管理页：挂载与绑定凭证', () => {
     expect(msg.success).toHaveBeenCalledWith('已绑定券商凭证')
     wrapper.unmount()
   })
+
+  it('校验失败（validate 走 reject）时不创建凭证，也不抛未捕获异常', async () => {
+    // Element Plus 校验失败是 reject 而非 false；不接住会冒泡成未捕获 rejection，
+    // 被 App.vue 的全局错误处理渲染成"页面渲染异常"，把表单提示整个盖掉。
+    validateFn.mockRejectedValueOnce(new Error('校验失败'))
+    const wrapper = pageBody()
+    await flushPromises()
+
+    await wrapper.find('.btn-stub').trigger('click')
+    await flushPromises()
+    await wrapper.findAll('.btn-stub').find((b) => b.text().includes('确定绑定'))!.trigger('click')
+    await flushPromises()
+
+    expect(api.createCredential).not.toHaveBeenCalled()
+    expect(msg.success).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
 })

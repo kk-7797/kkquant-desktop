@@ -30,6 +30,9 @@ async function send() {
   try {
     const r = await sendInvalidTrade(deviceId.value || undefined)
     reply.value = (r as any)?.data?.data
+  } catch (e) {
+    // 中继/网关不通时必须给人看懂的一句话，而不是静默无反应
+    ElMessage.error(e instanceof Error ? e.message : '无效交易未能送达中继')
   } finally { testing.value = false }
 }
 </script>

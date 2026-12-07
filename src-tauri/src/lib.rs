@@ -888,3 +888,121 @@ pub fn run() {
             }
         });
 }
+
+/// 启动编排的结构性自检。
+///
+/// `lib.rs` 是 Tauri 的装配层（窗口、托盘、命令注册、退出清理），真正的行为只能靠真机点，
+/// 但它同时守着几条「删了不会报错、只会在用户机器上出事」的不变式：命令漏注册、
+/// 托盘被重复创建、渲染层权限被放宽到任意域名。这些用源码与能力文件做静态断言即可锁住。
+#[cfg(test)]
+mod startup_invariants {
+    const LIB_SRC: &str = include_str!("lib.rs");
+    const CAPABILITY: &str = include_str!("../capabilities/main.json");
+
+    use crate::chrono_like_now;
+
+    /// 取出 generate_handler![] 里的命令条目（形如 `auth::save_token` 或 `boot_state`）。
+    fn registered_commands() -> Vec<String> {
+        let start = LIB_SRC
+            .find("generate_handler![")
+            .expect("lib.rs 里应有 generate_handler! 宏");
+        let body_start = start + "generate_handler![".len();
+        let body_end = body_start + LIB_SRC[body_start..].find(']').expect("宏应闭合");
+        LIB_SRC[body_start..body_end]
+            .split(',')
+            .map(|s| s.trim())
+            .filter(|s| !s.is_empty())
+            .map(|s| s.to_string())
+            .collect()
+    }
+
+    #[test]
+    fn trace_timestamp_is_utc_clock_format() {
+        let stamp = chrono_like_now();
+        assert_eq!(stamp.len(), 9, "应为 HH:MM:SSZ 共 9 个字符，实际 {stamp}");
+        assert!(stamp.ends_with('Z'), "启动日志时间戳必须带 Z 后缀，实际 {stamp}");
+        assert_eq!(&stamp[2..3], ":", "小时与分钟之间应为冒号，实际 {stamp}");
+        assert_eq!(&stamp[5..6], ":", "分钟与秒之间应为冒号，实际 {stamp}");
+        assert!(
+            stamp[..8].chars().filter(|c| c.is_ascii_digit()).count() == 6,
+            "时间戳主体应全为数字，实际 {stamp}"
+        );
+    }
+
+    #[test]
+    fn command_registry_has_no_duplicates() {
+        let mut seen = std::collections::HashSet::new();
+        for cmd in registered_commands() {
+            assert!(seen.insert(cmd.clone()), "命令重复注册：{cmd}");
+        }
+    }
+
+    #[test]
+    fn critical_commands_stay_registered() {
+        // 这些一旦漏注册，前端调用会直接 "command not found"，且编译期无感。
+        let required = [
+            "boot_state",
+            "auth::save_token",
+            "auth::get_token",
+            "license_cmd::get_license_status",
+            "runtime::start_local_runtime",
+            "runtime::stop_local_runtime",
+            "window::create_preview_window",
+            "net::net_request",
+            "net::set_gateway_allow",
+        ];
+        let commands = registered_commands();
+        for name in required {
+            assert!(
+                commands.iter().any(|c| c == name),
+                "关键命令 {name} 未出现在 generate_handler! 中"
+            );
+        }
+        assert!(
+            commands.len() >= 40,
+            "注册命令数量骤减（当前 {}），疑似误删整段",
+            commands.len()
+        );
+    }
+
+    #[test]
+    fn tray_is_created_exactly_once() {
+        // 只统计业务代码：本测试模块自身也在 include_str 里，必须切掉，否则自己数自己。
+        let production = LIB_SRC
+            .split("#[cfg(test)]")
+            .next()
+            .expect("lib.rs 应有业务代码段");
+        assert_eq!(
+            production.matches("TrayIconBuilder::with_id(").count(),
+            1,
+            "托盘图标只应创建一次，重复创建会在通知区留多个图标"
+        );
+        assert!(
+            production.contains("\"main-tray\""),
+            "托盘 id 变更需同步 update_tray_status 等命令"
+        );
+    }
+
+    #[test]
+    fn capability_keeps_renderer_on_loopback() {
+        assert!(
+            CAPABILITY.contains("\"windows\": [\"main\"]"),
+            "能力文件应只挂主窗口，新增窗口需显式扩权"
+        );
+        // 只查 allow 列表里的真实条目：description 里会举例提到通配写法，不能按全文否定。
+        for line in CAPABILITY.lines().map(str::trim).filter(|l| l.contains("\"url\":")) {
+            assert!(
+                line.contains("localhost") || line.contains("127.0.0.1"),
+                "存在非回环允许项：{line}"
+            );
+            assert!(
+                !line.contains("*:*"),
+                "allow 列表不允许通配域名，云端与网关必须走 net_request：{line}"
+            );
+        }
+        assert!(
+            CAPABILITY.contains("http:default"),
+            "缺少 http:default 时本机引擎 18788 将不可达"
+        );
+    }
+}
