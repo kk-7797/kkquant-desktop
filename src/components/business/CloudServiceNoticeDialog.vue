@@ -123,7 +123,7 @@ function onQrError(card: SponsorCard) {
   padding: 6px;
   border: 1px solid var(--kk-border);
   border-radius: var(--kk-radius-md);
-  background: #fff;
+  background: var(--kk-text-invert);
 
   img {
     width: 100%;
@@ -139,7 +139,7 @@ function onQrError(card: SponsorCard) {
   width: 100%;
   height: 100%;
   font-size: var(--kk-font-size-sm);
-  color: #999;
+  color: var(--kk-text-tertiary);
 }
 
 .cn-foot {

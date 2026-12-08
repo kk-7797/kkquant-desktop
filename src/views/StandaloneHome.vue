@@ -644,7 +644,7 @@ async function runRepair() {
   width: 100%;
 }
 
-.gh-hero h1 { font-size: 24px; margin: 8px 0; color: var(--kk-text-primary); }
+.gh-hero h1 { font-size: var(--kk-font-size-xxl); margin: 8px 0; color: var(--kk-text-primary); }
 .gh-hero p { color: var(--kk-text-tertiary); }
 
 .gh-suggest { margin: 16px 0; display: flex; gap: 8px; flex-wrap: wrap; }
@@ -803,7 +803,7 @@ async function runRepair() {
 
 .gs-flow-idx { font-size: var(--kk-font-size-xs); color: var(--kk-text-muted); }
 .gs-flow-name { font-size: var(--kk-font-size-body); font-weight: 600; color: var(--kk-text-primary); }
-.gs-flow-desc { font-size: 11.5px; color: var(--kk-text-tertiary); line-height: 1.45; }
+.gs-flow-desc { font-size: var(--kk-font-size-dense-sm); color: var(--kk-text-tertiary); line-height: 1.45; }
 
 /* T23 单机模式灰显：看得见、按不下去、说明在旁边 */
 .gh-locked { margin-top: 28px; border-top: 1px solid var(--kk-border); padding-top: 20px; }

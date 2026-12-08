@@ -225,8 +225,8 @@ function goTo(path: string) {
 .sidebar.collapsed {
   :deep(.nav-group-title) { display: none; }
   :deep(.nav-label) { display: none; }
-  :deep(.nav-item) {
-    padding-left: 0 !important;
+  :deep(.nav-item.nav-item) {
+    padding-left: 0;
     padding-right: 0;
     justify-content: center;
     border-left: none;

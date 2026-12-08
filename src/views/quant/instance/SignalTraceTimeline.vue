@@ -97,9 +97,9 @@ function finalStatusType(spans: SignalTrace[]): 'primary' | 'success' | 'warning
 .trace-group {
   margin-bottom: 16px;
   padding: 10px 12px;
-  background: #fafafa;
+  background: var(--kk-bg-card);
   border-radius: var(--kk-radius-control);
-  border: 1px solid #f0f0f0;
+  border: 1px solid var(--kk-border);
 }
 .trace-group-header {
   display: flex;
@@ -107,10 +107,10 @@ function finalStatusType(spans: SignalTrace[]): 'primary' | 'success' | 'warning
   gap: 8px;
   margin-bottom: 8px;
   font-size: var(--kk-font-size-sm);
-  color: #606266;
+  color: var(--kk-text-secondary);
 }
-.signal-id { font-size: var(--kk-font-size-xs); color: #909399; }
-.trace-time { margin-left: auto; color: #c0c4cc; font-size: var(--kk-font-size-xs); }
+.signal-id { font-size: var(--kk-font-size-xs); color: var(--el-text-color-secondary); }
+.trace-time { margin-left: auto; color: var(--el-text-color-disabled); font-size: var(--kk-font-size-xs); }
 .trace-spans {
   display: flex;
   flex-wrap: wrap;
@@ -123,35 +123,35 @@ function finalStatusType(spans: SignalTrace[]): 'primary' | 'success' | 'warning
 }
 .span-bar {
   padding: 4px 8px;
-  border-radius: 6px 6px 0 0;
+  border-radius: var(--kk-radius-xs) var(--kk-radius-xs) 0 0;
   text-align: center;
   font-size: var(--kk-font-size-xs);
-  color: #fff;
+  color: var(--kk-text-primary);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.bar-ok { background: #67c23a; }
-.bar-blocked { background: #f56c6c; }
-.bar-pending { background: #e6a23c; }
-.bar-error { background: #909399; }
+.bar-ok { background: var(--el-color-success); }
+.bar-blocked { background: var(--el-color-danger); }
+.bar-pending { background: var(--el-color-warning); }
+.bar-error { background: var(--el-text-color-secondary); }
 .span-detail {
   padding: 3px 6px;
-  background: #fff;
-  border: 1px solid #ebeef5;
+  background: var(--kk-text-invert);
+  border: 1px solid var(--kk-border);
   border-top: none;
   border-radius: 0 0 6px 6px;
   font-size: var(--kk-font-size-2xs);
-  color: #909399;
+  color: var(--el-text-color-secondary);
   line-height: 1.5;
   word-break: break-all;
 }
 .span-status { font-weight: 600; }
-.text-ok { color: #67c23a; }
-.text-blocked { color: #f56c6c; }
-.text-pending { color: #e6a23c; }
-.text-error { color: #909399; }
-.span-duration { margin-left: 4px; color: #c0c4cc; }
-.span-message { display: block; margin-top: 2px; color: #c0c4cc; }
+.text-ok { color: var(--el-color-success); }
+.text-blocked { color: var(--el-color-danger); }
+.text-pending { color: var(--el-color-warning); }
+.text-error { color: var(--el-text-color-secondary); }
+.span-duration { margin-left: 4px; color: var(--el-text-color-disabled); }
+.span-message { display: block; margin-top: 2px; color: var(--el-text-color-disabled); }
 .mono { font-family: 'SF Mono', Monaco, monospace; }
 </style>

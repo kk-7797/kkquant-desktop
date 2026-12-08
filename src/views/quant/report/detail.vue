@@ -113,5 +113,5 @@ onMounted(async () => {
 <style scoped>
 .report-detail-container { padding: 16px; }
 .card-header { display: flex; justify-content: space-between; align-items: center; }
-.version-diff { background: #f5f5f5; padding: 12px; border-radius: var(--kk-radius-xs); margin-top: 8px; }
+.version-diff { background: var(--kk-bg-content); padding: 12px; border-radius: var(--kk-radius-xs); margin-top: 8px; }
 </style>

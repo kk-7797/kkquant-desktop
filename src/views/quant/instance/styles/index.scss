@@ -1,17 +1,17 @@
 .empty-cta { display: flex; gap: 12px; justify-content: center; margin-top: 8px; }
 /* ── 运行日志 ─────────────────────────────── */
 .logs-container {
-  max-height: 60vh; overflow-y: auto; background: #1e1e2e; border-radius: var(--kk-radius-sm);
+  max-height: 60vh; overflow-y: auto; background: var(--kk-term-bg); border-radius: var(--kk-radius-sm);
   padding: 12px; font-family: 'Consolas', 'Monaco', monospace; font-size: var(--kk-font-size-sm);
 }
-.log-line { display: flex; gap: 8px; padding: 2px 0; color: #cdd6f4; }
-.log-time { color: #7f849c; flex-shrink: 0; }
-.log-level { color: #89b4fa; flex-shrink: 0; min-width: 50px; }
-.log-logger { color: #9399b2; flex-shrink: 0; }
-.log-message { color: #cdd6f4; word-break: break-all; }
-.log-line.log-error .log-message { color: #f38ba8; }
-.log-line.log-warning .log-message { color: #fab387; }
-.log-line.log-info .log-message { color: #a6e3a1; }
+.log-line { display: flex; gap: 8px; padding: 2px 0; color: var(--kk-term-fg); }
+.log-time { color: var(--kk-term-muted); flex-shrink: 0; }
+.log-level { color: var(--kk-term-info); flex-shrink: 0; min-width: 50px; }
+.log-logger { color: var(--kk-term-dim); flex-shrink: 0; }
+.log-message { color: var(--kk-term-fg); word-break: break-all; }
+.log-line.log-error .log-message { color: var(--kk-term-danger); }
+.log-line.log-warning .log-message { color: var(--kk-term-warn); }
+.log-line.log-info .log-message { color: var(--kk-term-success); }
 
 /* ── SSE 状态指示 ─────────────────────────── */
 .stream-indicator {
@@ -28,12 +28,12 @@
   border-radius: 50%;
 }
 
-.dot-idle { background: var(--text-color-placeholder, #c0c4cc); }
-.dot-connecting { background: var(--color-warning, #e6a23c); animation: blink 1s infinite; }
-.dot-connected { background: var(--color-success, #67c23a); }
-.dot-reconnecting { background: var(--color-warning, #e6a23c); animation: blink 1.5s infinite; }
-.dot-error { background: var(--color-danger, #f56c6c); }
-.dot-closed { background: var(--text-color-placeholder, #c0c4cc); }
+.dot-idle { background: var(--text-color-placeholder); }
+.dot-connecting { background: var(--color-warning); animation: blink 1s infinite; }
+.dot-connected { background: var(--color-success); }
+.dot-reconnecting { background: var(--color-warning); animation: blink 1.5s infinite; }
+.dot-error { background: var(--color-danger); }
+.dot-closed { background: var(--text-color-placeholder); }
 
 @keyframes blink {
   0%, 100% { opacity: 1; }
@@ -67,10 +67,10 @@
 }
 
 .instance-card:hover { box-shadow: var(--kk-shadow-lg); }
-.instance-card.card-running { border-color: color-mix(in srgb, var(--color-success, #36d399) 50%, transparent); }
+.instance-card.card-running { border-color: color-mix(in srgb, var(--color-success) 50%, transparent); }
 .instance-card.card-stopped { opacity: 0.75; }
-.instance-card.card-error { border-color: color-mix(in srgb, var(--color-danger, #f87171) 50%, transparent); }
-.instance-card.card-init { border-color: color-mix(in srgb, var(--color-warning, #f59e0b) 50%, transparent); }
+.instance-card.card-error { border-color: color-mix(in srgb, var(--color-danger) 50%, transparent); }
+.instance-card.card-init { border-color: color-mix(in srgb, var(--color-warning) 50%, transparent); }
 
 /* 卡片头部 */
 .card-header {
@@ -120,7 +120,7 @@
   align-items: center;
   gap: 4px;
   font-size: var(--kk-font-size-sm);
-  color: var(--color-warning, #e6a23c);
+  color: var(--color-warning);
 }
 
 /* 卡片内容 */
@@ -139,8 +139,8 @@
 .info-label { color: var(--text-color-secondary); flex-shrink: 0; }
 .info-value { color: var(--text-color-primary); text-align: right; }
 .info-value.mono { font-family: 'Courier New', monospace; font-size: var(--kk-font-size-sm); }
-.error-row .info-value { color: var(--color-danger, #f56c6c); font-size: var(--kk-font-size-sm); }
-.warn-row .info-value { color: var(--color-warning, #e6a23c); font-size: var(--kk-font-size-sm); }
+.error-row .info-value { color: var(--color-danger); font-size: var(--kk-font-size-sm); }
+.warn-row .info-value { color: var(--color-warning); font-size: var(--kk-font-size-sm); }
 .error-text { word-break: break-all; }
 .warn-text { word-break: break-all; }
 
@@ -167,7 +167,7 @@
 
 .metric-label { color: var(--text-color-secondary); width: 36px; flex-shrink: 0; }
 .metric-value { color: var(--text-color-primary); font-weight: 500; width: 40px; text-align: right; flex-shrink: 0; }
-.metric-value.highlight { color: var(--color-primary, #4D6BFE); }
+.metric-value.highlight { color: var(--color-primary); }
 
 /* 持仓快照 */
 .positions-section {

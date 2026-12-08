@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
+import { mockNoise } from './support/session'
 
 /**
  * 交易渠道护栏的浏览器冒烟（审计表 6 第 5 条）。
@@ -71,6 +72,11 @@ test.describe('交易渠道护栏', () => {
 })
 
 async function mockBrokerBackend(page: Page): Promise<{ count: number }> {
+  // 先用兜底拦掉真实网络：预览服务的 /quant/** 代理会打到真实网关，
+  // 未 mock 的接口（client/offline、agent/heartbeat、monitor/equity-curve 等）
+  // 会拿到 401，axios 拦截器随即清 token 把人踢回登录页（实测现场）。
+  // 顺序要求：兜底先注册，下面的具体 mock 后注册才能覆盖它。
+  await mockNoise(page)
   await page.route('**/api/desktop/**', (route) =>
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data: [] }) })
   )

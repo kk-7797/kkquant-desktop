@@ -248,21 +248,21 @@ onMounted(() => {
 .lv-badge {
   padding: 1px 7px;
   border-radius: var(--kk-radius-pill);
-  background: var(--kk-mode-accent, #e5484d);
-  color: #fff;
+  background: var(--kk-mode-accent);
+  color: var(--kk-text-primary);
   font-size: var(--kk-font-size-xs);
   font-weight: 700;
 }
 
 .lv-kicker-text {
-  font-size: 11.5px;
+  font-size: var(--kk-font-size-dense-sm);
   color: var(--kk-text-muted);
 }
 
 .lv-sub {
   margin: 0;
   max-width: 720px;
-  font-size: 12.5px;
+  font-size: var(--kk-font-size-dense-md);
   line-height: 1.65;
   color: var(--kk-text-tertiary);
 }
@@ -275,7 +275,7 @@ onMounted(() => {
 }
 
 .lv-time {
-  font-size: 11.5px;
+  font-size: var(--kk-font-size-dense-sm);
   color: var(--kk-text-muted);
 }
 
@@ -300,7 +300,7 @@ onMounted(() => {
 }
 
 .lv-panel-note {
-  font-size: 11.5px;
+  font-size: var(--kk-font-size-dense-sm);
   color: var(--kk-text-muted);
 }
 
@@ -321,7 +321,7 @@ onMounted(() => {
 }
 
 .lv-kpi-label {
-  font-size: 11.5px;
+  font-size: var(--kk-font-size-dense-sm);
   color: var(--kk-text-muted);
 }
 
@@ -334,7 +334,7 @@ onMounted(() => {
 .lv-note,
 .lv-err {
   margin: 0;
-  font-size: 12.5px;
+  font-size: var(--kk-font-size-dense-md);
   line-height: 1.7;
   color: var(--kk-text-tertiary);
 }

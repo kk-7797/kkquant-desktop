@@ -1591,7 +1591,7 @@ onMounted(load)
   cursor: pointer;
 }
 .sd-more-btn:focus-visible {
-  outline: 2px solid var(--kk-brand, var(--kk-primary, #4a7cf7));
+  outline: 2px solid var(--kk-brand, var(--kk-primary));
   outline-offset: 1px;
 }
 

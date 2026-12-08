@@ -232,10 +232,10 @@ html.is-maximized #app {
 html.ink #app,
 body.ink #app {
   background-image:
-    radial-gradient(1100px 620px at 12% -12%, rgba(216, 162, 74, 0.13), transparent 62%),
-    radial-gradient(800px 500px at 100% 110%, rgba(216, 162, 74, 0.05), transparent 60%),
-    linear-gradient(rgba(255, 255, 255, 0.014) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(255, 255, 255, 0.014) 1px, transparent 1px);
+    radial-gradient(1100px 620px at 12% -12%, var(--kk-a-brand-130), transparent 62%),
+    radial-gradient(800px 500px at 100% 110%, var(--kk-a-brand-050), transparent 60%),
+    linear-gradient(var(--kk-a-w-014) 1px, transparent 1px),
+    linear-gradient(90deg, var(--kk-a-w-014) 1px, transparent 1px);
   background-size: auto, auto, 48px 48px, 48px 48px;
 }
 
@@ -302,11 +302,11 @@ a {
 // L1 浮层（下拉/菜单/通知）保留毛玻璃；L2 表单层（Dialog/Drawer）
 // 用完全不透明表面，避免底层标题/表头透出造成"幽灵文字"。
 // ============================================================
-.el-dialog {
-  background: var(--kk-bg-overlay-solid) !important;
-  backdrop-filter: none !important;
+body .el-dialog {
+  background: var(--kk-bg-overlay-solid);
+  backdrop-filter: none;
   border: 1px solid var(--kk-border-highlight);
-  box-shadow: var(--kk-shadow-glass) !important;
+  box-shadow: var(--kk-shadow-glass);
 }
 
 // 长表单弹窗兜底（2026-12-01 真机）：Element Plus 默认按内容高度向下长，
@@ -330,18 +330,18 @@ a {
   }
 }
 
-.el-drawer {
-  background: var(--kk-bg-overlay-solid) !important;
-  backdrop-filter: none !important;
+body .el-drawer {
+  background: var(--kk-bg-overlay-solid);
+  backdrop-filter: none;
   border: 1px solid var(--kk-border-highlight);
-  box-shadow: var(--kk-shadow-glass) !important;
+  box-shadow: var(--kk-shadow-glass);
 }
 
 // 下拉浮层（select/dropdown/cascader popper，排除 tooltip）
-.el-popper:not(.is-dark):not(.is-pure) {
-  background: var(--kk-bg-glass-strong) !important;
+body .el-popper:not(.is-dark):not(.is-pure):not(.symbol-popper) {
+  background: var(--kk-bg-glass-strong);
   backdrop-filter: var(--kk-backdrop-blur);
-  border: 1px solid var(--kk-border-highlight) !important;
+  border: 1px solid var(--kk-border-highlight);
 }
 
 // 浮层内文字/边框跟随主题（防止 EP 默认浅色）

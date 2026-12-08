@@ -312,7 +312,7 @@ onMounted(() => {
 
 .mm-tag {
   font-size: var(--kk-font-size-xs);
-  color: var(--kk-color-warning, #d48806);
+  color: var(--kk-color-warning);
   border: 1px solid currentColor;
   border-radius: var(--kk-radius-control);
   padding: 0 6px;

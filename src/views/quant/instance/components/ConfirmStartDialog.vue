@@ -99,11 +99,11 @@ const capitalText = computed(() => {
 }
 
 .confirm-row span {
-  color: var(--kk-text-tertiary, #909399);
+  color: var(--kk-text-tertiary);
 }
 
 .confirm-row strong {
-  color: var(--kk-text-primary, #1c2128);
+  color: var(--kk-text-primary);
   text-align: right;
   word-break: break-all;
 }

@@ -301,9 +301,9 @@ async function saveServerUrl() {
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 28px;
+  font-size: var(--kk-font-size-display-sm);
   font-weight: 600;
-  color: #fff;
+  color: var(--kk-text-primary);
   background: linear-gradient(135deg, var(--el-color-primary), var(--el-color-primary-light-3));
 }
 .profile-name { font-size: var(--kk-font-size-xl); font-weight: 600; color: var(--el-text-color-primary); }

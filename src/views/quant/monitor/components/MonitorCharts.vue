@@ -272,10 +272,10 @@ const instancePieOption = computed(() => {
 .chart-row--mixed > .chart-card--task { flex: 1 1 auto; }
 .chart-card {
   flex: 1;
-  background: var(--el-bg-color, #fff);
+  background: var(--el-bg-color);
   border-radius: var(--kk-radius-sm);
   padding: 12px;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.06);
+  box-shadow: 0 1px 4px var(--kk-a-b-060);
 }
 .chart-card--wide {
   flex: 2;
@@ -284,11 +284,11 @@ const instancePieOption = computed(() => {
   font-size: var(--kk-font-size-base);
   font-weight: 600;
   margin-bottom: 4px;
-  color: var(--el-text-color-primary, #303133);
+  color: var(--el-text-color-primary);
 }
 .chart-desc {
   font-size: var(--kk-font-size-sm);
-  color: var(--el-text-color-secondary, #909399);
+  color: var(--el-text-color-secondary);
   margin-bottom: 8px;
 }
 </style>

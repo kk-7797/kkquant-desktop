@@ -474,7 +474,7 @@ onMounted(() => {
   gap: 16px;
 
   h1 {
-    font-size: 20px;
+    font-size: var(--kk-font-size-title);
     font-weight: 650;
     margin: 0;
   }
@@ -492,7 +492,7 @@ onMounted(() => {
   margin-left: 8px;
   padding: 0 6px;
   border-radius: var(--kk-radius-xs);
-  border: 1px dashed rgba(216, 162, 74, 0.45);
+  border: 1px dashed var(--kk-a-xd8a24a-450);
   color: var(--kk-accent);
   font-size: var(--kk-font-size-xs);
   font-weight: 400;
@@ -582,7 +582,7 @@ onMounted(() => {
   border-radius: var(--kk-radius-control);
   border: 1px solid var(--kk-brand);
   background: var(--kk-brand);
-  color: #fff;
+  color: var(--kk-text-primary);
   font-size: var(--kk-font-size-body);
   cursor: pointer;
 }
@@ -648,7 +648,7 @@ onMounted(() => {
 .ld-tag {
   display: inline-block;
   padding: 1px 7px;
-  border-radius: 11px;
+  border-radius: var(--kk-radius-badge);
   font-size: var(--kk-font-size-sm);
   border: 1px solid currentColor;
 
@@ -657,7 +657,7 @@ onMounted(() => {
   }
 
   &.warn {
-    color: var(--kk-color-warning, #d48806);
+    color: var(--kk-color-warning);
   }
 
   &.muted {
@@ -734,7 +734,7 @@ onMounted(() => {
   max-width: 92vw;
   background: var(--kk-bg-card);
   border-left: 1px solid var(--kk-border-highlight);
-  box-shadow: -8px 0 24px rgba(0, 0, 0, 0.18);
+  box-shadow: -8px 0 24px var(--kk-a-x000000-180);
   padding: 16px 18px 24px;
   overflow-y: auto;
   z-index: 30;

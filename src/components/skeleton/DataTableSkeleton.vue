@@ -167,7 +167,7 @@ html.dark .skeleton-table__row {
 }
 
 html.dark .skeleton-table__row:hover {
-  background: var(--bg-color-tertiary, rgba(255, 255, 255, 0.02));
+  background: var(--bg-color-tertiary, var(--kk-a-xffffff-020));
 }
 
 .skeleton-table__cell {

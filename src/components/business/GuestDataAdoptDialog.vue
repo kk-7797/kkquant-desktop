@@ -74,7 +74,7 @@ async function onAdopt() {
 .gad-mask {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.45);
+  background: var(--kk-a-b-450);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -83,11 +83,11 @@ async function onAdopt() {
 .gad-card {
   width: 440px;
   max-width: calc(100vw - 32px);
-  background: var(--el-bg-color-overlay, #fff);
-  color: var(--el-text-color-primary, #303133);
+  background: var(--el-bg-color-overlay);
+  color: var(--el-text-color-primary);
   border-radius: var(--kk-radius-card-sm);
   padding: 20px 22px 16px;
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.22);
+  box-shadow: 0 12px 32px var(--kk-a-b-220);
 }
 .gad-card h3 {
   margin: 0 0 10px;
@@ -98,12 +98,12 @@ async function onAdopt() {
   margin: 0 0 8px;
   font-size: var(--kk-font-size-body);
   line-height: 1.6;
-  color: var(--el-text-color-regular, #606266);
+  color: var(--el-text-color-regular);
 }
 .gad-err {
   margin: 6px 0 0;
   font-size: var(--kk-font-size-sm);
-  color: var(--el-color-danger, #f56c6c);
+  color: var(--el-color-danger);
 }
 .gad-warn {
   margin: 0 0 8px;
@@ -111,8 +111,8 @@ async function onAdopt() {
   font-size: var(--kk-font-size-sm);
   line-height: 1.6;
   border-radius: var(--kk-radius-xs);
-  color: var(--el-color-warning-dark-2, #b88230);
-  background: var(--el-color-warning-light-9, #fdf6ec);
+  color: var(--el-color-warning-dark-2);
+  background: var(--el-color-warning-light-9);
 }
 .gad-actions {
   display: flex;
@@ -124,15 +124,15 @@ async function onAdopt() {
   padding: 6px 14px;
   font-size: var(--kk-font-size-body);
   border-radius: var(--kk-radius-control);
-  border: 1px solid var(--el-border-color, #dcdfe6);
+  border: 1px solid var(--el-border-color);
   background: transparent;
   color: inherit;
   cursor: pointer;
 }
 .gad-btn.primary {
-  border-color: var(--el-color-primary, #409eff);
-  background: var(--el-color-primary, #409eff);
-  color: #fff;
+  border-color: var(--el-color-primary);
+  background: var(--el-color-primary);
+  color: var(--kk-text-primary);
 }
 .gad-btn:disabled {
   opacity: 0.6;

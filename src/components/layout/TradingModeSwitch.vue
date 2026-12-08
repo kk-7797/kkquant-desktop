@@ -243,7 +243,7 @@ onUnmounted(() => {
   white-space: nowrap;
 
   &.is-ok {
-    color: var(--kk-color-success, #22c55e);
+    color: var(--kk-color-success);
   }
 
   &.is-warn {
@@ -261,16 +261,16 @@ onUnmounted(() => {
   gap: 3px;
   padding: 3px;
   border-radius: var(--kk-radius-pill);
-  background: var(--kk-bg-elevated, rgba(148, 163, 184, 0.12));
+  background: var(--kk-bg-elevated, var(--kk-a-slate-120));
   border: 1px solid transparent;
   transition: border-color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
 
   /* 实盘：整枚开关带红光，与全局警示红主题一致 */
   &.is-live {
-    border-color: var(--kk-mode-accent-line, rgba(224, 101, 63, 0.45));
-    background: var(--kk-mode-accent-soft, rgba(224, 101, 63, 0.12));
-    box-shadow: 0 0 0 1px var(--kk-mode-accent-soft, rgba(224, 101, 63, 0.2)),
-      0 0 10px var(--kk-mode-accent-soft, rgba(224, 101, 63, 0.25));
+    border-color: var(--kk-mode-accent-line, var(--kk-a-orange-450));
+    background: var(--kk-mode-accent-soft, var(--kk-a-orange-120));
+    box-shadow: 0 0 0 1px var(--kk-mode-accent-soft, var(--kk-a-orange-200)),
+      0 0 10px var(--kk-mode-accent-soft, var(--kk-a-orange-250));
   }
 }
 
@@ -303,24 +303,24 @@ onUnmounted(() => {
   }
 
   &.tm-sim.active {
-    background: var(--kk-color-success, #22c55e);
-    color: #fff;
+    background: var(--kk-color-success);
+    color: var(--kk-text-primary);
     font-weight: 600;
 
     .tm-dot {
       opacity: 1;
-      background: #fff;
+      background: var(--kk-text-invert);
     }
   }
 
   &.tm-live.active {
-    background: var(--kk-color-danger, #e0653f);
-    color: #fff;
+    background: var(--kk-color-danger);
+    color: var(--kk-text-primary);
     font-weight: 600;
 
     .tm-dot {
       opacity: 1;
-      background: #fff;
+      background: var(--kk-text-invert);
     }
   }
 
@@ -335,7 +335,7 @@ onUnmounted(() => {
   }
 
   &.tm-live.dot-ok .tm-dot {
-    background: var(--kk-color-success, #22c55e);
+    background: var(--kk-color-success);
     opacity: 1;
   }
 

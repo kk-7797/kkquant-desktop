@@ -966,7 +966,7 @@ onUnmounted(() => {
   }
 
   &.on {
-    border-color: rgba(239, 68, 68, 0.45);
+    border-color: var(--kk-a-red2-450);
 
     .al-text b {
       color: var(--el-color-danger);
@@ -980,7 +980,7 @@ onUnmounted(() => {
   border: 1px solid var(--kk-border-control);
   border-left-width: 3px;
   border-radius: var(--kk-radius-sm);
-  background: rgba(148, 163, 184, 0.06);
+  background: var(--kk-a-slate-060);
 
   .cs-title {
     font-size: var(--kk-font-size-body);
@@ -996,7 +996,7 @@ onUnmounted(() => {
   }
 
   &.ok {
-    border-color: rgba(34, 197, 94, 0.5);
+    border-color: var(--kk-a-emerald-500);
 
     .cs-title {
       color: var(--el-color-success);
@@ -1004,7 +1004,7 @@ onUnmounted(() => {
   }
 
   &.warn {
-    border-color: rgba(245, 158, 11, 0.5);
+    border-color: var(--kk-a-xf59e0b-500);
 
     .cs-title {
       color: var(--el-color-warning);
@@ -1012,7 +1012,7 @@ onUnmounted(() => {
   }
 
   &.bad {
-    border-color: rgba(239, 68, 68, 0.5);
+    border-color: var(--kk-a-red2-500);
 
     .cs-title {
       color: var(--el-color-danger);

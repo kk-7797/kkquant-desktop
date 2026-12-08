@@ -5,7 +5,7 @@
         <div class="template-row">
           <el-button v-permission="['system:message:template:list']" size="small" :icon="Document" @click="openTemplateDialog">选择模板</el-button>
           <el-tag v-if="form.templateKey" closable @close="clearTemplate">{{ form.templateKey }}</el-tag>
-          <span v-else style="color:var(--text-color-tertiary);font-size:13px">可选,选中后自动填充标题/内容/类型/优先级</span>
+          <span v-else class="text-tertiary text-xs">可选,选中后自动填充标题/内容/类型/优先级</span>
         </div>
       </el-form-item>
       <el-form-item label="消息标题" prop="messageTitle">
@@ -416,8 +416,10 @@ watch(() => props.modelValue, (v) => {
 .editor-wrap :deep(.w-e-toolbar) {
   border-bottom: 1px solid var(--border-color-lighter);
 }
-.editor-wrap :deep(.w-e-text-container) {
-  height: 240px !important;
+.editor-wrap :deep(.w-e-text-container.w-e-text-container) {
+  height: 240px;
   overflow-y: auto;
 }
+.text-tertiary { color: var(--kk-text-tertiary); }
+.text-xs { font-size: var(--kk-font-size-body); }
 </style>

@@ -162,6 +162,6 @@ const statusOption = computed(() => {
 <style scoped>
 .risk-overview { margin-bottom: 16px; }
 .chart-row { display: flex; gap: 16px; }
-.chart-card { flex: 1; background: var(--el-bg-color, #fff); border-radius: var(--kk-radius-sm); padding: 12px; box-shadow: 0 1px 4px rgba(0,0,0,0.06); }
-.chart-title { font-size: var(--kk-font-size-base); font-weight: 600; margin-bottom: 4px; color: var(--el-text-color-primary, #303133); }
+.chart-card { flex: 1; background: var(--el-bg-color); border-radius: var(--kk-radius-sm); padding: 12px; box-shadow: 0 1px 4px var(--kk-a-b-060); }
+.chart-title { font-size: var(--kk-font-size-base); font-weight: 600; margin-bottom: 4px; color: var(--el-text-color-primary); }
 </style>

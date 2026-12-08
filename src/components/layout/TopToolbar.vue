@@ -185,7 +185,7 @@ async function onCommand(cmd: string) {
   &:hover { background: var(--kk-bg-hover); }
   .user-avatar {
     background: linear-gradient(135deg, var(--kk-brand), var(--kk-brand-2));
-    color: #fff;
+    color: var(--kk-text-primary);
     font-size: var(--kk-font-size-sm);
     font-weight: 600;
   }

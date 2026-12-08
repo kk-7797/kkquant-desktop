@@ -358,10 +358,10 @@ function metricClass(v?: number): string {
   margin-bottom: 4px;
 }
 .chart-section {
-  background: var(--el-bg-color, #fff);
+  background: var(--el-bg-color);
   border-radius: var(--kk-radius-sm);
   padding: 12px;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.06);
+  box-shadow: 0 1px 4px var(--kk-a-b-060);
 }
 .chart-row {
   display: flex;
@@ -369,19 +369,19 @@ function metricClass(v?: number): string {
 }
 .chart-card {
   flex: 1;
-  background: var(--el-bg-color, #fff);
+  background: var(--el-bg-color);
   border-radius: var(--kk-radius-sm);
   padding: 12px;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.06);
+  box-shadow: 0 1px 4px var(--kk-a-b-060);
 }
 .chart-title {
   font-size: var(--kk-font-size-base);
   font-weight: 600;
   margin-bottom: 8px;
-  color: var(--el-text-color-primary, #303133);
+  color: var(--el-text-color-primary);
   display: flex; align-items: center; gap: 6px;
 }
-.title-icon { color: var(--accent, #4D6BFE); flex-shrink: 0; }
+.title-icon { color: var(--accent); flex-shrink: 0; }
 .metrics-grid {
   display: grid;
   grid-template-columns: repeat(2, 1fr);
@@ -392,18 +392,18 @@ function metricClass(v?: number): string {
   flex-direction: column;
   gap: 4px;
   padding: 10px 12px;
-  background: #f8fafc;
+  background: var(--kk-bg-content);
   border-radius: var(--kk-radius-control);
-  border: 1px solid #f0f0f0;
+  border: 1px solid var(--kk-border);
 }
 .metric-label {
   font-size: var(--kk-font-size-sm);
-  color: #909399;
+  color: var(--el-text-color-secondary);
 }
 .metric-value {
   font-size: var(--kk-font-size-xl);
   font-weight: 700;
-  color: #303133;
+  color: var(--el-text-color-primary);
 }
 .text-up { color: var(--kk-finance-up); }
 .text-down { color: var(--kk-finance-down); }

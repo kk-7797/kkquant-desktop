@@ -173,8 +173,8 @@ onUnmounted(() => {
   flex-shrink: 0;
 
   &.is-live {
-    border-top: 2px solid var(--kk-color-danger, #e0653f);
-    background: linear-gradient(0deg, rgba(224, 101, 63, 0.06), var(--kk-bg-card));
+    border-top: 2px solid var(--kk-color-danger);
+    background: linear-gradient(0deg, var(--kk-a-orange-060), var(--kk-bg-card));
   }
 }
 
@@ -219,7 +219,7 @@ onUnmounted(() => {
   }
 
   &.live {
-    background: var(--kk-color-danger, #e0653f);
+    background: var(--kk-color-danger);
   }
 }
 
@@ -227,7 +227,7 @@ onUnmounted(() => {
   font-weight: 600;
 
   &.live {
-    color: var(--kk-color-danger, #e0653f);
+    color: var(--kk-color-danger);
   }
 }
 

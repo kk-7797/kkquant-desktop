@@ -126,6 +126,6 @@ function indent() {
   z-index: 1;
 }
 .code::selection {
-  background: rgba(59, 130, 246, 0.3);
+  background: var(--kk-a-info2-300);
 }
 </style>

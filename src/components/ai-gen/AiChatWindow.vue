@@ -453,7 +453,7 @@ watch(
     code {
       font-size: var(--kk-font-size-sm);
       padding: 1px 4px;
-      border-radius: 5px;
+      border-radius: var(--kk-radius-tag);
       background: var(--el-fill-color-light);
     }
 

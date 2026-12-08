@@ -116,7 +116,7 @@ onMounted(load)
 .toolbar { margin-bottom: 16px; }
 .metric-card { margin-bottom: 16px; }
 .metric-body { display: flex; flex-direction: column; align-items: center; gap: 10px; }
-.big-pct { font-size: 26px; font-weight: 700; color: var(--el-color-primary); }
+.big-pct { font-size: var(--kk-font-size-3xl); font-weight: 700; color: var(--el-color-primary); }
 .big-pct small { font-size: var(--kk-font-size-base); }
 .kv { list-style: none; padding: 0; margin: 4px 0 0; width: 100%; }
 .kv li { display: flex; justify-content: space-between; padding: 4px 0; font-size: var(--kk-font-size-body); border-bottom: 1px dashed var(--el-border-color-lighter); }

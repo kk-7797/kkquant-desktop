@@ -146,16 +146,16 @@ const emit = defineEmits<{ (e: 'refresh'): void }>()
 .rc-state {
   font-size: var(--kk-font-size-xs);
   padding: 1px 6px;
-  border-radius: 5px;
+  border-radius: var(--kk-radius-tag);
   border: 1px solid currentColor;
 }
 
 .rc-state--submitted_unconfirmed {
-  color: var(--kk-warn, #d4a24c);
+  color: var(--kk-warn);
 }
 
 .rc-state--filled {
-  color: var(--kk-up, #47a06a);
+  color: var(--kk-success);
 }
 
 .rc-state--broker_rejected,

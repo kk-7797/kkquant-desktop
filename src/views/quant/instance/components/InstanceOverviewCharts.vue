@@ -212,26 +212,26 @@ const signalRankOption = computed(() => {
 }
 .chart-card {
   flex: 1;
-  background: var(--el-bg-color, #fff);
+  background: var(--el-bg-color);
   border-radius: var(--kk-radius-sm);
   padding: 10px 12px;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.06);
+  box-shadow: 0 1px 4px var(--kk-a-b-060);
 }
 .chart-card--wide {
   flex: 2;
 }
 .chart-section {
-  background: var(--el-bg-color, #fff);
+  background: var(--el-bg-color);
   border-radius: var(--kk-radius-sm);
   padding: 10px 12px;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.06);
+  box-shadow: 0 1px 4px var(--kk-a-b-060);
 }
 .chart-title {
   font-size: var(--kk-font-size-body);
   font-weight: 600;
   margin-bottom: 4px;
-  color: var(--el-text-color-primary, #303133);
+  color: var(--el-text-color-primary);
   display: flex; align-items: center; gap: 6px;
 }
-.title-icon { color: var(--accent, #4D6BFE); flex-shrink: 0; }
+.title-icon { color: var(--accent); flex-shrink: 0; }
 </style>

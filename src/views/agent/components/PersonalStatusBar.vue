@@ -136,8 +136,8 @@ onUnmounted(() => {
 
   /* 实盘：只加一条红线与极淡红底，不把整条状态栏染红（整站换色反馈不好看） */
   &.is-live {
-    border-top: 2px solid var(--kk-mode-accent, #e5484d);
-    background: linear-gradient(0deg, var(--kk-mode-accent-soft, rgba(229, 72, 77, 0.08)), var(--kk-bg-card));
+    border-top: 2px solid var(--kk-mode-accent);
+    background: linear-gradient(0deg, var(--kk-mode-accent-soft, var(--kk-a-red-080)), var(--kk-bg-card));
   }
 }
 
@@ -173,7 +173,7 @@ onUnmounted(() => {
   cursor: pointer;
 
   &:hover {
-    background: var(--kk-bg-card-hover, rgba(255, 255, 255, 0.06));
+    background: var(--kk-bg-card-hover, var(--kk-a-w-060));
   }
 
   &:focus-visible {

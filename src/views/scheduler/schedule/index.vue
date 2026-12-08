@@ -76,6 +76,6 @@ onMounted(load)
 .stats { display: flex; gap: 16px; }
 .stats .el-card { flex: 1; }
 .stat { text-align: center; }
-.stat .num { font-size: 28px; font-weight: 600; color: var(--el-color-primary); }
+.stat .num { font-size: var(--kk-font-size-display-sm); font-weight: 600; color: var(--el-color-primary); }
 .stat .label { color: var(--el-text-color-secondary); margin-top: 4px; }
 </style>

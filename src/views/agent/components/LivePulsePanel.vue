@@ -411,8 +411,8 @@ onUnmounted(() => {
   gap: 10px;
   padding: 14px 16px 12px;
   border-radius: var(--kk-radius-md, 12px);
-  border: 1px solid var(--kk-border-highlight, rgba(216, 162, 74, 0.18));
-  background: var(--kk-bg-card, rgba(20, 20, 22, 0.72));
+  border: 1px solid var(--kk-border-highlight, var(--kk-a-brand-180));
+  background: var(--kk-bg-card, var(--kk-a-x141416-720));
 }
 
 .lp-head {
@@ -436,9 +436,9 @@ onUnmounted(() => {
   padding: 1px 7px;
   font-size: var(--kk-font-size-2xs);
   border-radius: var(--kk-radius-pill);
-  border: 1px solid var(--kk-border-highlight, rgba(216, 162, 74, 0.18));
+  border: 1px solid var(--kk-border-highlight, var(--kk-a-brand-180));
   color: var(--kk-text-secondary);
-  background: var(--kk-bg-card-hover, rgba(255, 255, 255, 0.03));
+  background: var(--kk-bg-card-hover, var(--kk-a-w-030));
 }
 
 .lp-badge,
@@ -450,15 +450,15 @@ onUnmounted(() => {
   border: 1px solid transparent;
 
   &.up {
-    color: var(--kk-color-danger, #e0653f);
-    border-color: color-mix(in srgb, var(--kk-color-danger, #e0653f) 35%, transparent);
-    background: color-mix(in srgb, var(--kk-color-danger, #e0653f) 10%, transparent);
+    color: var(--kk-color-danger);
+    border-color: color-mix(in srgb, var(--kk-color-danger) 35%, transparent);
+    background: color-mix(in srgb, var(--kk-color-danger) 10%, transparent);
   }
 
   &.down {
-    color: var(--kk-color-success, #37b978);
-    border-color: color-mix(in srgb, var(--kk-color-success, #37b978) 35%, transparent);
-    background: color-mix(in srgb, var(--kk-color-success, #37b978) 10%, transparent);
+    color: var(--kk-color-success);
+    border-color: color-mix(in srgb, var(--kk-color-success) 35%, transparent);
+    background: color-mix(in srgb, var(--kk-color-success) 10%, transparent);
   }
 }
 
@@ -490,7 +490,7 @@ onUnmounted(() => {
     color: var(--kk-text-primary);
 
     &.down {
-      color: var(--kk-color-success, #37b978);
+      color: var(--kk-color-success);
     }
   }
 }
@@ -506,24 +506,24 @@ onUnmounted(() => {
 }
 
 .lp-grid {
-  stroke: var(--kk-border-highlight, rgba(255, 255, 255, 0.06));
+  stroke: var(--kk-border-highlight, var(--kk-a-w-060));
   stroke-width: 1;
 }
 
 .lp-line {
   fill: none;
-  stroke: var(--kk-color-primary, #d8a24a);
+  stroke: var(--kk-color-primary);
   stroke-width: 1.6;
   stroke-linejoin: round;
 }
 
 .lp-hline {
-  stroke: var(--kk-border-hover, rgba(255, 255, 255, 0.16));
+  stroke: var(--kk-border-hover, var(--kk-a-w-160));
   stroke-width: 1;
 }
 
 .lp-dot {
-  fill: var(--kk-color-primary, #d8a24a);
+  fill: var(--kk-color-primary);
 }
 
 .lp-tip {
@@ -536,7 +536,7 @@ onUnmounted(() => {
   padding: 4px 8px;
   font-size: var(--kk-font-size-xs);
   border-radius: var(--kk-radius-xs);
-  background: var(--kk-bg-overlay-solid, #17171a);
+  background: var(--kk-bg-overlay-solid);
   border: 1px solid var(--kk-border-highlight);
 
   b {
@@ -571,7 +571,7 @@ onUnmounted(() => {
   gap: 2px;
   padding: 8px 10px;
   border-radius: var(--kk-radius-sm, 8px);
-  background: var(--kk-bg-card-hover, rgba(255, 255, 255, 0.03));
+  background: var(--kk-bg-card-hover, var(--kk-a-w-030));
 
   em {
     font-style: normal;
@@ -589,11 +589,11 @@ onUnmounted(() => {
   }
 
   &.buy b {
-    color: var(--kk-color-danger, #e0653f);
+    color: var(--kk-color-danger);
   }
 
   &.sell b {
-    color: var(--kk-color-success, #37b978);
+    color: var(--kk-color-success);
   }
 }
 
@@ -623,7 +623,7 @@ onUnmounted(() => {
   height: 6px;
   border-radius: var(--kk-radius-pill);
   overflow: hidden;
-  background: var(--kk-bg-card-hover, rgba(255, 255, 255, 0.05));
+  background: var(--kk-bg-card-hover, var(--kk-a-w-050));
 
   i {
     display: block;
@@ -633,12 +633,12 @@ onUnmounted(() => {
 }
 
 .lp-bar-buy {
-  background: var(--kk-color-danger, #e0653f);
+  background: var(--kk-color-danger);
   opacity: 0.75;
 }
 
 .lp-bar-sell {
-  background: var(--kk-color-success, #37b978);
+  background: var(--kk-color-success);
   opacity: 0.75;
 }
 
@@ -679,14 +679,14 @@ onUnmounted(() => {
   padding: 3px 10px;
   font-size: var(--kk-font-size-xs);
   border-radius: var(--kk-radius-sm, 8px);
-  border: 1px solid var(--kk-border-control, rgba(255, 255, 255, 0.12));
-  background: var(--kk-bg-card-hover, rgba(255, 255, 255, 0.04));
+  border: 1px solid var(--kk-border-control, var(--kk-a-w-120));
+  background: var(--kk-bg-card-hover, var(--kk-a-w-040));
   color: var(--kk-text-secondary);
   cursor: pointer;
 
   &:hover:not(:disabled) {
     color: var(--kk-text-primary);
-    border-color: var(--kk-border-hover, rgba(255, 255, 255, 0.22));
+    border-color: var(--kk-border-hover, var(--kk-a-w-220));
   }
 
   &:disabled {

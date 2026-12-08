@@ -461,7 +461,7 @@ watch(() => props.visible, (val) => {
 .tenant-avatar {
   width: 56px;
   height: 56px;
-  border-radius: 16px;
+  border-radius: var(--kk-radius-panel);
   background: var(--gradient-primary);
   display: flex;
   align-items: center;
@@ -471,7 +471,7 @@ watch(() => props.visible, (val) => {
 }
 
 .tenant-initial {
-  font-size: 26px;
+  font-size: var(--kk-font-size-3xl);
   font-weight: 700;
   color: var(--text-color-inverse);
   text-transform: uppercase;
@@ -604,7 +604,7 @@ watch(() => props.visible, (val) => {
 }
 .panel-body::-webkit-scrollbar-thumb {
   background: var(--border-color);
-  border-radius: 5px;
+  border-radius: var(--kk-radius-tag);
 }
 .panel-body::-webkit-scrollbar-thumb:hover {
   background: var(--color-primary-light);

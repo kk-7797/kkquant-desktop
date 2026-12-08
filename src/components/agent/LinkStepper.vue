@@ -125,7 +125,7 @@ function stepState(index: number, step: LinkStep): 'done' | 'current' | 'todo' |
   border: none;
   background: transparent;
   color: var(--kk-text-tertiary);
-  font-size: 12.5px;
+  font-size: var(--kk-font-size-dense-md);
   cursor: pointer;
   border-radius: var(--kk-radius-sm);
 
@@ -155,7 +155,7 @@ function stepState(index: number, step: LinkStep): 'done' | 'current' | 'todo' |
 .step--current .step-dot {
   border-color: var(--kk-brand);
   background: var(--kk-brand);
-  color: #14100a;
+  color: var(--kk-text-on-primary);
   font-weight: 600;
 }
 

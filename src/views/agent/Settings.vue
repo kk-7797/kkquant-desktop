@@ -1761,7 +1761,7 @@ onMounted(() => {
 
   h2 {
     margin: 0;
-    font-size: 20px;
+    font-size: var(--kk-font-size-title);
     color: var(--kk-text-primary);
   }
 }
@@ -1820,7 +1820,7 @@ onMounted(() => {
   padding: 12px 16px;
 
   & + .st-row {
-    border-top: 1px solid rgba(255, 255, 255, 0.045);
+    border-top: 1px solid var(--kk-a-xffffff-045);
   }
 }
 
@@ -1864,17 +1864,17 @@ onMounted(() => {
 
 .pill--ok {
   color: var(--el-color-success);
-  border-color: rgba(76, 175, 80, 0.4);
+  border-color: var(--kk-a-x4caf50-400);
 }
 
 .pill--warn {
   color: var(--el-color-warning);
-  border-color: rgba(224, 164, 88, 0.4);
+  border-color: var(--kk-a-xe0a458-400);
 }
 
 .pill--error {
   color: var(--el-color-danger);
-  border-color: rgba(229, 72, 77, 0.4);
+  border-color: var(--kk-a-xe5484d-400);
 }
 
 .pill--muted {
@@ -1924,7 +1924,7 @@ onMounted(() => {
   align-items: center;
   gap: 16px;
   padding: 10px 0;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.045);
+  border-bottom: 1px solid var(--kk-a-xffffff-045);
 }
 
 .adv-block {
@@ -1933,7 +1933,7 @@ onMounted(() => {
 
 .adv-block + .adv-block {
   margin-top: 12px;
-  border-top: 1px solid rgba(255, 255, 255, 0.045);
+  border-top: 1px solid var(--kk-a-xffffff-045);
 }
 
 .adv-block-head {
@@ -1952,7 +1952,7 @@ onMounted(() => {
   gap: 16px;
   margin-top: 12px;
   padding-top: 12px;
-  border-top: 1px solid rgba(255, 255, 255, 0.045);
+  border-top: 1px solid var(--kk-a-xffffff-045);
 }
 
 /* 云端区块读不到数据时的空态：结论 + 地址 + 重试，别只甩一行接口原文 */
@@ -1962,8 +1962,8 @@ onMounted(() => {
   gap: 16px;
   padding: 12px 14px;
   border-radius: var(--kk-radius-control);
-  background: rgba(255, 255, 255, 0.03);
-  border: 1px solid rgba(255, 255, 255, 0.07);
+  background: var(--kk-a-xffffff-030);
+  border: 1px solid var(--kk-a-xffffff-070);
 }
 
 .adv-empty .row-title {
@@ -1987,7 +1987,7 @@ onMounted(() => {
 }
 
 .mcp-result.is-bad {
-  color: var(--kk-warning, #e6a23c);
+  color: var(--kk-warning);
 }
 
 .st-memory {
@@ -2001,7 +2001,7 @@ onMounted(() => {
 
 .sponsor-note {
   margin: 0 0 16px;
-  font-size: 12.5px;
+  font-size: var(--kk-font-size-dense-md);
   line-height: 1.65;
   color: var(--kk-text-muted);
 }
@@ -2064,7 +2064,7 @@ onMounted(() => {
 
 .sponsor-footnote {
   margin: 16px 0 0;
-  font-size: 11.5px;
+  font-size: var(--kk-font-size-dense-sm);
   line-height: 1.6;
   color: var(--kk-text-faint, var(--kk-text-muted));
   text-align: center;
@@ -2122,11 +2122,11 @@ onMounted(() => {
 }
 
 .sync-pill--synced {
-  color: var(--kk-up, #2fbf71);
+  color: var(--kk-success);
 }
 
 .sync-pill--dirty {
-  color: var(--kk-warn, #e6a23c);
+  color: var(--kk-warn);
 }
 
 .sync-foot {
@@ -2149,11 +2149,11 @@ onMounted(() => {
 }
 
 .sync-dot--synced {
-  background: var(--kk-up, #2fbf71);
+  background: var(--kk-success);
 }
 
 .sync-dot--dirty {
-  background: var(--kk-warn, #e6a23c);
+  background: var(--kk-warn);
 }
 
 .sync-state {
@@ -2189,11 +2189,11 @@ onMounted(() => {
   font-size: var(--kk-font-size-sm);
 
   &:nth-child(odd) {
-    border-right: 1px solid rgba(255, 255, 255, 0.045);
+    border-right: 1px solid var(--kk-a-xffffff-045);
   }
 
   &:nth-child(n + 3) {
-    border-top: 1px solid rgba(255, 255, 255, 0.045);
+    border-top: 1px solid var(--kk-a-xffffff-045);
   }
 }
 
@@ -2259,7 +2259,7 @@ onMounted(() => {
   }
 
   .dc-row:nth-child(n + 2) {
-    border-top: 1px solid rgba(255, 255, 255, 0.045);
+    border-top: 1px solid var(--kk-a-xffffff-045);
   }
 }
 

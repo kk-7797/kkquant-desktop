@@ -55,9 +55,9 @@ async function backToSim() {
   height: 32px;
   padding: 0 14px;
   font-size: var(--kk-font-size-sm);
-  color: #fff;
-  background: linear-gradient(90deg, #c62828 0%, #e5484d 55%, #ff7a45 100%);
-  border-bottom: 1px solid rgba(0, 0, 0, 0.25);
+  color: var(--kk-text-primary);
+  background: linear-gradient(90deg, var(--kk-danger-deep) 0%, var(--kk-danger) 55%, var(--kk-danger-bright) 100%);
+  border-bottom: 1px solid var(--kk-a-b-250);
   letter-spacing: 0.2px;
   animation: live-banner-in 220ms ease-out;
 }
@@ -66,7 +66,7 @@ async function backToSim() {
   flex: 0 0 auto;
   padding: 1px 7px;
   border-radius: var(--kk-radius-pill);
-  background: rgba(0, 0, 0, 0.28);
+  background: var(--kk-a-b-280);
   font-size: var(--kk-font-size-xs);
   font-weight: 700;
 }
@@ -92,16 +92,16 @@ async function backToSim() {
   flex: 0 0 auto;
   height: 22px;
   padding: 0 10px;
-  border: 1px solid rgba(255, 255, 255, 0.65);
+  border: 1px solid var(--kk-a-w-650);
   border-radius: var(--kk-radius-pill);
-  background: rgba(255, 255, 255, 0.12);
-  color: #fff;
+  background: var(--kk-a-w-120);
+  color: var(--kk-text-primary);
   font-size: var(--kk-font-size-xs);
   cursor: pointer;
   transition: background-color var(--kk-transition-fast);
 
   &:hover:not(:disabled) {
-    background: rgba(255, 255, 255, 0.24);
+    background: var(--kk-a-w-240);
   }
 
   &:disabled {

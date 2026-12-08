@@ -118,7 +118,7 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: #0e0e0e;
+  background: var(--kk-bg-content);
   /* 窗口是 transparent + CSS 圆角，fixed 层不受 body 的圆角约束，这里自己裁一次 */
   border-radius: var(--kk-radius-sm);
   overflow: hidden;
@@ -131,10 +131,10 @@ onUnmounted(() => {
 .boot-aurora {  position: absolute;
   inset: 0;
   background-image:
-    radial-gradient(720px 520px at 12% -10%, rgba(216, 162, 74, 0.16), transparent 62%),
-    radial-gradient(640px 460px at 96% 108%, rgba(216, 162, 74, 0.07), transparent 60%),
-    linear-gradient(rgba(255, 255, 255, 0.014) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(255, 255, 255, 0.014) 1px, transparent 1px);
+    radial-gradient(720px 520px at 12% -10%, var(--kk-a-brand-160), transparent 62%),
+    radial-gradient(640px 460px at 96% 108%, var(--kk-a-brand-070), transparent 60%),
+    linear-gradient(var(--kk-a-w-014) 1px, transparent 1px),
+    linear-gradient(90deg, var(--kk-a-w-014) 1px, transparent 1px);
   background-size: auto, auto, 48px 48px, 48px 48px;
   pointer-events: none;
 }
@@ -148,10 +148,10 @@ onUnmounted(() => {
   align-items: center;
   gap: 13px;
   border-radius: var(--kk-radius-xl);
-  background: rgba(23, 23, 23, 0.86);
-  border: 1px solid rgba(216, 162, 74, 0.14);
-  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.04);
-  color: #eae8e3;
+  background: var(--kk-a-ink2-860);
+  border: 1px solid var(--kk-a-brand-140);
+  box-shadow: 0 24px 60px var(--kk-a-b-550), inset 0 1px 0 var(--kk-a-w-040);
+  color: var(--kk-text-primary);
 }
 
 .boot-logo {
@@ -167,7 +167,7 @@ onUnmounted(() => {
   position: absolute;
   inset: 0;
   border-radius: 50%;
-  border: 1px solid rgba(216, 162, 74, 0.38);
+  border: 1px solid var(--kk-a-brand-380);
   animation: boot-ring 2.4s ease-in-out infinite;
 }
 
@@ -178,30 +178,30 @@ onUnmounted(() => {
   width: 64px;
   height: 64px;
   border-radius: var(--kk-radius-lg);
-  background: linear-gradient(135deg, #e3b063 0%, #d8a24a 55%, #b0802f 100%);
-  color: #fff;
-  box-shadow: 0 10px 30px rgba(216, 162, 74, 0.32);
+  background: linear-gradient(135deg, var(--kk-brand-light) 0%, var(--kk-brand) 55%, var(--kk-brand-deep) 100%);
+  color: var(--kk-text-primary);
+  box-shadow: 0 10px 30px var(--kk-a-brand-320);
   animation: boot-pulse 2s ease-in-out infinite;
 }
 
 .boot-title {
-  font-size: 20px;
+  font-size: var(--kk-font-size-title);
   font-weight: 700;
   letter-spacing: 3px;
-  color: #f2efe8;
+  color: var(--kk-text-primary);
 }
 
 .boot-subtitle {
   font-size: var(--kk-font-size-sm);
   letter-spacing: 0.5px;
-  color: #8d8b84;
+  color: var(--kk-text-tertiary);
 }
 
 .boot-progress {
   width: 220px;
   height: 3px;
   border-radius: var(--kk-radius-pill);
-  background: rgba(255, 255, 255, 0.06);
+  background: var(--kk-a-w-060);
   overflow: hidden;
 }
 
@@ -209,21 +209,21 @@ onUnmounted(() => {
   width: 38%;
   height: 100%;
   border-radius: var(--kk-radius-pill);
-  background: linear-gradient(90deg, transparent, #d8a24a, transparent);
+  background: linear-gradient(90deg, transparent, var(--kk-brand), transparent);
   animation: boot-slide 1.6s ease-in-out infinite;
 }
 
 .boot-status {
-  font-size: 12.5px;
+  font-size: var(--kk-font-size-dense-md);
   line-height: 1.6;
   text-align: center;
-  color: #c4c1b9;
+  color: var(--kk-text-secondary);
   min-height: 20px;
 }
 
 .boot-meta {
   font-size: var(--kk-font-size-xs);
-  color: #6f6d67;
+  color: var(--kk-text-tertiary);
   font-variant-numeric: tabular-nums;
 }
 
@@ -241,8 +241,8 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 11.5px;
-  color: #5f5d58;
+  font-size: var(--kk-font-size-dense-sm);
+  color: var(--kk-text-tertiary);
   transition: color 0.2s ease;
 }
 
@@ -250,29 +250,29 @@ onUnmounted(() => {
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: rgba(255, 255, 255, 0.14);
+  background: var(--kk-a-w-140);
   flex: 0 0 auto;
 }
 
 .is-done {
-  color: #7d7a72;
+  color: var(--kk-text-tertiary);
 }
 
 .is-done .boot-step-dot {
-  background: rgba(216, 162, 74, 0.55);
+  background: var(--kk-a-brand-550);
 }
 
 .is-active {
-  color: #e3b063;
+  color: var(--kk-brand-light);
 }
 
 .is-active .boot-step-dot {
-  background: #d8a24a;
-  box-shadow: 0 0 0 3px rgba(216, 162, 74, 0.16);
+  background: var(--kk-brand);
+  box-shadow: 0 0 0 3px var(--kk-a-brand-160);
 }
 
 .is-failed .boot-status {
-  color: #e0a15f;
+  color: var(--kk-brand);
 }
 
 /* 最大化时窗口铺满工作区，圆角归零，否则四角会漏出桌面 */
@@ -284,11 +284,11 @@ onUnmounted(() => {
   0%,
   100% {
     transform: scale(1);
-    box-shadow: 0 10px 30px rgba(216, 162, 74, 0.28);
+    box-shadow: 0 10px 30px var(--kk-a-brand-280);
   }
   50% {
     transform: scale(1.04);
-    box-shadow: 0 14px 40px rgba(216, 162, 74, 0.5);
+    box-shadow: 0 14px 40px var(--kk-a-brand-500);
   }
 }
 

@@ -191,9 +191,9 @@ function skip() {
 <style scoped>
 .wizard-page {
   min-height: 100vh;
-  background: var(--bk-ink-0);
-  background-image: linear-gradient(rgba(255, 255, 255, 0.018) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(255, 255, 255, 0.018) 1px, transparent 1px);
+  background: var(--kk-bg-content);
+  background-image: linear-gradient(var(--kk-a-w-018) 1px, transparent 1px),
+    linear-gradient(90deg, var(--kk-a-w-018) 1px, transparent 1px);
   background-size: 48px 48px;
   padding: 26px 20px 44px;
   overflow-y: auto;
@@ -201,10 +201,10 @@ function skip() {
 .wizard-frame {
   max-width: 1120px;
   margin: 0 auto;
-  background: var(--bk-ink-1);
-  border: 1px solid var(--bk-line);
+  background: var(--kk-bg-card);
+  border: 1px solid var(--kk-border);
   border-radius: var(--kk-radius-lg);
-  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.45);
+  box-shadow: 0 30px 80px var(--kk-a-b-450);
   min-height: calc(100vh - 70px);
   display: flex;
   flex-direction: column;
@@ -215,13 +215,13 @@ function skip() {
   align-items: center;
   gap: 10px;
   padding: 12px 18px;
-  border-bottom: 1px solid var(--bk-line);
+  border-bottom: 1px solid var(--kk-border);
 }
 .dot {
   width: 10px;
   height: 10px;
   border-radius: 50%;
-  background: var(--bk-line-2);
+  background: var(--kk-border);
 }
 .brand {
   display: flex;
@@ -232,24 +232,24 @@ function skip() {
 .brand-mark {
   width: 28px;
   height: 28px;
-  border: 1px solid var(--bk-accent-line);
-  border-radius: 9px;
+  border: 1px solid var(--kk-a-brand-340);
+  border-radius: var(--kk-radius-chip);
   display: grid;
   place-items: center;
-  color: var(--bk-accent);
-  font-family: var(--bk-mono);
+  color: var(--kk-brand);
+  font-family: var(--kk-font-mono);
   font-size: var(--kk-font-size-2xs);
 }
 .brand b {
-  font-size: 13.5px;
+  font-size: var(--kk-font-size-dense-lg);
 }
 .spacer {
   flex: 1;
 }
 .mode-pill {
-  font-size: 11.5px;
-  color: var(--bk-muted);
-  border: 1px solid var(--bk-line);
+  font-size: var(--kk-font-size-dense-sm);
+  color: var(--kk-text-secondary);
+  border: 1px solid var(--kk-border);
   border-radius: var(--kk-radius-pill);
   padding: 3px 10px;
 }
@@ -274,38 +274,38 @@ function skip() {
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 12.5px;
-  color: var(--bk-faint);
+  font-size: var(--kk-font-size-dense-md);
+  color: var(--kk-text-tertiary);
   white-space: nowrap;
 }
 .step .n {
   width: 24px;
   height: 24px;
   border-radius: 50%;
-  border: 1px solid var(--bk-line-2);
+  border: 1px solid var(--kk-border);
   display: grid;
   place-items: center;
-  font-family: var(--bk-mono);
+  font-family: var(--kk-font-mono);
   font-size: var(--kk-font-size-sm);
 }
 .step.on {
-  color: var(--bk-text);
+  color: var(--kk-text-primary);
 }
 .step.on .n {
-  background: var(--bk-accent);
-  color: #1b1405;
-  border-color: var(--bk-accent);
+  background: var(--kk-brand);
+  color: var(--kk-text-on-primary);
+  border-color: var(--kk-brand);
   font-weight: 600;
 }
 .step.done .n {
-  background: var(--bk-accent-soft);
-  color: var(--bk-accent);
-  border-color: var(--bk-accent-line);
+  background: var(--kk-a-brand-120);
+  color: var(--kk-brand);
+  border-color: var(--kk-a-brand-340);
 }
 .step-line {
   flex: 1;
   height: 1px;
-  background: var(--bk-line-2);
+  background: var(--kk-border);
   min-width: 18px;
 }
 .wizard-head {
@@ -316,12 +316,12 @@ function skip() {
   font-size: var(--kk-font-size-2xl);
   font-weight: 600;
   margin: 0 0 8px;
-  color: var(--bk-text);
+  color: var(--kk-text-primary);
 }
 .wizard-head p {
   margin: 0;
-  color: var(--bk-muted);
-  font-size: 13.5px;
+  color: var(--kk-text-secondary);
+  font-size: var(--kk-font-size-dense-lg);
 }
 .option-grid {
   display: grid;
@@ -335,25 +335,25 @@ function skip() {
   }
 }
 .option {
-  border: 1px solid var(--bk-line);
-  border-radius: 16px;
+  border: 1px solid var(--kk-border);
+  border-radius: var(--kk-radius-panel);
   padding: 20px;
-  background: var(--bk-ink-2);
+  background: var(--kk-bg-hover);
   cursor: pointer;
   display: flex;
   flex-direction: column;
   gap: 10px;
   text-align: left;
-  color: var(--bk-text);
+  color: var(--kk-text-primary);
   font-family: inherit;
   transition: border-color 0.15s, background 0.15s;
 }
 .option:hover {
-  border-color: var(--bk-line-2);
+  border-color: var(--kk-border);
 }
 .option.sel {
-  border-color: var(--bk-accent-line);
-  background: var(--bk-accent-soft);
+  border-color: var(--kk-a-brand-340);
+  background: var(--kk-a-brand-120);
 }
 .opt-top {
   display: flex;
@@ -364,67 +364,67 @@ function skip() {
   width: 38px;
   height: 38px;
   border-radius: var(--kk-radius-card-sm);
-  background: var(--bk-ink-3);
-  border: 1px solid var(--bk-line);
+  background: var(--kk-bg-content);
+  border: 1px solid var(--kk-border);
   display: grid;
   place-items: center;
-  color: var(--bk-accent);
+  color: var(--kk-brand);
   flex: none;
 }
 .option h3 {
-  font-size: 15.5px;
+  font-size: var(--kk-font-size-dense-xl);
   margin: 0;
 }
 .rec {
   font-size: var(--kk-font-size-xs);
-  color: var(--bk-accent);
-  border: 1px solid var(--bk-accent-line);
-  border-radius: 7px;
+  color: var(--kk-brand);
+  border: 1px solid var(--kk-a-brand-340);
+  border-radius: var(--kk-radius-half);
   padding: 1px 6px;
 }
 .option p {
   margin: 0;
-  font-size: 12.5px;
-  color: var(--bk-muted);
+  font-size: var(--kk-font-size-dense-md);
+  color: var(--kk-text-secondary);
 }
 .opt-cta {
   font-size: var(--kk-font-size-body);
-  color: var(--bk-accent);
+  color: var(--kk-brand);
   margin-top: 2px;
 }
 .advanced {
   max-width: 660px;
   margin-top: 18px;
-  border: 1px dashed var(--bk-line-2);
+  border: 1px dashed var(--kk-border);
   border-radius: var(--kk-radius-md);
 }
 .advanced summary {
   cursor: pointer;
   padding: 12px 16px;
-  font-size: 12.5px;
-  color: var(--bk-faint);
+  font-size: var(--kk-font-size-dense-md);
+  color: var(--kk-text-tertiary);
   list-style: none;
 }
 .advanced summary::before {
   content: "▸ ";
-  color: var(--bk-accent);
+  color: var(--kk-brand);
 }
 .advanced[open] summary::before {
   content: "▾ ";
 }
 .adv-body {
   padding: 0 16px 14px;
-  font-size: 12.5px;
-  color: var(--bk-muted);
+  font-size: var(--kk-font-size-dense-md);
+  color: var(--kk-text-secondary);
 }
 .adv-row {
   display: flex;
   gap: 10px;
   padding: 8px 0;
-  border-top: 1px solid var(--bk-line);
+  border-top: 1px solid var(--kk-border);
 }
 .adv-row b {
-  color: var(--bk-text);
+  color: var(--kk-text-primary);
   font-weight: 500;
   min-width: 88px;
 }
@@ -445,23 +445,23 @@ function skip() {
 .done-hero .badge {
   width: 52px;
   height: 52px;
-  border-radius: 16px;
-  background: var(--bk-accent-soft);
-  border: 1px solid var(--bk-accent-line);
+  border-radius: var(--kk-radius-panel);
+  background: var(--kk-a-brand-120);
+  border: 1px solid var(--kk-a-brand-340);
   display: grid;
   place-items: center;
-  color: var(--bk-accent);
+  color: var(--kk-brand);
   flex: none;
 }
 .done-hero h2 {
   font-size: var(--kk-font-size-2xl);
   margin: 0 0 6px;
-  color: var(--bk-text);
+  color: var(--kk-text-primary);
 }
 .done-hero p {
   margin: 0;
-  color: var(--bk-muted);
-  font-size: 13.5px;
+  color: var(--kk-text-secondary);
+  font-size: var(--kk-font-size-dense-lg);
 }
 .todo-preview {
   display: flex;
@@ -474,31 +474,31 @@ function skip() {
   display: flex;
   gap: 12px;
   align-items: center;
-  background: var(--bk-ink-2);
-  border: 1px solid var(--bk-line);
+  background: var(--kk-bg-hover);
+  border: 1px solid var(--kk-border);
   border-radius: var(--kk-radius-md);
   padding: 14px 16px;
 }
 .tp .tp-no {
-  font-family: var(--bk-mono);
-  color: var(--bk-accent);
+  font-family: var(--kk-font-mono);
+  color: var(--kk-brand);
   font-size: var(--kk-font-size-sm);
   flex: none;
   width: 22px;
 }
 .tp b {
-  font-size: 13.5px;
-  color: var(--bk-text);
+  font-size: var(--kk-font-size-dense-lg);
+  color: var(--kk-text-primary);
 }
 .tp span {
   font-size: var(--kk-font-size-sm);
-  color: var(--bk-muted);
+  color: var(--kk-text-secondary);
   margin-left: auto;
   text-align: right;
 }
 .foot-note {
   margin-top: 22px;
   font-size: var(--kk-font-size-sm);
-  color: var(--bk-faint);
+  color: var(--kk-text-tertiary);
 }
 </style>

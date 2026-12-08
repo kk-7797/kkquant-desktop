@@ -1917,7 +1917,7 @@ onUnmounted(() => {
   border-radius: var(--kk-radius-md);
   background: var(--kk-mode-accent-soft);
   color: var(--kk-text-secondary);
-  font-size: 11.5px;
+  font-size: var(--kk-font-size-dense-sm);
 }
 
 .wb-live-scope-tag {
@@ -1944,7 +1944,7 @@ onUnmounted(() => {
 
 .wb-hero-kpi {
   margin: 2px 0 4px;
-  font-size: 36px;
+  font-size: var(--kk-font-size-display-lg);
   font-weight: 700;
   letter-spacing: -0.5px;
   line-height: 1.05;
@@ -1952,7 +1952,7 @@ onUnmounted(() => {
 }
 
 .wb-hero-sub {
-  font-size: 11.5px;
+  font-size: var(--kk-font-size-dense-sm);
   color: var(--kk-text-muted);
 }
 
@@ -1968,12 +1968,12 @@ onUnmounted(() => {
   gap: 4px;
 
   span {
-    font-size: 10.5px;
+    font-size: var(--kk-font-size-dense-xs);
     color: var(--kk-text-muted);
   }
 
   b {
-    font-size: 17px;
+    font-size: var(--kk-font-size-xl-plus);
     font-weight: 600;
     color: var(--kk-text-primary);
   }
@@ -2060,12 +2060,12 @@ onUnmounted(() => {
 
   em {
     font-style: normal;
-    font-size: 10.5px;
+    font-size: var(--kk-font-size-dense-xs);
     color: var(--kk-text-muted);
   }
 
   b {
-    font-size: 13.5px;
+    font-size: var(--kk-font-size-dense-lg);
     font-weight: 600;
     color: var(--kk-text-primary);
   }
@@ -2093,7 +2093,7 @@ onUnmounted(() => {
   flex-direction: column;
   justify-content: space-between;
   padding: 2px 0;
-  font-size: 10.5px;
+  font-size: var(--kk-font-size-dense-xs);
   color: var(--kk-text-muted);
   text-align: right;
   min-width: 42px;
@@ -2124,7 +2124,7 @@ onUnmounted(() => {
   stroke-width: 1.9;
   stroke-linejoin: round;
   vector-effect: non-scaling-stroke;
-  filter: drop-shadow(0 6px 10px rgba(216, 162, 74, 0.12));
+  filter: drop-shadow(0 6px 10px var(--kk-a-xd8a24a-120));
 }
 
 .wb-curve-hline {
@@ -2158,14 +2158,14 @@ onUnmounted(() => {
   white-space: nowrap;
 
   b { font-size: var(--kk-font-size-sm); color: var(--kk-text-primary); }
-  span { font-size: 10.5px; color: var(--kk-text-muted); }
+  span { font-size: var(--kk-font-size-dense-xs); color: var(--kk-text-muted); }
 }
 
 .wb-chart-axis-x {
   display: flex;
   justify-content: space-between;
   margin: 2px 0 0 50px;
-  font-size: 10.5px;
+  font-size: var(--kk-font-size-dense-xs);
   color: var(--kk-text-muted);
 }
 
@@ -2201,7 +2201,7 @@ onUnmounted(() => {
 
   em {
     font-style: normal;
-    font-size: 10.5px;
+    font-size: var(--kk-font-size-dense-xs);
     color: var(--kk-text-muted);
   }
 
@@ -2365,7 +2365,7 @@ onUnmounted(() => {
 
   h2 {
     margin: 0;
-    font-size: 20px;
+    font-size: var(--kk-font-size-title);
     font-weight: 600;
     letter-spacing: 0.01em;
     color: var(--kk-text-primary);
@@ -2403,8 +2403,8 @@ onUnmounted(() => {
   padding: 3px 9px;
   border: 1px solid var(--kk-border);
   border-radius: var(--kk-radius-pill);
-  background: rgba(255, 255, 255, 0.02);
-  font-size: 11.5px;
+  background: var(--kk-a-xffffff-020);
+  font-size: var(--kk-font-size-dense-sm);
   color: var(--kk-text-tertiary);
   white-space: nowrap;
 
@@ -2424,7 +2424,7 @@ onUnmounted(() => {
   }
 
   &.amber {
-    border-color: rgba(216, 162, 74, 0.34);
+    border-color: var(--kk-a-xd8a24a-340);
     color: var(--kk-brand);
 
     i {
@@ -2908,7 +2908,7 @@ onUnmounted(() => {
 
 .wb-p0-note {
   font-size: var(--kk-font-size-xs);
-  color: var(--kk-color-warning, #d48806);
+  color: var(--kk-color-warning);
 }
 
 .wb-p0-btn {

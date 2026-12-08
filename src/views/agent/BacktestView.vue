@@ -1145,7 +1145,7 @@ onMounted(async () => {
 }
 .bt-head h2 {
   margin: 0;
-  font-size: 20px;
+  font-size: var(--kk-font-size-title);
   font-weight: 500;
   color: var(--kk-text-primary);
 }
@@ -1164,8 +1164,8 @@ onMounted(async () => {
 }
 .chip-amber {
   color: var(--kk-accent);
-  border-color: rgba(216, 162, 74, 0.34);
-  background: rgba(216, 162, 74, 0.12);
+  border-color: var(--kk-a-xd8a24a-340);
+  background: var(--kk-a-xd8a24a-120);
 }
 
 .panel {
@@ -1175,7 +1175,7 @@ onMounted(async () => {
   padding: 12px 14px;
 }
 .panel-error {
-  border-color: rgba(224, 101, 63, 0.4);
+  border-color: var(--kk-a-xe0653f-400);
 }
 .panel-head {
   display: flex;
@@ -1206,10 +1206,10 @@ onMounted(async () => {
   color: var(--kk-text-secondary);
 }
 .hist-failed {
-  border-left: 2px solid var(--kk-danger, #e0653f);
+  border-left: 2px solid var(--kk-danger);
 }
 .hist-fail-tag {
-  color: var(--kk-danger, #e0653f);
+  color: var(--kk-danger);
   font-size: var(--kk-font-size-xs);
   border: 1px solid currentColor;
   border-radius: var(--kk-radius-xs);
@@ -1225,21 +1225,21 @@ onMounted(async () => {
   color: var(--kk-text-faint);
 }
 .bt-required {
-  color: var(--kk-danger, #e0653f);
+  color: var(--kk-danger);
   font-style: normal;
   font-weight: 600;
 }
 .bt-sample-btn {
-  border: 1px solid var(--kk-brand, var(--kk-primary, #4a7cf7));
+  border: 1px solid var(--kk-brand, var(--kk-primary));
   background: transparent;
-  color: var(--kk-brand, var(--kk-primary, #4a7cf7));
+  color: var(--kk-brand, var(--kk-primary));
   border-radius: var(--kk-radius-sm, 8px);
   padding: 5px 10px;
-  font-size: 11.5px;
+  font-size: var(--kk-font-size-dense-sm);
   cursor: pointer;
 }
 :deep(.bt-input-blocked .el-input__wrapper) {
-  box-shadow: 0 0 0 1px var(--kk-danger, #e0653f) inset;
+  box-shadow: 0 0 0 1px var(--kk-danger) inset;
 }
 .empty-hint {
   font-size: var(--kk-font-size-sm);
@@ -1259,7 +1259,7 @@ onMounted(async () => {
 }
 .err-text {
   font-size: var(--kk-font-size-sm);
-  color: #e0653f;
+  color: var(--kk-chart-2);
   white-space: pre-wrap;
 }
 .err-tip {
@@ -1302,7 +1302,7 @@ onMounted(async () => {
 }
 .robust-warn {
   font-size: var(--kk-font-size-xs);
-  color: #e0653f;
+  color: var(--kk-chart-2);
 }
 
 .kpis {
@@ -1362,7 +1362,7 @@ onMounted(async () => {
 .analytics-block {
   margin-top: 16px;
   padding-top: 14px;
-  border-top: 1px solid var(--kk-border-subtle, rgba(255, 255, 255, 0.08));
+  border-top: 1px solid var(--kk-border-subtle, var(--kk-a-xffffff-080));
 }
 .label {
   font-size: var(--kk-font-size-sm);
@@ -1390,7 +1390,7 @@ onMounted(async () => {
   cursor: pointer;
 }
 .hist-row:hover {
-  border-color: rgba(216, 162, 74, 0.34);
+  border-color: var(--kk-a-xd8a24a-340);
 }
 .hist-time {
   font-family: var(--kk-font-mono);

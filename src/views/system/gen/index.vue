@@ -193,8 +193,8 @@ onMounted(() => {
 </script>
 <style scoped>
 .code-preview {
-  background: #1e1e1e;
-  color: #d4d4d4;
+  background: var(--kk-bg-card);
+  color: var(--kk-text-primary);
   padding: 16px;
   border-radius: var(--kk-radius-xs);
   overflow: auto;

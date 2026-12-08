@@ -1677,7 +1677,7 @@ onUnmounted(() => {
 .scope-bar :deep(.el-radio-button.is-active .el-radio-button__inner) {
   background: var(--kk-brand);
   border-color: var(--kk-brand);
-  color: #17140f;
+  color: var(--kk-text-on-primary);
   font-weight: 700;
   box-shadow: none;
 }
@@ -1788,9 +1788,9 @@ onUnmounted(() => {
   flex-shrink: 0;
   padding: 0 6px;
   border-radius: var(--kk-radius-xs);
-  border: 1px solid rgba(216, 162, 74, 0.4);
-  background: rgba(216, 162, 74, 0.1);
-  color: var(--kk-brand, #d8a24a);
+  border: 1px solid var(--kk-a-brand-400);
+  background: var(--kk-a-brand-100);
+  color: var(--kk-brand);
   font-size: var(--kk-font-size-xs);
   font-weight: 400;
   line-height: 18px;
@@ -1879,7 +1879,7 @@ onUnmounted(() => {
 
   .lf-tag {
     padding: 0 6px;
-    border: 1px solid rgba(216, 162, 74, 0.34);
+    border: 1px solid var(--kk-a-brand-340);
     border-radius: var(--kk-radius-xs);
     color: var(--kk-brand);
     font-size: var(--kk-font-size-xs);
@@ -1905,7 +1905,7 @@ onUnmounted(() => {
   min-width: 110px;
 
   label {
-    font-size: 11.5px;
+    font-size: var(--kk-font-size-dense-sm);
     color: var(--kk-text-muted);
   }
 
@@ -1925,7 +1925,7 @@ onUnmounted(() => {
 
 .lf-note {
   margin-top: 8px;
-  font-size: 11.5px;
+  font-size: var(--kk-font-size-dense-sm);
   line-height: 1.5;
   color: var(--kk-text-muted);
 }

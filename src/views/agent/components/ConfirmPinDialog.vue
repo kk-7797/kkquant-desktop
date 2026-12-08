@@ -177,7 +177,7 @@ async function submit() {
 }
 
 .cpd-meta b {
-  color: var(--kk-accent, #d4a24c);
+  color: var(--kk-accent);
 }
 
 .cpd-error {

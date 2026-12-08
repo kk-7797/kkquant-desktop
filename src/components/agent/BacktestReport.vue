@@ -133,7 +133,7 @@ const sampleOutRatio = computed(() => {
 
 .hint {
   max-width: 160px;
-  font-size: 10.5px;
+  font-size: var(--kk-font-size-dense-xs);
   line-height: 1.45;
   color: var(--kk-text-faint, var(--kk-text-muted));
 }

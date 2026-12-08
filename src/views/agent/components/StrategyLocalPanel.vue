@@ -715,7 +715,7 @@ onMounted(() => {
   color: var(--kk-text-secondary);
 
   strong {
-    color: var(--kk-color-danger, #d9534f);
+    color: var(--kk-color-danger);
   }
 }
 

@@ -252,13 +252,13 @@ function suggestOptions(key: string): string[] | null {
   border-radius: var(--kk-radius-card-sm);
 
   &.ok {
-    color: var(--kk-color-success, #12b76a);
-    background: color-mix(in oklab, var(--kk-color-success, #12b76a) 12%, transparent);
+    color: var(--kk-color-success);
+    background: color-mix(in oklab, var(--kk-color-success) 12%, transparent);
   }
 
   &.bad {
-    color: var(--kk-color-danger, #d92d20);
-    background: color-mix(in oklab, var(--kk-color-danger, #d92d20) 12%, transparent);
+    color: var(--kk-color-danger);
+    background: color-mix(in oklab, var(--kk-color-danger) 12%, transparent);
   }
 }
 
@@ -289,7 +289,7 @@ function suggestOptions(key: string): string[] | null {
   }
 
   &.blank {
-    border-color: var(--kk-color-warning, #dc6803);
+    border-color: var(--kk-color-warning);
   }
 }
 
@@ -305,7 +305,7 @@ function suggestOptions(key: string): string[] | null {
 
 .input.select option {
   color: var(--kk-text-primary);
-  background: #17181b;
+  background: var(--kk-bg-card);
 }
 
 .assumptions {
@@ -333,7 +333,7 @@ function suggestOptions(key: string): string[] | null {
 }
 
 .req {
-  color: var(--kk-color-danger, #d92d20);
+  color: var(--kk-color-danger);
   font-style: normal;
 }
 
@@ -341,9 +341,9 @@ function suggestOptions(key: string): string[] | null {
   flex: none;
   font-size: var(--kk-font-size-xs);
 
-  &.inferred { color: var(--kk-color-warning, #dc6803); }
-  &.user { color: var(--kk-color-success, #12b76a); }
-  &.missing { color: var(--kk-color-danger, #d92d20); }
+  &.inferred { color: var(--kk-color-warning); }
+  &.user { color: var(--kk-color-success); }
+  &.missing { color: var(--kk-color-danger); }
   &.auto { color: var(--kk-color-primary); }
 }
 

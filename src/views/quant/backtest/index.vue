@@ -254,7 +254,7 @@
             </div>
             <div class="metric-card">
               <div class="metric-label">最大回撤区间</div>
-              <div class="metric-value" style="font-size:13px">
+              <div class="metric-value metric-value--compact">
                 {{ formatTs(parsedMetrics.maxDrawdownStartTs) }} ~ {{ formatTs(parsedMetrics.maxDrawdownEndTs) }}
               </div>
             </div>
@@ -322,7 +322,7 @@
             <el-descriptions-item label="初始资金">¥{{ formatNumber(detail.initialCapital) }}</el-descriptions-item>
             <el-descriptions-item label="完成时间">{{ detail.finishAt }}</el-descriptions-item>
             <el-descriptions-item v-if="detail.failReason" label="失败原因" :span="2">
-              <span style="color:#f56c6c">{{ detail.failReason }}</span>
+              <span class="text-danger">{{ detail.failReason }}</span>
             </el-descriptions-item>
           </el-descriptions>
 
@@ -396,7 +396,7 @@
             </div>
             <div class="metric-card">
               <div class="metric-label">最大回撤区间</div>
-              <div class="metric-value" style="font-size:13px">
+              <div class="metric-value metric-value--compact">
                 {{ formatTs(parsedMetrics.maxDrawdownStartTs) }} ~ {{ formatTs(parsedMetrics.maxDrawdownEndTs) }}
               </div>
             </div>
@@ -1182,7 +1182,7 @@ onMounted(async () => {
   align-items: center;
   gap: 6px;
   font-size: var(--kk-font-size-sm);
-  color: #909399;
+  color: var(--el-text-color-secondary);
   padding: 0 8px;
 }
 
@@ -1193,12 +1193,12 @@ onMounted(async () => {
   flex-shrink: 0;
 }
 
-.dot-idle      { background: #c0c4cc; }
-.dot-connecting { background: #e6a23c; animation: pulse 1s infinite; }
-.dot-connected { background: #67c23a; }
-.dot-reconnecting { background: #e6a23c; animation: pulse 1.5s infinite; }
-.dot-error     { background: #f56c6c; }
-.dot-closed    { background: #c0c4cc; }
+.dot-idle      { background: var(--el-text-color-disabled); }
+.dot-connecting { background: var(--el-color-warning); animation: pulse 1s infinite; }
+.dot-connected { background: var(--el-color-success); }
+.dot-reconnecting { background: var(--el-color-warning); animation: pulse 1.5s infinite; }
+.dot-error     { background: var(--el-color-danger); }
+.dot-closed    { background: var(--el-text-color-disabled); }
 
 @keyframes pulse {
   0%, 100% { opacity: 1; transform: scale(1); }
@@ -1215,12 +1215,12 @@ onMounted(async () => {
 
 .progress-label {
   font-size: var(--kk-font-size-2xs);
-  color: #909399;
+  color: var(--el-text-color-secondary);
   text-align: left;
 }
 
 .time-estimate {
-  color: #4D6BFE;
+  color: var(--kk-brand);
 }
 
 /* ── 实时信号计数 ────────────────────────────── */
@@ -1228,9 +1228,9 @@ onMounted(async () => {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  background: #f0f9eb;
-  border: 1px solid #e1f3d8;
-  color: #67c23a;
+  background: var(--kk-success-bg);
+  border: 1px solid var(--kk-success);
+  color: var(--el-color-success);
   border-radius: var(--kk-radius-card-sm);
   padding: 1px 6px;
   font-size: var(--kk-font-size-xs);
@@ -1241,7 +1241,7 @@ onMounted(async () => {
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: #67c23a;
+  background: var(--el-color-success);
   animation: blink 1.2s ease-in-out infinite;
   flex-shrink: 0;
 }
@@ -1252,7 +1252,7 @@ onMounted(async () => {
 }
 
 .signal-count-zero {
-  color: #c0c4cc;
+  color: var(--el-text-color-disabled);
   font-size: var(--kk-font-size-sm);
 }
 
@@ -1262,7 +1262,7 @@ onMounted(async () => {
   align-items: center;
   gap: 6px;
   font-size: var(--kk-font-size-sm);
-  color: #67c23a;
+  color: var(--el-color-success);
   margin-bottom: 8px;
 }
 
@@ -1271,12 +1271,12 @@ onMounted(async () => {
   display: flex;
   align-items: center;
   gap: 6px;
-  background: #f0f9eb;
-  border: 1px solid #e1f3d8;
+  background: var(--kk-success-bg);
+  border: 1px solid var(--kk-success);
   border-radius: var(--kk-radius-xs);
   padding: 6px 12px;
   font-size: var(--kk-font-size-sm);
-  color: #67c23a;
+  color: var(--el-color-success);
   margin-bottom: 8px;
 }
 
@@ -1284,7 +1284,7 @@ onMounted(async () => {
 .json-preview {
   max-height: 400px;
   overflow: auto;
-  background: #f5f7fa;
+  background: var(--el-fill-color-light);
   padding: 12px;
   border-radius: var(--kk-radius-xs);
   font-size: var(--kk-font-size-body);
@@ -1300,21 +1300,21 @@ onMounted(async () => {
 }
 
 .metric-card {
-  background: linear-gradient(135deg, #f8fafc 0%, #f0f4ff 100%);
-  border: 1px solid #e4e7ed;
+  background: linear-gradient(135deg, var(--kk-bg-content) 0%, var(--kk-brand-bg) 100%);
+  border: 1px solid var(--el-border-color-light);
   border-radius: var(--kk-radius-sm);
   padding: 14px 16px 12px;
   transition: box-shadow 0.2s;
 }
 
-.metric-card:hover { box-shadow: 0 2px 12px rgba(77, 107, 254, 0.12); }
+.metric-card:hover { box-shadow: 0 2px 12px var(--kk-a-x4d6bfe-120); }
 
-.metric-label { font-size: var(--kk-font-size-sm); color: #909399; margin-bottom: 6px; font-weight: 400; }
-.metric-value { font-size: var(--kk-font-size-2xl); font-weight: 700; color: #303133; line-height: 1; font-variant-numeric: tabular-nums; }
+.metric-label { font-size: var(--kk-font-size-sm); color: var(--el-text-color-secondary); margin-bottom: 6px; font-weight: 400; }
+.metric-value { font-size: var(--kk-font-size-2xl); font-weight: 700; color: var(--el-text-color-primary); line-height: 1; font-variant-numeric: tabular-nums; }
 
-.chart-wrapper { background: #fafbfd; border: 1px solid #f0f0f0; border-radius: var(--kk-radius-sm); padding: 12px 8px 4px; }
-.chart-loading { text-align: center; color: #909399; padding: 60px 0; font-size: var(--kk-font-size-base); }
-.signal-table { border: 1px solid #f0f0f0; border-radius: var(--kk-radius-sm); overflow: hidden; }
+.chart-wrapper { background: var(--kk-bg-card); border: 1px solid var(--kk-bg-content); border-radius: var(--kk-radius-sm); padding: 12px 8px 4px; }
+.chart-loading { text-align: center; color: var(--el-text-color-secondary); padding: 60px 0; font-size: var(--kk-font-size-base); }
+.signal-table { border: 1px solid var(--kk-border); border-radius: var(--kk-radius-sm); overflow: hidden; }
 
 /* ── 回测抽屉两栏布局 ── */
 .bt-drawer-body {
@@ -1340,9 +1340,9 @@ onMounted(async () => {
   padding-right: 8px;
 }
 .bt-progress { margin-top: 4px; }
-.bt-progress-meta { font-size: var(--kk-font-size-sm); color: #909399; margin-top: 4px; text-align: center; }
+.bt-progress-meta { font-size: var(--kk-font-size-sm); color: var(--el-text-color-secondary); margin-top: 4px; text-align: center; }
 .bt-log {
-  background: #0d1419;
+  background: var(--kk-code-bg);
   border-radius: var(--kk-radius-control);
   padding: 10px 12px;
   font-family: 'Consolas', 'Monaco', monospace;
@@ -1351,15 +1351,17 @@ onMounted(async () => {
   flex: 1;
   min-height: 200px;
   overflow-y: auto;
-  color: #c8d3da;
+  color: var(--kk-code-fg);
 }
 .bt-log-line { white-space: pre-wrap; word-break: break-all; }
-.bt-log-line .log-ts { color: #5a6a75; margin-right: 6px; }
+.bt-log-line .log-ts { color: var(--kk-text-secondary); margin-right: 6px; }
 .bt-log-line .log-step { font-weight: 600; margin-right: 6px; }
-.bt-log-line.log-init .log-step, .bt-log-line.log-submit .log-step { color: #4D6BFE; }
-.bt-log-line.log-run .log-step, .bt-log-line.log-queue .log-step { color: #e6a23c; }
-.bt-log-line.log-signal .log-step { color: #67c23a; }
-.bt-log-line.log-done .log-step { color: #67c23a; }
-.bt-log-line.log-fail .log-step { color: #f56c6c; }
-.bt-log-empty { color: #5a6a75; text-align: center; padding: 40px 0; }
+.bt-log-line.log-init .log-step, .bt-log-line.log-submit .log-step { color: var(--kk-brand); }
+.bt-log-line.log-run .log-step, .bt-log-line.log-queue .log-step { color: var(--el-color-warning); }
+.bt-log-line.log-signal .log-step { color: var(--el-color-success); }
+.bt-log-line.log-done .log-step { color: var(--el-color-success); }
+.bt-log-line.log-fail .log-step { color: var(--el-color-danger); }
+.bt-log-empty { color: var(--kk-text-secondary); text-align: center; padding: 40px 0; }
+.metric-value--compact { font-size: var(--kk-font-size-body); }
+.text-danger { color: var(--kk-danger); }
 </style>

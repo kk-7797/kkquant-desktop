@@ -9,7 +9,7 @@
   >
     <el-option v-for="b in brokers" :key="b.id" :label="b.display_name" :value="b.id">
       <span>{{ b.display_name }}</span>
-      <span style="float: right; color: var(--el-text-color-secondary); font-size: 12px">
+      <span class="bs-option-tag">
         {{ b.auth_type === 'local_gui' ? '本地客户端' : '接口接入' }}
       </span>
     </el-option>
@@ -58,3 +58,7 @@ function onChange(v: string) {
 
 onMounted(load)
 </script>
+
+<style scoped lang="scss">
+.bs-option-tag { float: right; color: var(--kk-text-tertiary); font-size: var(--kk-font-size-sm); }
+</style>

@@ -119,7 +119,7 @@ const skeletonLoading = computed(() => props.loading || (isRelayChannel.value &&
 const canStartLive = computed(() => !props.softWarning && isChannelReady(items.value))
 /** 状态色：与项目语义色保持一致；返回的颜色在 ok/warn/error 三态间映射，组件里直接通过 inline style 应用 */
 const statusColor = (s: ItemStatus) =>
-  s === 'ok' ? 'var(--color-success, #22c55e)' : s === 'warn' ? 'var(--color-warning, #f59e0b)' : 'var(--color-danger, #ef4444)'
+  s === 'ok' ? 'var(--color-success)' : s === 'warn' ? 'var(--color-warning)' : 'var(--color-danger)'
 
 const statusText = (s: ItemStatus) =>
   s === 'ok' ? '通过' : s === 'warn' ? '警告' : '未通过'
@@ -262,11 +262,11 @@ const statusText = (s: ItemStatus) =>
 /* ── 卡片外壳 ────────────────────────────────── */
 .relay-checklist-card {
   border-radius: var(--kk-radius-md);
-  border: 1px solid var(--border-color, #e5e7eb);
-  background: var(--bg-color-secondary, #ffffff);
+  border: 1px solid var(--border-color);
+  background: var(--bg-color-secondary);
 }
 .relay-checklist-card.soft-warning :deep(.el-card__header) {
-  background: linear-gradient(90deg, #fff7ed, var(--bg-color-secondary, #ffffff));
+  background: linear-gradient(90deg, var(--kk-warning-bg), var(--bg-color-secondary));
 }
 
 /* ── 顶部 ──────────────────────────────────────── */
@@ -282,28 +282,28 @@ const statusText = (s: ItemStatus) =>
   gap: 8px;
   font-weight: 600;
   font-size: var(--kk-font-size-md);
-  color: var(--text-color-primary, #111827);
+  color: var(--text-color-primary);
 }
 .device-info {
   margin-top: 8px;
   font-size: var(--kk-font-size-body);
-  color: var(--text-color-secondary, #4b5563);
+  color: var(--text-color-secondary);
   display: flex;
   align-items: center;
   gap: 6px;
   flex-wrap: wrap;
 }
 .device-info .label {
-  color: var(--text-color-secondary, #6b7280);
+  color: var(--text-color-secondary);
 }
 .device-info .sub {
-  color: var(--text-color-secondary, #6b7280);
+  color: var(--text-color-secondary);
 }
 .device-info code {
-  background: var(--bg-color-quaternary, #f3f4f6);
+  background: var(--bg-color-quaternary);
   padding: 1px 6px;
   border-radius: var(--kk-radius-xs);
-  color: var(--text-color-primary, #111827);
+  color: var(--text-color-primary);
   font-size: var(--kk-font-size-sm);
 }
 
@@ -333,21 +333,21 @@ const statusText = (s: ItemStatus) =>
   gap: 8px;
   padding: 8px 10px;
   border-radius: var(--kk-radius-sm);
-  border: 1px solid var(--border-color-light, #f1f5f9);
-  background: var(--bg-color-tertiary, #f8fafc);
+  border: 1px solid var(--border-color-light);
+  background: var(--bg-color-tertiary);
   transition: border-color 0.15s, background 0.15s, transform 0.15s;
   cursor: default;
   min-height: 44px;
 }
 .item-card:hover {
-  border-color: var(--border-color, #e2e8f0);
-  background: var(--bg-color-quaternary, #f1f5f9);
+  border-color: var(--border-color);
+  background: var(--bg-color-quaternary);
   transform: translateY(-1px);
 }
 /* 状态色：左侧 4px 高亮条 */
-.check-item.is-ok .item-card { box-shadow: inset 3px 0 0 var(--color-success, #22c55e); }
-.check-item.is-warn .item-card { box-shadow: inset 3px 0 0 var(--color-warning, #f59e0b); }
-.check-item.is-error .item-card { box-shadow: inset 3px 0 0 var(--color-danger, #ef4444); }
+.check-item.is-ok .item-card { box-shadow: inset 3px 0 0 var(--color-success); }
+.check-item.is-warn .item-card { box-shadow: inset 3px 0 0 var(--color-warning); }
+.check-item.is-error .item-card { box-shadow: inset 3px 0 0 var(--color-danger); }
 
 .step-index {
   width: 22px;
@@ -358,9 +358,9 @@ const statusText = (s: ItemStatus) =>
   justify-content: center;
   font-size: var(--kk-font-size-sm);
   font-weight: 700;
-  color: #fff;
+  color: var(--kk-text-primary);
   flex-shrink: 0;
-  box-shadow: 0 0 0 2px var(--bg-color-secondary, #ffffff);
+  box-shadow: 0 0 0 2px var(--bg-color-secondary);
 }
 
 .item-text {
@@ -373,8 +373,8 @@ const statusText = (s: ItemStatus) =>
 }
 .item-title {
   font-weight: 500;
-  color: var(--text-color-primary, #111827);
-  font-size: 12.5px;
+  color: var(--text-color-primary);
+  font-size: var(--kk-font-size-dense-md);
   line-height: 1.35;
   /* 横向紧凑：标题最多 2 行截断 */
   display: -webkit-box;
@@ -412,15 +412,15 @@ const statusText = (s: ItemStatus) =>
 
 <!-- 弹出卡片样式不走 scoped，单独一页（保持全局可达） -->
 <style>
-.relay-checklist-popover .el-popper__arrow::before {
-  border-top-color: var(--el-popover-bg-color, #ffffff) !important;
+body .relay-checklist-popover.relay-checklist-popover .el-popper__arrow::before {
+  border-top-color: var(--el-popover-bg-color);
 }
 .popover-body {
   display: flex;
   flex-direction: column;
   gap: 8px;
   font-size: var(--kk-font-size-body);
-  color: var(--text-color-regular, #1f2937);
+  color: var(--text-color-regular);
   line-height: 1.6;
 }
 .popover-status {
@@ -436,7 +436,7 @@ const statusText = (s: ItemStatus) =>
 }
 .popover-title {
   font-weight: 600;
-  color: var(--text-color-primary, #111827);
+  color: var(--text-color-primary);
   flex: 1;
   min-width: 0;
 }
@@ -446,29 +446,29 @@ const statusText = (s: ItemStatus) =>
   flex-shrink: 0;
 }
 .popover-desc {
-  color: var(--text-color-regular, #374151);
+  color: var(--text-color-regular);
 }
 .popover-badge {
   display: inline-flex;
   align-items: center;
   gap: 4px;
   padding: 4px 8px;
-  background: var(--bg-color-quaternary, #f3f4f6);
+  background: var(--bg-color-quaternary);
   border-radius: var(--kk-radius-control);
-  color: var(--text-color-secondary, #4b5563);
+  color: var(--text-color-secondary);
   font-size: var(--kk-font-size-sm);
 }
 .popover-action {
-  background: #fffbeb;
-  border: 1px dashed #fbbf24;
+  background: var(--kk-warning-bg);
+  border: 1px dashed var(--kk-warn);
   border-radius: var(--kk-radius-control);
   padding: 6px 10px;
-  color: #92400e;
+  color: var(--kk-warn);
   font-size: var(--kk-font-size-sm);
   line-height: 1.6;
 }
 .popover-action .label {
-  color: #b45309;
+  color: var(--kk-warn);
   font-weight: 600;
   margin-right: 4px;
 }

@@ -207,8 +207,8 @@ const showText = (v: unknown) => (v === null || v === undefined || v === '' ? 'â
   white-space: pre-wrap;
   word-break: break-word;
 
-  &.add { color: var(--kk-color-success, #12b76a); }
-  &.del { color: var(--kk-color-danger, #d92d20); }
+  &.add { color: var(--kk-color-success); }
+  &.del { color: var(--kk-color-danger); }
   &.ctx { color: var(--kk-text-muted); }
 }
 

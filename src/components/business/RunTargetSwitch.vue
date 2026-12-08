@@ -139,29 +139,29 @@ defineExpose({ target, gate, cloudBlockedReason })
 }
 .rts-label {
   font-size: var(--kk-font-size-sm);
-  color: var(--kk-text-tertiary, #8b9198);
+  color: var(--kk-text-tertiary);
 }
 .rts-opt {
   padding: 4px 12px;
   border-radius: var(--kk-radius-control);
-  border: 1px solid var(--kk-border, #2a2a2a);
+  border: 1px solid var(--kk-border);
   background: transparent;
-  color: var(--kk-text-secondary, #cfd3d8);
+  color: var(--kk-text-secondary);
   font-size: var(--kk-font-size-sm);
   cursor: pointer;
 }
 .rts-opt.active {
-  border-color: var(--kk-brand, #d8a24a);
-  color: var(--kk-brand, #d8a24a);
+  border-color: var(--kk-brand);
+  color: var(--kk-brand);
 }
 .rts-opt.disabled {
-  color: #5c6167;
+  color: var(--kk-text-secondary);
   border-style: dashed;
   cursor: not-allowed;
 }
 .rts-reason {
   font-size: var(--kk-font-size-sm);
-  color: var(--kk-text-muted, #6b7178);
+  color: var(--kk-text-muted);
   max-width: 460px;
 }
 </style>

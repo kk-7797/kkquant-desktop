@@ -214,7 +214,7 @@ async function save() {
   margin: 8px 0;
   border: 1px solid var(--kk-border);
   border-radius: var(--kk-radius-md);
-  background: color-mix(in srgb, var(--kk-bg-card, #14110c) 82%, transparent);
+  background: color-mix(in srgb, var(--kk-bg-card) 82%, transparent);
 }
 .sdr.is-compact { padding: 8px 10px; margin: 6px 0; }
 .sdr-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
@@ -233,14 +233,14 @@ async function save() {
 }
 .req-name { font-size: var(--kk-font-size-body); color: var(--kk-text-primary); }
 .req-status { margin-left: 6px; font-size: var(--kk-font-size-xs); font-style: normal; color: var(--kk-text-muted); }
-.req-status.is-missing { color: var(--kk-danger, #ef4444); }
+.req-status.is-missing { color: var(--kk-danger); }
 .req-warn {
   margin: 10px 0 0;
   padding: 8px 10px;
   font-size: var(--kk-font-size-sm);
   line-height: 1.5;
-  color: var(--kk-warning, #f59e0b);
-  border: 1px solid color-mix(in srgb, #f59e0b 35%, transparent);
+  color: var(--kk-warning);
+  border: 1px solid color-mix(in srgb, var(--kk-warn) 35%, transparent);
   border-radius: var(--kk-radius-sm, 6px);
 }
 </style>

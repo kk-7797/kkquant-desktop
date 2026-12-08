@@ -89,7 +89,7 @@ const hasBreakdown = computed(() =>
   flex-direction: column;
   gap: 6px;
   padding: 14px 16px;
-  border: 1px dashed var(--kk-border-subtle, rgba(255, 255, 255, 0.12));
+  border: 1px dashed var(--kk-border-subtle, var(--kk-a-w-120));
   border-radius: var(--kk-radius-card-sm);
   align-self: stretch;
 }

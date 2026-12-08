@@ -146,6 +146,6 @@ onMounted(() => { strategyId.value = '1'; load() })
 .toolbar { display: flex; gap: 12px; margin-bottom: 16px; }
 .summary-row { margin-bottom: 16px; }
 .summary-card { text-align: center; }
-.summary-value { font-size: 20px; font-weight: 700; line-height: 1.2; }
+.summary-value { font-size: var(--kk-font-size-title); font-weight: 700; line-height: 1.2; }
 .summary-label { font-size: var(--kk-font-size-body); color: var(--el-text-color-secondary); margin-top: 4px; }
 </style>

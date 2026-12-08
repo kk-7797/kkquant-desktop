@@ -198,7 +198,7 @@ defineExpose({ scoredResults })
   position: fixed;
   inset: 0;
   z-index: 3000;
-  background: rgba(14, 17, 22, 0.45);
+  background: var(--kk-a-ink-450);
   display: flex;
   justify-content: center;
   align-items: flex-start;
@@ -211,7 +211,7 @@ defineExpose({ scoredResults })
   max-height: 70vh;
   background: var(--kk-bg-card, var(--el-bg-color));
   border-radius: var(--kk-radius-card-sm);
-  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.22);
+  box-shadow: 0 16px 48px var(--kk-a-b-220);
   overflow: hidden;
   display: flex;
   flex-direction: column;
@@ -295,7 +295,7 @@ defineExpose({ scoredResults })
 .cmd-shortcut {
   font-size: var(--kk-font-size-2xs);
   padding: 1px 5px;
-  border-radius: 5px;
+  border-radius: var(--kk-radius-tag);
   border: 1px solid var(--kk-border-light, var(--el-border-color-lighter));
   color: var(--kk-text-secondary, var(--el-text-color-secondary));
   flex-shrink: 0;
@@ -339,7 +339,7 @@ defineExpose({ scoredResults })
 .cmd-footer kbd {
   font-size: var(--kk-font-size-2xs);
   padding: 1px 4px;
-  border-radius: 5px;
+  border-radius: var(--kk-radius-tag);
   background: var(--kk-bg-hover, var(--el-fill-color-light));
   border: 1px solid var(--kk-border-light, var(--el-border-color-lighter));
   margin-right: 2px;

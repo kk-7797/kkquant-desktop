@@ -453,7 +453,7 @@ onMounted(load)
 }
 .pp-head h2 {
   margin: 0;
-  font-size: 20px;
+  font-size: var(--kk-font-size-title);
   font-weight: 500;
   color: var(--kk-text-primary);
 }
@@ -472,14 +472,14 @@ onMounted(load)
 }
 .chip-amber {
   color: var(--kk-accent);
-  border-color: rgba(216, 162, 74, 0.34);
-  background: rgba(216, 162, 74, 0.12);
+  border-color: var(--kk-a-xd8a24a-340);
+  background: var(--kk-a-xd8a24a-120);
 }
 /* 未同步标识：虚边 + 问号光标，和「不接真实资金」这类普通说明区分开 */
 .chip-local {
   color: var(--kk-accent);
   border-style: dashed;
-  border-color: rgba(216, 162, 74, 0.45);
+  border-color: var(--kk-a-xd8a24a-450);
   background: transparent;
   cursor: help;
 }
@@ -491,11 +491,11 @@ onMounted(load)
   padding: 12px 14px;
 }
 .panel-error {
-  border-color: rgba(224, 101, 63, 0.4);
+  border-color: var(--kk-a-xe0653f-400);
 }
 .panel-note {
-  border-color: rgba(224, 164, 88, 0.35);
-  background: rgba(224, 164, 88, 0.06);
+  border-color: var(--kk-a-xe0a458-350);
+  background: var(--kk-a-xe0a458-060);
 }
 .panel-head {
   display: flex;
@@ -574,7 +574,7 @@ onMounted(load)
 }
 .flow-kind.k-withdraw,
 .flow-kind.k-reset {
-  color: #e0653f;
+  color: var(--kk-chart-2);
 }
 .flow-amount {
   color: var(--kk-text-primary);
@@ -599,7 +599,7 @@ onMounted(load)
   margin-bottom: 8px;
 }
 .dlg-danger {
-  color: #e0653f;
+  color: var(--kk-chart-2);
 }
 .foot-note {
   margin-top: 8px;
@@ -616,13 +616,13 @@ onMounted(load)
   font-size: var(--kk-font-size-xs);
   padding: 2px 8px;
   border-radius: var(--kk-radius-pill);
-  border: 1px solid rgba(224, 101, 63, 0.35);
-  color: #e0653f;
-  background: rgba(224, 101, 63, 0.08);
+  border: 1px solid var(--kk-a-xe0653f-350);
+  color: var(--kk-chart-2);
+  background: var(--kk-a-xe0653f-080);
 }
 .err-text {
   font-size: var(--kk-font-size-sm);
-  color: #e0653f;
+  color: var(--kk-chart-2);
   white-space: pre-wrap;
 }
 .err-tip {

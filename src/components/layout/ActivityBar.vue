@@ -113,7 +113,7 @@ function termDef(id: string): string {
 }
 
 .activity-icon {
-  font-size: 20px;
+  font-size: var(--kk-font-size-title);
 }
 
 .activity-badge {

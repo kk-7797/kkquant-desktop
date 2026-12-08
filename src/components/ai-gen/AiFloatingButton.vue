@@ -61,7 +61,7 @@ const chatStore = useChatStore()
     0 4px 20px rgba(var(--el-color-primary-rgb, 64, 158, 255), 0.4),
     0 2px 8px var(--el-fill-color-light);
   transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-  border: 2px solid rgba(255, 255, 255, 0.2);
+  border: 2px solid var(--kk-a-w-200);
   user-select: none;
 
   &:hover {
@@ -104,7 +104,7 @@ const chatStore = useChatStore()
   left: -4px;
   min-width: 18px;
   height: 18px;
-  border-radius: 11px;
+  border-radius: var(--kk-radius-badge);
   background: var(--el-color-danger);
   color: var(--text-color-inverse);
   font-size: var(--kk-font-size-xs);

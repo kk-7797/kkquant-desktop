@@ -138,7 +138,7 @@ onMounted(load)
 .toolbar { display: flex; gap: 12px; margin-bottom: 16px; flex-wrap: wrap; }
 .stat-row { margin-bottom: 16px; }
 .stat-card { text-align: center; }
-.stat-value { font-size: 24px; font-weight: 700; line-height: 1.2; }
+.stat-value { font-size: var(--kk-font-size-xxl); font-weight: 700; line-height: 1.2; }
 .stat-label { font-size: var(--kk-font-size-body); color: var(--el-text-color-secondary); margin-top: 4px; }
 .lhb-card { margin-top: 16px; }
 </style>

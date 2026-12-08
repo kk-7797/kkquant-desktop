@@ -170,17 +170,17 @@ const totalMonths = computed(() =>
 .sw {
   width: 10px;
   height: 10px;
-  border-radius: 5px;
+  border-radius: var(--kk-radius-tag);
   display: inline-block;
 }
 .sw-up {
-  background: rgba(229, 72, 77, 0.5);
+  background: var(--kk-a-red-500);
 }
 .sw-flat {
-  background: rgba(148, 163, 184, 0.24);
+  background: var(--kk-a-slate-240);
 }
 .sw-down {
-  background: rgba(46, 158, 107, 0.5);
+  background: var(--kk-a-green2-500);
 }
 .lg-note {
   color: var(--kk-text-muted);

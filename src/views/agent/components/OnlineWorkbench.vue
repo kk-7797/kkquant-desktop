@@ -743,9 +743,9 @@ onMounted(() => { void load(); void ensureCaps() })
   padding: 2px 8px;
   font-size: var(--kk-font-size-xs);
   line-height: 1.5;
-  color: var(--el-color-primary, #409eff);
-  background: rgba(64, 158, 255, 0.1);
-  border: 1px solid rgba(64, 158, 255, 0.25);
+  color: var(--el-color-primary);
+  background: var(--kk-a-x409eff-100);
+  border: 1px solid var(--kk-a-x409eff-250);
   border-radius: var(--kk-radius-pill);
   white-space: nowrap;
 }
@@ -798,9 +798,9 @@ onMounted(() => { void load(); void ensureCaps() })
   padding: 2px 8px;
   font-size: var(--kk-font-size-xs);
   line-height: 1.5;
-  color: var(--el-color-primary, #409eff);
-  background: rgba(64, 158, 255, 0.1);
-  border: 1px solid rgba(64, 158, 255, 0.25);
+  color: var(--el-color-primary);
+  background: var(--kk-a-x409eff-100);
+  border: 1px solid var(--kk-a-x409eff-250);
   border-radius: var(--kk-radius-pill);
   white-space: nowrap;
 }
@@ -827,9 +827,9 @@ onMounted(() => { void load(); void ensureCaps() })
   transition: border-color 0.15s ease, color 0.15s ease;
 }
 .ow-caps:hover { border-color: var(--kk-accent); color: var(--kk-text-primary); }
-.ow-caps.is-ok { color: var(--kk-success, #22c55e); border-color: color-mix(in srgb, #22c55e 35%, transparent); }
-.ow-caps.is-warn { color: var(--kk-warning, #f59e0b); border-color: color-mix(in srgb, #f59e0b 35%, transparent); }
-.ow-caps.is-err { color: var(--kk-danger, #ef4444); border-color: color-mix(in srgb, #ef4444 35%, transparent); }
+.ow-caps.is-ok { color: var(--kk-success); border-color: color-mix(in srgb, var(--kk-success) 35%, transparent); }
+.ow-caps.is-warn { color: var(--kk-warning); border-color: color-mix(in srgb, var(--kk-warn) 35%, transparent); }
+.ow-caps.is-err { color: var(--kk-danger); border-color: color-mix(in srgb, var(--kk-danger) 35%, transparent); }
 .ow-caps.is-muted { color: var(--kk-text-muted); }
 
 .ow-hero-body {
@@ -850,7 +850,7 @@ onMounted(() => { void load(); void ensureCaps() })
 
 .ow-equity-value {
   margin: 2px 0 4px;
-  font-size: 34px;
+  font-size: var(--kk-font-size-display-md);
   font-weight: 700;
   letter-spacing: -0.5px;
   line-height: 1.1;
@@ -866,7 +866,7 @@ onMounted(() => { void load(); void ensureCaps() })
 }
 
 .ow-equity-sub {
-  font-size: 11.5px;
+  font-size: var(--kk-font-size-dense-sm);
   color: var(--kk-text-muted);
 }
 
@@ -885,16 +885,16 @@ onMounted(() => { void load(); void ensureCaps() })
   border: 1px solid var(--kk-border);
   border-radius: var(--kk-radius-sm);
   /* 用中性抬升面，不用 --kk-bg-badge：那是蓝色徽章底，三张卡一起会发蓝 */
-  background: var(--kk-bg-hover, rgba(127, 127, 127, 0.08));
+  background: var(--kk-bg-hover, var(--kk-a-x7f7f7f-080));
 }
 
 .ow-stat span {
-  font-size: 10.5px;
+  font-size: var(--kk-font-size-dense-xs);
   color: var(--kk-text-muted);
 }
 
 .ow-stat b {
-  font-size: 19px;
+  font-size: var(--kk-font-size-xl-2);
   font-weight: 650;
   line-height: 1.15;
   color: var(--kk-text-primary);
@@ -907,7 +907,7 @@ onMounted(() => { void load(); void ensureCaps() })
 
 .ow-stat em {
   font-style: normal;
-  font-size: 10.5px;
+  font-size: var(--kk-font-size-dense-xs);
   color: var(--kk-text-muted);
 }
 /* 在线首屏：日期/范围在上，金额与三块计数在下，避免同一组数字在标题区和右侧再报一遍 */
@@ -923,7 +923,7 @@ onMounted(() => { void load(); void ensureCaps() })
   display: flex;
   align-items: center;
   gap: 10px;
-  font-size: 11.5px;
+  font-size: var(--kk-font-size-dense-sm);
 }
 .ow-hero-body {
   display: flex;
@@ -946,14 +946,14 @@ onMounted(() => { void load(); void ensureCaps() })
 
   em { font-style: normal; letter-spacing: 0; color: var(--kk-text-faint, var(--kk-text-muted)); }
 }
-.ow-hero-kpi { font-size: 34px; line-height: 1.08; }
+.ow-hero-kpi { font-size: var(--kk-font-size-display-md); line-height: 1.08; }
 .ow-hero-detail {
   display: flex;
   align-items: center;
   gap: 18px;
   flex-wrap: wrap;
   margin-top: 8px;
-  font-size: 11.5px;
+  font-size: var(--kk-font-size-dense-sm);
   color: var(--kk-text-muted);
 
   b { color: var(--kk-text-primary); font-weight: 600; }
@@ -974,13 +974,13 @@ onMounted(() => { void load(); void ensureCaps() })
 }
 .ow-tile-label {
   display: block;
-  font-size: 10.5px;
+  font-size: var(--kk-font-size-dense-xs);
   color: var(--kk-text-muted);
 }
 .ow-tile-value {
   display: block;
   margin-top: 3px;
-  font-size: 19px;
+  font-size: var(--kk-font-size-xl-2);
   font-weight: 700;
   line-height: 1.15;
   letter-spacing: -0.3px;
@@ -1008,11 +1008,11 @@ onMounted(() => { void load(); void ensureCaps() })
   min-width: 0;
   padding: 8px 11px;
   border: 1px solid var(--kk-border);
-  border-radius: 9px;
-  background: var(--kk-bg-hover, rgba(127, 127, 127, 0.06));
+  border-radius: var(--kk-radius-chip);
+  background: var(--kk-bg-hover, var(--kk-a-x7f7f7f-060));
 }
 .ow-money-item span {
-  font-size: 10.5px;
+  font-size: var(--kk-font-size-dense-xs);
   color: var(--kk-text-muted);
 }
 .ow-money-item b {
@@ -1026,14 +1026,14 @@ onMounted(() => { void load(); void ensureCaps() })
 }
 .ow-money-item em {
   overflow: hidden;
-  font-size: 10.5px;
+  font-size: var(--kk-font-size-dense-xs);
   font-style: normal;
   color: var(--kk-text-tertiary);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.ow-money-item.up b { color: var(--kk-finance-up, #e45656); }
-.ow-money-item.down b { color: var(--kk-finance-down, #2f9e44); }
+.ow-money-item.up b { color: var(--kk-finance-up); }
+.ow-money-item.down b { color: var(--kk-finance-down); }
 .ow-money-item.muted b { color: var(--kk-text-muted); }
 
 .ow-pulse { margin: 12px 0 16px; }
@@ -1054,9 +1054,9 @@ onMounted(() => { void load(); void ensureCaps() })
 }
 .ow-list { max-height: 280px; overflow: auto; }
 .ow-mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: var(--kk-font-size-sm); }
-.ow-up { color: #e45656; }
-.ow-down { color: #2f9e44; }
-.ow-foot { margin-top: 16px; font-size: var(--kk-font-size-sm); color: var(--el-text-color-secondary, #909399); }
+.ow-up { color: var(--kk-price-up); }
+.ow-down { color: var(--kk-price-down); }
+.ow-foot { margin-top: 16px; font-size: var(--kk-font-size-sm); color: var(--el-text-color-secondary); }
 @media (max-width: 1100px) {
   .ow-grid { grid-template-columns: 1fr; }
   .ow-hero-body { align-items: flex-start; }

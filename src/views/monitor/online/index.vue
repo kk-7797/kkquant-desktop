@@ -85,7 +85,7 @@ onMounted(load)
 <style scoped>
 .online-page { padding: 20px; }
 .stat-card { text-align: center; }
-.stat-value { font-size: 28px; font-weight: 700; color: var(--el-color-primary); }
+.stat-value { font-size: var(--kk-font-size-display-sm); font-weight: 700; color: var(--el-color-primary); }
 .stat-label { font-size: var(--kk-font-size-body); color: var(--el-text-color-secondary); margin-top: 4px; }
 .stat-row { margin-bottom: 16px; }
 .card-head { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; }

@@ -235,7 +235,7 @@ async function onClose() {
   &:hover { background: var(--kk-bg-hover); }
   .user-avatar {
     background: linear-gradient(135deg, var(--kk-brand), var(--kk-brand-2));
-    color: #fff;
+    color: var(--kk-text-primary);
     font-size: var(--kk-font-size-sm);
     font-weight: 600;
   }
@@ -269,6 +269,6 @@ async function onClose() {
 
 .win-close:hover {
   background: var(--kk-color-danger);
-  color: #fff;
+  color: var(--kk-text-primary);
 }
 </style>

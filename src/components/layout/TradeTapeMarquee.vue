@@ -127,8 +127,8 @@ watch(
   justify-content: center;
   overflow: hidden;
   /* 两端渐隐，滚动进出不生硬 */
-  mask-image: linear-gradient(90deg, transparent, #000 18px, #000 calc(100% - 18px), transparent);
-  -webkit-mask-image: linear-gradient(90deg, transparent, #000 18px, #000 calc(100% - 18px), transparent);
+  mask-image: linear-gradient(90deg, transparent, var(--kk-mask-opaque) 18px, var(--kk-mask-opaque) calc(100% - 18px), transparent);
+  -webkit-mask-image: linear-gradient(90deg, transparent, var(--kk-mask-opaque) 18px, var(--kk-mask-opaque) calc(100% - 18px), transparent);
 }
 
 .tape-idle {
@@ -178,16 +178,16 @@ watch(
   padding: 1px 5px;
   border-radius: var(--kk-radius-2xs);
   font-weight: 600;
-  color: #ff6b6b;
-  background: rgba(229, 72, 77, 0.14);
+  color: var(--kk-danger);
+  background: var(--kk-a-red-140);
 }
 
 .tape-sell {
   padding: 1px 5px;
   border-radius: var(--kk-radius-2xs);
   font-weight: 600;
-  color: #3fc27a;
-  background: rgba(63, 194, 122, 0.14);
+  color: var(--kk-success);
+  background: var(--kk-a-emerald2-140);
 }
 
 .tape-symbol {

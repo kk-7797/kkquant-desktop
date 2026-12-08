@@ -185,12 +185,12 @@ const changePctBarOption = computed(() => {
 <style scoped>
 .screener-charts { display: flex; flex-direction: column; gap: 16px; margin-bottom: 16px; }
 .chart-row { display: flex; gap: 16px; }
-.chart-card { flex: 1; background: var(--el-bg-color, #fff); border-radius: var(--kk-radius-sm); padding: 12px; box-shadow: 0 1px 4px rgba(0,0,0,0.06); }
-.chart-section { background: var(--el-bg-color, #fff); border-radius: var(--kk-radius-sm); padding: 12px; box-shadow: 0 1px 4px rgba(0,0,0,0.06); }
+.chart-card { flex: 1; background: var(--el-bg-color); border-radius: var(--kk-radius-sm); padding: 12px; box-shadow: 0 1px 4px var(--kk-a-b-060); }
+.chart-section { background: var(--el-bg-color); border-radius: var(--kk-radius-sm); padding: 12px; box-shadow: 0 1px 4px var(--kk-a-b-060); }
 .chart-title {
   font-size: var(--kk-font-size-base); font-weight: 600; margin-bottom: 4px;
-  color: var(--el-text-color-primary, #303133);
+  color: var(--el-text-color-primary);
   display: flex; align-items: center; gap: 6px;
 }
-.title-icon { color: var(--accent, #4D6BFE); flex-shrink: 0; }
+.title-icon { color: var(--accent); flex-shrink: 0; }
 </style>

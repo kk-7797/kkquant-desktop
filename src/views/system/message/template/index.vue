@@ -124,7 +124,7 @@
     <el-dialog v-model="previewVisible" title="模板预览" width="560px" append-to-body>
       <el-form label-width="100px">
         <el-form-item label="变量值">
-          <div v-if="previewVariables.length === 0" style="color:var(--text-color-tertiary);font-size:13px">该模板无变量占位符</div>
+          <div v-if="previewVariables.length === 0" class="text-tertiary text-xs">该模板无变量占位符</div>
           <el-input
             v-for="v in previewVariables"
             :key="v"
@@ -385,8 +385,10 @@ onMounted(() => {
 .editor-wrap :deep(.w-e-toolbar) {
   border-bottom: 1px solid var(--border-color-lighter);
 }
-.editor-wrap :deep(.w-e-text-container) {
-  height: 220px !important;
+.editor-wrap :deep(.w-e-text-container.w-e-text-container) {
+  height: 220px;
   overflow-y: auto;
 }
+.text-tertiary { color: var(--kk-text-tertiary); }
+.text-xs { font-size: var(--kk-font-size-body); }
 </style>

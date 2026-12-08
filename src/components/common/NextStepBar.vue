@@ -40,37 +40,37 @@ function go() {
   gap: 10px;
   flex-wrap: wrap;
   padding: 9px 12px;
-  border: 1px dashed var(--bk-accent-line, var(--accent));
-  background: var(--bk-accent-soft, var(--kk-accent-soft));
+  border: 1px dashed var(--kk-a-brand-340);
+  background: var(--kk-a-brand-120);
   border-radius: var(--kk-radius-card-sm);
-  font-size: 12.5px;
-  color: var(--bk-text, var(--tx-1));
+  font-size: var(--kk-font-size-dense-md);
+  color: var(--kk-text-primary);
 }
 .nsb-text {
   font-weight: 600;
 }
 .nsb-why {
-  color: var(--bk-muted, var(--tx-2));
-  font-size: 11.5px;
+  color: var(--kk-text-secondary);
+  font-size: var(--kk-font-size-dense-sm);
 }
 .nsb-go {
   margin-left: auto;
-  border: 1px solid var(--bk-accent-line, var(--accent));
+  border: 1px solid var(--kk-a-brand-340);
   background: transparent;
-  color: var(--bk-accent, var(--accent));
-  border-radius: 9px;
+  color: var(--kk-brand);
+  border-radius: var(--kk-radius-chip);
   padding: 5px 10px;
   font-size: var(--kk-font-size-sm);
   cursor: pointer;
   font-family: inherit;
 }
 .nsb-go:hover {
-  background: var(--bk-accent-soft, var(--kk-accent-soft));
+  background: var(--kk-a-brand-120);
 }
 .nsb-close {
   border: 0;
   background: transparent;
-  color: var(--bk-faint, var(--tx-3));
+  color: var(--kk-text-tertiary);
   font-size: var(--kk-font-size-base);
   cursor: pointer;
   line-height: 1;

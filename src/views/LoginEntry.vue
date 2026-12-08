@@ -161,13 +161,13 @@ function fallbackStandalone() {
 .le-card {
   width: 660px;
   padding: 32px;
-  border-radius: 16px;
+  border-radius: var(--kk-radius-panel);
   background: var(--kk-bg-card);
   border: 1px solid var(--kk-border);
   text-align: center;
 }
 .le-logo {
-  font-size: 26px;
+  font-size: var(--kk-font-size-3xl);
   font-weight: 700;
   color: var(--kk-text-primary);
 }

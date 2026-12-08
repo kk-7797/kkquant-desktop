@@ -44,7 +44,8 @@ export const QUANT_ROUTES = {
   simTradingPosition: '/quant/sim-trading/position',
   simTradingPerformance: '/quant/sim-trading/performance',
   simTradingTradeRecord: '/quant/sim-trading/trade-record',
-  strategyMarket: '/quant/strategy-market'
+  strategyMarket: '/quant/strategy-market',
+  dataCapabilities: '/quant/data-capabilities'
 } as const
 
 export type QuantRouteKey = keyof typeof QUANT_ROUTES
@@ -84,7 +85,8 @@ export const QUANT_PAGE_TITLES: Record<string, string> = {
   'quant/sim-trading/position': '模拟盘持仓',
   'quant/sim-trading/performance': '模拟盘业绩',
   'quant/sim-trading/trade-record': '模拟盘成交',
-  'quant/strategy-market': '策略市场'
+  'quant/strategy-market': '策略市场',
+  'quant/data-capabilities': '数据能力'
 }
 
 /**

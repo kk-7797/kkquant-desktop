@@ -76,7 +76,7 @@ function onClick() {
   }
 
   &.is-online .mode-dot {
-    background: var(--kk-success, #22c55e);
+    background: var(--kk-success);
   }
 }
 </style>

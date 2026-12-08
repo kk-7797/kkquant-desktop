@@ -305,11 +305,11 @@ onUnmounted(() => {
     width: 30px;
     height: 30px;
     border-radius: var(--kk-radius-md);
-    border: 1px solid rgba(216, 162, 74, 0.34);
-    background: linear-gradient(180deg, rgba(216, 162, 74, 0.1), rgba(216, 162, 74, 0));
+    border: 1px solid var(--kk-a-brand-340);
+    background: linear-gradient(180deg, var(--kk-a-brand-100), transparent);
     color: var(--kk-brand);
     font-family: var(--kk-font-family-numeric);
-    font-size: 10.5px;
+    font-size: var(--kk-font-size-dense-xs);
     font-weight: 600;
     letter-spacing: 0.04em;
   }
@@ -318,7 +318,7 @@ onUnmounted(() => {
     display: flex;
     flex-direction: column;
     line-height: 1.3;
-    font-size: 13.5px;
+    font-size: var(--kk-font-size-dense-lg);
     font-weight: 600;
     color: var(--kk-text-primary);
     white-space: nowrap;
@@ -434,7 +434,7 @@ onUnmounted(() => {
 }
 
 .pn-icon {
-  font-size: 17px;
+  font-size: var(--kk-font-size-xl-plus);
   flex-shrink: 0;
 }
 
@@ -462,9 +462,9 @@ onUnmounted(() => {
   min-width: 18px;
   height: 18px;
   padding: 0 5px;
-  border-radius: 11px;
+  border-radius: var(--kk-radius-badge);
   background: var(--kk-color-danger);
-  color: #fff;
+  color: var(--kk-text-primary);
   font-size: var(--kk-font-size-xs);
   line-height: 18px;
   text-align: center;
@@ -487,7 +487,7 @@ onUnmounted(() => {
   display: flex;
   justify-content: space-between;
   gap: 6px;
-  font-size: 11.5px;
+  font-size: var(--kk-font-size-dense-sm);
   color: var(--kk-text-tertiary);
   margin-bottom: 7px;
 
@@ -501,7 +501,7 @@ onUnmounted(() => {
 .pn-trust-bar {
   height: 4px;
   border-radius: var(--kk-radius-2xs);
-  background: rgba(255, 255, 255, 0.08);
+  background: var(--kk-a-w-080);
   overflow: hidden;
 
   i {

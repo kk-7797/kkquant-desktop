@@ -95,8 +95,8 @@ const canApply = computed(() => gate.value.state === 'appliable' && blockers.val
 
 <style scoped>
 .live-gate-card {
-  border: 1px solid var(--bk-line, var(--line-1));
-  background: var(--bk-ink-1, var(--kk-bg-card));
+  border: 1px solid var(--kk-border);
+  background: var(--kk-bg-card);
   border-radius: var(--kk-radius-md);
   padding: 14px 16px;
   display: flex;
@@ -112,14 +112,14 @@ const canApply = computed(() => gate.value.state === 'appliable' && blockers.val
 .lgc-title {
   font-size: var(--kk-font-size-body);
   font-weight: 600;
-  color: var(--bk-text, var(--tx-1));
+  color: var(--kk-text-primary);
 }
 .lgc-state {
   font-size: var(--kk-font-size-xs);
-  border-radius: 7px;
+  border-radius: var(--kk-radius-half);
   padding: 1px 8px;
-  border: 1px solid var(--bk-line-2, var(--line-2));
-  color: var(--bk-muted, var(--tx-2));
+  border: 1px solid var(--kk-border);
+  color: var(--kk-text-secondary);
 }
 .lgc--appliable .lgc-state {
   color: var(--finance-up);
@@ -132,14 +132,14 @@ const canApply = computed(() => gate.value.state === 'appliable' && blockers.val
 .lgc-detail {
   margin: 0;
   font-size: var(--kk-font-size-sm);
-  color: var(--bk-muted, var(--tx-2));
+  color: var(--kk-text-secondary);
   line-height: 1.6;
 }
 .lgc-rows {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  background: var(--bk-ink-3, var(--kk-bg-content));
+  background: var(--kk-bg-content);
   border-radius: var(--kk-radius-sm);
   padding: 8px 10px;
 }
@@ -148,17 +148,17 @@ const canApply = computed(() => gate.value.state === 'appliable' && blockers.val
   justify-content: space-between;
   gap: 12px;
   font-size: var(--kk-font-size-sm);
-  color: var(--bk-muted, var(--tx-2));
+  color: var(--kk-text-secondary);
 }
 .lgc-row b {
-  color: var(--bk-text, var(--tx-1));
+  color: var(--kk-text-primary);
   font-weight: 500;
-  font-family: var(--bk-mono, monospace);
+  font-family: var(--kk-font-mono);
 }
 .lgc-blockers {
   margin: 0;
   padding-left: 16px;
-  font-size: 11.5px;
+  font-size: var(--kk-font-size-dense-sm);
   color: var(--finance-warn);
   line-height: 1.7;
 }
@@ -169,24 +169,24 @@ const canApply = computed(() => gate.value.state === 'appliable' && blockers.val
   flex-wrap: wrap;
 }
 .lgc-link {
-  border: 1px solid var(--bk-line-2, var(--line-2));
+  border: 1px solid var(--kk-border);
   background: transparent;
-  color: var(--bk-muted, var(--tx-2));
-  border-radius: 9px;
+  color: var(--kk-text-secondary);
+  border-radius: var(--kk-radius-chip);
   padding: 5px 10px;
   font-size: var(--kk-font-size-sm);
   cursor: pointer;
   font-family: inherit;
 }
 .lgc-link:hover {
-  color: var(--bk-text, var(--tx-1));
+  color: var(--kk-text-primary);
 }
 .lgc-apply {
   margin-left: auto;
   border: 1px solid var(--finance-up);
   background: transparent;
   color: var(--finance-up);
-  border-radius: 9px;
+  border-radius: var(--kk-radius-chip);
   padding: 5px 12px;
   font-size: var(--kk-font-size-sm);
   cursor: pointer;
@@ -194,7 +194,7 @@ const canApply = computed(() => gate.value.state === 'appliable' && blockers.val
 }
 .lgc-locked {
   margin-left: auto;
-  font-size: 11.5px;
+  font-size: var(--kk-font-size-dense-sm);
   color: var(--finance-warn);
 }
 </style>

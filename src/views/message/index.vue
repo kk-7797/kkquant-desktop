@@ -239,7 +239,7 @@ onMounted(loadAll)
   color: var(--el-text-color-secondary);
 }
 .sum-value {
-  font-size: 28px;
+  font-size: var(--kk-font-size-display-sm);
   font-weight: 700;
   margin-top: 6px;
 }

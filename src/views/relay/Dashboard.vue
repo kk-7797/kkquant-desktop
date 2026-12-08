@@ -114,7 +114,7 @@ usePolling(loadCalls, { intervalMs: 15_000 })
   color: var(--el-text-color-regular);
 }
 .stat-value {
-  font-size: 28px;
+  font-size: var(--kk-font-size-display-sm);
   font-weight: 700;
   margin: 6px 0;
 }

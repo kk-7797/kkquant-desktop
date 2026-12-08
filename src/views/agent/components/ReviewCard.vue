@@ -179,7 +179,7 @@ const countChips = computed(() => {
 .rv-status {
   font-size: var(--kk-font-size-sm);
   padding: 2px 8px;
-  border-radius: 11px;
+  border-radius: var(--kk-radius-badge);
   border: 1px solid currentColor;
   flex-shrink: 0;
 
@@ -188,7 +188,7 @@ const countChips = computed(() => {
   }
 
   &.warn {
-    color: var(--kk-color-warning, #d48806);
+    color: var(--kk-color-warning);
   }
 
   &.bad {

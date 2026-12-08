@@ -171,7 +171,7 @@ async function disagree() {
   align-items: center;
   justify-content: center;
   padding: 24px;
-  background: rgba(8, 8, 10, 0.92);
+  background: var(--kk-a-ink3-920);
   backdrop-filter: blur(4px);
   /* fixed 层不受 #app 圆角裁剪，自己裁一次，避免四角是方角 */
   border-radius: var(--kk-radius-sm);
@@ -183,15 +183,15 @@ async function disagree() {
   flex-direction: column;
   gap: 14px;
   padding: 24px 26px 18px;
-  border-radius: 16px;
+  border-radius: var(--kk-radius-panel);
   background: var(--kk-bg-card);
   border: 1px solid var(--kk-border);
   color: var(--kk-text-primary);
-  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.55);
+  box-shadow: 0 18px 50px var(--kk-a-b-550);
 }
 .dg-head h1 {
   margin: 0;
-  font-size: 20px;
+  font-size: var(--kk-font-size-title);
   font-weight: 600;
 }
 .dg-sub {
@@ -237,7 +237,7 @@ async function disagree() {
 .dg-phrase {
   flex: 1;
   min-width: 0;
-  font-size: 12.5px;
+  font-size: var(--kk-font-size-dense-md);
   line-height: 1.6;
   color: var(--kk-brand);
   white-space: normal;
@@ -255,7 +255,7 @@ async function disagree() {
 }
 .dg-copy-hint {
   margin: 0;
-  font-size: 11.5px;
+  font-size: var(--kk-font-size-dense-sm);
   color: var(--kk-text-muted);
 }
 .dg-input {
@@ -266,7 +266,7 @@ async function disagree() {
   border: 1px solid var(--kk-border-control);
   background: var(--kk-bg-card-hover);
   color: var(--kk-text-primary);
-  font-size: 12.5px;
+  font-size: var(--kk-font-size-dense-md);
   line-height: 1.6;
   outline: none;
 }

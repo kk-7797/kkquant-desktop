@@ -53,10 +53,10 @@ const definition = computed(() => props.definition ?? entry.value?.definition ??
   width: 13px;
   height: 13px;
   margin-left: 1px;
-  font-size: 9px;
+  font-size: var(--kk-font-size-3xs);
   font-weight: 700;
   line-height: 1;
-  color: #fff;
+  color: var(--kk-text-primary);
   background: var(--kk-brand);
   border-radius: 50%;
   cursor: help;

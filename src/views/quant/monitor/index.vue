@@ -561,51 +561,51 @@ onUnmounted(() => {
   grid-template-columns: 260px 1fr 300px;
   gap: 0;
   margin-top: 16px;
-  border: 1px solid var(--line-1, #e4e7ed);
+  border: 1px solid var(--line-1);
   border-radius: var(--radius-sm, 6px);
   overflow: hidden;
   min-height: calc(100vh - 120px);
 }
 .monitor-col { padding: 12px; overflow-y: auto; }
-.monitor-col--left { background: var(--el-bg-color-page, #f2f3f5); }
-.monitor-col--main { background: var(--el-bg-color, #fff); padding: 12px 14px; }
-.monitor-col--right { background: var(--el-bg-color-page, #f2f3f5); }
-.monitor-layout > .monitor-col--left { border-right: 1px solid var(--line-1, #e4e7ed); }
-.monitor-layout > .monitor-col--main { border-right: 1px solid var(--line-1, #e4e7ed); }
+.monitor-col--left { background: var(--el-bg-color-page); }
+.monitor-col--main { background: var(--el-bg-color); padding: 12px 14px; }
+.monitor-col--right { background: var(--el-bg-color-page); }
+.monitor-layout > .monitor-col--left { border-right: 1px solid var(--line-1); }
+.monitor-layout > .monitor-col--main { border-right: 1px solid var(--line-1); }
 
 /* 分节 */
 .panel-section { margin-bottom: 16px; }
 .panel-section:last-child { margin-bottom: 0; }
 .section-title {
-  font-size: var(--kk-font-size-body); font-weight: 600; color: var(--tx-1, #1c2128);
+  font-size: var(--kk-font-size-body); font-weight: 600; color: var(--tx-1);
   margin-bottom: 10px; padding-bottom: 6px;
-  border-bottom: 1px solid var(--line-2, #ebeef5);
+  border-bottom: 1px solid var(--line-2);
 }
 
 /* 引擎健康紧凑列表 */
 .health-list { display: flex; flex-direction: column; gap: 10px; }
 .health-item { display: flex; align-items: center; gap: 10px; }
-.health-icon { font-size: 20px; flex-shrink: 0; }
+.health-icon { font-size: var(--kk-font-size-title); flex-shrink: 0; }
 .health-body { flex: 1; min-width: 0; }
-.health-label { font-size: var(--kk-font-size-sm); color: var(--tx-3, #909399); margin-bottom: 2px; }
-.health-value { font-size: var(--kk-font-size-md); font-weight: 600; color: var(--tx-1, #1c2128); }
+.health-label { font-size: var(--kk-font-size-sm); color: var(--tx-3); margin-bottom: 2px; }
+.health-value { font-size: var(--kk-font-size-md); font-weight: 600; color: var(--tx-1); }
 
 /* 状态点与文本 */
 .stream-indicator { display: flex; align-items: center; gap: 6px; }
 .stream-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
-.dot-online { background: var(--up, #67c23a); }
-.dot-offline { background: var(--down, #f56c6c); }
-.dot-connecting { background: var(--finance-warn, #e6a23c); }
-.stream-text { font-size: var(--kk-font-size-body); color: var(--tx-3, #909399); }
+.dot-online { background: var(--kk-success); }
+.dot-offline { background: var(--kk-danger); }
+.dot-connecting { background: var(--finance-warn); }
+.stream-text { font-size: var(--kk-font-size-body); color: var(--tx-3); }
 
 /* 工具类 */
 .card-header-flex { display: flex; justify-content: space-between; align-items: center; }
 .mono { font-family: 'Courier New', monospace; font-size: var(--kk-font-size-sm); }
 .fallback-tip { margin-top: 8px; font-size: var(--kk-font-size-sm); color: var(--finance-warn); }
-.perf-meta { margin-top: 10px; font-size: var(--kk-font-size-sm); color: var(--tx-3, #909399); }
-.risk-more { margin-top: 8px; text-align: right; font-size: var(--kk-font-size-sm); color: var(--tx-3, #909399); }
+.perf-meta { margin-top: 10px; font-size: var(--kk-font-size-sm); color: var(--tx-3); }
+.risk-more { margin-top: 8px; text-align: right; font-size: var(--kk-font-size-sm); color: var(--tx-3); }
 
 /* 引擎健康状态语义色 */
-.status-ok { color: var(--up, #67c23a); }
-.status-error { color: var(--down, #f56c6c); }
+.status-ok { color: var(--kk-success); }
+.status-error { color: var(--kk-danger); }
 </style>

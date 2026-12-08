@@ -56,6 +56,16 @@
   --kk-font-size-dense-lg: 13.5px;
   --kk-font-size-xxl: 24px;
   --kk-font-size-3xl: 26px;
+  --kk-font-size-3xs: 9px;
+  --kk-font-size-dense-body: 14.5px;
+  --kk-font-size-dense-xl: 15.5px;
+  --kk-font-size-xl-plus: 17px;
+  --kk-font-size-xl-2: 19px;
+  --kk-font-size-title: 20px;
+  --kk-font-size-display-sm: 28px;
+  --kk-font-size-display-md: 34px;
+  --kk-font-size-display-lg: 36px;
+  --kk-font-size-display-xl: 40px;
 
   // ---------- 按钮（设计系统口径：尺寸 / 字重 / 交互）----------
   // xs 供表格行内操作，sm 供工具栏，md 供表单，lg 供主行动区
@@ -567,6 +577,8 @@ html.light {
   --kk-radius-chip: 9px;
   --kk-radius-badge: 11px;
   --kk-radius-panel: 16px;
+  --kk-radius-3xs: 3px;
+  --kk-radius-half: 7px;
   /* 二维码/截图承载白底与媒体底上的弱文字：不随主题反转，否则扫码识别失败 */
   --kk-media-canvas: #ffffff;
   --kk-media-text-muted: #999999;
@@ -753,4 +765,160 @@ html[data-trading-mode='LIVE'] {
   --kk-mode-accent-2: #ff7a45;
   --kk-mode-accent-soft: rgba(229, 72, 77, 0.15);
   --kk-mode-accent-line: rgba(229, 72, 77, 0.5);
+
+  // ── 透明度阶梯（由 rgba 字面值量化而来，取值与替换前逐位相同）──────────────
+  --kk-a-amber-400: rgba(224, 164, 88, 0.4);
+  --kk-a-amber2-070: rgba(233, 184, 114, 0.07);
+  --kk-a-amber2-180: rgba(233, 184, 114, 0.18);
+  --kk-a-amber2-350: rgba(233, 184, 114, 0.35);
+  --kk-a-b-060: rgba(0, 0, 0, 0.06);
+  --kk-a-b-080: rgba(0, 0, 0, 0.08);
+  --kk-a-b-100: rgba(0, 0, 0, 0.1);
+  --kk-a-b-120: rgba(0, 0, 0, 0.12);
+  --kk-a-b-150: rgba(0, 0, 0, 0.15);
+  --kk-a-b-180: rgba(0, 0, 0, 0.18);
+  --kk-a-b-220: rgba(0, 0, 0, 0.22);
+  --kk-a-b-250: rgba(0, 0, 0, 0.25);
+  --kk-a-b-280: rgba(0, 0, 0, 0.28);
+  --kk-a-b-450: rgba(0, 0, 0, 0.45);
+  --kk-a-b-550: rgba(0, 0, 0, 0.55);
+  --kk-a-brand-050: rgba(216, 162, 74, 0.05);
+  --kk-a-brand-070: rgba(216, 162, 74, 0.07);
+  --kk-a-brand-100: rgba(216, 162, 74, 0.1);
+  --kk-a-brand-120: rgba(216, 162, 74, 0.12);
+  --kk-a-brand-130: rgba(216, 162, 74, 0.13);
+  --kk-a-brand-140: rgba(216, 162, 74, 0.14);
+  --kk-a-brand-160: rgba(216, 162, 74, 0.16);
+  --kk-a-brand-180: rgba(216, 162, 74, 0.18);
+  --kk-a-brand-280: rgba(216, 162, 74, 0.28);
+  --kk-a-brand-320: rgba(216, 162, 74, 0.32);
+  --kk-a-brand-340: rgba(216, 162, 74, 0.34);
+  --kk-a-brand-380: rgba(216, 162, 74, 0.38);
+  --kk-a-brand-400: rgba(216, 162, 74, 0.4);
+  --kk-a-brand-500: rgba(216, 162, 74, 0.5);
+  --kk-a-brand-550: rgba(216, 162, 74, 0.55);
+  --kk-a-bronze-160: rgba(192, 136, 80, 0.16);
+  --kk-a-danger-120: rgba(245, 108, 108, 0.12);
+  --kk-a-danger-350: rgba(245, 108, 108, 0.35);
+  --kk-a-emerald-500: rgba(34, 197, 94, 0.5);
+  --kk-a-emerald2-140: rgba(63, 194, 122, 0.14);
+  --kk-a-green-400: rgba(76, 175, 80, 0.4);
+  --kk-a-green2-350: rgba(46, 158, 107, 0.35);
+  --kk-a-green2-500: rgba(46, 158, 107, 0.5);
+  --kk-a-info-100: rgba(64, 158, 255, 0.1);
+  --kk-a-info-300: rgba(64, 158, 255, 0.3);
+  --kk-a-info2-300: rgba(59, 130, 246, 0.3);
+  --kk-a-ink-450: rgba(14, 17, 22, 0.45);
+  --kk-a-ink2-860: rgba(23, 23, 23, 0.86);
+  --kk-a-ink3-920: rgba(8, 8, 10, 0.92);
+  --kk-a-orange-060: rgba(224, 101, 63, 0.06);
+  --kk-a-orange-120: rgba(224, 101, 63, 0.12);
+  --kk-a-orange-200: rgba(224, 101, 63, 0.2);
+  --kk-a-orange-250: rgba(224, 101, 63, 0.25);
+  --kk-a-orange-450: rgba(224, 101, 63, 0.45);
+  --kk-a-red-080: rgba(229, 72, 77, 0.08);
+  --kk-a-red-140: rgba(229, 72, 77, 0.14);
+  --kk-a-red-350: rgba(229, 72, 77, 0.35);
+  --kk-a-red-400: rgba(229, 72, 77, 0.4);
+  --kk-a-red-500: rgba(229, 72, 77, 0.5);
+  --kk-a-red2-450: rgba(239, 68, 68, 0.45);
+  --kk-a-red2-500: rgba(239, 68, 68, 0.5);
+  --kk-a-slate-060: rgba(148, 163, 184, 0.06);
+  --kk-a-slate-120: rgba(148, 163, 184, 0.12);
+  --kk-a-slate-240: rgba(148, 163, 184, 0.24);
+  --kk-a-steel-160: rgba(95, 143, 196, 0.16);
+  --kk-a-teal-025: rgba(63, 214, 192, 0.025);
+  --kk-a-teal-060: rgba(63, 214, 192, 0.06);
+  --kk-a-teal-080: rgba(63, 214, 192, 0.08);
+  --kk-a-teal-100: rgba(63, 214, 192, 0.1);
+  --kk-a-teal-180: rgba(63, 214, 192, 0.18);
+  --kk-a-w-014: rgba(255, 255, 255, 0.014);
+  --kk-a-w-018: rgba(255, 255, 255, 0.018);
+  --kk-a-w-020: rgba(255, 255, 255, 0.02);
+  --kk-a-w-030: rgba(255, 255, 255, 0.03);
+  --kk-a-w-040: rgba(255, 255, 255, 0.04);
+  --kk-a-w-050: rgba(255, 255, 255, 0.05);
+  --kk-a-w-060: rgba(255, 255, 255, 0.06);
+  --kk-a-w-080: rgba(255, 255, 255, 0.08);
+  --kk-a-w-120: rgba(255, 255, 255, 0.12);
+  --kk-a-w-140: rgba(255, 255, 255, 0.14);
+  --kk-a-w-160: rgba(255, 255, 255, 0.16);
+  --kk-a-w-200: rgba(255, 255, 255, 0.2);
+  --kk-a-w-220: rgba(255, 255, 255, 0.22);
+  --kk-a-w-240: rgba(255, 255, 255, 0.24);
+  --kk-a-w-650: rgba(255, 255, 255, 0.65);
+  --kk-a-warn-120: rgba(230, 162, 60, 0.12);
+  --kk-a-warn-350: rgba(230, 162, 60, 0.35);
+  --kk-a-x000000-180: rgba(0, 0, 0, 0.18);
+  --kk-a-x0e1522-820: rgba(14, 21, 34, 0.82);
+  --kk-a-x101620-035: rgba(16, 22, 32, 0.035);
+  --kk-a-x101620-100: rgba(16, 22, 32, 0.1);
+  --kk-a-x141416-720: rgba(20, 20, 22, 0.72);
+  --kk-a-x1c2b42-600: rgba(28, 43, 66, 0.6);
+  --kk-a-x2d608c-160: rgba(45, 96, 140, 0.16);
+  --kk-a-x2e9e6b-280: rgba(46, 158, 107, 0.28);
+  --kk-a-x2e9e6b-350: rgba(46, 158, 107, 0.35);
+  --kk-a-x409eff-100: rgba(64, 158, 255, 0.1);
+  --kk-a-x409eff-250: rgba(64, 158, 255, 0.25);
+  --kk-a-x4caf50-400: rgba(76, 175, 80, 0.4);
+  --kk-a-x4d6bfe-120: rgba(77, 107, 254, 0.12);
+  --kk-a-x4dd0e1-060: rgba(77, 208, 225, 0.06);
+  --kk-a-x4dd0e1-280: rgba(77, 208, 225, 0.28);
+  --kk-a-x4fc08d-550: rgba(79, 192, 141, 0.55);
+  --kk-a-x5b9bd5-200: rgba(91, 155, 213, 0.2);
+  --kk-a-x7f7f7f-060: rgba(127, 127, 127, 0.06);
+  --kk-a-x7f7f7f-080: rgba(127, 127, 127, 0.08);
+  --kk-a-xd8a24a-120: rgba(216, 162, 74, 0.12);
+  --kk-a-xd8a24a-340: rgba(216, 162, 74, 0.34);
+  --kk-a-xd8a24a-450: rgba(216, 162, 74, 0.45);
+  --kk-a-xe0653f-080: rgba(224, 101, 63, 0.08);
+  --kk-a-xe0653f-350: rgba(224, 101, 63, 0.35);
+  --kk-a-xe0653f-400: rgba(224, 101, 63, 0.4);
+  --kk-a-xe0a458-060: rgba(224, 164, 88, 0.06);
+  --kk-a-xe0a458-350: rgba(224, 164, 88, 0.35);
+  --kk-a-xe0a458-400: rgba(224, 164, 88, 0.4);
+  --kk-a-xe5484d-300: rgba(229, 72, 77, 0.3);
+  --kk-a-xe5484d-400: rgba(229, 72, 77, 0.4);
+  --kk-a-xf59e0b-500: rgba(245, 158, 11, 0.5);
+  --kk-a-xff5c72-070: rgba(255, 92, 114, 0.07);
+  --kk-a-xffffff-020: rgba(255, 255, 255, 0.02);
+  --kk-a-xffffff-030: rgba(255, 255, 255, 0.03);
+  --kk-a-xffffff-045: rgba(255, 255, 255, 0.045);
+  --kk-a-xffffff-070: rgba(255, 255, 255, 0.07);
+  --kk-a-xffffff-080: rgba(255, 255, 255, 0.08);
+  // --kk-a-* 按「色相名-千分位」命名（未登记色相用 xRRGGBB），只表达叠加透明度。
+}
+
+/* ============================================================
+   固定视觉层 + 补充语义层（tokens 1.4.0）
+   说明：以下令牌不随主题切换，用于代码块、终端日志、图表系列色、
+   遮罩通道、A 股涨跌方向色等"本来就该固定"的视觉层。
+   新增语义别名：--kk-success-bg / --kk-danger-bg / --kk-info / --kk-brand-light|deep
+   ============================================================ */
+:root {
+  --kk-mask-opaque: #000;
+  --kk-code-bg: #0D1419;
+  --kk-code-fg: #E0E6EA;
+  --kk-term-bg: #1E1E2E;
+  --kk-term-fg: #CDD6F4;
+  --kk-term-muted: #7F849C;
+  --kk-term-dim: #9399B2;
+  --kk-term-info: #89B4FA;
+  --kk-term-warn: #FAB387;
+  --kk-term-danger: #F38BA8;
+  --kk-term-success: #A6E3A1;
+  --kk-term-logger: #569CD6;
+  --kk-chart-1: #5F8FC4;
+  --kk-chart-2: #E0653F;
+  --kk-chart-3: #3FD6C0;
+  --kk-price-up: #E45656;   /* A 股口径：红涨 */
+  --kk-price-down: #2F9E44; /* A 股口径：绿跌 */
+  --kk-success-bg: rgba(18, 183, 106, 0.12);
+  --kk-danger-bg: rgba(217, 45, 32, 0.12);
+  --kk-info: #3B82F6;
+  --kk-info-cyan: #3FD6C0;
+  --kk-brand-light: #E3B063;
+  --kk-brand-deep: #B0802F;
+  --kk-danger-deep: #C62828;
+  --kk-danger-bright: #FF7A45;
 }

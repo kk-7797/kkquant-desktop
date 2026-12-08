@@ -54,8 +54,8 @@ const markDone = () => {
 </script>
 
 <style>
-.tour-active .search-btn {
-  opacity: 1 !important;
-  pointer-events: auto !important;
+.tour-active .search-btn.search-btn {
+  opacity: 1;
+  pointer-events: auto;
 }
 </style>

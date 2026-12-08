@@ -175,13 +175,13 @@
             :disabled="!ch.available || channelHardBlocked(ch.name)"
           />
         </el-select>
-        <div v-if="execChannelHints.length" class="form-hint" style="color:#f56c6c;font-size: var(--kk-font-size-sm);line-height:1.5;margin-top:4px">
+        <div v-if="execChannelHints.length" class="form-hint form-hint--danger">
           <div v-for="(h, i) in execChannelHints" :key="i">· {{ h }}</div>
         </div>
-        <div v-if="selectedChannelBlocked.length" class="form-hint" style="color:#f56c6c;font-size: var(--kk-font-size-sm);line-height:1.5;margin-top:4px">
+        <div v-if="selectedChannelBlocked.length" class="form-hint form-hint--danger">
           · 当前选中通道「{{ selectedChannelLabel }}」未通过：{{ selectedChannelBlocked.join('、') }}
         </div>
-        <div class="form-hint" style="color:#909399;font-size: var(--kk-font-size-sm);line-height:1.5;margin-top:4px">
+        <div class="form-hint form-hint--muted">
           客户端仅支持 KKTrade 本机交易网关。手选通道后请勿再选券商凭证——凭证通道会覆盖此处选择。
         </div>
       </el-form-item>
@@ -511,3 +511,8 @@ async function handleStartNew() {
 
 defineExpose({ formRef })
 </script>
+
+<style scoped lang="scss">
+.form-hint--danger { color: var(--kk-danger); font-size: var(--kk-font-size-sm); line-height: 1.5; margin-top: 4px; }
+.form-hint--muted { color: var(--kk-text-tertiary); font-size: var(--kk-font-size-sm); line-height: 1.5; margin-top: 4px; }
+</style>

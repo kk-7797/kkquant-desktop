@@ -76,7 +76,7 @@ const view = computed(() => evidenceView(props.evidence))
 .ev-hidden {
   margin: 0;
   font-size: var(--kk-font-size-sm);
-  color: var(--kk-color-warning, #d48806);
+  color: var(--kk-color-warning);
   line-height: 1.6;
 }
 

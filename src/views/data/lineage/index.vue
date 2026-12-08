@@ -130,5 +130,5 @@ onMounted(() => { /* 等待用户输入数据源编码 */ })
 .hint { color: var(--el-text-color-secondary); font-size: var(--kk-font-size-body); }
 .graph-wrap { margin-top: 12px; }
 .graph-svg { background: var(--el-fill-color-light); border-radius: var(--kk-radius-sm); }
-.node-label { font-size: var(--kk-font-size-sm); fill: #fff; }
+.node-label { font-size: var(--kk-font-size-sm); fill: var(--kk-text-invert); }
 </style>

@@ -100,13 +100,13 @@ const verdictText = { ok: '通过', warn: '留意', unknown: '判不了' } as co
   border-radius: var(--kk-radius-card-sm);
 
   &.ok {
-    color: var(--kk-color-success, #12b76a);
-    background: color-mix(in oklab, var(--kk-color-success, #12b76a) 12%, transparent);
+    color: var(--kk-color-success);
+    background: color-mix(in oklab, var(--kk-color-success) 12%, transparent);
   }
 
   &.bad {
-    color: var(--kk-color-danger, #d92d20);
-    background: color-mix(in oklab, var(--kk-color-danger, #d92d20) 12%, transparent);
+    color: var(--kk-color-danger);
+    background: color-mix(in oklab, var(--kk-color-danger) 12%, transparent);
   }
 }
 
@@ -114,16 +114,16 @@ const verdictText = { ok: '通过', warn: '留意', unknown: '判不了' } as co
 .no-report {
   padding: 8px 10px;
   font-size: var(--kk-font-size-sm);
-  color: var(--kk-color-danger, #d92d20);
-  border: 1px solid color-mix(in oklab, var(--kk-color-danger, #d92d20) 40%, transparent);
+  color: var(--kk-color-danger);
+  border: 1px solid color-mix(in oklab, var(--kk-color-danger) 40%, transparent);
   border-radius: var(--kk-radius-sm);
 }
 
 .sample-note {
   padding: 6px 10px;
   font-size: var(--kk-font-size-sm);
-  color: var(--kk-color-warning, #dc6803);
-  border: 1px solid color-mix(in oklab, var(--kk-color-warning, #dc6803) 40%, transparent);
+  color: var(--kk-color-warning);
+  border: 1px solid color-mix(in oklab, var(--kk-color-warning) 40%, transparent);
   border-radius: var(--kk-radius-sm);
 }
 
@@ -159,8 +159,8 @@ const verdictText = { ok: '通过', warn: '留意', unknown: '判不了' } as co
   font-size: var(--kk-font-size-xs);
   border-radius: var(--kk-radius-sm);
 
-  &.ok { color: var(--kk-color-success, #12b76a); background: color-mix(in oklab, var(--kk-color-success, #12b76a) 10%, transparent); }
-  &.warn { color: var(--kk-color-warning, #dc6803); background: color-mix(in oklab, var(--kk-color-warning, #dc6803) 10%, transparent); }
+  &.ok { color: var(--kk-color-success); background: color-mix(in oklab, var(--kk-color-success) 10%, transparent); }
+  &.warn { color: var(--kk-color-warning); background: color-mix(in oklab, var(--kk-color-warning) 10%, transparent); }
   &.unknown { color: var(--kk-text-muted); border: 1px solid var(--kk-border-card); }
 }
 

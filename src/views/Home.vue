@@ -386,7 +386,7 @@ usePolling(refreshAll, { intervalMs: 5_000 })
   padding: 4px 0;
 }
 .welcome-text h2 {
-  font-size: 20px;
+  font-size: var(--kk-font-size-title);
   font-weight: 500;
   color: var(--kk-text-primary);
   margin: 0 0 4px;
@@ -483,7 +483,7 @@ usePolling(refreshAll, { intervalMs: 5_000 })
 
 /* 主指标数字 */
 .metric-value {
-  font-size: 28px;
+  font-size: var(--kk-font-size-display-sm);
   font-weight: 600;
   color: var(--kk-text-primary);
   letter-spacing: -0.5px;

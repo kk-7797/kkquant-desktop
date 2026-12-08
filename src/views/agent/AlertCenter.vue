@@ -378,7 +378,7 @@ onMounted(async () => {
 
   h2 {
     margin: 0;
-    font-size: 17px;
+    font-size: var(--kk-font-size-xl-plus);
     font-weight: 650;
   }
 }
@@ -439,7 +439,7 @@ onMounted(async () => {
   padding: 6px 10px;
 
   &.warn {
-    color: var(--kk-color-warning, #d48806);
+    color: var(--kk-color-warning);
     border: 1px solid currentColor;
   }
 
@@ -481,7 +481,7 @@ onMounted(async () => {
   cursor: pointer;
 
   &.active {
-    border-color: var(--kk-color-primary, #409eff);
+    border-color: var(--kk-color-primary);
     color: var(--kk-text-primary);
   }
 }
@@ -529,7 +529,7 @@ onMounted(async () => {
   }
 
   &.lv-p1 {
-    border-left-color: var(--kk-color-warning, #d48806);
+    border-left-color: var(--kk-color-warning);
   }
 
   &.lv-p2 {
@@ -550,7 +550,7 @@ onMounted(async () => {
 .ac-badge {
   font-size: var(--kk-font-size-xs);
   font-weight: 700;
-  border-radius: 7px;
+  border-radius: var(--kk-radius-half);
   padding: 0 6px;
   border: 1px solid currentColor;
 
@@ -559,7 +559,7 @@ onMounted(async () => {
   }
 
   &.lv-p1 {
-    color: var(--kk-color-warning, #d48806);
+    color: var(--kk-color-warning);
   }
 
   &.lv-p2 {
@@ -588,7 +588,7 @@ onMounted(async () => {
 /* 折叠后的重复计数：一眼看出这是「一条规则响了很多次」，不是很多条不同故障 */
 .ac-repeat {
   color: var(--kk-text-secondary);
-  border: 1px dashed var(--kk-border, rgba(0, 0, 0, 0.18));
+  border: 1px dashed var(--kk-border, var(--kk-a-b-180));
   border-radius: var(--kk-radius-xs);
   padding: 0 4px;
 }
@@ -641,7 +641,7 @@ onMounted(async () => {
 .ac-why-warn,
 .ac-why-error {
   margin: 0 0 6px;
-  color: var(--kk-color-warning, #d48806);
+  color: var(--kk-color-warning);
 }
 
 .ac-why-error {
@@ -721,7 +721,7 @@ onMounted(async () => {
 .ac-rules-error {
   margin: 8px 0 0;
   font-size: var(--kk-font-size-sm);
-  color: var(--kk-danger, #c0392b);
+  color: var(--kk-danger);
 }
 
 .ac-rules-empty,

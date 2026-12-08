@@ -7,8 +7,8 @@
   background: var(--el-bg-color);
   border: 1px solid var(--el-border-color-light);
   box-shadow:
-    0 12px 48px rgba(0, 0, 0, 0.15),
-    0 4px 16px rgba(0, 0, 0, 0.08);
+    0 12px 48px var(--kk-a-b-150),
+    0 4px 16px var(--kk-a-b-080);
   z-index: 1002;
   overflow: hidden;
   transition: opacity 0.3s ease, transform 0.3s cubic-bezier(0.4, 0, 0.2, 1);
@@ -17,16 +17,16 @@
     transition: none;
     cursor: grabbing;
     box-shadow:
-      0 20px 60px rgba(0, 0, 0, 0.25),
-      0 8px 24px rgba(0, 0, 0, 0.12);
+      0 20px 60px var(--kk-a-b-250),
+      0 8px 24px var(--kk-a-b-120);
     opacity: 0.95;
   }
 
   &.is-fullscreen {
-    left: 0 !important;
-    top: 0 !important;
-    width: 100vw !important;
-    height: 100vh !important;
+    left: 0;
+    top: 0;
+    width: 100vw;
+    height: 100vh;
     border-radius: 0;
     border: none;
   }
@@ -63,7 +63,7 @@
   height: 28px;
   border-radius: 50%;
   background: var(--el-color-primary);
-  color: #fff;
+  color: var(--kk-text-primary);
   flex-shrink: 0;
 }
 
@@ -101,7 +101,7 @@
 
   &::-webkit-scrollbar-thumb {
     background: var(--el-border-color);
-    border-radius: 5px;
+    border-radius: var(--kk-radius-tag);
   }
 
   &::-webkit-scrollbar-track {
@@ -123,8 +123,8 @@
 
     .ai-chat-msg-text {
       background: var(--el-color-primary);
-      color: #fff;
-      border-radius: 14px 4px 14px 14px;
+      color: var(--kk-text-primary);
+      border-radius: var(--kk-radius-md) var(--kk-radius-2xs) var(--kk-radius-md) var(--kk-radius-md);
     }
   }
 }
@@ -159,7 +159,7 @@
   word-break: break-word;
   background: var(--el-fill-color-light);
   color: var(--el-text-color-primary);
-  border-radius: 4px 14px 14px 14px;
+  border-radius: var(--kk-radius-2xs) var(--kk-radius-md) var(--kk-radius-md) var(--kk-radius-md);
 
   &.is-error {
     background: var(--el-color-danger-light-9);
@@ -339,12 +339,12 @@
 // 不再是右下角悬浮球弹出的浮窗；头部拖拽/位置重置/缩放手柄在该模式下关闭。
 .ai-chat-window.is-docked {
   position: relative;
-  left: auto !important;
-  top: auto !important;
+  left: auto;
+  top: auto;
   /* demo 右栏固定 336px；窄视口（<1100）仍按比例收缩，避免中间区被挤成竖排文字 */
   flex: 0 0 clamp(300px, 32vw, 336px);
-  width: clamp(300px, 32vw, 336px) !important;
-  height: 100% !important;
+  width: clamp(300px, 32vw, 336px);
+  height: 100%;
   max-height: 100%;
   border: none;
   border-left: 1px solid var(--kk-border-highlight);

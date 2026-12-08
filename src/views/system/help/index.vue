@@ -299,7 +299,7 @@ onMounted(async () => {
 }
 
 .content-header h1 {
-  font-size: 28px;
+  font-size: var(--kk-font-size-display-sm);
   font-weight: 700;
   margin: 0 0 12px 0;
   color: var(--el-text-color-primary);
@@ -318,7 +318,7 @@ onMounted(async () => {
 }
 
 :deep(.markdown-body h1) {
-  font-size: 24px;
+  font-size: var(--kk-font-size-xxl);
   font-weight: 700;
   margin: 28px 0 16px;
   padding-bottom: 8px;
@@ -326,13 +326,13 @@ onMounted(async () => {
 }
 
 :deep(.markdown-body h2) {
-  font-size: 20px;
+  font-size: var(--kk-font-size-title);
   font-weight: 600;
   margin: 24px 0 12px;
 }
 
 :deep(.markdown-body h3) {
-  font-size: 17px;
+  font-size: var(--kk-font-size-xl-plus);
   font-weight: 600;
   margin: 20px 0 8px;
 }
@@ -354,8 +354,8 @@ onMounted(async () => {
 }
 
 :deep(.markdown-body pre) {
-  background: var(--el-fill-color-darker, #1e1e1e);
-  color: #d4d4d4;
+  background: var(--el-fill-color-darker);
+  color: var(--kk-text-primary);
   padding: 16px;
   border-radius: var(--kk-radius-sm);
   overflow-x: auto;

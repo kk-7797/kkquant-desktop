@@ -123,7 +123,7 @@ function openPreview(card: SponsorCard) {
   .sub {
     margin: 0;
     max-width: 720px;
-    font-size: 12.5px;
+    font-size: var(--kk-font-size-dense-md);
     line-height: 1.6;
     color: var(--kk-text-tertiary);
   }
@@ -168,7 +168,7 @@ function openPreview(card: SponsorCard) {
   gap: 8px;
 
   figcaption {
-    font-size: 12.5px;
+    font-size: var(--kk-font-size-dense-md);
     color: var(--kk-text-secondary);
   }
 }
@@ -179,7 +179,7 @@ function openPreview(card: SponsorCard) {
   padding: 8px;
   border: 1px solid var(--kk-border);
   border-radius: var(--kk-radius-md);
-  background: #fff;
+  background: var(--kk-text-invert);
   cursor: zoom-in;
   transition: border-color var(--kk-transition-base), transform var(--kk-transition-base);
 
@@ -204,7 +204,7 @@ function openPreview(card: SponsorCard) {
   height: 100%;
   font-size: var(--kk-font-size-sm);
   line-height: 1.7;
-  color: #999;
+  color: var(--kk-text-tertiary);
   text-align: center;
   cursor: default;
 }
@@ -223,7 +223,7 @@ function openPreview(card: SponsorCard) {
 .notes {
   margin: 0;
   padding-left: 18px;
-  font-size: 12.5px;
+  font-size: var(--kk-font-size-dense-md);
   line-height: 1.8;
   color: var(--kk-text-secondary);
 }

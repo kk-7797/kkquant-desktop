@@ -236,7 +236,7 @@ function onAction(card: EnvCard) {
 }
 
 .card-title {
-  font-size: 13.5px;
+  font-size: var(--kk-font-size-dense-lg);
   font-weight: 600;
   color: var(--kk-text-primary);
 }
@@ -282,9 +282,9 @@ function onAction(card: EnvCard) {
   border: 1px solid var(--kk-border-card);
 }
 
-.pill--ok { color: var(--el-color-success); border-color: rgba(76, 175, 80, 0.4); }
-.pill--warn { color: var(--el-color-warning); border-color: rgba(224, 164, 88, 0.4); }
-.pill--error { color: var(--el-color-danger); border-color: rgba(229, 72, 77, 0.4); }
+.pill--ok { color: var(--el-color-success); border-color: var(--kk-a-green-400); }
+.pill--warn { color: var(--el-color-warning); border-color: var(--kk-a-amber-400); }
+.pill--error { color: var(--el-color-danger); border-color: var(--kk-a-red-400); }
 .pill--muted { color: var(--kk-text-muted); }
 
 .card--ok { border-left-color: var(--el-color-success); }

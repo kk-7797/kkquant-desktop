@@ -356,7 +356,7 @@ async function handleLogin() {
 .mode-exit {
   margin-top: 18px;
   padding-top: 14px;
-  border-top: 1px solid var(--kk-border-highlight, rgba(255, 255, 255, 0.08));
+  border-top: 1px solid var(--kk-border-highlight, var(--kk-a-w-080));
   text-align: center;
   font-size: var(--kk-font-size-sm);
   color: var(--el-text-color-secondary);
@@ -402,7 +402,7 @@ async function handleLogin() {
 .tb-title {
   font-size: var(--kk-font-size-body);
   font-weight: 600;
-  color: var(--text-secondary, #909399);
+  color: var(--text-secondary);
 }
 
 .tb-controls {
@@ -419,19 +419,19 @@ async function handleLogin() {
   border: none;
   background: transparent;
   border-radius: var(--kk-radius-sm, 6px);
-  color: var(--text-secondary, #909399);
+  color: var(--text-secondary);
   cursor: pointer;
   transition: all var(--kk-transition-fast, 0.15s);
   svg { width: 14px; height: 14px; }
   &:hover {
-    background: var(--kk-bg-hover, rgba(0, 0, 0, 0.06));
-    color: var(--text-primary, #303133);
+    background: var(--kk-bg-hover, var(--kk-a-b-060));
+    color: var(--text-primary);
   }
 }
 
 .tb-close:hover {
-  background: var(--kk-color-danger, #f56c6c);
-  color: #fff;
+  background: var(--kk-color-danger);
+  color: var(--kk-text-primary);
 }
 
 .login-body {
@@ -475,9 +475,9 @@ async function handleLogin() {
   width: 110px;
   height: 40px;
   flex-shrink: 0;
-  border: 1px solid var(--border-base, #dcdfe6);
+  border: 1px solid var(--border-base);
   border-radius: var(--kk-radius-control);
-  background: var(--bg-content, #f5f7fa);
+  background: var(--bg-content);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -485,8 +485,8 @@ async function handleLogin() {
   overflow: hidden;
   transition: border-color 0.2s, box-shadow 0.2s;
   &:hover {
-    border-color: var(--icon-blue, #5b9bd5);
-    box-shadow: 0 0 0 2px rgba(91, 155, 213, 0.2);
+    border-color: var(--icon-blue);
+    box-shadow: 0 0 0 2px var(--kk-a-x5b9bd5-200);
   }
 }
 .captcha-img {
@@ -500,7 +500,7 @@ async function handleLogin() {
   flex-direction: column;
   align-items: center;
   gap: 2px;
-  color: var(--text-secondary, #909399);
+  color: var(--text-secondary);
   font-size: var(--kk-font-size-sm);
   .el-icon {
     font-size: var(--kk-font-size-lg);
@@ -509,13 +509,13 @@ async function handleLogin() {
 .captcha-hint {
   margin-top: 6px;
   font-size: var(--kk-font-size-sm);
-  color: var(--text-secondary, #909399);
+  color: var(--text-secondary);
   cursor: pointer;
   user-select: none;
   text-align: right;
   width: 100%;
   &:hover {
-    color: var(--icon-blue, #5b9bd5);
+    color: var(--icon-blue);
   }
 }
 </style>

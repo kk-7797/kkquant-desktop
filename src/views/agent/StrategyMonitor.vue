@@ -644,7 +644,7 @@ onUnmounted(() => {
 
 .sm-card-value {
   font-family: var(--kk-font-mono);
-  font-size: 20px;
+  font-size: var(--kk-font-size-title);
   color: var(--kk-text-primary);
 
   &.bad {

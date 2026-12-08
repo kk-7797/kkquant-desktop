@@ -56,10 +56,10 @@ const title = computed(() => props.title || (route.meta?.title as string) || 'åŠ
   display: flex;
   align-items: center;
   justify-content: center;
-  color: #fff;
+  color: var(--kk-text-primary);
   background: linear-gradient(135deg, var(--el-color-primary), var(--el-color-primary-light-3));
 }
-.ws-title { margin: 0 0 8px; font-size: 20px; font-weight: 600; color: var(--el-text-color-primary); }
+.ws-title { margin: 0 0 8px; font-size: var(--kk-font-size-title); font-weight: 600; color: var(--el-text-color-primary); }
 .ws-desc { margin: 0 0 16px; font-size: var(--kk-font-size-base); color: var(--el-text-color-secondary); line-height: 1.7; }
 .ws-alert { text-align: left; margin-bottom: 16px; }
 .ws-features {

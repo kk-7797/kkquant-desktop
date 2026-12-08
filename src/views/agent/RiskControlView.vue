@@ -532,7 +532,7 @@ onUnmounted(() => {
   color: var(--kk-text-muted);
 
   &.on {
-    color: var(--kk-color-success, #12b76a);
+    color: var(--kk-color-success);
   }
 }
 

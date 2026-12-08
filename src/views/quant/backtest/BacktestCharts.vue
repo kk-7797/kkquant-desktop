@@ -279,7 +279,7 @@ const radarOption = computed(() => {
       formatter: () => {
         let html = '风险指标<br/>'
         data.forEach((d, i) => {
-          html += `<span style="color:#4D6BFE">●</span> ${d.name}: <b>${tooltipValues[i]}</b><br/>`
+          html += `<span style="color:var(--kk-brand)">●</span> ${d.name}: <b>${tooltipValues[i]}</b><br/>`
         })
         return html
       }
@@ -375,8 +375,8 @@ const scatterOption = computed(() => {
 }
 
 .chart-section {
-  background: #fafbfd;
-  border: 1px solid #f0f0f0;
+  background: var(--kk-bg-card);
+  border: 1px solid var(--kk-border);
   border-radius: var(--kk-radius-sm);
   padding: 16px 12px 8px;
 }
@@ -384,17 +384,17 @@ const scatterOption = computed(() => {
 .chart-title {
   font-size: var(--kk-font-size-base);
   font-weight: 600;
-  color: var(--el-text-color-primary, #303133);
+  color: var(--el-text-color-primary);
   margin-bottom: 4px;
   display: flex;
   align-items: center;
   gap: 6px;
 }
-.title-icon { color: var(--accent, #4D6BFE); flex-shrink: 0; }
+.title-icon { color: var(--accent); flex-shrink: 0; }
 
 .chart-desc {
   font-size: var(--kk-font-size-sm);
-  color: #909399;
+  color: var(--el-text-color-secondary);
   margin-bottom: 8px;
 }
 </style>
