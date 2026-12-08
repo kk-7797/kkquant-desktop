@@ -84,6 +84,17 @@
         <button v-if="isTauri" type="button" class="server-config-link" @click="openServerDialog">服务器设置</button>
       </el-form>
 
+      <!-- 风险提示：登录页是进入实盘能力前的最后一道提醒，放在卡片内常驻；
+           详情走只读弹窗复用首启免责正文，不重复维护第二份条款。 -->
+      <div class="login-risk">
+        <p class="login-risk-text">
+          风险提示：回测与历史收益不代表未来表现；实盘交易存在本金损失风险，是否交易、仓位多少由你自行决策并承担盈亏。
+        </p>
+        <button type="button" class="login-risk-link" @click="riskVisible = true">
+          查看完整《风险提示与免责声明》
+        </button>
+      </div>
+
       <!-- 单机模式出口：登录页不是墙。上一版没有这个入口，会话失效后停在登录页就无路可退，
            用户看到的就是"点开就要登录、没有单机模式"。 -->
       <div class="mode-exit">
@@ -102,7 +113,8 @@
           <el-input v-model="serverUrlInput" placeholder="http://localhost:9999" clearable />
         </el-form-item>
         <div class="server-config-tip">
-          填写 kk-gateway 网关地址（含协议与端口），保存后立即生效，无需重启客户端。
+          这里填 KKQuant 自己的账号服务地址，默认 http://localhost:9999（含协议与端口）。
+          行情端 8787、交易端 17800 各有自己的设置项，不要填在这里；保存后立即生效，无需重启客户端。
         </div>
       </el-form>
       <template #footer>
@@ -110,6 +122,8 @@
         <el-button type="primary" @click="saveServerConfig">保存</el-button>
       </template>
     </el-dialog>
+
+    <RiskDisclosureDialog v-model="riskVisible" />
   </div>
 </template>
 
@@ -124,6 +138,7 @@ import { getApiBaseUrl, setApiBaseUrl, isTauriEnv } from '@/config/server'
 import { resolveLoginLanding } from '@/utils/loginLanding'
 import { resolveLoginError } from '@/utils/login-error'
 import { useWindow } from '@/composables/useWindow'
+import RiskDisclosureDialog from '@/components/legal/RiskDisclosureDialog.vue'
 
 const router = useRouter()
 const userStore = useUserStore()
@@ -134,6 +149,8 @@ const captchaLoading = ref(false)
 const isTauri = isTauriEnv()
 const serverDialogVisible = ref(false)
 const serverUrlInput = ref('')
+/** 只读查看完整风险提示与免责声明（与首启门槛分开） */
+const riskVisible = ref(false)
 
 const { minimize, maximize, close } = useWindow()
 
@@ -361,6 +378,37 @@ async function handleLogin() {
   font-size: var(--kk-font-size-sm);
   color: var(--el-text-color-secondary);
 }
+
+.login-risk {
+  margin-top: 16px;
+  padding: 10px 12px;
+  border-radius: var(--kk-radius-sm, 8px);
+  background: var(--kk-warning-bg);
+  text-align: left;
+}
+.login-risk-text {
+  margin: 0;
+  font-size: var(--kk-font-size-sm);
+  line-height: 1.6;
+  color: color-mix(in srgb, var(--kk-color-warning) 60%, var(--kk-text-primary));
+}
+.login-risk-link {
+  margin-top: 6px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  font-size: var(--kk-font-size-sm);
+  /* 不用 --el-color-primary：深色主题的蓝落在警示底色上对比度太低 */
+  color: color-mix(in srgb, var(--kk-color-warning) 70%, var(--kk-text-primary));
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+
+  &:hover {
+    color: var(--kk-text-primary);
+  }
+}
 .mode-exit-tip {
   margin-right: 4px;
 }
@@ -369,7 +417,8 @@ async function handleLogin() {
   background: transparent;
   padding: 0;
   font-size: var(--kk-font-size-sm);
-  color: var(--el-color-primary);
+  /* 深色主题的纯 primary 蓝压在深底上只有 3.4 左右（AA 要 4.5），向正文色提一档 */
+  color: color-mix(in srgb, var(--el-color-primary) 65%, var(--kk-text-primary));
   cursor: pointer;
   &:hover { text-decoration: underline; }
 }

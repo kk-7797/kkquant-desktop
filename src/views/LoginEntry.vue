@@ -14,9 +14,13 @@ import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useUserStore } from '@/stores/user'
 import CloudServiceNoticeDialog from '@/components/business/CloudServiceNoticeDialog.vue'
+import RiskDisclosureDialog from '@/components/legal/RiskDisclosureDialog.vue'
 
 const router = useRouter()
 const userStore = useUserStore()
+
+/** 只读查看完整风险提示与免责声明（与登录页同一入口、同一份条款正文） */
+const riskVisible = ref(false)
 
 /**
  * 选在线模式先弹「云端服务还没部署」：云端运行 / 云端回测 / 托管 / 手机远程
@@ -140,7 +144,20 @@ function fallbackStandalone() {
         客户端不设锁、不收费；云端运行、云端回测、托管与手机直控云端策略当前还在筹备部署，
         经费到位后开放，届时同样不需要购买或兑换码。
       </p>
+
+      <!-- 这一页是"做选择"的地方，也是实盘能力之前的第一道提醒：风险提示放这里，
+           和登录页同一个入口、同一份条款正文，不重复维护第二份文案。 -->
+      <div class="le-risk">
+        <p class="le-risk-text">
+          风险提示：回测与历史收益不代表未来表现；实盘交易存在本金损失风险，是否交易、仓位多少由你自行决策并承担盈亏。
+        </p>
+        <button type="button" class="le-risk-link" @click="riskVisible = true">
+          查看完整《风险提示与免责声明》
+        </button>
+      </div>
     </div>
+
+    <RiskDisclosureDialog v-model="riskVisible" />
 
     <CloudServiceNoticeDialog
       v-model="cloudNoticeOpen"
@@ -154,17 +171,22 @@ function fallbackStandalone() {
 .login-entry {
   height: 100%;
   display: flex;
+  flex-direction: column;
   align-items: center;
-  justify-content: center;
+  padding: 24px;
+  overflow-y: auto;
   background: var(--kk-bg-window);
 }
 .le-card {
   width: 660px;
-  padding: 32px;
+  padding: 24px 32px 28px;
   border-radius: var(--kk-radius-panel);
   background: var(--kk-bg-card);
   border: 1px solid var(--kk-border);
   text-align: center;
+  /* 纵向 auto 外边距：放得下时居中，放不下时从顶部开始滚动，不裁掉卡片上沿 */
+  margin-block: auto;
+  flex: 0 0 auto;
 }
 .le-logo {
   font-size: var(--kk-font-size-3xl);
@@ -173,7 +195,7 @@ function fallbackStandalone() {
 }
 .le-sub {
   color: var(--kk-text-muted);
-  margin: 8px 0 24px;
+  margin: 8px 0 16px;
   font-size: var(--kk-font-size-body);
 }
 .le-modes {
@@ -215,14 +237,14 @@ function fallbackStandalone() {
 }
 .le-compare {
   width: 100%;
-  margin-top: 20px;
+  margin-top: 14px;
   border-collapse: collapse;
   font-size: var(--kk-font-size-sm);
   color: var(--kk-text-secondary);
 }
 .le-compare th,
 .le-compare td {
-  padding: 8px 10px;
+  padding: 6px 10px;
   text-align: left;
   border-bottom: 1px solid var(--kk-border);
   line-height: 1.5;
@@ -261,8 +283,36 @@ function fallbackStandalone() {
 .le-tip {
   color: var(--kk-text-muted);
   font-size: var(--kk-font-size-sm);
-  margin-top: 16px;
+  margin-top: 12px;
   line-height: 1.6;
   text-align: left;
+}
+.le-risk {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-radius: var(--kk-radius-sm, 8px);
+  background: var(--kk-warning-bg);
+  text-align: left;
+}
+.le-risk-text {
+  margin: 0;
+  font-size: var(--kk-font-size-sm);
+  line-height: 1.6;
+  color: color-mix(in srgb, var(--kk-color-warning) 60%, var(--kk-text-primary));
+}
+.le-risk-link {
+  margin-top: 6px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  font-size: var(--kk-font-size-sm);
+  color: color-mix(in srgb, var(--kk-color-warning) 70%, var(--kk-text-primary));
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.le-risk-link:hover {
+  color: var(--kk-text-primary);
 }
 </style>

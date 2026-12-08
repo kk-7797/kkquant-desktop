@@ -42,6 +42,32 @@ export const DISCLAIMER_PARAGRAPHS: string[] = [
 export const DISCLAIMER_PHRASE =
   '我已阅读并同意《风险提示与免责声明》，理解回测不等于实盘收益，并自行承担投资风险。'
 
+export interface DisclaimerSegment {
+  text: string
+  /** true = 原文里被 ** 包裹的关键词，展示为强调 */
+  strong: boolean
+}
+
+/**
+ * 把正文里的 `**关键词**` 拆成普通/强调片段。
+ *
+ * 为什么不直接用 v-html：条款正文将来可能从远端或配置文件读入，
+ * 用文本节点渲染可以避免把外部内容当 HTML 执行。
+ */
+export function splitEmphasis(text: string): DisclaimerSegment[] {
+  const out: DisclaimerSegment[] = []
+  const re = /\*\*(.+?)\*\*/g
+  let last = 0
+  let match: RegExpExecArray | null
+  while ((match = re.exec(text))) {
+    if (match.index > last) out.push({ text: text.slice(last, match.index), strong: false })
+    out.push({ text: match[1], strong: true })
+    last = match.index + match[0].length
+  }
+  if (last < text.length) out.push({ text: text.slice(last), strong: false })
+  return out
+}
+
 /** 归一化：去空白、统一标点，避免因为多一个空格或全角逗号就判失败 */
 export function normalizePledge(text: string): string {
   return String(text || '')
