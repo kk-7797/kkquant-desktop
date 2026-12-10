@@ -109,6 +109,7 @@ declare module 'vue' {
     RelayChecklistCard: typeof import('./components/business/relay/RelayChecklistCard.vue')['default']
     ResultTable: typeof import('./components/business/ResultTable.vue')['default']
     RiskConfirmDialog: typeof import('./components/business/RiskConfirmDialog.vue')['default']
+    RiskDisclosureDialog: typeof import('./components/legal/RiskDisclosureDialog.vue')['default']
     RouterLink: typeof import('vue-router')['RouterLink']
     RouterView: typeof import('vue-router')['RouterView']
     RunTargetSwitch: typeof import('./components/business/RunTargetSwitch.vue')['default']
