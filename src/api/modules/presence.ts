@@ -6,6 +6,7 @@
  */
 import request, { getBaseURL } from '@/api/base'
 import { localJson } from '@/api/modules/local'
+import { getDesktopId } from '@/api/modules/mobile-control'
 
 const APP = 'KK_QUANT_DESKTOP'
 const INSTANCE_KEY = 'kkpc:presence:instanceId'
@@ -50,6 +51,9 @@ async function beat(): Promise<void> {
     await request.post('/quant/client/heartbeat', {
       app: APP,
       instanceId: instanceId(),
+      // 稳定安装 ID：instanceId 每个页签一个（刷新即变），靠 deviceId 才能把同一台机器的多条
+      // 实例记录归并到一台设备，并与设备表 device_id、实盘启动下拉里的客户端对上。
+      deviceId: getDesktopId(),
       sessionMode: 'ONLINE',
       cloudLink: 'ONLINE',
       marketStatus: runtime?.market?.status || 'UNKNOWN',
