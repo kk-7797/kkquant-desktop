@@ -1,0 +1,279 @@
+{
+  "base": "http://100.115.186.85:9999",
+  "startedAt": "2026-12-12T07:58:16.279Z",
+  "checks": [
+    {
+      "name": "未认证访问策略列表被拒绝",
+      "ok": true,
+      "status": 401,
+      "code": 401,
+      "at": "2026-12-12T07:58:16.329Z"
+    },
+    {
+      "name": "admin 登录获取 token",
+      "ok": true,
+      "userId": 1,
+      "at": "2026-12-12T07:58:16.677Z"
+    },
+    {
+      "name": "创建策略成功",
+      "ok": 154,
+      "status": 200,
+      "code": 200,
+      "id": 154,
+      "body": {
+        "code": 200,
+        "msg": "操作成功",
+        "data": 154,
+        "timestamp": 1797062296346,
+        "traceId": null,
+        "success": true,
+        "error": false
+      },
+      "at": "2026-12-12T07:58:16.861Z"
+    },
+    {
+      "name": "fresh=1 列表可按名称检索",
+      "ok": true,
+      "status": 200,
+      "code": 200,
+      "id": 154,
+      "found": true,
+      "at": "2026-12-12T07:58:16.981Z"
+    },
+    {
+      "name": "详情返回初始版本",
+      "ok": true,
+      "status": 200,
+      "version": 0,
+      "body": {
+        "code": 200,
+        "msg": "操作成功",
+        "data": {
+          "tenantId": "default",
+          "createTime": "2026-12-12 15:58:16",
+          "updateTime": "2026-12-12 15:58:16",
+          "createBy": "1",
+          "updateBy": "1",
+          "deleted": 0,
+          "remark": null,
+          "version": 0,
+          "strategyId": 154,
+          "strategyName": "AUTO_QA_20261212075816",
+          "strategyJson": null,
+          "strategySource": "print('ok')",
+          "marketListingId": null,
+          "sourceCustody": 0,
+          "originClientId": null,
+          "originRev": null,
+          "paramsSchema": null,
+          "pythonClass": "DualMaStrategy",
+          "strategyCode": "AUTO_QA_20261212075816",
+          "strategyType": "SINGLE",
+          "allowLimitUpBuy": 0,
+          "market": "A",
+          "symbolScope": null,
+          "symbolScopeType": null,
+          "frequency": null,
+          "riskLevel": null,
+          "description": "初始描述",
+          "status": "DRAFT",
+          "currentVersion": null,
+          "userId": 1,
+          "runningInstanceCount": 0
+        },
+        "timestamp": 1797062296710,
+        "traceId": null,
+        "success": true,
+        "error": false
+      },
+      "at": "2026-12-12T07:58:17.207Z"
+    },
+    {
+      "name": "同版本并发更新恰好一个成功、一个 409",
+      "ok": true,
+      "a": {
+        "status": 409,
+        "code": 409,
+        "msg": "策略更新失败：数据已被修改或不存在，请刷新后重试"
+      },
+      "b": {
+        "status": 200,
+        "code": 200,
+        "msg": "操作成功"
+      },
+      "at": "2026-12-12T07:58:17.492Z"
+    },
+    {
+      "name": "并发后仅保留获胜描述且版本递增",
+      "ok": true,
+      "description": "并发更新B",
+      "version": 1,
+      "expectedVersion": 1,
+      "at": "2026-12-12T07:58:17.629Z"
+    },
+    {
+      "name": "过期版本更新返回 409",
+      "ok": true,
+      "status": 409,
+      "code": 409,
+      "msg": "策略已被他人修改，请刷新后重试",
+      "at": "2026-12-12T07:58:17.795Z"
+    },
+    {
+      "name": "过期版本描述未覆盖当前数据",
+      "ok": true,
+      "description": "并发更新B",
+      "winnerDesc": "并发更新B",
+      "at": "2026-12-12T07:58:17.949Z"
+    },
+    {
+      "name": "当前版本更新成功并递增",
+      "ok": true,
+      "status": 200,
+      "code": 200,
+      "body": {
+        "code": 200,
+        "msg": "操作成功",
+        "data": null,
+        "timestamp": 1797062297622,
+        "traceId": null,
+        "success": true,
+        "error": false
+      },
+      "at": "2026-12-12T07:58:18.153Z"
+    },
+    {
+      "name": "更新后详情与缓存列表一致",
+      "ok": true,
+      "description": "当前版本更新",
+      "version": 2,
+      "at": "2026-12-12T07:58:18.352Z"
+    },
+    {
+      "name": "写后默认缓存列表立即反映新描述",
+      "ok": true,
+      "found": true,
+      "description": "当前版本更新",
+      "at": "2026-12-12T07:58:18.604Z"
+    },
+    {
+      "name": "不带 version 的旧客户端调用兼容",
+      "ok": true,
+      "status": 200,
+      "code": 200,
+      "msg": "操作成功",
+      "at": "2026-12-12T07:58:18.800Z"
+    },
+    {
+      "name": "工作台创建策略成功",
+      "ok": 155,
+      "status": 200,
+      "code": 200,
+      "id": 155,
+      "body": {
+        "code": 200,
+        "msg": "操作成功",
+        "data": 155,
+        "timestamp": 1797062298596,
+        "traceId": null,
+        "success": true,
+        "error": false
+      },
+      "at": "2026-12-12T07:58:19.109Z"
+    },
+    {
+      "name": "工作台过期版本保存返回 409",
+      "ok": true,
+      "status": 409,
+      "code": 409,
+      "msg": "策略已被他人修改，请刷新后重试",
+      "at": "2026-12-12T07:58:19.395Z"
+    },
+    {
+      "name": "工作台过期保存未写入",
+      "ok": true,
+      "description": "工作台初始",
+      "at": "2026-12-12T07:58:19.554Z"
+    },
+    {
+      "name": "工作台当前版本保存成功",
+      "ok": true,
+      "status": 200,
+      "code": 200,
+      "body": {
+        "code": 200,
+        "msg": "操作成功",
+        "data": 155,
+        "timestamp": 1797062299185,
+        "traceId": null,
+        "success": true,
+        "error": false
+      },
+      "at": "2026-12-12T07:58:19.700Z"
+    },
+    {
+      "name": "工作台保存后版本递增且描述落库",
+      "ok": true,
+      "description": "工作台当前版本保存",
+      "version": 1,
+      "at": "2026-12-12T07:58:19.840Z"
+    },
+    {
+      "name": "策略 154 删除后不可查询",
+      "ok": true,
+      "deleteStatus": 200,
+      "deleteCode": 200,
+      "getStatus": 400,
+      "getCode": 400,
+      "body": {
+        "code": 400,
+        "msg": "策略不存在: id=154",
+        "data": null,
+        "timestamp": 1797062299587,
+        "traceId": null,
+        "success": false,
+        "error": true
+      },
+      "notFoundSemantic": "HTTP 400/code=400，建议资源不存在使用 404",
+      "at": "2026-12-12T07:58:20.091Z"
+    },
+    {
+      "name": "策略 155 删除后不可查询",
+      "ok": true,
+      "deleteStatus": 200,
+      "deleteCode": 200,
+      "getStatus": 400,
+      "getCode": 400,
+      "body": {
+        "code": 400,
+        "msg": "策略不存在: id=155",
+        "data": null,
+        "timestamp": 1797062299856,
+        "traceId": null,
+        "success": false,
+        "error": true
+      },
+      "notFoundSemantic": "HTTP 400/code=400，建议资源不存在使用 404",
+      "at": "2026-12-12T07:58:20.351Z"
+    }
+  ],
+  "createdIds": [
+    154,
+    155
+  ],
+  "cleanup": [
+    {
+      "id": 154,
+      "status": 200,
+      "code": 200
+    },
+    {
+      "id": 155,
+      "status": 200,
+      "code": 200
+    }
+  ],
+  "passed": true,
+  "finishedAt": "2026-12-12T07:58:20.697Z"
+}

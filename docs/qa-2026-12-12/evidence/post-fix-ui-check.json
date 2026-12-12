@@ -1,0 +1,33 @@
+{
+  "startedAt": "2026-12-12T08:19:40.889Z",
+  "checks": [
+    {
+      "name": "app-unauth-strategy-redirect",
+      "passed": true,
+      "url": "http://localhost:5173/#/pages/login/login",
+      "bodyText": "登录\nK\nKK移动端\n高效便捷的移动办公平台\n欢迎回来\n请选择您要使用的登录方式\n手\n手机号登录\n使用手机号快捷登录\n›\n账\n账号登录\n使用用户名与密码登录\n›\n还没有账号？\n立即注册\n我已阅读并同意《用户协议》和《隐私政策》\n服务器：100.115.186.85:9999\n修改",
+      "errors": []
+    },
+    {
+      "name": "vue-analytics-authenticated",
+      "passed": true,
+      "url": "http://localhost:5182/home/index#/login",
+      "analytics": [
+        {
+          "url": "http://localhost:5182/api/logs/analytics",
+          "hasAuthorization": false,
+          "authorizationPrefix": "",
+          "status": 401,
+          "body": "{\"code\":401,\"message\":\"缺少有效的Authorization头\",\"timestamp\":1797063586292}"
+        },
+        {
+          "url": "http://localhost:5182/api/logs/analytics",
+          "hasAuthorization": true,
+          "authorizationPrefix": "Bearer 44398",
+          "status": 200
+        }
+      ]
+    }
+  ],
+  "finishedAt": "2026-12-12T08:19:54.144Z"
+}

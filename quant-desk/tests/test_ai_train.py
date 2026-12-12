@@ -112,6 +112,7 @@ def test_cli_runs_end_to_end(tmp_path: Path) -> None:
     env = dict(os.environ)
     env["QD_AI_MODEL"] = str(out)
     env["PYTHONPATH"] = "src" + os.pathsep + env.get("PYTHONPATH", "")
+    env["PYTHONIOENCODING"] = "utf-8"
 
     proc = subprocess.run(
         [
@@ -129,6 +130,8 @@ def test_cli_runs_end_to_end(tmp_path: Path) -> None:
         env=env,
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         timeout=300,
     )
     assert proc.returncode == 0, proc.stderr

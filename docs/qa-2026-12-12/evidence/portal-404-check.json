@@ -1,0 +1,567 @@
+{
+  "url": "http://localhost:5188/portal/workbench",
+  "title": "KKQuant Terminal",
+  "body": "KK\nKK Quant\nUSER TERMINAL\n登录终端\n账号登录\n扫码登录\n用户名\n密码\n登录\nGATEWAY · localhost:9999 · LIVE",
+  "bad": [],
+  "consoleErrors": [],
+  "allResponses": [
+    {
+      "status": 200,
+      "url": "http://localhost:5188/",
+      "method": "GET",
+      "resourceType": "document"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:5188/src/main.ts",
+      "method": "GET",
+      "resourceType": "script"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:5188/@vite/client",
+      "method": "GET",
+      "resourceType": "script"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:5188/node_modules/.vite/deps/vue.js?v=482d4018",
+      "method": "GET",
+      "resourceType": "script"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:5188/src/router/index.ts",
+      "method": "GET",
+      "resourceType": "script"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:5188/src/composables/useTheme.ts",
+      "method": "GET",
+      "resourceType": "script"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:5188/src/App.vue",
+      "method": "GET",
+      "resourceType": "script"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:5188/src/styles/portal.css",
+      "method": "GET",
+      "resourceType": "script"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:5188/node_modules/vite/dist/client/env.mjs",
+      "method": "GET",
+      "resourceType": "script"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:5188/node_modules/.vite/deps/pinia.js?v=456721ce",
+      "method": "GET",
+      "resourceType": "script"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:5188/node_modules/.vite/deps/chunk-HKJ2B2AA.js?v=bad5d070",
+      "method": "GET",
+      "resourceType": "script"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:5188/@id/__x00__plugin-vue:export-helper",
+      "method": "GET",
+      "resourceType": "script"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:5188/node_modules/.vite/deps/chunk-YFT6OQ5R.js?v=bad5d070",
+      "method": "GET",
+      "resourceType": "script"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:5188/src/router/modules/portal.ts",
+      "method": "GET",
+      "resourceType": "script"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:5188/node_modules/.vite/deps/vue-router.js?v=530f3e1e",
+      "method": "GET",
+      "resourceType": "script"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:5188/src/layouts/PortalLayout/index.vue",
+      "method": "GET",
+      "resourceType": "script"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:5188/src/layouts/PortalLayout/NavCapsule.vue",
+      "method": "GET",
+      "resourceType": "script"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:5188/src/layouts/PortalLayout/PortalTopbar.vue",
+      "method": "GET",
+      "resourceType": "script"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:5188/node_modules/.vite/deps/chunk-2IUK3QGJ.js?v=bad5d070",
+      "method": "GET",
+      "resourceType": "script"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:5188/src/components/portal/PortalLogin.vue",
+      "method": "GET",
+      "resourceType": "script"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:5188/src/layouts/PortalLayout/index.vue?vue&type=style&index=0&scoped=e24ebae1&lang.css",
+      "method": "GET",
+      "resourceType": "script"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:5188/src/layouts/PortalLayout/NavCapsule.vue?vue&type=style&index=0&scoped=32f450d4&lang.css",
+      "method": "GET",
+      "resourceType": "script"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:5188/src/api/index.ts",
+      "method": "GET",
+      "resourceType": "script"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:5188/src/layouts/PortalLayout/PortalTopbar.vue?vue&type=style&index=0&scoped=9a4c36e2&lang.css",
+      "method": "GET",
+      "resourceType": "script"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:5188/src/stores/workbench.ts",
+      "method": "GET",
+      "resourceType": "script"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:5188/src/api/live.ts",
+      "method": "GET",
+      "resourceType": "script"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:5188/src/api/types.ts",
+      "method": "GET",
+      "resourceType": "script"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:5188/src/components/portal/PortalLogin.vue?vue&type=style&index=0&scoped=0ebea9e2&lang.css",
+      "method": "GET",
+      "resourceType": "script"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:5188/src/api/mock/signals.ts",
+      "method": "GET",
+      "resourceType": "script"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:5188/src/utils/gate.ts",
+      "method": "GET",
+      "resourceType": "script"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:5188/node_modules/.vite/deps/qrcode.js?v=07e61d23",
+      "method": "GET",
+      "resourceType": "script"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:5188/src/views/workbench/index.vue",
+      "method": "GET",
+      "resourceType": "script"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:5188/src/stores/launch.ts",
+      "method": "GET",
+      "resourceType": "script"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:5188/src/composables/useReducedMotion.ts",
+      "method": "GET",
+      "resourceType": "script"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:5188/src/composables/useFpsGuard.ts",
+      "method": "GET",
+      "resourceType": "script"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:5188/src/views/workbench/components/TopoCanvas.vue",
+      "method": "GET",
+      "resourceType": "script"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:5188/src/views/workbench/topo.ts",
+      "method": "GET",
+      "resourceType": "script"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:5188/src/views/workbench/components/BranchCard.vue",
+      "method": "GET",
+      "resourceType": "script"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:5188/src/views/workbench/components/NodeFactorPool.vue",
+      "method": "GET",
+      "resourceType": "script"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:5188/src/views/workbench/components/GateNode.vue",
+      "method": "GET",
+      "resourceType": "script"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:5188/src/views/workbench/components/AccountPicker.vue",
+      "method": "GET",
+      "resourceType": "script"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:5188/src/views/workbench/components/AccountNode.vue",
+      "method": "GET",
+      "resourceType": "script"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:5188/src/views/workbench/components/NodeBrain.vue",
+      "method": "GET",
+      "resourceType": "script"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:5188/src/views/workbench/components/ProbeReport.vue",
+      "method": "GET",
+      "resourceType": "script"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:5188/src/views/workbench/components/AssetConfig.vue",
+      "method": "GET",
+      "resourceType": "script"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:5188/src/views/workbench/components/NodeMenu.vue",
+      "method": "GET",
+      "resourceType": "script"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:5188/favicon.svg",
+      "method": "GET",
+      "resourceType": "other"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:5188/src/views/workbench/components/StreamPanel.vue",
+      "method": "GET",
+      "resourceType": "script"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:5188/src/views/workbench/components/ParticleLayer.vue",
+      "method": "GET",
+      "resourceType": "script"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:5188/src/views/workbench/components/StatusBar.vue",
+      "method": "GET",
+      "resourceType": "script"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:5188/src/views/workbench/components/StageNode.vue",
+      "method": "GET",
+      "resourceType": "script"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:5188/src/views/workbench/components/RightPanel.vue",
+      "method": "GET",
+      "resourceType": "script"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:5188/src/views/workbench/exposure.ts",
+      "method": "GET",
+      "resourceType": "script"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:5188/src/components/portal/GateSheet.vue",
+      "method": "GET",
+      "resourceType": "script"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:5188/src/views/workbench/index.vue?vue&type=style&index=0&scoped=10090bd3&lang.css",
+      "method": "GET",
+      "resourceType": "script"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:5188/src/components/portal/FactorSheet.vue",
+      "method": "GET",
+      "resourceType": "script"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:5188/src/views/workbench/components/TopoCanvas.vue?vue&type=style&index=0&scoped=5b6bf9af&lang.css",
+      "method": "GET",
+      "resourceType": "script"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:5188/src/views/workbench/components/WireLayer.vue",
+      "method": "GET",
+      "resourceType": "script"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:5188/src/views/workbench/components/AccountPicker.vue?vue&type=style&index=0&scoped=90575569&lang.css",
+      "method": "GET",
+      "resourceType": "script"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:5188/src/utils/format.ts",
+      "method": "GET",
+      "resourceType": "script"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:5188/src/views/workbench/components/AccountNode.vue?vue&type=style&index=0&scoped=4ad0d6b5&lang.css",
+      "method": "GET",
+      "resourceType": "script"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:5188/src/views/workbench/components/GateNode.vue?vue&type=style&index=0&scoped=18f442de&lang.css",
+      "method": "GET",
+      "resourceType": "script"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:5188/src/views/workbench/components/NodeFactorPool.vue?vue&type=style&index=0&scoped=1de53770&lang.css",
+      "method": "GET",
+      "resourceType": "script"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:5188/src/views/workbench/components/BranchCard.vue?vue&type=style&index=0&scoped=45edf42e&lang.css",
+      "method": "GET",
+      "resourceType": "script"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:5188/src/views/workbench/components/NodeBrain.vue?vue&type=style&index=0&scoped=e6dbd85b&lang.css",
+      "method": "GET",
+      "resourceType": "script"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:5188/src/composables/useFocusTrap.ts",
+      "method": "GET",
+      "resourceType": "script"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:5188/src/views/workbench/components/AssetConfig.vue?vue&type=style&index=0&scoped=f41b6497&lang.css",
+      "method": "GET",
+      "resourceType": "script"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:5188/src/views/workbench/components/NodeMenu.vue?vue&type=style&index=0&scoped=90c83852&lang.css",
+      "method": "GET",
+      "resourceType": "script"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:5188/src/views/workbench/components/ProbeReport.vue?vue&type=style&index=0&scoped=257483b9&lang.css",
+      "method": "GET",
+      "resourceType": "script"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:5188/src/views/workbench/components/StreamPanel.vue?vue&type=style&index=0&scoped=7d72140f&lang.css",
+      "method": "GET",
+      "resourceType": "script"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:5188/src/views/workbench/components/ParticleLayer.vue?vue&type=style&index=0&scoped=8ad71063&lang.css",
+      "method": "GET",
+      "resourceType": "script"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:5188/src/views/workbench/components/AccountMatrix.vue",
+      "method": "GET",
+      "resourceType": "script"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:5188/src/constants/factors.ts",
+      "method": "GET",
+      "resourceType": "script"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:5188/src/views/workbench/components/GatePassCard.vue",
+      "method": "GET",
+      "resourceType": "script"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:5188/src/views/workbench/components/BlockCard.vue",
+      "method": "GET",
+      "resourceType": "script"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:5188/src/components/portal/GateSheet.vue?vue&type=style&index=0&scoped=e483e124&lang.css",
+      "method": "GET",
+      "resourceType": "script"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:5188/src/views/workbench/components/RightPanel.vue?vue&type=style&index=0&scoped=6db2f02c&lang.css",
+      "method": "GET",
+      "resourceType": "script"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:5188/src/views/workbench/components/FillsCard.vue",
+      "method": "GET",
+      "resourceType": "script"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:5188/src/views/workbench/components/StageNode.vue?vue&type=style&index=0&scoped=7689e646&lang.css",
+      "method": "GET",
+      "resourceType": "script"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:5188/src/views/workbench/components/EquityCard.vue",
+      "method": "GET",
+      "resourceType": "script"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:5188/src/views/workbench/components/PositionCard.vue",
+      "method": "GET",
+      "resourceType": "script"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:5188/src/views/workbench/components/WireLayer.vue?vue&type=style&index=0&scoped=f6fa4456&lang.css",
+      "method": "GET",
+      "resourceType": "script"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:5188/src/components/portal/FactorSheet.vue?vue&type=style&index=0&scoped=ea8bdb88&lang.css",
+      "method": "GET",
+      "resourceType": "script"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:5188/src/views/workbench/components/StatusBar.vue?vue&type=style&index=0&scoped=026eeb37&lang.css",
+      "method": "GET",
+      "resourceType": "script"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:5188/src/views/workbench/components/AccountMatrix.vue?vue&type=style&index=0&scoped=2d427207&lang.css",
+      "method": "GET",
+      "resourceType": "script"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:5188/src/views/workbench/components/GatePassCard.vue?vue&type=style&index=0&scoped=50a9d717&lang.css",
+      "method": "GET",
+      "resourceType": "script"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:5188/src/views/workbench/components/BlockCard.vue?vue&type=style&index=0&scoped=d6ee6898&lang.css",
+      "method": "GET",
+      "resourceType": "script"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:5188/src/views/workbench/components/FillsCard.vue?vue&type=style&index=0&scoped=74fda0eb&lang.css",
+      "method": "GET",
+      "resourceType": "script"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:5188/src/views/workbench/components/EquityCard.vue?vue&type=style&index=0&scoped=95122fd2&lang.css",
+      "method": "GET",
+      "resourceType": "script"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:5188/src/views/workbench/components/PositionCard.vue?vue&type=style&index=0&scoped=4ba0632f&lang.css",
+      "method": "GET",
+      "resourceType": "script"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:5188/src/components/portal/FactorStrip.vue",
+      "method": "GET",
+      "resourceType": "script"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:5188/src/components/portal/FactorStrip.vue?vue&type=style&index=0&scoped=b74ef7db&lang.css",
+      "method": "GET",
+      "resourceType": "script"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:5188/favicon.svg",
+      "method": "GET",
+      "resourceType": "other"
+    }
+  ]
+}

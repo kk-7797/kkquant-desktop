@@ -1,0 +1,73 @@
+[
+  {
+    "name": "portal",
+    "finalUrl": "http://localhost:5188/portal/workbench",
+    "text": "KK\nKK Quant\nUSER TERMINAL\n登录终端\n账号登录\n扫码登录\n用户名\n密码\n登录失败（503）\n登录\nGATEWAY · localhost:9999 · LIVE",
+    "inputs": [
+      {
+        "type": "text",
+        "placeholder": "请输入用户名",
+        "value": "admin",
+        "name": ""
+      },
+      {
+        "type": "password",
+        "placeholder": "请输入密码",
+        "value": "admin123",
+        "name": ""
+      }
+    ],
+    "reqs": [
+      {
+        "phase": "request",
+        "method": "POST",
+        "url": "http://localhost:5188/auth/login",
+        "post": "{\"username\":\"admin\",\"password\":\"admin123\"}"
+      },
+      {
+        "phase": "response",
+        "status": 503,
+        "url": "http://localhost:5188/auth/login",
+        "body": "{\"timestamp\":\"2026-12-12 16:06:26\",\"path\":\"/auth/login\",\"status\":503,\"error\":\"Service Unavailable\",\"requestId\":\"69681aee\"}"
+      }
+    ]
+  },
+  {
+    "name": "vue",
+    "error": "TimeoutError: locator.click: Timeout 30000ms exceeded.\nCall log:\n\u001b[2m  - waiting for locator('button:visible').filter({ hasText: /^登\\s*录$/ }).first()\u001b[22m\n",
+    "reqs": [
+      {
+        "phase": "request",
+        "method": "GET",
+        "url": "http://localhost:5182/api/auth/captcha/config",
+        "post": null
+      },
+      {
+        "phase": "response",
+        "status": 200,
+        "url": "http://localhost:5182/api/auth/captcha/config",
+        "body": "{\"code\":200,\"msg\":\"操作成功\",\"data\":{\"enabled\":false},\"timestamp\":1797062792842,\"traceId\":null,\"success\":true,\"error\":false}"
+      }
+    ]
+  },
+  {
+    "name": "app",
+    "finalUrl": "http://localhost:5173/#/pages/login/account-login",
+    "text": "账号登录\nK\n登录\n欢迎回来\n账号登录\n手机号登录\n记住密码\n忘记密码？\n登录\n我已阅读并同意《用户协议》和《隐私政策》\n还没有账号？\n立即注册",
+    "inputs": [
+      {
+        "type": "text",
+        "placeholder": "",
+        "value": "admin",
+        "name": ""
+      },
+      {
+        "type": "password",
+        "placeholder": "",
+        "value": "admin123",
+        "name": ""
+      }
+    ],
+    "reqs": []
+  }
+]
