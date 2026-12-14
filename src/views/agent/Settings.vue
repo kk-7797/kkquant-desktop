@@ -52,7 +52,12 @@ import MemoryPanel from '@/views/agent/components/MemoryPanel.vue'
 import EnvironmentSetupDialog from '@/components/business/EnvironmentSetupDialog.vue'
 import DataImportDialog from '@/components/business/DataImportDialog.vue'
 import { DATA_CAPABILITY_HELP } from '@/constants/data-capability-help'
-import { IMPORTABLE_CAPABILITY_IDS } from '@/utils/capability-labels'
+import {
+  CAP_ACTION_LABELS,
+  capDetailText,
+  resolveCapAction,
+  type CapActionKey
+} from '@/utils/capability-action'
 import ClearLocalDataDialog from '@/components/business/ClearLocalDataDialog.vue'
 import { clearLocalPersistedData } from '@/utils/clear-local-data'
 
@@ -408,46 +413,30 @@ interface CapAction {
   run: () => void
 }
 
+/** 动作的"点下去干什么"留在页面里（要碰 ElMessage / 路由 / 抽屉），
+ *  "这一行该给哪个动作"的判定在 utils/capability-action.ts，那边有单测。 */
+const CAP_ACTION_RUNNERS: Record<CapActionKey, () => void> = {
+  enable_public_research: () => void enablePublicResearch(),
+  reprobe_public_research: () => void reprobeDataCaps(),
+  // 2026-12-04：从"教用户去命令行起服务"改成同一个一键启动，能点就直接拉起
+  start_market: () => void startMarket(),
+  check_config: () =>
+    ElMessage.info('kkdate 无账号登录；请检查网关 API Key/网络配置后点「重新探测」。'),
+  derive_limit_pool: deriveLocalLimitPool,
+  derive_profile: deriveLocalProfile,
+  derive_adj_factor: deriveLocalAdjFactor,
+  // 占位：实际按行调用，见下面 capAction 里的特例
+  import_file: () => openDataImport('fundamental.report')
+}
+
 /** 每行最多给一个"能立刻做"的动作，其余引导写在文案里，避免一排按钮 */
 function capAction(cap: CapabilityItem): CapAction | null {
-  if (cap.planned) return null
-  // 公共研究源：关着=开启、通了网但取不到=重探；不能给「一键启动行情软件」，
-  // 那跟研究数据没有关系，点了也不会有变化。
-  if (cap.providers.some((p) => p.id === 'public_research')) {
-    if (cap.status === 'unconfigured') {
-      return { label: '开启公共研究源', run: () => void enablePublicResearch() }
-    }
-    if (['absent', 'timeout', 'error', 'degraded'].includes(cap.status)) {
-      return { label: '重新探测', run: () => void reprobeDataCaps() }
-    }
-    return null
-  }
-  if (cap.status === 'absent') {
-    // 2026-12-04：从"教用户去命令行起服务"改成同一个一键启动，能点就直接拉起
-    return {
-      label: '一键启动行情软件',
-      run: () => void startMarket()
-    }
-  }
-  if (cap.status === 'auth') {
-    return {
-      label: '检查配置',
-      run: () => ElMessage.info('kkdate 无账号登录；请检查网关 API Key/网络配置后点「重新探测」。')
-    }
-  }
-  if (cap.status === 'empty' && cap.id === 'limit.pool') {
-    return { label: '生成涨停池', run: deriveLocalLimitPool }
-  }
-  if (cap.status === 'empty' && cap.id === 'profile.security') {
-    return { label: '生成画像', run: deriveLocalProfile }
-  }
-  if (cap.status === 'empty' && cap.id === 'adj.factor') {
-    return { label: '生成复权因子', run: deriveLocalAdjFactor }
-  }
-  if (cap.status === 'unsupported' && IMPORTABLE_CAPABILITY_IDS.has(cap.id)) {
-    return { label: '导入文件', run: () => openDataImport(cap.id) }
-  }
-  return null
+  const key = resolveCapAction(cap)
+  if (!key) return null
+  const run = key === 'import_file'
+    ? () => openDataImport(cap.id)
+    : CAP_ACTION_RUNNERS[key]
+  return { label: CAP_ACTION_LABELS[key], run }
 }
 
 // 从工作台 chip 跳过来：滚到能力卡片并短暂高亮，避免用户落地后找不到
@@ -906,11 +895,8 @@ async function enablePublicResearch() {
   void loadDataCaps(true)
 }
 
-/** 能力行的补充说明：公共源关着时那句「去哪开」就挂在这里 */
-function capDetail(cap: CapabilityItem): string {
-  const cell = cap.providers.find((p) => p.detail) || null
-  return cell?.detail || ''
-}
+/** 能力行的补充说明：公共源关着时那句「去哪开」就挂在这里（实现在 utils 里） */
+const capDetail = capDetailText
 
 async function changeInterval(value: number | undefined) {  if (!value) return
   try {
