@@ -5,6 +5,21 @@
 
 > 1.0.46 / 1.0.47 / 1.0.48 三条于 2026-11-30 按发布提交回溯补写，细节以对应 tag 的提交记录为准。
 
+## [未发布]
+
+### 新增
+
+- **数值层 `quant_desk.calc`（引擎）**：新增 `calc/` 包，把所有"算一个数"的口径收口成统一信封 `CalcResult(status/value/unit/display/reason/details)`。三条硬规则：`ok` 必过有限性检查（`inf`/`NaN` 一律转 `error`）、比率一律存小数、算不出来返回 `not_meaningful` 而不是 `0` 或插值。覆盖增速/比率/PE/前瞻 PE/CAGR/分位/预期离散度、累计口径拆单季与 TTM 拼接、财报事件反应与超预期。`growth_rate` 不设上限（扭亏为盈的同比不该被压），`forward_cagr` 超 500% 直接报错（基本是输入单位错）。口径文档见 `quant-desk/docs/calc-spec.md`，58 例单测。
+- **报价时效判定（`data/quote_freshness.py`）**：按交易时段相位（盘前/盘中/午休/盘后/非交易日）判定快照是否新鲜，状态 `fresh / pre_open / stale / unknown`。`/api/risk/overview` 用它在今日盈亏里剔除过期行并单列 `excluded_stale`；盘中零成交只标 `unknown`（源没给 ≠ 真零），不改内核 RPC，空串与 `unknown` 的口径分开。25 例单测。
+- **公共研究源（默认关闭）**：新增 `clients/public_research.py`，按需抓取四类慢数据——财报摘要 `fundamental.report`、机构一致预期 `estimate.consensus`、估值历史 `valuation.history`、公告索引 `news.announcement`，落进本机 `research_record` 表（`(capability_id, symbol, as_of)` 幂等）。新增端点 `GET /api/data/research/{capability}`（默认读本地，`refresh=1` 才出网；失败也返回 200 信封 + `errors[].class`）与 `GET /api/data/research/summary`；探测新增 PB-13~16。开关 `data.public_sources`（env `QD_DATA_PUBLIC_SOURCES`）默认 `0`，关着时矩阵显示「未配置」、端点 409、客户端 `enabled=False` 一个请求都不发。
+- **回答数字溯源标注（前端）**：新增 `utils/numberFidelity.ts`，从「用户原话 + 本轮工具原始结果」里收集数字池，对智能体回答里的数字做 0.5% 相对容差比对（含量级换算、百分比双向），未核实的数字在原文后就地标注，不删正文。豁免日期、年份、6 位代码与 ≤12 的裸整数。消息气泡新增「本轮 N 个数字 · 未核实 M 处」可展开条；`localStorage.kk_number_fidelity='0'` 可关闭。17+5 例单测。
+
+### 变更
+
+- 数据能力词表 18 → 20 项：`fundamental.report`、`news.announcement` 由「后续」提前到 P2，新增 `estimate.consensus`、`valuation.history`。设置页「数据能力」增加公共研究源开关与来源使用限制说明，能力悬停里展示 `compliance`。
+- `_apply_cached_switches` 增加公共研究源同步并回写注册表与客户端；四个设置写入端点补传 `app`，保存后当次请求即生效（此前要重启）。
+- `tests/test_zero_egress.py` 的外部域名白名单从「仅 `llm_config.py`」扩到「`llm_config.py` + `public_research.py`」，并新增断言：`DataConfig().public_sources` 默认 `False`、`PublicResearchClient().enabled` 默认 `False`。
+
 ## [2.0.7] - 2026-12-10
 
 ### 新增

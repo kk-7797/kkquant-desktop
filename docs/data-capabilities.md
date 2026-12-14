@@ -28,12 +28,14 @@
 | `universe.cn` | A 股证券目录 | 市场 + 标的 | P1 | kkdate 暂不提供；可文件导入；P4a/P4b 回测与模拟/实盘均可投递 |
 | `profile.security` | 证券画像 | 标的 | P2 | P3a 可派生；P3b 可投递 |
 | `limit.pool` | 涨停 / 跌停池 | 市场 + 日期 + 标的 | P3 | P3a 可派生；P3b 可投递 |
-| `fundamental.report` | 财务报表 | 标的 + 报告期 | 后续 | 可 CSV/Parquet 导入 |
+| `fundamental.report` | 财务报表 | 标的 + 报告期 | P2 | 可 CSV/Parquet 导入；公共源（默认关闭）可抓 |
 | `sector.member` | 板块 / 概念成分 | 板块 + 日期 + 标的 | 后续 | 可 CSV/Parquet 导入 |
 | `lhb.detail` | 龙虎榜 | 标的 + 日期 | 后续 | 无来源 |
 | `flow.northbound` | 北向资金 | 市场 + 日期 | 后续 | 无来源 |
 | `l2.order` | L2 逐笔委托 | 标的 + 时间 | 后续 | 需商业授权 |
-| `news.announcement` | 公告 / 新闻 | 标的 + 时间 | 后续 | 无来源 |
+| `estimate.consensus` | 机构一致预期 | 标的 + 年度 | P2 | 公共源（默认关闭）可抓 |
+| `valuation.history` | 估值历史 | 标的 + 交易日 | P2 | 公共源（默认关闭）可抓 |
+| `news.announcement` | 公告 / 新闻 | 标的 + 时间 | P2 | 公共源（默认关闭）可抓公告索引 |
 
 「规划」不等于「缺失」：界面会显示为灰色占位；「无数据」才是来源在、但
 当前取不到。
@@ -48,6 +50,7 @@
 | `trader_fallback` | 受控端兜底 | `quote.snapshot`、`bar.daily` | 90 / 999 / 90 |
 | `local_store` | 本地仓 | `bar.daily`、`limit.pool`、`profile.security`（按真实覆盖动态亮） | 0 / 5 / 5 |
 | `file_import` | 文件导入 | 当前导入后不点亮能力 | 50 / 10 / 20 |
+| `public_research` | 公共研究源（默认关闭） | `fundamental.report`、`estimate.consensus`、`valuation.history`、`news.announcement` | — / — / 30 |
 
 `local_store` 的「可用」不是声明的，而是按实际数据动态判断：`bar.daily`
 看 `bar_daily` 的标的数；`limit.pool` / `profile.security` 看
@@ -360,7 +363,49 @@ class CrossMomentum(bt.Strategy):
 
 ---
 
-## 7. 当前边界
+## 7. 公共研究源（P4，默认关闭）
+
+解决的是「财报、机构预期、估值历史、公告这些慢数据本机一点没有」的问题。
+不引入新网关，直接用公开接口按需抓取，落进本机同一条 `research_record` 表。
+
+- **默认关闭**：`data.public_sources`（env `QD_DATA_PUBLIC_SOURCES`）默认为 `0`。
+  关着时能力矩阵里这四项显示「未配置」并给出开启路径，`/api/data/research/*`
+  返回 409 `PUBLIC_SOURCES_DISABLED`，探测端点同样 409；客户端 `enabled=False`
+  时一个请求都不发（`tests/test_zero_egress.py` 守住这条）。
+- **开关只在本机生效**：与 `data.gate`、`data.probe.auto` 一样不进云端白名单。
+
+| 能力 | 数据 | 主要字段 |
+| --- | --- | --- |
+| `fundamental.report` | 财报（累计口径，按报告期倒序） | `reportPeriod`、`revenue`、`netProfit`、`roe`、`revenueYoY`、`netProfitYoY`、`eps`、`bps`、`publishedAt` |
+| `estimate.consensus` | 机构一致预期 | `epsForecast[]`（年度 + 是否预测 + EPS）、`ratings`（机构数 / 买入 / 增持 / 中性 / 减持）、`targetPrice`（min / max） |
+| `valuation.history` | 估值历史 | `asOf`、`peTtm`、`peLar`、`pbMrq`、`psTtm`、`close`、`marketCap` |
+| `news.announcement` | 公告索引 | `asOf`、`title`、`type`、`url`（原文链接） |
+
+端点与口径：
+
+- `GET /api/data/research/{capability}?symbol=&refresh=&limit=`：默认先读本地落库，
+  `refresh=1` 才出网；抓取失败也返回 200 + 信封（`status=failed` + `errors[0].class`
+  = `timeout` / `auth` / `unsupported` / `absent` / `bad_response` / `empty`），
+  让界面显示原因而不是抛 502。
+- `GET /api/data/research/summary`：只看已落库覆盖，不出网。
+- `POST /api/data/probe {"providers":["public_research"]}`：四项能力各测一次
+  （PB-13~16，单条 10 秒、总预算 20 秒、并发 2）。
+
+已知缺口（不猜、不补默认值）：
+
+- 公共源不出**资产负债率**，`debt_ratio` 不作为 `missing` 上报（否则每次都降级成
+  `partial`，真问题反而看不见）；需要时走文件导入 `fundamental.report`。
+- 财报是三季报累计口径，**同比以来源给的为准**，不做季度化推算；要单季数字请用
+  `quant_desk.calc.series` 的 `quarterize` / `ttm_from_ytd`，缺季一律
+  `not_meaningful`。
+- 公告只有索引与原文链接，没有正文；正文要打开链接自行阅读，不进本地库。
+
+> 来源合规：公开接口的条款与商用许可尚未逐条审核，因此默认关闭、只允许本机自用，
+> 不得再把抓到的数据对外提供或再分发。商用前必须自行确认来源条款。
+
+---
+
+## 8. 当前边界
 
 - 横截面 `universe.cn` 已贯通回测与模拟/实盘：回测一次跑完整段历史，
   模拟/实盘每个 tick 重放历史后只执行最新交易日信号；但仍是「按标的独立
