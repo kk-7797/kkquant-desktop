@@ -120,8 +120,9 @@ def test_save_results_builds_matrix_and_summary(tmp_path: Path) -> None:
                 + summary["unavailable"] + summary["unknown"]) == summary["missing"]
         # adj.factor 自 2026-11-30 起由本地仓真投递（导入除权除息后派生）；
         # 它按"无数据(empty)"计入缺失，不再走 planned 口径（总数仍是 12）
-        # 财务/公告 2026-12-14 起由公共研究源投递，planned 从 6 降到 4
-        assert summary["planned"] == 4     # 后续能力
+        # 财务/公告 2026-12-14 起由公共研究源投递，planned 从 6 降到 4；
+        # 板块成分 2026-12-14 起也可由公共源按板块抓取 → planned 降到 3
+        assert summary["planned"] == 3     # 后续能力
     finally:
         reg.close()
 

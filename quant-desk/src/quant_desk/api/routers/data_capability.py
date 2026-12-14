@@ -19,6 +19,10 @@ from fastapi import APIRouter, HTTPException, Request
 
 from ...clients import MarketUnavailable
 from ...clients.public_research import CAPABILITIES as PUBLIC_CAPABILITIES
+from ...clients.public_research import (
+    SECTOR_CAPABILITY,
+    SECTOR_DIRECTORY_KEY,
+)
 from ...data import (
     DataRegistry,
     DataStore,
@@ -284,6 +288,92 @@ async def research_fetch(request: Request, capability: str, symbol: str,
         **payload,
         "summary": store.research_summary(cap),
     }
+
+# 板块成分：取数可以，投递还不行。两个端点都在返回里显式带 ``runtimeDelivered``，
+# 免得界面把「能取到」当成「策略能用」——运行时只投递日线/涨停池/画像。
+_SECTOR_NOTE = "可取数并落本机仓；策略运行时尚未投递板块成分（声明为必需会被门禁拦下）"
+
+
+@router.get("/api/data/sectors")
+async def sector_directory(request: Request, refresh: bool = False) -> dict[str, Any]:
+    """行业板块目录（40 个行业，日频快照）。默认读本地，``refresh=1`` 才出网。"""
+    _public_sources_required(request.app)
+    store = _data_store_or_503(request.app)
+    if not refresh:
+        cached = store.research_payload(SECTOR_CAPABILITY, SECTOR_DIRECTORY_KEY)
+        if cached:
+            return {
+                "ok": True,
+                "cached": True,
+                "capability": SECTOR_CAPABILITY,
+                "asOf": cached["asOf"],
+                "items": list(cached["payload"].get("sectors") or []),
+                "source": cached["source"],
+                "fetchedAt": cached["fetchedAt"],
+                "runtimeDelivered": False,
+                "note": _SECTOR_NOTE,
+            }
+    client = _research_client_or_503(request.app)
+    fetch = await client.fetch_sector_directory()
+    written = 0
+    if fetch.status != "failed" and fetch.items:
+        written = store.upsert_research_payload(
+            SECTOR_CAPABILITY, SECTOR_DIRECTORY_KEY,
+            {"sectors": fetch.items}, source=fetch.source,
+            as_of=str(fetch.items[0].get("asOf") or "") or None)
+    payload = fetch.as_dict()
+    return {
+        "ok": payload["status"] != "failed",
+        "cached": False,
+        "written": written,
+        **payload,
+        "runtimeDelivered": False,
+        "note": _SECTOR_NOTE,
+    }
+
+
+@router.get("/api/data/sectors/{board}/members")
+async def sector_members(request: Request, board: str, refresh: bool = False,
+                         limit: int = 400) -> dict[str, Any]:
+    """某板块的成分股。板块代码收 ``BK0896`` 或 ``896``。"""
+    _public_sources_required(request.app)
+    store = _data_store_or_503(request.app)
+    key = str(board or "").strip().upper()
+    want = max(1, min(int(limit), 500))
+    if not refresh:
+        cached = store.research_payload(SECTOR_CAPABILITY, key)
+        if cached:
+            return {
+                "ok": True,
+                "cached": True,
+                "capability": SECTOR_CAPABILITY,
+                "board": key,
+                "asOf": cached["asOf"],
+                "items": list(cached["payload"].get("members") or [])[:want],
+                "source": cached["source"],
+                "fetchedAt": cached["fetchedAt"],
+                "runtimeDelivered": False,
+                "note": _SECTOR_NOTE,
+            }
+    client = _research_client_or_503(request.app)
+    fetch = await client.fetch_sector_members(key, limit=want)
+    written = 0
+    if fetch.status != "failed" and fetch.items:
+        written = store.upsert_research_payload(
+            SECTOR_CAPABILITY, fetch.symbol or key,
+            {"members": fetch.items}, source=fetch.source,
+            as_of=str(fetch.items[0].get("asOf") or "") or None)
+    payload = fetch.as_dict()
+    return {
+        "ok": payload["status"] != "failed",
+        "cached": False,
+        "written": written,
+        "board": fetch.symbol or key,
+        **payload,
+        "runtimeDelivered": False,
+        "note": _SECTOR_NOTE,
+    }
+
 
 @router.get("/api/data/store")
 async def data_store_overview(request: Request, adjust: str = "all",

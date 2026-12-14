@@ -370,9 +370,9 @@ class CrossMomentum(bt.Strategy):
 
 - **默认关闭**：`data.public_sources`（env `QD_DATA_PUBLIC_SOURCES`）默认为 `0`。
   关着时能力矩阵里这四项显示「未配置」并给出开启路径，`/api/data/research/*`
-  返回 409 `PUBLIC_SOURCES_DISABLED`，探测端点同样 409；客户端 `enabled=False`
-  时一个请求都不发（`tests/test_zero_egress.py` 守住这条）。
-- **开关只在本机生效**：与 `data.gate`、`data.probe.auto` 一样不进云端白名单。
+  返回 409 `PUBLIC_SOURCES_DISABLED`（板块端点 `/api/data/sectors*` 同样 409），
+  探测端点同样 409；客户端 `enabled=False`
+  时一个请求都不发（`tests/test_zero_egress.py` 守住这条）。- **开关只在本机生效**：与 `data.gate`、`data.probe.auto` 一样不进云端白名单。
 
 | 能力 | 数据 | 主要字段 |
 | --- | --- | --- |
@@ -388,8 +388,8 @@ class CrossMomentum(bt.Strategy):
   = `timeout` / `auth` / `unsupported` / `absent` / `bad_response` / `empty`），
   让界面显示原因而不是抛 502。
 - `GET /api/data/research/summary`：只看已落库覆盖，不出网。
-- `POST /api/data/probe {"providers":["public_research"]}`：四项能力各测一次
-  （PB-13~16，单条 10 秒、总预算 20 秒、并发 2）。
+- `POST /api/data/probe {"providers":["public_research"]}`：六项探测各测一次
+  （PB-13~16 四类按标的，PB-17/18 板块目录与成分；单条 10 秒、总预算 20 秒、并发 2）。
 
 已知缺口（不猜、不补默认值）：
 
@@ -402,6 +402,36 @@ class CrossMomentum(bt.Strategy):
 
 > 来源合规：公开接口的条款与商用许可尚未逐条审核，因此默认关闭、只允许本机自用，
 > 不得再把抓到的数据对外提供或再分发。商用前必须自行确认来源条款。
+
+### 7.1 板块目录与成分（P1，2026-12-14）
+
+`RPT_INDUSTRY_LIST` 与 `RPT_F10_CORETHEME_BOARDTYPE` 两张报表都在已批准的
+`datacenter-web.eastmoney.com` 上，因此板块数据也归本 Provider，不新增域名。
+
+| 能力 | 数据 | 端点 / 参数 | 实测 |
+| --- | --- | --- | --- |
+| `sector.member`（目录） | 40 个行业板块（`BKxxxx` + 名称） | `reportName=RPT_INDUSTRY_LIST`，`columns=BOARD_CODE,BOARD_NAME,LATEST_DATE` | 40 条 |
+| `sector.member`（成分） | 某板块成分股 + 是否精确命中 | `reportName=RPT_F10_CORETHEME_BOARDTYPE&filter=(BOARD_CODE="<数字>")` | 银行Ⅱ 42 / 白酒 41 / 工业金属 58 |
+
+- 代码写法两种都收：对外统一 `BK0896`，报表内部是裸数字 `896`，`board_numeric()`
+  与 `_board_code()` 互相转换，不建第二张映射表。
+- `IS_PRECISE` 保留原值：`1` 是主营命中，`0` 是泛概念挂靠。做板块强弱必须自己
+  决定用不用，混用会把「沾边」算成「同板块」。
+- 只有**当日快照**，没有历史与权重；`asOf` 取抓取当天。要做板块历史的请走文件导入。
+- 落库走 `upsert_research_payload`（一块 JSON 一行），键原样存 `DIRECTORY` / `BK0896`，
+  **不做** `canonical_symbol` 归一——板块码不是证券代码，归一会被清成空串。
+- 端点：`GET /api/data/sectors`、`GET /api/data/sectors/{board}/members`，同样
+  「先本地、`refresh=1` 才出网」，返回体带 `runtimeDelivered: false`。
+
+**为什么它不在 `RUNTIME_CAPABILITIES` 里**：策略运行时只投递 `bar.daily` /
+`limit.pool` / `profile.security`（横截面另加 `universe.cn`）。板块成分能取、能落库，
+但把它声明为必需能力时，`gate.py::check_manifest` 会照常报
+`DATA_RUNTIME_UNSUPPORTED`——「能取到」不等于「策略能用」，这里不新增状态枚举，
+而是复用既有门禁语义，接口里直接标 `runtimeDelivered: false`。
+
+已知死路（勿重试）：`RPT_BOARD_CONSTITUENT`（11.1 万行）按 `BOARD_CODE_BK` 过滤
+恒返回 0，只可按个股过滤；`push2.eastmoney.com` 全系（含 `82.push2` / `push2delay` /
+`push2his`）在本机网络被重置，板块目录不要走该域。
 
 ---
 

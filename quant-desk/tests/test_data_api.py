@@ -83,10 +83,14 @@ def test_capabilities_without_probe_is_honest(api) -> None:
     assert res.status_code == 200
     body = res.json()
     assert body["ok"] is True
-    assert body["summary"]["total"] == 16
+    # 板块成分 2026-12-14 起不再算「后续」，进入矩阵：默认开关关着 → unconfigured
+    assert body["summary"]["total"] == 17
     assert body["summary"]["ok"] == 0
     ids = {item["id"] for item in body["capabilities"]}
     assert {"bar.daily", "quote.snapshot", "sector.member"} <= ids
+    sector = next(item for item in body["capabilities"] if item["id"] == "sector.member")
+    assert sector["planned"] is False
+    assert sector["status"] == "unconfigured"
 
 
 def test_refresh_runs_probe_and_fills_matrix(api) -> None:
@@ -524,7 +528,7 @@ def test_research_summary_reports_switch_and_coverage(api) -> None:
 
 
 def test_public_probe_offline_marks_absent_with_reason(api) -> None:
-    """断网：四项能力要落成 absent（不是 ok），并留下能看的原因。"""
+    """断网：六项探测（四类按标的 + 板块目录/成分）都要落成 absent，并留下原因。"""
     client, registry = api
 
     class OfflineResearch:
@@ -538,18 +542,24 @@ def test_public_probe_offline_marks_absent_with_reason(api) -> None:
                 fetched_at="2026-12-14T10:00:00",
             )
 
+        async def fetch_sector_directory(self, *, limit=100):
+            return await self.fetch("sector.member", "DIRECTORY", limit=limit)
+
+        async def fetch_sector_members(self, board, *, limit=400):
+            return await self.fetch("sector.member", board, limit=limit)
+
     client.app.state.public_research = OfflineResearch()
     registry.public_sources = True
     res = client.post("/api/data/probe", json={"providers": ["public_research"]})
     assert res.status_code == 200
     run = res.json()["run"]
-    assert run["total"] == 4
+    assert run["total"] == 6
     assert run["ok"] == 0
-    assert run["failed"] == 4
+    assert run["failed"] == 6
 
     caps = {c["id"]: c for c in res.json()["capabilities"]}
     for cap_id in ("fundamental.report", "estimate.consensus",
-                   "valuation.history", "news.announcement"):
+                   "valuation.history", "news.announcement", "sector.member"):
         cell = next(p for p in caps[cap_id]["providers"] if p["id"] == "public_research")
         assert cell["status"] == "absent"
         assert "不可达" in cell["errorMessage"]
@@ -566,4 +576,72 @@ def test_probe_public_blocked_until_switch_on(api) -> None:
     assert allowed.status_code == 200
     run = allowed.json()["run"]
     assert run["providerId"] == "public_research"
-    assert run["total"] == 4
+    assert run["total"] == 6
+
+
+# --- P1 板块：可取数、运行时未投递 ---------------------------------------------
+
+class StubSectors:
+    """替身板块客户端：验证「先缓存后出网」与 runtimeDelivered=False 的语义。"""
+
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, str]] = []
+
+    async def fetch_sector_directory(self, *, limit: int = 100):
+        self.calls.append(("directory", str(limit)))
+        return ResearchFetch(
+            capability="sector.member", symbol="DIRECTORY", status="ok",
+            items=[{"asOf": "2026-12-14", "code": "BK0896", "name": "白酒",
+                    "latestDate": "2026-12-12"}],
+            source="eastmoney_public", fetched_at="2026-12-14T10:00:00")
+
+    async def fetch_sector_members(self, board: str, *, limit: int = 400):
+        self.calls.append(("members", board))
+        return ResearchFetch(
+            capability="sector.member", symbol="BK0896", status="ok",
+            items=[{"asOf": "2026-12-14", "symbol": "600519", "name": "贵州茅台",
+                    "boardCode": "BK0896", "boardName": "白酒", "isPrecise": True}],
+            source="eastmoney_public", fetched_at="2026-12-14T10:00:00")
+
+
+def test_sectors_need_switch_before_any_network(api) -> None:
+    client, _ = api
+    stub = StubSectors()
+    client.app.state.public_research = stub
+    assert client.get("/api/data/sectors").status_code == 409
+    assert client.get("/api/data/sectors/BK0896/members").status_code == 409
+    assert stub.calls == []
+
+
+def test_sectors_fetch_then_serve_cache(api) -> None:
+    client, registry = api
+    stub = StubSectors()
+    client.app.state.public_research = stub
+    registry.public_sources = True
+
+    first = client.get("/api/data/sectors").json()
+    assert first["cached"] is False
+    assert first["written"] == 1
+    assert first["items"][0]["code"] == "BK0896"
+    # 关键语义：能取到 ≠ 策略能用
+    assert first["runtimeDelivered"] is False
+    assert "运行时尚未投递" in first["note"]
+
+    cached = client.get("/api/data/sectors").json()
+    assert cached["cached"] is True
+    assert cached["asOf"] == "2026-12-14"
+    assert len(stub.calls) == 1
+
+    members = client.get("/api/data/sectors/BK0896/members").json()
+    assert members["cached"] is False
+    assert members["board"] == "BK0896"
+    assert members["items"][0]["symbol"] == "600519"
+    assert members["runtimeDelivered"] is False
+    again = client.get("/api/data/sectors/BK0896/members").json()
+    assert again["cached"] is True
+    assert len(stub.calls) == 2
+
+    refreshed = client.get("/api/data/sectors?refresh=1").json()
+    assert refreshed["cached"] is False
+    assert len(stub.calls) == 3
+

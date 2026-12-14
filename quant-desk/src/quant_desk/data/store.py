@@ -733,6 +733,56 @@ class DataStore:
             })
         return out
 
+    def upsert_research_payload(self, capability: str, key: str,
+                                payload: dict[str, Any], *, source: str,
+                                as_of: str | None = None) -> int:
+        """整块快照存一行（板块成分这类「一键一行」的数据）。
+
+        与 ``upsert_research`` 的区别：``key`` 原样进 ``symbol``，**不做**
+        ``canonical_symbol`` 归一——板块代码 ``BK0896`` 不是证券代码，归一化会把
+        它变成空串然后静默丢数据。``as_of`` 缺省取今天：板块成分是当日快照，
+        来源本身不返回历史日期。
+        """
+        cap = str(capability or "").strip()
+        raw_key = str(key or "").strip().upper()
+        if not cap or not raw_key or not isinstance(payload, dict):
+            return 0
+        stamp = str(as_of or datetime.now().strftime("%Y-%m-%d"))[:10]
+        self._conn.execute(
+            """
+            INSERT INTO research_record
+                (capability_id, symbol, as_of, payload_json, source, fetched_at)
+            VALUES (?,?,?,?,?,?)
+            ON CONFLICT(capability_id, symbol, as_of) DO UPDATE SET
+                payload_json=excluded.payload_json,
+                source=excluded.source,
+                fetched_at=excluded.fetched_at
+            """,
+            (cap, raw_key, stamp,
+             json.dumps(payload, ensure_ascii=False, default=str),
+             source or "unknown", _now()))
+        self._conn.commit()
+        return 1
+
+    def research_payload(self, capability: str, key: str) -> dict[str, Any] | None:
+        """取最近一份整块快照；键同样不做归一。没有就返回 ``None``。"""
+        row = self._conn.execute(
+            "SELECT * FROM research_record WHERE capability_id=? AND symbol=? "
+            "ORDER BY as_of DESC LIMIT 1",
+            (str(capability or "").strip(), str(key or "").strip().upper()),
+        ).fetchone()
+        if row is None:
+            return None
+        try:
+            payload = json.loads(row["payload_json"] or "{}")
+        except ValueError:
+            payload = {}
+        return {
+            "capability": row["capability_id"], "key": row["symbol"],
+            "asOf": row["as_of"], "source": row["source"],
+            "fetchedAt": row["fetched_at"], "payload": payload,
+        }
+
     def research_summary(self, capability: str | None = None) -> dict[str, Any]:
         sql = ("SELECT capability_id, COUNT(*) AS rows, "
                "COUNT(DISTINCT symbol) AS symbols, MIN(as_of) AS start_date, "

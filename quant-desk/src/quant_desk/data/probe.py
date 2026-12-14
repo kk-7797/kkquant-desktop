@@ -375,7 +375,7 @@ async def probe_market_gateway(client: Any, *,
 probe_fqgate = probe_market_gateway
 
 
-# --- 公共研究源探测（PB-13 ~ PB-16） -----------------------------------------
+# --- 公共研究源探测（PB-13 ~ PB-18） -----------------------------------------
 # 与行情探测分开：不同域名、不同预算（单请求就可能 2–3 秒），且只在用户
 # 打开了「公共研究源」开关后才跑——关着的时候一次请求都不该发。
 
@@ -418,17 +418,48 @@ async def _pb16_announcements(client: Any) -> str:
     return f"{len(fetch.items)} 条公告（最近 {str(latest.get('asOf') or '?')[:10]}）"
 
 
+def _sector_or_raise(fetch: Any) -> Any:
+    """板块接口的空/失败信封转成异常，口径与 ``_public_fetch`` 一致。"""
+    if str(getattr(fetch, "status", "failed")) == "failed":
+        error = (getattr(fetch, "errors", None) or [{}])[0]
+        message = str(error.get("message") or "公共源取数失败")
+        if str(error.get("class") or "") == "empty":
+            raise ProbeEmpty(message)
+        raise RuntimeError(message)
+    return fetch
+
+
+# 探测固定用一个长期存在的行业板块做样本：白酒（实测 41 只）。探测要的是
+# 「这条链路通不通」，不依赖当天的目录结果，避免目录挂了把成分也判成不明。
+_PB_SECTOR_BOARD = "BK0896"
+
+
+async def _pb17_sector_directory(client: Any) -> str:
+    fetch = _sector_or_raise(await client.fetch_sector_directory(limit=100))
+    first = (fetch.items or [{}])[0]
+    return f"{len(fetch.items)} 个行业板块（如 {first.get('name') or first.get('code') or '?'}）"
+
+
+async def _pb18_sector_members(client: Any) -> str:
+    fetch = _sector_or_raise(
+        await client.fetch_sector_members(_PB_SECTOR_BOARD, limit=400))
+    precise = sum(1 for item in fetch.items if item.get("isPrecise"))
+    return f"{len(fetch.items)} 只成分、其中精确 {precise} 只（{_PB_SECTOR_BOARD}）"
+
+
 PUBLIC_PROBE_CASES: tuple[tuple[str, str | None, float, CaseFn], ...] = (
     ("PB-13", "fundamental.report", 10.0, _pb13_financials),
     ("PB-14", "estimate.consensus", 10.0, _pb14_estimates),
     ("PB-15", "valuation.history", 10.0, _pb15_pe_history),
     ("PB-16", "news.announcement", 10.0, _pb16_announcements),
+    ("PB-17", "sector.member", 10.0, _pb17_sector_directory),
+    ("PB-18", "sector.member", 10.0, _pb18_sector_members),
 )
 
 
 async def probe_public_research(client: Any, *,
                                 budget_secs: float = 20.0) -> list[ProbeResult]:
-    """探测四类公共研究数据；``client`` 只需有 ``fetch(capability, symbol)``。"""
+    """探测公共研究源（PB-13~18：四类按标的 + 板块目录/成分）。"""
     loop = asyncio.get_running_loop()
     deadline = loop.time() + max(2.0, float(budget_secs))
 

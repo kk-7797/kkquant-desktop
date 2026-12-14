@@ -22,7 +22,12 @@ export const READY_CAPABILITY_IDS = [
   'limit.pool'
 ] as const
 
-/** 后续规划 / 非运行时投递能力（只展示，策略不能声明为必需） */
+/** 后续规划 / 非运行时投递能力（只展示，策略不能声明为必需）
+ *
+ * 前五项（财务/预期/估值/公告/板块）已经能从公共研究源取到并落本机仓，
+ * 但仍不在 `data/manifest.py::RUNTIME_CAPABILITIES` 里：策略声明为必需会拿到
+ * `DATA_RUNTIME_UNSUPPORTED`。所以它们留在本表，含义是「能取数、不能投递」。
+ */
 export const PLANNED_CAPABILITY_IDS = [
   'fundamental.report',
   'estimate.consensus',

@@ -200,12 +200,14 @@ CAPABILITIES: tuple[Capability, ...] = (
     ),
     Capability(
         id="sector.member", label="板块/概念成分",
-        description="板块与成分股及权重，横截面与板块强弱策略的前提",
+        description=("板块与成分股及权重，横截面与板块强弱策略的前提；"
+                     "行业目录与成分已可由公共源按板块抓取（仅当日快照、无权重，"
+                     "运行时尚未投递）"),
         grain=("sector", "date", "symbol"),
         fields=("sector_id", "symbol", "weight"),
         frequency="1d", history_depth_days=1825, adjust_supported=("none",),
         pit_required=True, latency_class="eod", license="third_party",
-        phase="后续",
+        phase="P2",
     ),
     Capability(
         id="lhb.detail", label="龙虎榜",

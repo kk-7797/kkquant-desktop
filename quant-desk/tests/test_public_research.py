@@ -8,12 +8,15 @@ import pytest
 from quant_desk.clients.public_research import (
     PublicResearchClient,
     ResearchFetch,
+    board_numeric,
     classify_error,
     code_of,
     parse_announcements,
     parse_estimates,
     parse_financials,
     parse_pe_history,
+    parse_sector_directory,
+    parse_sector_members,
 )
 from quant_desk.data.probe import probe_public_research
 from quant_desk.data.store import DataStore
@@ -266,9 +269,153 @@ def test_research_store_is_idempotent_and_summarised(tmp_path: Path) -> None:
         store.close()
 
 
+# --- 板块（P1） -----------------------------------------------------------------
+# fixture 形状取自 2026-12-14 实抓：RPT_INDUSTRY_LIST 与
+# RPT_F10_CORETHEME_BOARDTYPE&filter=(BOARD_CODE="896")
+
+SECTOR_DIRECTORY = {"success": True, "result": {"data": [
+    # 实测形态：目录报表的 BOARD_CODE 带前缀（"BK0736"）
+    {"BOARD_CODE": "BK0475", "BOARD_NAME": "银行Ⅱ", "LATEST_DATE": "2026-12-12 00:00:00"},
+    # 兼容裸数字：成分报表是这种写法，同一张解析器都要吃
+    {"BOARD_CODE": "896", "BOARD_NAME": "白酒", "LATEST_DATE": ""},
+    {"BOARD_CODE": "", "BOARD_NAME": "无代码行业"},
+]}}
+
+SECTOR_MEMBERS = {"success": True, "result": {"data": [
+    {"SECURITY_CODE": "600519", "SECURITY_NAME_ABBR": "贵州茅台", "BOARD_CODE": "896",
+     "BOARD_NAME": "白酒", "IS_PRECISE": "1"},
+    {"SECURITY_CODE": "000858", "SECURITY_NAME_ABBR": "五粮液", "BOARD_CODE": "896",
+     "BOARD_NAME": "白酒", "IS_PRECISE": "0"},
+    {"SECURITY_CODE": "600519.SH", "SECURITY_NAME_ABBR": "脏行", "BOARD_CODE": "896",
+     "BOARD_NAME": "白酒", "IS_PRECISE": "1"},
+]}}
+
+# 「按个股查所属板块」也走同一张报表：用 SECUCODE 过滤，回来的是多行板块
+SECTOR_OF_STOCK = {"success": True, "result": {"data": [
+    {"SECURITY_CODE": "600519", "SECURITY_NAME_ABBR": "贵州茅台", "BOARD_CODE": "896",
+     "BOARD_NAME": "白酒", "IS_PRECISE": "1"},
+    {"SECURITY_CODE": "600519", "SECURITY_NAME_ABBR": "贵州茅台", "BOARD_CODE": "1287",
+     "BOARD_NAME": "工业金属", "IS_PRECISE": "0"},
+]}}
+
+
+@pytest.mark.parametrize(("raw", "expected"), [
+    ("BK0896", "896"), ("bk896", "896"), ("896", "896"), ("BK475", "475"),
+    ("006", "6"), ("", ""), ("600519", ""), ("SH600519", ""), ("BK", ""),
+])
+def test_board_numeric_normalises_both_spellings(raw, expected) -> None:
+    assert board_numeric(raw) == expected
+
+
+def test_parse_sector_directory_restores_bk_prefix() -> None:
+    """实测目录返回带前缀 ``BK0736``，成分返回裸数字；两种都要收敛成 ``BKxxxx``。"""
+    rows, missing = parse_sector_directory(SECTOR_DIRECTORY)
+    assert missing == []
+    assert [r["code"] for r in rows] == ["BK0475", "BK0896"]
+    assert rows[1]["name"] == "白酒"
+    assert rows[1]["latestDate"] is None       # 空串不伪装成日期
+    assert rows[0]["latestDate"] == "2026-12-12"
+    assert all(r["asOf"] for r in rows)
+
+
+def test_parse_sector_members_keeps_precise_flag_and_drops_dirty_rows() -> None:
+    rows, missing = parse_sector_members(SECTOR_MEMBERS)
+    assert missing == []
+    assert [r["symbol"] for r in rows] == ["000858", "600519"]   # 非 6 位被丢弃
+    assert rows[1]["boardCode"] == "BK0896"
+    assert rows[1]["isPrecise"] is True
+    assert rows[0]["isPrecise"] is False
+
+
+def test_parse_sector_of_stock_marks_concept_contamination() -> None:
+    rows, _ = parse_sector_members(SECTOR_OF_STOCK)
+    assert [(r["boardCode"], r["isPrecise"]) for r in rows] == [
+        ("BK0896", True), ("BK1287", False)]
+
+
+@pytest.mark.asyncio
+async def test_client_sector_directory_uses_industry_report() -> None:
+    recorder = Recorder(SECTOR_DIRECTORY)
+    fetch = await PublicResearchClient(recorder, enabled=True).fetch_sector_directory()
+    assert fetch.status == "ok"
+    assert fetch.capability == "sector.member"
+    assert fetch.symbol == "DIRECTORY"
+    url, params = recorder.calls[0]
+    assert "datacenter" in url
+    assert params["reportName"] == "RPT_INDUSTRY_LIST"
+    assert "BOARD_CODE" in params["columns"]
+
+
+@pytest.mark.asyncio
+async def test_client_sector_members_accepts_bk_and_bare_code() -> None:
+    recorder = Recorder(SECTOR_MEMBERS)
+    client = PublicResearchClient(recorder, enabled=True)
+    fetch = await client.fetch_sector_members("bk896")
+    assert fetch.status == "ok"
+    assert fetch.symbol == "BK0896"
+    _, params = recorder.calls[0]
+    assert params["reportName"] == "RPT_F10_CORETHEME_BOARDTYPE"
+    assert params["filter"] == '(BOARD_CODE="896")'
+
+
+@pytest.mark.asyncio
+async def test_client_sector_rejects_bad_code_and_stays_inert() -> None:
+    recorder = Recorder(SECTOR_MEMBERS)
+    off = await PublicResearchClient(recorder).fetch_sector_directory()
+    assert off.status == "failed"
+    assert off.errors[0]["class"] == "disabled"
+    bad = await PublicResearchClient(recorder, enabled=True).fetch_sector_members("600519")
+    assert bad.status == "failed"
+    assert bad.errors[0]["class"] == "bad_request"
+    assert recorder.calls == []          # 两种失败都没出网
+
+
+@pytest.mark.asyncio
+async def test_client_sector_empty_report_is_failed_not_ok() -> None:
+    empty = await PublicResearchClient(
+        Recorder({"success": True, "result": {"data": []}}), enabled=True
+    ).fetch_sector_members("896")
+    assert empty.status == "failed"
+    assert empty.errors[0]["class"] == "empty"
+    assert "0 个成分" in empty.errors[0]["message"]
+
+
+def test_sector_payload_store_keeps_board_code_verbatim(tmp_path: Path) -> None:
+    """板块码不是证券代码：落库时不能走 canonical_symbol，否则会被归一成空串。"""
+    store = DataStore(tmp_path / "quant_desk.sqlite3")
+    try:
+        rows, _ = parse_sector_members(SECTOR_MEMBERS)
+        assert store.upsert_research_payload(
+            "sector.member", "BK0896", {"members": rows},
+            source="eastmoney_public", as_of="2026-12-14") == 1
+        cached = store.research_payload("sector.member", "bk0896")
+        assert cached is not None
+        assert cached["key"] == "BK0896"
+        assert cached["asOf"] == "2026-12-14"
+        assert [m["symbol"] for m in cached["payload"]["members"]] == ["000858", "600519"]
+
+        # 同键同日覆盖不新增；不同日各留一份
+        store.upsert_research_payload("sector.member", "BK0896",
+                                      {"members": rows[:1]},
+                                      source="eastmoney_public", as_of="2026-12-14")
+        assert len(store.research_payload("sector.member", "BK0896")["payload"]["members"]) == 1
+        store.upsert_research_payload("sector.member", "BK0896",
+                                      {"members": rows},
+                                      source="eastmoney_public", as_of="2026-12-15")
+        assert store.research_payload("sector.member", "BK0896")["asOf"] == "2026-12-15"
+
+        # 空键/空能力不写
+        assert store.upsert_research_payload("sector.member", "  ", {"members": []},
+                                             source="x") == 0
+        assert store.research_payload("sector.member", "BK9999") is None
+    finally:
+        store.close()
+
+
 # --- 探测 ---------------------------------------------------------------------
 
 class StubResearch:
+
     def __init__(self, *, fail: str = "") -> None:
         self.fail = fail
         self.seen: list[str] = []
@@ -281,19 +428,44 @@ class StubResearch:
             capability=capability, symbol="600519", status="ok",
             items=[{"asOf": "2026-12-14"}], source="eastmoney_public")
 
+    async def fetch_sector_directory(self, *, limit: int = 100):
+        if self.fail == "sector.directory":
+            raise RuntimeError("公共源超时：read timeout")
+        return ResearchFetch(capability="sector.member", symbol="DIRECTORY",
+                             status="ok", items=[{"asOf": "2026-12-14", "code": "BK0475",
+                                                  "name": "银行Ⅱ"}],
+                             source="eastmoney_public")
+
+    async def fetch_sector_members(self, board: str, *, limit: int = 400):
+        return ResearchFetch(capability="sector.member", symbol="BK0896",
+                             status="ok",
+                             items=[{"asOf": "2026-12-14", "symbol": "600519",
+                                     "isPrecise": True}],
+                             source="eastmoney_public")
+
 
 @pytest.mark.asyncio
-async def test_probe_public_research_maps_four_capabilities() -> None:
+async def test_probe_public_research_maps_six_cases() -> None:
     client = StubResearch()
     results = await probe_public_research(client, budget_secs=10)
     by_case = {r.case: r for r in results}
-    assert set(by_case) == {"PB-13", "PB-14", "PB-15", "PB-16"}
+    assert set(by_case) == {"PB-13", "PB-14", "PB-15", "PB-16", "PB-17", "PB-18"}
     assert by_case["PB-13"].capability == "fundamental.report"
     assert by_case["PB-14"].capability == "estimate.consensus"
     assert by_case["PB-15"].capability == "valuation.history"
     assert by_case["PB-16"].capability == "news.announcement"
+    assert by_case["PB-17"].capability == "sector.member"
+    assert by_case["PB-18"].capability == "sector.member"
     assert all(r.status == "ok" for r in results)
     assert all(r.provider == "public_research" for r in results)
+
+
+@pytest.mark.asyncio
+async def test_probe_sector_chain_reports_counts() -> None:
+    by_case = {r.case: r for r in await probe_public_research(
+        StubResearch(), budget_secs=10)}
+    assert "1 个行业板块" in by_case["PB-17"].detail
+    assert "1 只成分" in by_case["PB-18"].detail
 
 
 @pytest.mark.asyncio

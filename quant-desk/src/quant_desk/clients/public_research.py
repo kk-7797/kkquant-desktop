@@ -36,8 +36,11 @@ from typing import Any
 
 __all__ = [
     "ResearchFetch", "PublicResearchClient", "PublicResearchUnavailable",
-    "CAPABILITIES", "SOURCE_ID", "parse_financials", "parse_estimates",
-    "parse_pe_history", "parse_announcements", "code_of", "classify_error",
+    "CAPABILITIES", "SOURCE_ID", "SECTOR_CAPABILITY", "SECTOR_DIRECTORY_KEY",
+    "parse_financials", "parse_estimates",
+    "parse_pe_history", "parse_announcements",
+    "parse_sector_directory", "parse_sector_members",
+    "board_numeric", "code_of", "classify_error",
 ]
 
 DATACENTER_URL = "https://datacenter-web.eastmoney.com/api/data/v1/get"
@@ -52,6 +55,13 @@ CAPABILITIES: tuple[str, ...] = (
     "valuation.history",
     "news.announcement",
 )
+
+#: 按板块（不是按标的）取的第五类：行业目录 + 成分。
+#: 它不进上面的按标的抓取路径：一个板块一次请求，键是板块代码。
+SECTOR_CAPABILITY = "sector.member"
+SECTOR_DIRECTORY_KEY = "DIRECTORY"
+_INDUSTRY_REPORT = "RPT_INDUSTRY_LIST"
+_MEMBER_REPORT = "RPT_F10_CORETHEME_BOARDTYPE"
 
 _DATACENTER_REPORTS = {
     "fundamental.report": ("RPT_LICO_FN_CPD", "REPORTDATE"),
@@ -276,6 +286,81 @@ _PARSERS: dict[str, Callable[[Any], tuple[list[dict[str, Any]], list[str]]]] = {
 }
 
 
+# --- 纯函数：板块目录与成分（按板块取，不按标的） ------------------------------
+
+def board_numeric(board: str) -> str:
+    """``BK0896`` / ``bk896`` / ``896`` → ``896``；不是板块代码就返回空串。
+
+    公开报表里的 ``BOARD_CODE`` 是不带前缀、也不带前导零的数字（``"475"``），
+    而界面和本地仓用 ``BK0475`` 这种写法，两边靠这里对齐，不做第二张映射表。
+    """
+    text = str(board or "").strip().upper()
+    if not text:
+        return ""
+    match = re.fullmatch(r"BK(\d{3,4})", text) or re.fullmatch(r"(\d{3,4})", text)
+    if match is None:
+        return ""
+    return str(int(match.group(1)))
+
+
+def _board_code(code: Any) -> str:
+    """任意写法（``475`` / ``BK0475`` / ``bk475``）→ ``BK0475``；不是板块码给空串。"""
+    digits = board_numeric(str(code or ""))
+    if not digits:
+        return ""
+    return f"BK{int(digits):04d}"
+
+
+def parse_sector_directory(payload: Any) -> tuple[list[dict[str, Any]], list[str]]:
+    """行业目录（``RPT_INDUSTRY_LIST``，实测 40 条）。
+
+    目录报表的 ``BOARD_CODE`` 实测是**带前缀**的 ``"BK0736"``，而成分报表给的是
+    裸数字 ``"896"``——两者都经 ``_board_code`` 收敛成 ``BKxxxx``，免得下游各写一份。
+    """
+    today = datetime.now().strftime("%Y-%m-%d")
+    out: list[dict[str, Any]] = []
+    for row in _datacenter_rows(payload):
+        code = _board_code(row.get("BOARD_CODE"))
+        name = str(row.get("BOARD_NAME") or "").strip()
+        if not code or not name:
+            continue
+        out.append({
+            "asOf": today,
+            "code": code,
+            "name": name,
+            # 这个字段是「口径最后变更日」，不是行情日；只作参考，不参与判定
+            "latestDate": _date(row.get("LATEST_DATE")) or None,
+        })
+    return out, []
+
+
+def parse_sector_members(payload: Any) -> tuple[list[dict[str, Any]], list[str]]:
+    """板块成分（``RPT_F10_CORETHEME_BOARDTYPE`` 按 ``BOARD_CODE`` 过滤）。
+
+    ``IS_PRECISE=1`` 表示主营/明确命中，``0`` 表示泛概念挂靠——做板块强弱时
+    两者混用会把「沾边」算成「同板块」，所以原样带出来由调用方决定。
+    """
+    today = datetime.now().strftime("%Y-%m-%d")
+    out: list[dict[str, Any]] = []
+    for row in _datacenter_rows(payload):
+        code = str(row.get("SECURITY_CODE") or "").strip()
+        if not re.fullmatch(r"\d{6}", code):
+            continue
+        out.append({
+            "asOf": today,
+            "symbol": code,
+            "name": str(row.get("SECURITY_NAME_ABBR") or "").strip(),
+            "boardCode": _board_code(row.get("BOARD_CODE")),
+            "boardName": str(row.get("BOARD_NAME") or "").strip(),
+            "isPrecise": str(row.get("IS_PRECISE") or "").strip() == "1",
+        })
+    out.sort(key=lambda r: r["symbol"])
+    missing: list[str] = []
+    if out and all(not r["name"] for r in out):
+        missing.append("name")
+    return out, missing
+
+
 # --- 异常分类：消息里带上 probe 能识别的中文关键词 ----------------------------
 
 def classify_error(exc: BaseException) -> tuple[str, str]:
@@ -413,6 +498,98 @@ class PublicResearchClient:
         return ResearchFetch(
             capability=capability,
             symbol=code_of(symbol) or symbol,
+            status="failed",
+            errors=[{"class": error_class, "message": message[:500]}],
+            source=SOURCE_ID,
+            url=url,
+            latency_ms=int((time.perf_counter() - started) * 1000),
+            fetched_at=_now(),
+        )
+
+    # -- 板块（按板块取，不走 fetch 的按标的路径） ------------------------------
+    async def fetch_sector_directory(self, *, limit: int = 100) -> ResearchFetch:
+        """行业目录：实测 40 个行业，一次请求取完。"""
+        started = time.perf_counter()
+        if not self.enabled:
+            return self._sector_failed(
+                SECTOR_DIRECTORY_KEY, "disabled",
+                "公共研究源默认关闭：到「设置 → 数据能力」开启后再取数", started)
+        params = {
+            "reportName": _INDUSTRY_REPORT,
+            "columns": "BOARD_CODE,BOARD_NAME,LATEST_DATE",
+            "pageNumber": 1,
+            "pageSize": max(1, min(int(limit), 200)),
+            "source": "WEB",
+            "client": "WEB",
+        }
+        return await self._sector_request(
+            SECTOR_DIRECTORY_KEY, parse_sector_directory, params, started,
+            empty_hint="行业目录返回 0 条：报表可能已改版")
+
+    async def fetch_sector_members(self, board: str, *,
+                                   limit: int = 400) -> ResearchFetch:
+        """某板块的成分股；``board`` 收 ``BK0896`` 或 ``896``。"""
+        started = time.perf_counter()
+        code = board_numeric(board)
+        if not self.enabled:
+            return self._sector_failed(
+                board or "", "disabled",
+                "公共研究源默认关闭：到「设置 → 数据能力」开启后再取数", started)
+        if not code:
+            return self._sector_failed(
+                board, "bad_request",
+                f"板块代码格式应为 BK0896 或 896：{board}", started)
+        params = {
+            "reportName": _MEMBER_REPORT,
+            "columns": "SECURITY_CODE,SECURITY_NAME_ABBR,BOARD_CODE,BOARD_NAME,IS_PRECISE",
+            "filter": f'(BOARD_CODE="{code}")',
+            "pageNumber": 1,
+            "pageSize": max(1, min(int(limit), 500)),
+            "sortColumns": "SECURITY_CODE",
+            "sortTypes": 1,
+            "source": "WEB",
+            "client": "WEB",
+        }
+        return await self._sector_request(
+            _board_code(code), parse_sector_members, params, started,
+            empty_hint="该板块返回 0 个成分：代码可能已下线，或报表字段已改版")
+
+    async def _sector_request(
+        self, key: str, parser: Callable[[Any], tuple[list[dict[str, Any]], list[str]]],
+        params: dict[str, Any], started: float, *, empty_hint: str,
+    ) -> ResearchFetch:
+        try:
+            payload = await self._get_json(DATACENTER_URL, params)
+        except Exception as exc:  # noqa: BLE001 - 网络/HTTP 失败一律落信封
+            error_class, message = classify_error(exc)
+            return self._sector_failed(key, error_class, message, started,
+                                       url=DATACENTER_URL)
+        try:
+            items, missing = parser(payload)
+        except ValueError as exc:
+            error_class, message = classify_error(exc)
+            return self._sector_failed(key, error_class, message, started,
+                                       url=DATACENTER_URL)
+        if not items:
+            return self._sector_failed(key, "empty", empty_hint, started,
+                                       url=DATACENTER_URL)
+        return ResearchFetch(
+            capability=SECTOR_CAPABILITY,
+            symbol=key,
+            status="partial" if missing else "ok",
+            items=items,
+            missing=missing,
+            source=SOURCE_ID,
+            url=DATACENTER_URL,
+            latency_ms=int((time.perf_counter() - started) * 1000),
+            fetched_at=_now(),
+        )
+
+    def _sector_failed(self, key: str, error_class: str, message: str,
+                       started: float, *, url: str = "") -> ResearchFetch:
+        return ResearchFetch(
+            capability=SECTOR_CAPABILITY,
+            symbol=key,
             status="failed",
             errors=[{"class": error_class, "message": message[:500]}],
             source=SOURCE_ID,

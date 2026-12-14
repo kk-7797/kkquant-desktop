@@ -27,11 +27,12 @@ def test_capability_ids_are_unique_and_well_formed() -> None:
 
 
 def test_long_term_capabilities_are_marked_planned() -> None:
-    # 财务/公告 2026-12-14 起由公共研究源真投递（默认关），不再是「后续」
-    for cap_id in ("sector.member", "l2.order", "lhb.detail",
-                   "flow.northbound"):
+    # 财务/公告 2026-12-14 起由公共研究源真投递（默认关），不再是「后续」；
+    # 板块成分同日起可按板块抓取，也从「后续」移出（phase=P2，运行时未投递）
+    for cap_id in ("l2.order", "lhb.detail", "flow.northbound"):
         cap = get_capability(cap_id)
         assert cap is not None and cap.planned, cap_id
+    assert not get_capability("sector.member").planned  # type: ignore[union-attr]
     assert not get_capability("fundamental.report").planned  # type: ignore[union-attr]
     assert not get_capability("news.announcement").planned  # type: ignore[union-attr]
     assert not get_capability("estimate.consensus").planned  # type: ignore[union-attr]
