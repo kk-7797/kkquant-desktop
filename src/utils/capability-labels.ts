@@ -22,14 +22,16 @@ export const READY_CAPABILITY_IDS = [
   'limit.pool'
 ] as const
 
-/** 后续规划能力（只展示、不可用，6 项） */
+/** 后续规划 / 非运行时投递能力（只展示，策略不能声明为必需） */
 export const PLANNED_CAPABILITY_IDS = [
   'fundamental.report',
+  'estimate.consensus',
+  'valuation.history',
+  'news.announcement',
   'sector.member',
   'lhb.detail',
   'flow.northbound',
-  'l2.order',
-  'news.announcement'
+  'l2.order'
 ] as const
 
 const LABELS: Record<string, string> = {
@@ -46,11 +48,13 @@ const LABELS: Record<string, string> = {
   'profile.security': '证券画像',
   'limit.pool': '涨停池',
   'fundamental.report': '财务报表',
+  'estimate.consensus': '一致预期',
+  'valuation.history': '估值历史',
+  'news.announcement': '公告新闻',
   'sector.member': '板块成分',
   'lhb.detail': '龙虎榜',
   'flow.northbound': '北向资金',
-  'l2.order': 'L2 委托',
-  'news.announcement': '公告新闻'
+  'l2.order': 'L2 委托'
 }
 
 export function capabilityLabel(id: string): string {
