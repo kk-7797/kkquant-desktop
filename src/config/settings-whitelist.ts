@@ -14,15 +14,15 @@ export type SettingsMap = Record<string, SettingsValue>
 const BOOL_KEYS = [
   'notify.advice', 'notify.alert', 'sync.memory', 'sync.auto',
   // 数据能力层开关（只对本机引擎有效，见 LOCAL_ONLY_KEYS）
-  'data.gate', 'data.probe.auto'
+  'data.gate', 'data.probe.auto', 'data.public_sources'
 ] as const
 
 /**
  * 只属于本机引擎的键：可以进本机缓存，但不随设置 PUT 出网。
- * 云端不认识这两个键（服务端白名单是表6-21），带上整包会被 422，
- * 而门禁/预热开关本来就该按"每台机器自己的数据情况"设，不该跨设备同步。
+ * 云端不认识这些键（服务端白名单是表6-21），带上整包会被 422，
+ * 而门禁/预热/公共源开关本来就该按"每台机器自己的数据情况"设，不该跨设备同步。
  */
-export const LOCAL_ONLY_KEYS = new Set(['data.gate', 'data.probe.auto'])
+export const LOCAL_ONLY_KEYS = new Set(['data.gate', 'data.probe.auto', 'data.public_sources'])
 
 const ENUM_KEYS: Record<string, readonly string[]> = {
   'ui.mode': ['STANDARD', 'PRO'],
@@ -48,9 +48,10 @@ export const DEFAULT_SETTINGS: SettingsMap = {
   'sync.memory': '0',
   'sync.auto': '1',
   'sync.interval': '180',
-  // 门禁默认关、启动预热默认开（与引擎 DataConfig 同口径）
+  // 门禁默认关、启动预热默认开、公共研究源默认关（与引擎 DataConfig 同口径）
   'data.gate': '0',
   'data.probe.auto': '1',
+  'data.public_sources': '0',
 }
 
 /** 密钥类键：命中即拒，连本地缓存都不落 */

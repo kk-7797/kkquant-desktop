@@ -27,6 +27,7 @@ __all__ = [
     "TraderClient", "TraderOffline", "new_client_order_id",
     "KKTradeClient", "KKTradeConfig", "KKTradeError", "KKTradeTimeout",
     "FQGateTradeClient", "FQGateTradeConfig", "FQGateTradeError",
+    "PublicResearchClient", "ResearchFetch", "PublicResearchUnavailable",
 ]
 
 # 公共名 → (子模块, 属性)。首次访问时才 import 对应子模块。
@@ -47,6 +48,9 @@ _LAZY: dict[str, tuple[str, str]] = {
     "FQGateTradeClient": ("fqgate_trade", "FQGateTradeClient"),
     "FQGateTradeConfig": ("fqgate_trade", "FQGateTradeConfig"),
     "FQGateTradeError": ("fqgate_trade", "FQGateTradeError"),
+    "PublicResearchClient": ("public_research", "PublicResearchClient"),
+    "ResearchFetch": ("public_research", "ResearchFetch"),
+    "PublicResearchUnavailable": ("public_research", "PublicResearchUnavailable"),
 }
 
 

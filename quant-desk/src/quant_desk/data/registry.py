@@ -91,6 +91,8 @@ class Provider:
     planned: tuple[str, ...] = ()
     priority: dict[str, int] = field(default_factory=dict)
     requires: str = ""
+    # 公共网页源才需要：来源条款/再分发限制。为空表示无额外合规说明。
+    compliance: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -103,6 +105,7 @@ class Provider:
             "markets": list(self.markets),
             "priority": dict(self.priority),
             "requires": self.requires,
+            "compliance": self.compliance,
         }
 
 
@@ -142,6 +145,18 @@ PROVIDERS: tuple[Provider, ...] = (
         priority={"live": 50, "backtest": 10, "research": 20},
         requires="P2 落地",
     ),
+    Provider(
+        id="public_research", label="公共研究源（公开网页接口）", kind="public",
+        description=("财务报表 / 一致预期 / 公告 / 估值历史，按需单标的抓取；"
+                     "公开接口，不保证 SLA，字段随来源改版可能变化"),
+        capabilities=("fundamental.report", "estimate.consensus",
+                      "valuation.history", "news.announcement"),
+        markets=("USHA", "USZA", "XBEI"),
+        priority={"live": 900, "backtest": 900, "research": 30},
+        requires="设置 → 数据能力 → 公共研究源（默认关闭）",
+        compliance=("来源为公开网页接口，条款与再分发许可未逐条审核："
+                    "仅限本机自用，不得把抓取结果作为数据产品对外分发"),
+    ),
 )
 
 PROVIDER_BY_ID: dict[str, Provider] = {p.id: p for p in PROVIDERS}
@@ -163,11 +178,17 @@ def _age_secs(stamp: str | None, now: datetime | None = None) -> float | None:
 
 
 class DataRegistry:
-    """能力矩阵仓储。连接与 ``StrategyStore`` 同一套约定：复用主库、单连接。"""
+    """能力矩阵仓储。连接与 ``StrategyStore`` 同一套约定：复用主库、单连接。
 
-    def __init__(self, db_path: Path, store: Any = None) -> None:
+    ``public_sources`` 是公共研究源的运行期开关（设置页可改）：关闭时该 Provider
+    在矩阵里显示「无来源」，而不是「未探测」——否则用户会以为点一次探测就能好。
+    """
+
+    def __init__(self, db_path: Path, store: Any = None, *,
+                 public_sources: bool = False) -> None:
         self.db_path = db_path
         self.store = store  # DataStore 可选注入：本地仓状态由真实覆盖决定
+        self.public_sources = bool(public_sources)
         db_path.parent.mkdir(parents=True, exist_ok=True)
         self._conn = sqlite3.connect(str(db_path), check_same_thread=False)
         self._conn.row_factory = sqlite3.Row
@@ -278,6 +299,19 @@ class DataRegistry:
             for p in providers:
                 declared = cap.id in p.capabilities
                 row = rows.get((cap.id, p.id))
+                if declared and p.id == "public_research" and not self.public_sources:
+                    # 默认关闭不是故障：给一句能照做的说明，别让用户反复点探测
+                    cells.append({
+                        "id": p.id, "label": p.label,
+                        "status": STATUS_UNCONFIGURED,
+                        "statusLabel": STATUS_LABELS[STATUS_UNCONFIGURED],
+                        "stale": False, "lastProbeAt": None, "lastOkAt": None,
+                        "latencyMs": None, "errorClass": "", "errorMessage": "",
+                        "detail": ("公共研究源默认关闭：到「设置 → 数据能力」开启，"
+                                   "并确认来源使用限制（仅本机自用，不得再分发）"),
+                        "compliance": p.compliance,
+                    })
+                    continue
                 if not declared:
                     cells.append({
                         "id": p.id, "label": p.label, "status": STATUS_PLANNED,
@@ -416,6 +450,7 @@ class DataRegistry:
                     "errorClass": err_class,
                     "errorMessage": err_msg,
                     "detail": local_detail,
+                    **({"compliance": p.compliance} if p.compliance else {}),
                 })
 
             if not cells:

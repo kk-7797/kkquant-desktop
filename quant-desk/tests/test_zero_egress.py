@@ -18,8 +18,8 @@ from quant_desk.llm_config import LlmConfig
 
 SRC = Path(__file__).resolve().parents[1] / "src" / "quant_desk"
 
-#: 允许出现外部 https 域名的唯一模块（供应商基址，且要用户显式开启才用）
-EXTERNAL_URL_ALLOWED = {"llm_config.py"}
+#: 允许出现外部 https 域名的模块（供应商基址 / 公共研究源，且都要用户显式开启才用）
+EXTERNAL_URL_ALLOWED = {"llm_config.py", "public_research.py"}
 
 BANNED_SDK = re.compile(r"sentry|bugsnag|umeng|mixpanel|posthog|google_analytics|gtag", re.I)
 EXTERNAL_URL = re.compile(r"https://([A-Za-z0-9._-]+)")
@@ -44,6 +44,15 @@ def test_only_llm_config_declares_external_hosts():
                 continue
             offenders.append(f"{path.relative_to(SRC)} -> {match.group(0)}")
     assert offenders == []
+
+
+def test_public_research_egress_is_gated_by_default():
+    """公共研究源是唯一的额外外部域名：默认必须关，且关着时客户端不出网。"""
+    from quant_desk.clients.public_research import PublicResearchClient
+    from quant_desk.config import DataConfig
+
+    assert DataConfig().public_sources is False
+    assert PublicResearchClient().enabled is False
 
 
 def test_no_telemetry_or_crash_sdk_in_source():

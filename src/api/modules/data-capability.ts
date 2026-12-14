@@ -33,6 +33,8 @@ export interface CapabilityProviderCell {
   errorClass: string
   errorMessage: string
   detail?: string
+  /** 来源使用限制（公共源必填）：只在本机自用，不得再分发 */
+  compliance?: string
 }
 
 export interface CapabilityItem {
@@ -65,6 +67,7 @@ export interface DataProviderItem {
   markets: string[]
   priority: Record<string, number>
   requires: string
+  compliance?: string
   lastRun: { id: string; finishedAt: string; total: number; ok: number; failed: number } | null
 }
 
@@ -126,6 +129,8 @@ export interface DataCapabilitiesResponse {
   probeError: string
   /** P1 数据门禁是否开启：关闭时缺失只提示，不拦截回测/启动 */
   gateEnabled?: boolean
+  /** P4 公共研究源开关：关闭时研究能力一律显示「未配置」 */
+  publicSourcesEnabled?: boolean
 }
 
 export interface DataProbeResponse {
@@ -136,6 +141,7 @@ export interface DataProbeResponse {
   capabilities: CapabilityItem[]
   providers: DataProviderItem[]
   gateEnabled?: boolean
+  publicSourcesEnabled?: boolean
 }
 
 /** 读能力矩阵；`refresh` 会顺带跑一轮探测（10 秒内复用，页面刷新不重复打网关）。 */
@@ -508,4 +514,81 @@ export function deleteDataImportDataset(
   })
 }
 
+// --- P4 公共研究源（默认关闭，需在设置里显式开启）----------------------------
 
+/** 公共源能提供的研究数据：与引擎 `clients/public_research.py` 的四个能力一一对应。 */
+export type ResearchCapability =
+  | 'fundamental.report'
+  | 'estimate.consensus'
+  | 'valuation.history'
+  | 'news.announcement'
+
+export interface ResearchFetchError {
+  /** timeout / auth / absent / unsupported / bad_response / bad_request / empty */
+  class: string
+  message: string
+}
+
+export interface ResearchFetch {
+  ok: boolean
+  cached: boolean
+  capability: string
+  symbol: string
+  /** ok / partial / failed；partial 表示拿到了但有整块字段缺失 */
+  status: 'ok' | 'partial' | 'failed' | string
+  items: Array<Record<string, unknown>>
+  missing: string[]
+  errors: ResearchFetchError[]
+  source: string
+  url: string
+  latencyMs: number
+  fetchedAt: string
+  written?: number
+  summary?: ResearchSummary
+}
+
+export interface ResearchCoverage {
+  rows: number
+  symbols: number
+  startDate: string | null
+  endDate: string | null
+  fetchedAt: string | null
+}
+
+export interface ResearchSummary {
+  rows: number
+  capabilities: Record<string, ResearchCoverage>
+}
+
+export interface ResearchSummaryResponse {
+  ok: boolean
+  /** 开关是否打开：关着时只能看已落库数据，任何按需抓取都会 409 */
+  enabled: boolean
+  capabilities: string[]
+  summary: ResearchSummary
+}
+
+/** 已落库的研究数据概况：不出网。 */
+export function getResearchSummary(): Promise<ResearchSummaryResponse> {
+  return localJson<ResearchSummaryResponse>('/api/data/research/summary')
+}
+
+/**
+ * 按需抓一类研究数据（单标的）。
+ *
+ * 默认先读本地落库；`refresh` 为真才重新出网。抓取失败也返回 200 信封
+ * （`status=failed` + `errors`），界面按 `errors[0].message` 显示原因即可。
+ * 开关未打开时抛 409 `PUBLIC_SOURCES_DISABLED`。
+ */
+export function fetchResearch(
+  capability: ResearchCapability | string,
+  symbol: string,
+  options: { refresh?: boolean; limit?: number } = {}
+): Promise<ResearchFetch> {
+  const query = new URLSearchParams({ symbol })
+  if (options.refresh) query.set('refresh', '1')
+  if (options.limit) query.set('limit', String(options.limit))
+  return localJson<ResearchFetch>(
+    `/api/data/research/${encodeURIComponent(capability)}?${query.toString()}`
+  )
+}

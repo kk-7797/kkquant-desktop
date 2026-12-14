@@ -673,3 +673,86 @@ class DataStore:
             "status": row["status"], "error": row["error"] or "",
             "createdAt": row["created_at"], "updatedAt": row["updated_at"],
         }
+
+    # --- 公共研究源 ---------------------------------------------------------
+    # 四类能力（财务/预期/公告/估值）共用 research_record：形状差异都在 payload，
+    # 拆表只会让「最近一次成功是什么时候」这类查询写四遍。
+
+    def upsert_research(self, capability: str, symbol: str,
+                        rows: Iterable[dict[str, Any]], *, source: str) -> int:
+        """按 (能力,标的,时点) 幂等写入；缺 ``asOf`` 的行直接跳过（不猜时点）。"""
+        sym = canonical_symbol(symbol)
+        if not capability or not sym:
+            return 0
+        now = _now()
+        items: list[tuple[Any, ...]] = []
+        for row in rows:
+            payload = dict(row)
+            as_of = str(payload.pop("asOf", "") or "")[:10]
+            if not as_of:
+                continue
+            items.append((capability, sym, as_of,
+                          json.dumps(payload, ensure_ascii=False, default=str),
+                          source or "unknown", now))
+        if not items:
+            return 0
+        self._conn.executemany(
+            """
+            INSERT INTO research_record
+                (capability_id, symbol, as_of, payload_json, source, fetched_at)
+            VALUES (?,?,?,?,?,?)
+            ON CONFLICT(capability_id, symbol, as_of) DO UPDATE SET
+                payload_json=excluded.payload_json,
+                source=excluded.source,
+                fetched_at=excluded.fetched_at
+            """, items)
+        self._conn.commit()
+        return len(items)
+
+    def research_rows(self, capability: str, *, symbol: str | None = None,
+                      limit: int = 200) -> list[dict[str, Any]]:
+        clauses = ["capability_id=?"]
+        args: list[Any] = [capability]
+        if symbol:
+            clauses.append("symbol=?")
+            args.append(canonical_symbol(symbol))
+        args.append(max(1, min(int(limit), 2000)))
+        rows = self._conn.execute(
+            "SELECT * FROM research_record WHERE " + " AND ".join(clauses)
+            + " ORDER BY as_of DESC LIMIT ?", args).fetchall()
+        out: list[dict[str, Any]] = []
+        for r in rows:
+            try:
+                payload = json.loads(r["payload_json"] or "{}")
+            except ValueError:
+                payload = {}
+            out.append({
+                "capability": r["capability_id"], "symbol": r["symbol"],
+                "asOf": r["as_of"], "source": r["source"],
+                "fetchedAt": r["fetched_at"], "payload": payload,
+            })
+        return out
+
+    def research_summary(self, capability: str | None = None) -> dict[str, Any]:
+        sql = ("SELECT capability_id, COUNT(*) AS rows, "
+               "COUNT(DISTINCT symbol) AS symbols, MIN(as_of) AS start_date, "
+               "MAX(as_of) AS end_date, MAX(fetched_at) AS fetched_at "
+               "FROM research_record")
+        args: list[Any] = []
+        if capability:
+            sql += " WHERE capability_id=?"
+            args.append(capability)
+        rows = self._conn.execute(sql + " GROUP BY capability_id", args).fetchall()
+        by_cap: dict[str, Any] = {}
+        total = 0
+        for r in rows:
+            count = int(r["rows"] or 0)
+            total += count
+            by_cap[str(r["capability_id"])] = {
+                "rows": count,
+                "symbols": int(r["symbols"] or 0),
+                "startDate": r["start_date"],
+                "endDate": r["end_date"],
+                "fetchedAt": r["fetched_at"],
+            }
+        return {"rows": total, "capabilities": by_cap}

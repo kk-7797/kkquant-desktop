@@ -34,6 +34,7 @@ from ..clients import (
     KKTradeClient,
     MarketService,
     MarketUnavailable,
+    PublicResearchClient,
     TraderClient,
     new_client_order_id,
 )
@@ -276,7 +277,8 @@ def _truthy(value: Any, default: bool = False) -> bool:
     return str(value).strip().lower() in _TRUE_TOKENS
 
 
-def _apply_cached_switches(settings: Any, cache: dict[str, Any] | None) -> None:
+def _apply_cached_switches(settings: Any, cache: dict[str, Any] | None,
+                           app: FastAPI | None = None) -> None:
     """把本机设置缓存里的数据层开关同步到进程配置。
 
     口径与 trade_config.json 的 allow_live 一致：**env 显式设置时 env 优先**，
@@ -289,6 +291,17 @@ def _apply_cached_switches(settings: Any, cache: dict[str, Any] | None) -> None:
         return
     if os.environ.get("QD_DATA_GATE") is None:
         data.gate = _truthy(values.get("data.gate"), bool(getattr(data, "gate", False)))
+    if os.environ.get("QD_DATA_PUBLIC_SOURCES") is None:
+        data.public_sources = _truthy(
+            values.get("data.public_sources"), bool(getattr(data, "public_sources", False)))
+    # 注册表要跟着变：否则设置页刚打开公共源，能力矩阵还显示「无来源」
+    registry = getattr(getattr(app, "state", None), "data_registry", None) if app else None
+    if registry is not None:
+        registry.public_sources = bool(getattr(data, "public_sources", False))
+    # 客户端也要跟着变：关闭时必须真的不发请求，不能只靠上层挡
+    client = getattr(getattr(app, "state", None), "public_research", None) if app else None
+    if client is not None:
+        client.enabled = bool(getattr(data, "public_sources", False))
 
 
 def _probe_auto_enabled(settings: Any) -> bool:
@@ -833,7 +846,13 @@ async def lifespan(app: FastAPI):
     # 只做注册与读取，探测在后台任务里跑（见 lifespan 末尾）。
     data_store = DataStore(settings.data_dir / "quant_desk.sqlite3")
     data_registry = DataRegistry(settings.data_dir / "quant_desk.sqlite3",
-                                 store=data_store)
+                                 store=data_store,
+                                 public_sources=bool(
+                                     getattr(settings.data, "public_sources", False)))
+    # 公共研究源客户端：构造本身不出网（httpx 会话首次取数才建），
+    # 但 enabled 必须与开关同步——零出网守卫靠这一层保证"关着就真的不发请求"。
+    public_research = PublicResearchClient(
+        enabled=bool(getattr(settings.data, "public_sources", False)))
     # 数据层历史保留（表已建好后再清）：探测 30 天 / 质量事件 90 天，幂等。
     try:
         purged_history = purge_data_history(settings.data_dir / "quant_desk.sqlite3")
@@ -947,6 +966,7 @@ async def lifespan(app: FastAPI):
     app.state.market = market
     app.state.data_registry = data_registry
     app.state.data_store = data_store
+    app.state.public_research = public_research
     app.state.data_resolver = data_resolver
     app.state.data_importer = data_importer
     app.state.data_import_lock = asyncio.Lock()
@@ -1118,6 +1138,7 @@ async def lifespan(app: FastAPI):
         if memory_store is not None:
             memory_store.close()
         plaza_service.close()
+        await public_research.aclose()
         data_registry.close()
         data_store.close()
 
@@ -1682,7 +1703,7 @@ def create_app() -> FastAPI:
         except SettingsValidationError as exc:
             raise _reject_settings(exc) from exc
         # 数据层开关即时生效（data.gate 被本次 PUT 改动时，下一次门禁判定就用新值）
-        _apply_cached_switches(_state(app, "settings"), result)
+        _apply_cached_switches(_state(app, "settings"), result, app)
         return result
 
     @app.post("/api/local/settings/from-cloud")
@@ -1693,7 +1714,7 @@ def create_app() -> FastAPI:
         result = await asyncio.to_thread(
             save_from_cloud, _settings_db_path(), req.settings, scope, owner_id,
             synced_at=req.syncedAt)
-        _apply_cached_switches(_state(app, "settings"), result)
+        _apply_cached_switches(_state(app, "settings"), result, app)
         return result
 
     @app.post("/api/local/settings/mark-synced")
@@ -1703,7 +1724,7 @@ def create_app() -> FastAPI:
         scope, owner_id = _settings_owner(request)
         result = await asyncio.to_thread(
             mark_synced, _settings_db_path(), req.settings, scope, owner_id)
-        _apply_cached_switches(_state(app, "settings"), result)
+        _apply_cached_switches(_state(app, "settings"), result, app)
         return result
 
     @app.post("/api/local/settings/reset")
@@ -1711,7 +1732,7 @@ def create_app() -> FastAPI:
         """恢复默认：只重置白名单内的键，不碰券商账号与密钥。"""
         scope, owner_id = _settings_owner(request)
         result = await asyncio.to_thread(reset_settings, _settings_db_path(), scope, owner_id)
-        _apply_cached_switches(_state(app, "settings"), result)
+        _apply_cached_switches(_state(app, "settings"), result, app)
         return result
 
     # --- P0 数据能力层：端点已拆到 api/routers/data_capability.py（批次 C2 第三刀）--

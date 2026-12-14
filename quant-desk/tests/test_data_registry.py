@@ -6,7 +6,6 @@ from pathlib import Path
 from quant_desk.data.probe import ProbeResult
 from quant_desk.data.registry import (
     STATUS_OK,
-    STATUS_PLANNED,
     STATUS_UNCONFIGURED,
     STATUS_UNKNOWN,
     DataRegistry,
@@ -121,7 +120,8 @@ def test_save_results_builds_matrix_and_summary(tmp_path: Path) -> None:
                 + summary["unavailable"] + summary["unknown"]) == summary["missing"]
         # adj.factor 自 2026-11-30 起由本地仓真投递（导入除权除息后派生）；
         # 它按"无数据(empty)"计入缺失，不再走 planned 口径（总数仍是 12）
-        assert summary["planned"] == 6     # 后续能力
+        # 财务/公告 2026-12-14 起由公共研究源投递，planned 从 6 降到 4
+        assert summary["planned"] == 4     # 后续能力
     finally:
         reg.close()
 
@@ -130,11 +130,25 @@ def test_planned_and_unconfigured_are_rendered_honestly(tmp_path: Path) -> None:
     reg = _registry(tmp_path)
     try:
         matrix = {item["id"]: item for item in reg.matrix()}
-        # 财务只有“文件导入（规划中）”一个来源：整体必须是规划中，不是可用
-        assert matrix["fundamental.report"]["status"] == STATUS_PLANNED
+        # 财务：文件导入仍规划中，公共研究源默认关闭 → 整体「无来源」，
+        # 不能因为有个规划来源就显示「规划中」，也不能假装可用
+        assert matrix["fundamental.report"]["status"] == STATUS_UNCONFIGURED
         assert matrix["fundamental.report"]["providers"][0]["detail"]
+        assert "默认关闭" in matrix["fundamental.report"]["providers"][1]["detail"]
         # L2 没有任何登记来源
         assert matrix["l2.order"]["status"] == STATUS_UNCONFIGURED
+    finally:
+        reg.close()
+
+
+def test_public_sources_flag_turns_cell_into_unknown(tmp_path: Path) -> None:
+    """开关打开后，公共源单元格回到「未探测」，探测按钮才有意义。"""
+    reg = DataRegistry(tmp_path / "quant_desk.sqlite3", public_sources=True)
+    try:
+        matrix = {item["id"]: item for item in reg.matrix()}
+        cell = [p for p in matrix["estimate.consensus"]["providers"]
+                if p["id"] == "public_research"][0]
+        assert cell["status"] == STATUS_UNKNOWN
     finally:
         reg.close()
 

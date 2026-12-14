@@ -4,7 +4,8 @@ import {
   normalizeSettingsValue,
   filterCloudSettings,
   filterWhitelistedSettings,
-  DEFAULT_SETTINGS
+  DEFAULT_SETTINGS,
+  LOCAL_ONLY_KEYS
 } from './settings-whitelist'
 
 describe('isWhitelistedSettingsKey 白名单判定', () => {
@@ -92,6 +93,15 @@ describe('数据层本机开关', () => {
     expect(DEFAULT_SETTINGS['data.gate']).toBe('0')
     expect(DEFAULT_SETTINGS['data.probe.auto']).toBe('1')
     expect(normalizeSettingsValue('data.gate', true)).toBe('1')
+  })
+
+  it('公共研究源开关默认关、只在本机生效', () => {
+    expect(isWhitelistedSettingsKey('data.public_sources')).toBe(true)
+    expect(DEFAULT_SETTINGS['data.public_sources']).toBe('0')
+    expect(normalizeSettingsValue('data.public_sources', true)).toBe('1')
+    expect(LOCAL_ONLY_KEYS.has('data.public_sources')).toBe(true)
+    const cloud = filterCloudSettings({ 'data.public_sources': '1' })
+    expect(cloud['data.public_sources']).toBeUndefined()
   })
 
   it('出网时剔除只属于本机的键（云端不认识，整包会被 422）', () => {

@@ -22,15 +22,19 @@ def test_capability_ids_are_unique_and_well_formed() -> None:
     assert len(ids) == len(set(ids))
     for cap_id in ids:
         assert re.fullmatch(r"[a-z][a-z0-9]*(\.[a-z0-9]+)+", cap_id), cap_id
-    assert len(CAPABILITIES) == 18
+    assert len(CAPABILITIES) == 20
     assert CAPABILITY_BY_ID["bar.daily"].phase == "P0"
 
 
 def test_long_term_capabilities_are_marked_planned() -> None:
-    for cap_id in ("fundamental.report", "sector.member", "l2.order",
-                   "news.announcement"):
+    # 财务/公告 2026-12-14 起由公共研究源真投递（默认关），不再是「后续」
+    for cap_id in ("sector.member", "l2.order", "lhb.detail",
+                   "flow.northbound"):
         cap = get_capability(cap_id)
         assert cap is not None and cap.planned, cap_id
+    assert not get_capability("fundamental.report").planned  # type: ignore[union-attr]
+    assert not get_capability("news.announcement").planned  # type: ignore[union-attr]
+    assert not get_capability("estimate.consensus").planned  # type: ignore[union-attr]
     assert not get_capability("bar.daily").planned  # type: ignore[union-attr]
 
 

@@ -9,6 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from quant_desk.api.app import create_app
+from quant_desk.clients.public_research import ResearchFetch
 from quant_desk.core import make_backtest_service
 from quant_desk.data.importer import FileImporter
 from quant_desk.data.registry import DataRegistry
@@ -82,7 +83,7 @@ def test_capabilities_without_probe_is_honest(api) -> None:
     assert res.status_code == 200
     body = res.json()
     assert body["ok"] is True
-    assert body["summary"]["total"] == 12
+    assert body["summary"]["total"] == 16
     assert body["summary"]["ok"] == 0
     ids = {item["id"] for item in body["capabilities"]}
     assert {"bar.daily", "quote.snapshot", "sector.member"} <= ids
@@ -116,7 +117,7 @@ def test_unknown_provider_is_rejected(api) -> None:
     assert res.status_code == 422
     detail = res.json()["detail"]
     assert detail["code"] == "PROVIDER_NOT_PROBEABLE"
-    assert detail["detail"]["supported"] == ["fqgate"]
+    assert detail["detail"]["supported"] == ["fqgate", "public_research"]
 
 
 def test_providers_endpoint_lists_declared_and_planned(api) -> None:
@@ -421,3 +422,115 @@ def test_derive_rejects_unknown_capability_and_short_history(api) -> None:
     assert short.status_code == 422
     assert short.json()["detail"]["code"] == "DATA_DERIVE_NO_INPUT"
 
+
+
+# --- P4 公共研究源：开关、落库、缓存与失败信封 ---------------------------------
+
+class StubResearch:
+    """替身公共源：验证 API 接线与「先缓存后出网」的策略，不出网。"""
+
+    def __init__(self, status: str = "ok") -> None:
+        self.status = status
+        self.calls: list[tuple[str, str, int]] = []
+
+    async def fetch(self, capability: str, symbol: str, *, limit: int = 20):
+        self.calls.append((capability, symbol, limit))
+        ok = self.status != "failed"
+        return ResearchFetch(
+            capability=capability, symbol=symbol, status=self.status,
+            items=[{"asOf": "2026-09-30", "revenue": 1.0}] if ok else [],
+            missing=[],
+            errors=[] if ok else [{"class": "timeout", "message": "公共源超时"}],
+            source="eastmoney_public", url="https://example.invalid",
+            latency_ms=12, fetched_at="2026-12-14T10:00:00",
+        )
+
+
+def test_research_needs_switch_before_any_network(api) -> None:
+    client, _ = api
+    client.app.state.public_research = StubResearch()
+    res = client.get("/api/data/research/fundamental.report?symbol=600519")
+    assert res.status_code == 409
+    assert res.json()["detail"]["code"] == "PUBLIC_SOURCES_DISABLED"
+    assert client.app.state.public_research.calls == []
+
+
+def test_research_fetch_lands_then_serves_cache(api) -> None:
+    client, registry = api
+    stub = StubResearch()
+    client.app.state.public_research = stub
+    registry.public_sources = True
+
+    first = client.get(
+        "/api/data/research/fundamental.report?symbol=USHA600519&limit=5")
+    assert first.status_code == 200
+    body = first.json()
+    assert body["cached"] is False
+    assert body["written"] == 1
+    assert body["symbol"] == "USHA600519"
+    assert body["items"][0]["revenue"] == 1.0
+    assert stub.calls == [("fundamental.report", "USHA600519", 5)]
+
+    cached = client.get(
+        "/api/data/research/fundamental.report?symbol=600519").json()
+    assert cached["cached"] is True
+    assert cached["status"] == "ok"
+    assert cached["source"] == "eastmoney_public"
+    # 命中缓存不再出网
+    assert len(stub.calls) == 1
+
+    again = client.get(
+        "/api/data/research/fundamental.report?symbol=600519&refresh=1").json()
+    assert again["cached"] is False
+    assert len(stub.calls) == 2
+
+
+def test_research_failure_is_200_envelope(api) -> None:
+    client, registry = api
+    client.app.state.public_research = StubResearch(status="failed")
+    registry.public_sources = True
+    res = client.get("/api/data/research/news.announcement?symbol=600519")
+    assert res.status_code == 200
+    body = res.json()
+    assert body["ok"] is False
+    assert body["status"] == "failed"
+    assert body["errors"][0]["class"] == "timeout"
+
+
+def test_research_rejects_unsupported_capability(api) -> None:
+    client, registry = api
+    client.app.state.public_research = StubResearch()
+    registry.public_sources = True
+    res = client.get("/api/data/research/lhb.detail?symbol=600519")
+    assert res.status_code == 422
+    detail = res.json()["detail"]
+    assert detail["code"] == "RESEARCH_CAPABILITY_UNSUPPORTED"
+    assert "fundamental.report" in detail["detail"]["supported"]
+
+
+def test_research_summary_reports_switch_and_coverage(api) -> None:
+    client, registry = api
+    client.app.state.public_research = StubResearch()
+    body = client.get("/api/data/research/summary").json()
+    assert body["enabled"] is False
+    assert set(body["capabilities"]) == {
+        "fundamental.report", "estimate.consensus",
+        "valuation.history", "news.announcement"}
+    registry.public_sources = True
+    client.get("/api/data/research/valuation.history?symbol=600519")
+    body = client.get("/api/data/research/summary").json()
+    assert body["enabled"] is True
+    assert body["summary"]["capabilities"]["valuation.history"]["symbols"] == 1
+
+
+def test_probe_public_blocked_until_switch_on(api) -> None:
+    client, registry = api
+    client.app.state.public_research = StubResearch()
+    blocked = client.post("/api/data/probe", json={"providers": ["public_research"]})
+    assert blocked.status_code == 409
+    registry.public_sources = True
+    allowed = client.post("/api/data/probe", json={"providers": ["public_research"]})
+    assert allowed.status_code == 200
+    run = allowed.json()["run"]
+    assert run["providerId"] == "public_research"
+    assert run["total"] == 4

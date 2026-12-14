@@ -18,10 +18,12 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Request
 
 from ...clients import MarketUnavailable
+from ...clients.public_research import CAPABILITIES as PUBLIC_CAPABILITIES
 from ...data import (
     DataRegistry,
     DataStore,
     probe_fqgate,
+    probe_public_research,
 )
 from ...data.derive import (
     LIMIT_RULE_VERSION,
@@ -72,6 +74,12 @@ def _data_registry_or_503(app) -> DataRegistry:
         })
     return registry
 
+
+def _public_sources_on(app) -> bool:
+    registry = getattr(app.state, "data_registry", None)
+    return bool(getattr(registry, "public_sources", False))
+
+
 async def _run_data_probe(app, provider_ids: list[str],
                           *, allow_reuse: bool) -> dict[str, Any]:
     """跑一轮探测并落库；同一时刻只允许一轮（锁在 lifespan 里建）。
@@ -80,22 +88,40 @@ async def _run_data_probe(app, provider_ids: list[str],
     必须重新探测——否则刚启动 FQGate 的人 10 秒内点两次会以为没生效。
     """
     registry = _data_registry_or_503(app)
+    provider = provider_ids[0] if provider_ids else "fqgate"
+    if provider == "public_research" and not _public_sources_on(app):
+        raise HTTPException(409, detail={
+            "code": "PUBLIC_SOURCES_DISABLED",
+            "message": ("公共研究源默认关闭：先到「设置 → 数据能力」打开开关，"
+                        "并确认来源使用限制（仅本机自用，不得再分发）"),
+        })
     lock = getattr(app.state, "data_probe_lock", None)
     if lock is None:
         lock = asyncio.Lock()
         app.state.data_probe_lock = lock
     async with lock:
         if allow_reuse:
-            cached = registry.recent_run("fqgate", within_secs=PROBE_REUSE_SECS)
+            cached = registry.recent_run(provider, within_secs=PROBE_REUSE_SECS)
             if cached is not None:
                 return cached
-        results = await probe_fqgate(_state(app, "fqgate"))
-        return registry.save_results("fqgate", results)
+        if provider == "public_research":
+            client = getattr(app.state, "public_research", None)
+            if client is None:
+                raise HTTPException(503, detail={
+                    "code": "DATA_LAYER_NOT_READY",
+                    "message": "公共研究源客户端未初始化：引擎还没完成启动",
+                })
+            results = await probe_public_research(client)
+        else:
+            results = await probe_fqgate(_state(app, "fqgate"))
+        return registry.save_results(provider, results)
+
 
 @router.get("/api/data/capabilities")
 async def data_capabilities(request: Request, refresh: bool = False) -> dict[str, Any]:
     registry = _data_registry_or_503(request.app)
     probe: dict[str, Any] | None = None
+    public_probe: dict[str, Any] | None = None
     error = ""
     if refresh:
         try:
@@ -105,6 +131,14 @@ async def data_capabilities(request: Request, refresh: bool = False) -> dict[str
         except Exception as exc:  # noqa: BLE001 - 面板不能因探测失败整页 500
             error = str(exc)
             logger.warning("数据能力探测失败：%s", exc)
+        if _public_sources_on(request.app):
+            try:
+                public_probe = await _run_data_probe(
+                    request.app, ["public_research"], allow_reuse=True)
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:  # noqa: BLE001 - 公共源失败不影响行情面板
+                logger.warning("公共研究源探测失败：%s", exc)
     return {
         "ok": True,
         "generatedAt": datetime.now().isoformat(timespec="seconds"),
@@ -113,22 +147,27 @@ async def data_capabilities(request: Request, refresh: bool = False) -> dict[str
         "providers": registry.providers_snapshot(),
         "runs": registry.run_history(limit=10),
         "lastProbe": probe,
+        "publicProbe": public_probe,
+        "publicSourcesEnabled": _public_sources_on(request.app),
         "probeError": error,
         "gateEnabled": _data_gate_on(request.app),
     }
 
+
 @router.post("/api/data/probe")
 async def data_probe(request: Request, req: DataProbeReq) -> dict[str, Any]:
     requested = [p.strip() for p in req.providers if p and p.strip()] or ["fqgate"]
-    unknown = [p for p in requested if p not in {"fqgate"}]
+    unknown = [p for p in requested
+               if p not in {"fqgate", "public_research"}]
     if unknown:
         raise HTTPException(422, detail={
             "code": "PROVIDER_NOT_PROBEABLE",
             "message": f"暂不支持探测这些来源：{', '.join(unknown)}",
-            "detail": {"supported": ["fqgate"], "requested": requested},
+            "detail": {"supported": ["fqgate", "public_research"],
+                       "requested": requested},
         })
     registry = _data_registry_or_503(request.app)
-    run = await _run_data_probe(request.app, ["fqgate"], allow_reuse=False)
+    run = await _run_data_probe(request.app, requested[:1], allow_reuse=False)
     return {
         "ok": True,
         "generatedAt": datetime.now().isoformat(timespec="seconds"),
@@ -136,6 +175,7 @@ async def data_probe(request: Request, req: DataProbeReq) -> dict[str, Any]:
         "summary": registry.summary(),
         "capabilities": registry.matrix(),
         "providers": registry.providers_snapshot(),
+        "publicSourcesEnabled": _public_sources_on(request.app),
         "gateEnabled": _data_gate_on(request.app),
     }
 
@@ -148,6 +188,7 @@ async def data_providers(request: Request) -> dict[str, Any]:
         "runs": registry.run_history(limit=10),
     }
 
+
 def _data_store_or_503(app) -> DataStore:
     store = getattr(app.state, "data_store", None)
     if store is None:
@@ -156,6 +197,93 @@ def _data_store_or_503(app) -> DataStore:
             "message": "本地数据仓未初始化：引擎还没完成启动，稍后重试",
         })
     return store
+
+
+# --- P4 公共研究源：按需抓取 --------------------------------------------------
+def _research_client_or_503(app):
+    client = getattr(app.state, "public_research", None)
+    if client is None:
+        raise HTTPException(503, detail={
+            "code": "DATA_LAYER_NOT_READY",
+            "message": "公共研究源客户端未初始化：引擎还没完成启动，稍后重试",
+        })
+    return client
+
+
+def _public_sources_required(app) -> None:
+    if not _public_sources_on(app):
+        raise HTTPException(409, detail={
+            "code": "PUBLIC_SOURCES_DISABLED",
+            "message": ("公共研究源默认关闭：先到「设置 → 数据能力」打开开关，"
+                        "并确认来源使用限制（仅本机自用，不得再分发）"),
+        })
+
+
+@router.get("/api/data/research/summary")
+async def research_summary(request: Request) -> dict[str, Any]:
+    """已落库的研究数据概览：不触发任何出网请求。"""
+    store = _data_store_or_503(request.app)
+    return {
+        "ok": True,
+        "enabled": _public_sources_on(request.app),
+        "capabilities": list(PUBLIC_CAPABILITIES),
+        "summary": store.research_summary(),
+    }
+
+@router.get("/api/data/research/{capability}")
+async def research_fetch(request: Request, capability: str, symbol: str,
+                         refresh: bool = False, limit: int = 20) -> dict[str, Any]:
+    """按需抓取一类研究数据（单标的）。
+
+    默认先用本地落库结果；``refresh=1`` 才重新出网。抓取失败仍返回 200 +
+    信封（``status=failed`` + ``errors``），让界面能把原因显示出来，而不是
+    把 502 抛给用户。
+    """
+    _public_sources_required(request.app)
+    cap = capability.strip()
+    if cap not in PUBLIC_CAPABILITIES:
+        raise HTTPException(422, detail={
+            "code": "RESEARCH_CAPABILITY_UNSUPPORTED",
+            "message": f"公共研究源不提供该能力：{cap}",
+            "detail": {"supported": list(PUBLIC_CAPABILITIES)},
+        })
+    sym = canonical_symbol(symbol)
+    if not sym:
+        raise HTTPException(422, detail={
+            "code": "SYMBOL_REQUIRED",
+            "message": "请给一个标的，例如 600519 或 USHA600519",
+        })
+    store = _data_store_or_503(request.app)
+    want = max(1, min(int(limit), 100))
+    if not refresh:
+        cached = store.research_rows(cap, symbol=sym, limit=want)
+        if cached:
+            items = [{**row["payload"], "asOf": row["asOf"]} for row in cached]
+            return {
+                "ok": True,
+                "cached": True,
+                "capability": cap,
+                "symbol": sym,
+                "status": "ok",
+                "items": items,
+                "missing": [],
+                "errors": [],
+                "source": cached[0]["source"],
+                "fetchedAt": cached[0]["fetchedAt"],
+                "summary": store.research_summary(cap),
+            }
+    client = _research_client_or_503(request.app)
+    fetch = await client.fetch(cap, sym, limit=want)
+    written = store.upsert_research(cap, sym, fetch.items,
+                                    source=fetch.source) if fetch.items else 0
+    payload = fetch.as_dict()
+    return {
+        "ok": payload["status"] != "failed",
+        "cached": False,
+        "written": written,
+        **payload,
+        "summary": store.research_summary(cap),
+    }
 
 @router.get("/api/data/store")
 async def data_store_overview(request: Request, adjust: str = "all",
@@ -170,6 +298,8 @@ async def data_store_overview(request: Request, adjust: str = "all",
         "derived": store.derived_summary(),
         # 复权因子是独立表：不算进 data_derived，否则「已派生」会漏报
         "adjFactors": store.adj_factor_summary(),
+        # 公共研究源落库概况：四项能力共用 research_record
+        "research": store.research_summary(),
     }
 
 @router.post("/api/data/store/sync")

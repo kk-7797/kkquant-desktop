@@ -10,7 +10,8 @@ P2b 的文件导入与 P3a 的派生结果各占一次版本（v16 / v17），DD
 """
 from __future__ import annotations
 
-__all__ = ["DATA_TABLES", "FILE_TABLES", "DERIVED_TABLES", "ensure_data_tables"]
+__all__ = ["DATA_TABLES", "FILE_TABLES", "DERIVED_TABLES", "RESEARCH_TABLES",
+           "ensure_data_tables"]
 
 DATA_TABLES: tuple[str, ...] = (
     # 能力矩阵：每能力 × 每 Provider 一行
@@ -169,8 +170,28 @@ DERIVED_TABLES: tuple[str, ...] = (
 )
 
 
+# v18：公共研究源落库（P4）。财务/预期/公告/估值四类共用一张表：
+# 它们的形状差异都在 payload_json 里，拆四张表只会让「最近一次成功是什么时候」
+# 这类查询写四遍。主键按 (能力, 标的, 时点) 幂等覆盖，重抓不会写重复行。
+RESEARCH_TABLES: tuple[str, ...] = (
+    """
+    CREATE TABLE IF NOT EXISTS research_record (
+        capability_id TEXT NOT NULL,
+        symbol        TEXT NOT NULL,
+        as_of         TEXT NOT NULL,
+        payload_json  TEXT NOT NULL,
+        source        TEXT NOT NULL,
+        fetched_at    TEXT NOT NULL,
+        PRIMARY KEY (capability_id, symbol, as_of)
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS idx_research_lookup"
+    " ON research_record (capability_id, symbol, as_of)",
+)
+
+
 def ensure_data_tables(conn) -> None:
     """幂等建表：供不跑迁移的单元测试/轻量脚本使用。"""
-    for stmt in (*DATA_TABLES, *FILE_TABLES, *DERIVED_TABLES):
+    for stmt in (*DATA_TABLES, *FILE_TABLES, *DERIVED_TABLES, *RESEARCH_TABLES):
         conn.execute(stmt)
     conn.commit()

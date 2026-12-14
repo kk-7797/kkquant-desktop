@@ -387,6 +387,12 @@ function capError(cap: CapabilityItem): string {
   return cell ? cell.errorMessage : ''
 }
 
+/** 来源自带的使用限制（公共源）：悬停里说清楚，别让人以为可以随便再分发 */
+function capCompliance(cap: CapabilityItem): string {
+  const cell = cap.providers.find((p) => p.compliance) || null
+  return cell?.compliance || ''
+}
+
 function capFieldsText(cap: CapabilityItem): string {
   return cap.fields.length ? cap.fields.join(' / ') : '—'
 }
@@ -1119,6 +1125,23 @@ onMounted(() => {
           />
         </div>
       </div>
+      <div class="st-row">
+        <div class="row-main">
+          <div class="row-title">公共研究源（财报 / 一致预期 / 估值历史 / 公告）</div>
+          <div class="row-desc">
+            开启后可按需抓取东方财富公开接口的四类研究数据：财报摘要、机构一致预期、
+            市盈率历史、公告索引。默认关闭；抓取结果只落在本机数据仓，仅供自用，
+            不得再分发或对外提供。该开关只在本机生效，不同步到云端。
+          </div>
+        </div>
+        <div class="row-action">
+          <el-switch
+            :model-value="settingsStore.isOn('data.public_sources')"
+            :loading="settingsStore.saving"
+            @change="(v) => toggleDataSwitch('data.public_sources', Boolean(v))"
+          />
+        </div>
+      </div>
       <div v-if="capGroups.ready.length" class="dc-list">
         <el-popover
           v-for="cap in capGroups.ready"
@@ -1152,6 +1175,7 @@ onMounted(() => {
               <div><span>最近成功</span><b>{{ capLastOk(cap) || '尚无成功记录' }}</b></div>
             </div>
             <p v-if="capError(cap)" class="dc-pop-error">失败原因：{{ capError(cap) }}</p>
+            <p v-if="capCompliance(cap)" class="dc-pop-error">使用限制：{{ capCompliance(cap) }}</p>
             <div class="dc-pop-actions">
               <el-button size="small" :loading="dataCapsProbing" @click="reprobeDataCaps">重新探测</el-button>
               <el-button

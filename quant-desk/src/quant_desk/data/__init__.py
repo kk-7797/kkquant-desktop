@@ -29,7 +29,14 @@ from .importer import (
     FileImportError,
     supported_import_capabilities,
 )
-from .probe import PROBE_CASES, ProbeResult, classify_exception, probe_fqgate
+from .probe import (
+    PROBE_CASES,
+    PUBLIC_PROBE_CASES,
+    ProbeResult,
+    classify_exception,
+    probe_fqgate,
+    probe_public_research,
+)
 from .registry import (
     PROVIDER_BY_ID,
     PROVIDERS,
@@ -42,7 +49,8 @@ from .store import DataStore, canonical_symbol
 
 __all__ = [
     "CAPABILITIES", "CAPABILITY_BY_ID", "Capability", "get_capability",
-    "PROBE_CASES", "ProbeResult", "classify_exception", "probe_fqgate",
+    "PROBE_CASES", "PUBLIC_PROBE_CASES", "ProbeResult", "classify_exception",
+    "probe_fqgate", "probe_public_research",
     "PROVIDERS", "PROVIDER_BY_ID", "STATUS_LABELS", "DataRegistry", "Provider",
     "BarResolution", "DataResolver", "DataStore", "canonical_symbol",
     "FILE_IMPORT_SPECS", "FileImportError", "FileImporter",

@@ -175,6 +175,10 @@ class DataConfig:
     """
 
     gate: bool = field(default_factory=lambda: _env_bool("QD_DATA_GATE", False))
+    # 公共研究源（财务/预期/公告/估值）：默认**关**。开启会出网打公开网页接口，
+    # 条款与再分发许可未审核，所以必须是用户显式选择，且只在单标的上按需抓。
+    public_sources: bool = field(
+        default_factory=lambda: _env_bool("QD_DATA_PUBLIC_SOURCES", False))
 
 
 @dataclass

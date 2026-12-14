@@ -29,7 +29,9 @@ from .registry import (
     STATUS_UNSUPPORTED,
 )
 
-__all__ = ["ProbeResult", "probe_fqgate", "classify_exception", "PROBE_CASES"]
+__all__ = ["ProbeResult", "probe_fqgate", "probe_market_gateway",
+           "probe_public_research", "classify_exception",
+           "PROBE_CASES", "PUBLIC_PROBE_CASES"]
 
 _SPACING_SECS = 0.3
 _DEFAULT_BUDGET_SECS = 8.0
@@ -371,4 +373,83 @@ async def probe_market_gateway(client: Any, *,
 
 # 兼容旧导入名：语义已是 kkdate 行情网关
 probe_fqgate = probe_market_gateway
+
+
+# --- 公共研究源探测（PB-13 ~ PB-16） -----------------------------------------
+# 与行情探测分开：不同域名、不同预算（单请求就可能 2–3 秒），且只在用户
+# 打开了「公共研究源」开关后才跑——关着的时候一次请求都不该发。
+
+async def _public_fetch(client: Any, capability: str) -> tuple[Any, str]:
+    fetch = await client.fetch(capability, "600519", limit=3)
+    status = str(getattr(fetch, "status", "failed"))
+    if status == "failed":
+        error = (getattr(fetch, "errors", None) or [{}])[0]
+        message = str(error.get("message") or "公共源取数失败")
+        if str(error.get("class") or "") == "empty":
+            raise ProbeEmpty(message)
+        raise RuntimeError(message)
+    return fetch, status
+
+
+async def _pb13_financials(client: Any) -> str:
+    fetch, status = await _public_fetch(client, "fundamental.report")
+    first = (fetch.items or [{}])[0]
+    period = str(first.get("reportPeriod") or "?")
+    return f"{len(fetch.items)} 期财报（最新 {period}{'·部分字段缺失' if status == 'partial' else ''}）"
+
+
+async def _pb14_estimates(client: Any) -> str:
+    fetch, status = await _public_fetch(client, "estimate.consensus")
+    item = (fetch.items or [{}])[0]
+    years = len(item.get("epsForecast") or [])
+    return f"评级 {item.get('ratings', {}).get('orgs') or '?'} 家、{years} 年 EPS" \
+           + ("（部分字段缺失）" if status == "partial" else "")
+
+
+async def _pb15_pe_history(client: Any) -> str:
+    fetch, _ = await _public_fetch(client, "valuation.history")
+    latest = (fetch.items or [{}])[0]
+    return f"{len(fetch.items)} 个交易日估值（最新 {latest.get('asOf') or '?'}）"
+
+
+async def _pb16_announcements(client: Any) -> str:
+    fetch, _ = await _public_fetch(client, "news.announcement")
+    latest = (fetch.items or [{}])[0]
+    return f"{len(fetch.items)} 条公告（最近 {str(latest.get('asOf') or '?')[:10]}）"
+
+
+PUBLIC_PROBE_CASES: tuple[tuple[str, str | None, float, CaseFn], ...] = (
+    ("PB-13", "fundamental.report", 10.0, _pb13_financials),
+    ("PB-14", "estimate.consensus", 10.0, _pb14_estimates),
+    ("PB-15", "valuation.history", 10.0, _pb15_pe_history),
+    ("PB-16", "news.announcement", 10.0, _pb16_announcements),
+)
+
+
+async def probe_public_research(client: Any, *,
+                                budget_secs: float = 20.0) -> list[ProbeResult]:
+    """探测四类公共研究数据；``client`` 只需有 ``fetch(capability, symbol)``。"""
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + max(2.0, float(budget_secs))
+
+    async def run(case: tuple[str, str | None, float, CaseFn]) -> ProbeResult:
+        case_id, capability, budget, _ = case
+        remaining = deadline - loop.time()
+        if remaining <= 0.2:
+            return ProbeResult(case=case_id, capability=capability,
+                               provider="public_research",
+                               status=STATUS_UNKNOWN,
+                               error_class="budget_exhausted",
+                               error_msg="本次探测总预算耗尽，未执行")
+        return await _run_case(client, case, min(budget, remaining),
+                               provider="public_research")
+
+    # 公共源在不同域名：并发 2 足够，且避免一次性四发被限流
+    sem = asyncio.Semaphore(2)
+
+    async def guarded(case: tuple[str, str | None, float, CaseFn]) -> ProbeResult:
+        async with sem:
+            return await run(case)
+
+    return list(await asyncio.gather(*(guarded(c) for c in PUBLIC_PROBE_CASES)))
 
