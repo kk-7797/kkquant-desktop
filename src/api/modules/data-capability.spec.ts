@@ -3,7 +3,9 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const mocks = vi.hoisted(() => ({ localJson: vi.fn(() => Promise.resolve({})) }))
+const mocks = vi.hoisted(() => ({
+  localJson: vi.fn((_path: string, _init?: unknown) => Promise.resolve({}))
+}))
 
 vi.mock('@/api/modules/local', () => ({ localJson: mocks.localJson }))
 

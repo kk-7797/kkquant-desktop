@@ -523,6 +523,39 @@ def test_research_summary_reports_switch_and_coverage(api) -> None:
     assert body["summary"]["capabilities"]["valuation.history"]["symbols"] == 1
 
 
+def test_public_probe_offline_marks_absent_with_reason(api) -> None:
+    """断网：四项能力要落成 absent（不是 ok），并留下能看的原因。"""
+    client, registry = api
+
+    class OfflineResearch:
+        """断网时的真实形状：客户端把连接失败包成 failed + class=absent。"""
+
+        async def fetch(self, capability, symbol, *, limit=3):
+            return ResearchFetch(
+                capability=capability, symbol=symbol, status="failed",
+                errors=[{"class": "absent",
+                         "message": "公共源不可达：All connection attempts failed"}],
+                fetched_at="2026-12-14T10:00:00",
+            )
+
+    client.app.state.public_research = OfflineResearch()
+    registry.public_sources = True
+    res = client.post("/api/data/probe", json={"providers": ["public_research"]})
+    assert res.status_code == 200
+    run = res.json()["run"]
+    assert run["total"] == 4
+    assert run["ok"] == 0
+    assert run["failed"] == 4
+
+    caps = {c["id"]: c for c in res.json()["capabilities"]}
+    for cap_id in ("fundamental.report", "estimate.consensus",
+                   "valuation.history", "news.announcement"):
+        cell = next(p for p in caps[cap_id]["providers"] if p["id"] == "public_research")
+        assert cell["status"] == "absent"
+        assert "不可达" in cell["errorMessage"]
+        assert caps[cap_id]["status"] == "absent"
+
+
 def test_probe_public_blocked_until_switch_on(api) -> None:
     client, registry = api
     client.app.state.public_research = StubResearch()

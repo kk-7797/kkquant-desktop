@@ -411,6 +411,17 @@ interface CapAction {
 /** 每行最多给一个"能立刻做"的动作，其余引导写在文案里，避免一排按钮 */
 function capAction(cap: CapabilityItem): CapAction | null {
   if (cap.planned) return null
+  // 公共研究源：关着=开启、通了网但取不到=重探；不能给「一键启动行情软件」，
+  // 那跟研究数据没有关系，点了也不会有变化。
+  if (cap.providers.some((p) => p.id === 'public_research')) {
+    if (cap.status === 'unconfigured') {
+      return { label: '开启公共研究源', run: () => void enablePublicResearch() }
+    }
+    if (['absent', 'timeout', 'error', 'degraded'].includes(cap.status)) {
+      return { label: '重新探测', run: () => void reprobeDataCaps() }
+    }
+    return null
+  }
   if (cap.status === 'absent') {
     // 2026-12-04：从"教用户去命令行起服务"改成同一个一键启动，能点就直接拉起
     return {
@@ -888,6 +899,19 @@ async function toggleDataSwitch(key: string, value: boolean) {
   void loadDataCaps()
 }
 
+/** 从能力行开启公共研究源：点了就是明确同意，顺带把四类能力探一遍 */
+async function enablePublicResearch() {
+  await toggleDataSwitch('data.public_sources', true)
+  ElMessage.info('已开启：抓取结果只落在本机数据仓，仅供自用，不再分发')
+  void loadDataCaps(true)
+}
+
+/** 能力行的补充说明：公共源关着时那句「去哪开」就挂在这里 */
+function capDetail(cap: CapabilityItem): string {
+  const cell = cap.providers.find((p) => p.detail) || null
+  return cell?.detail || ''
+}
+
 async function changeInterval(value: number | undefined) {  if (!value) return
   try {
     const result = await settingsStore.set('sync.interval', value)
@@ -1175,6 +1199,7 @@ onMounted(() => {
               <div><span>最近成功</span><b>{{ capLastOk(cap) || '尚无成功记录' }}</b></div>
             </div>
             <p v-if="capError(cap)" class="dc-pop-error">失败原因：{{ capError(cap) }}</p>
+            <p v-if="capDetail(cap)" class="dc-pop-error">{{ capDetail(cap) }}</p>
             <p v-if="capCompliance(cap)" class="dc-pop-error">使用限制：{{ capCompliance(cap) }}</p>
             <div class="dc-pop-actions">
               <el-button size="small" :loading="dataCapsProbing" @click="reprobeDataCaps">重新探测</el-button>
