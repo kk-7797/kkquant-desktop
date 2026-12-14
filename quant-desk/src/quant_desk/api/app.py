@@ -97,6 +97,7 @@ from ..data.importer import (
     FileImporter,
 )
 from ..data.manifest import ManifestError
+from ..data.quote_freshness import attach_freshness, build_context
 from ..data.store import canonical_symbol
 from ..emergency import EmergencyCooldownError, EmergencyService
 from ..fees import FeeProfile
@@ -134,7 +135,7 @@ from ..relay import local_trader as lt  # noqa: F401  legacy 兼容：部分历�
 from ..relay.hub import TraderOffline, TraderTimeout
 from ..rewards import RewardError, RewardStore
 from ..strategy_risk import StrategyRiskConfig, StrategyRiskGate
-from ..trading_calendar import sync_holidays
+from ..trading_calendar import load_holidays, sync_holidays
 from ..trading_rules import TradingRules
 from .context import OwnerContext, get_owner_context
 from .routers import advice as advice_router
@@ -1557,6 +1558,12 @@ def create_app() -> FastAPI:
                 quotes_online = bool(snaps)
                 if not snaps:
                     quotes_error = "行情接口未返回持仓报价"
+                else:
+                    # 报价时效在这里判（纯函数，不联网）：盘前 / 停牌 / 废码的
+                    # 报价贴进持仓后，内核才不会把「现价 == 昨收」算成「今天没动」。
+                    context = build_context(
+                        datetime.now(), load_holidays(_state(app, "settings").data_dir))
+                    snaps = [attach_freshness(s, context) for s in snaps]
             except MarketUnavailable as exc:
                 quotes_error = str(exc)
             except Exception as exc:   # noqa: BLE001  行情失败不该让整张卡片 500

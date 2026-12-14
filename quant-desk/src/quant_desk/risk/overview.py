@@ -138,7 +138,11 @@ def _row_from_dict(item: dict[str, Any]) -> PositionRow | None:
 
 def apply_quotes(rows: list[PositionRow],
                  quote_rows: Iterable[dict[str, Any]]) -> int:
-    """把行情快照贴到持仓行上，返回贴上的行数（供 coverage 用）。"""
+    """把行情快照贴到持仓行上，返回贴上的行数（供 coverage 用）。
+
+    快照里带 ``quote_status``（由 ``data.quote_freshness`` 判定）时一并贴上；
+    没带就保持空串——存量调用方不做判定时的行为完全不变。
+    """
     index: dict[str, dict[str, Any]] = {}
     for q in quote_rows:
         if not isinstance(q, dict):
@@ -159,6 +163,12 @@ def apply_quotes(rows: list[PositionRow],
             applied += 1
         if prev is not None:
             row.prev_close = prev
+        status = _str(_pick(q, ("quote_status", "quoteStatus")))
+        if status:
+            row.quote_status = status
+        quote_day = _str(_pick(q, ("quote_date", "quoteDate")))
+        if quote_day:
+            row.quote_date = quote_day
     return applied
 
 
@@ -222,28 +232,46 @@ def build_risk_overview(
     # --- 今日盈亏 -----------------------------------------------------------
     # 判断顺序很重要：券商快照自带 price / prev_close 时，即使 FQGate 没连上
     # 也能算——不能因为行情链路断开就把已经拿到的真数字丢掉。
-    pnl_rows = [r for r in rows if r.price is not None and r.prev_close is not None]
+    # 时效判定为 stale 的行不参与：停牌 / 废码的「现价 == 昨收」会让当日盈亏
+    # 假装成 0，界面上和「今天真的没动」完全分不开。
+    pnl_candidates = [r for r in rows
+                      if r.price is not None and r.prev_close is not None]
+    stale_rows = [r for r in pnl_candidates if r.quote_status == "stale"]
+    pnl_rows = [r for r in pnl_candidates if r.quote_status != "stale"]
     if not rows:
         pnl: dict[str, Any] = {"value": None, "pct": None, "covered": 0, "total": 0,
+                               "excluded_stale": 0,
                                "reason": "当前没有持仓，无需计算"}
-    elif not pnl_rows and not quotes_online:
+    elif not pnl_candidates and not quotes_online:
         pnl = {
             "value": None, "pct": None, "covered": 0, "total": len(rows),
+            "excluded_stale": 0,
             "reason": f"行情不可用，无法计算今日盈亏（{quotes_error or '行情链路未连接'}）",
         }
+    elif not pnl_candidates:
+        pnl = {"value": None, "pct": None, "covered": 0, "total": len(rows),
+               "excluded_stale": 0,
+               "reason": "行情已连接，但持仓缺少现价或昨日收盘价，无法计算今日盈亏"}
     elif not pnl_rows:
         pnl = {"value": None, "pct": None, "covered": 0, "total": len(rows),
-               "reason": "行情已连接，但持仓缺少现价或昨日收盘价，无法计算今日盈亏"}
+               "excluded_stale": len(stale_rows),
+               "reason": (f"{len(stale_rows)} 只持仓报价停牌/陈旧，今日盈亏不可用"
+                          "（停牌股当日变动按 0 处理，不计入合计）")}
     else:
         pnl_value = sum((r.price - r.prev_close) * r.qty for r in pnl_rows)  # type: ignore[operator]
         base = sum(r.prev_close * r.qty for r in pnl_rows)  # type: ignore[operator]
+        reason = None
+        if len(pnl_rows) != len(rows):
+            reason = f"按 {len(pnl_rows)}/{len(rows)} 只有现价与昨收的持仓计算"
+            if stale_rows:
+                reason += f"；{len(stale_rows)} 只停牌/报价陈旧已排除"
         pnl = {
             "value": _round(pnl_value),
             "pct": _round(pnl_value / base * 100) if base else None,
             "covered": len(pnl_rows),
             "total": len(rows),
-            "reason": (None if len(pnl_rows) == len(rows)
-                       else f"按 {len(pnl_rows)}/{len(rows)} 只有现价与昨收的持仓计算"),
+            "excluded_stale": len(stale_rows),
+            "reason": reason,
         }
 
     # --- 日内额度 -----------------------------------------------------------
