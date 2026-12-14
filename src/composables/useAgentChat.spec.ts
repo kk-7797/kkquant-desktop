@@ -293,6 +293,55 @@ describe('useAgentChat 在线成功链路', () => {
   })
 })
 
+describe('useAgentChat 数字出处校验', () => {
+  it('工具结果能覆盖的数字不标注，找不到的补「未核实」', async () => {
+    const ca = setup()
+    core.run.mockImplementation(
+      (_h: unknown, _t: string, _o: unknown, cb: EngineCallbacks) => {
+        cb.onMessage({ role: 'assistant', content: '查一下风险' })
+        cb.onToolCall({ name: 'risk.overview' })
+        cb.onToolResult({ name: 'risk.overview' }, { sharpe: 1.82, max_drawdown: -0.099 })
+        cb.onMessage({ role: 'assistant', content: '夏普 1.82，最大回撤 -9.9%，胜率 63%' })
+        return Promise.resolve()
+      },
+    )
+
+    ca.input.value = '看下风险'
+    await ca.sendMessage()
+
+    const store = useChatStore()
+    const answer = store.messages[store.messages.length - 1]
+    expect(answer.role).toBe('assistant')
+    expect(answer.fidelity?.total).toBe(3)
+    expect(answer.fidelity?.unmatched).toBe(1)
+    // 库里有出处的保持原文；只在「胜率 63%」后面插标注
+    expect(answer.displayContent).toContain('夏普 1.82，最大回撤 -9.9%')
+    expect(answer.displayContent).toContain('胜率 63%（未核实）')
+    // 原 content 不被改写，模型上下文不受影响
+    expect(answer.content).toBe('夏普 1.82，最大回撤 -9.9%，胜率 63%')
+  })
+
+  it('本地关掉开关时不标注、不挂统计', async () => {
+    const ca = setup()
+    // setup 会 localStorage.clear()，开关要在拿到实例之后再关
+    localStorage.setItem('kk_number_fidelity', '0')
+    core.run.mockImplementation(
+      (_h: unknown, _t: string, _o: unknown, cb: EngineCallbacks) => {
+        cb.onMessage({ role: 'assistant', content: '胜率 63%' })
+        return Promise.resolve()
+      },
+    )
+
+    ca.input.value = '随便问问'
+    await ca.sendMessage()
+
+    const store = useChatStore()
+    const answer = store.messages[store.messages.length - 1]
+    expect(answer.fidelity).toBeUndefined()
+    expect(answer.displayContent).toBeUndefined()
+  })
+})
+
 describe('useAgentChat 单机链路', () => {
   it('单机就绪：用本机 MCP 与本机工具，不碰网关侧三步', async () => {
     const ca = setup()

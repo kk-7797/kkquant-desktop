@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia'
 import { ref, watch } from 'vue'
+import type { FidelityIssue } from '@/utils/numberFidelity'
 
 export interface ChatWindowPosition {
   x: number
@@ -26,6 +27,17 @@ export interface ChatMessage {
    * 像是把思考过程/调试日志甩在了对话里。
    */
   toolDetail?: string
+  /**
+   * 数字校验后的正文（已插入「（未核实）」标注）。为空时回落到 content，
+   * 所以旧消息、流式中的消息都不受影响。
+   */
+  displayContent?: string
+  /** 本轮回答的数字校验统计，渲染在气泡底部（可展开看具体哪几个数） */
+  fidelity?: {
+    total: number
+    unmatched: number
+    issues: FidelityIssue[]
+  }
   timestamp: number
 }
 
@@ -205,6 +217,28 @@ export const useChatStore = defineStore('chat', () => {
     }
   }
 
+  /**
+   * 给本轮最后一条回答贴数字校验结果。
+   * 从后往前找 assistant：工具消息会排在回答后面，不能直接取末条。
+   */
+  function attachFidelity(report: {
+    annotated: string
+    total: number
+    issues: FidelityIssue[]
+  }) {
+    for (let i = messages.value.length - 1; i >= 0; i--) {
+      const m = messages.value[i]
+      if (m.role !== 'assistant' || m.error) continue
+      m.displayContent = report.annotated
+      m.fidelity = {
+        total: report.total,
+        unmatched: report.issues.length,
+        issues: report.issues,
+      }
+      return
+    }
+  }
+
   watch(
     [position, size],
     ([pos, sz]) => {
@@ -244,5 +278,6 @@ export const useChatStore = defineStore('chat', () => {
     setLastAssistantContent,
     updateLastTool,
     finishLastAssistant,
+    attachFidelity,
   }
 })

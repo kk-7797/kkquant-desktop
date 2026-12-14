@@ -117,7 +117,13 @@
                 v-if="msg.role === 'assistant'"
                 class="ai-chat-msg-text markdown-body"
                 :class="{ 'is-error': msg.error }"
-                v-html="renderMessage(msg.content)"
+                v-html="renderMessage(msg.displayContent || msg.content)"
+              />
+              <MessageFidelity
+                v-if="msg.role === 'assistant' && msg.fidelity && !msg.streaming"
+                :total="msg.fidelity.total"
+                :unmatched="msg.fidelity.unmatched"
+                :issues="msg.fidelity.issues"
               />
               <!-- 工具调用只给一行结论（如「读取本机策略库 · 14 条」），原始返回收进「详情」，
                    不再把 JSON 直接铺在对话里（2026-12-04 反馈） -->
@@ -205,6 +211,7 @@ import { useUserStore } from '@/stores/user'
 import { useAgentModelStore } from '@/stores/agent'
 import { useRouter } from 'vue-router'
 import { useAgentChat } from '@/composables/useAgentChat'
+import MessageFidelity from '@/components/agent/MessageFidelity.vue'
 import AiModelDialog from './AiModelDialog.vue'
 
 const chatStore = useChatStore()

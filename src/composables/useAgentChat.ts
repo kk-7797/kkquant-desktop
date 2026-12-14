@@ -18,6 +18,7 @@ import { getAiChannels } from '@/api/modules/ai'
 import { useUserStore } from '@/stores/user'
 import { unwrapApi } from '@/utils/api-response'
 import { useMarkdown } from '@/composables/useMarkdown'
+import { annotateText, buildPool, isNumberFidelityEnabled } from '@/utils/numberFidelity'
 import type {
   ChatMessage as CoreMessage,
   ToolCall,
@@ -285,6 +286,9 @@ export function useAgentChat() {
 
     input.value = ''
     store.addMessage({ role: 'user', content: text, timestamp: Date.now() })
+    // 本轮「数字出处」的证据池：用户原话 + 每个工具的真实返回。
+    // 回答阶段拿它核一遍数字，见 utils/numberFidelity。
+    const turnEvidence: unknown[] = [text]
     store.loading = true
     scrollToBottom()
 
@@ -383,6 +387,9 @@ export function useAgentChat() {
             scrollToBottom()
           },
           onToolResult(call: ToolCall, result: unknown) {
+            // 原始结果（未截断）进证据池：toolDetailText 只留 6000 字，
+            // 尾部被截掉的数字也要能核上。
+            turnEvidence.push(result)
             store.updateLastTool(
               summarizeToolResult(call.name, result),
               true,
@@ -398,6 +405,12 @@ export function useAgentChat() {
       // 120ms 的同步定时器可能一次都没触发，界面会留下一个内容为空的气泡（看起来像"不出字"）。
       if (liveRef.current?.content) store.setLastAssistantContent(liveRef.current.content)
       store.finishLastAssistant()
+      // 数字出处校验：默认跟着回答一起出，可在本地关掉（kk_number_fidelity=0）。
+      // 放在 finishLastAssistant 之后，避免流式同步把标注后的正文又覆盖回原文。
+      if (liveRef.current?.content && isNumberFidelityEnabled()) {
+        const report = annotateText(liveRef.current.content, buildPool(turnEvidence))
+        if (report.total > 0) store.attachFidelity(report)
+      }
     } catch (e: unknown) {
       const isAbort = e instanceof Error && e.name === 'AbortError'
       if (isAbort) {

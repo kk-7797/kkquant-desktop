@@ -135,6 +135,49 @@ describe('chat store 消息内容更新', () => {
   })
 })
 
+describe('chat store 数字校验结果', () => {
+  it('attachFidelity 贴到最后一条非错误 assistant 上', () => {
+    const store = setup()
+    store.addMessage({ role: 'assistant', content: '夏普 1.82', timestamp: 1 })
+    store.attachFidelity({
+      annotated: '夏普 1.82（未核实）',
+      total: 1,
+      issues: [
+        {
+          raw: '1.82',
+          value: 1.82,
+          unit: '',
+          context: '夏普 1.82',
+          reason: 'not_found',
+          end: 7,
+        },
+      ],
+    })
+    expect(store.messages[0].displayContent).toBe('夏普 1.82（未核实）')
+    expect(store.messages[0].fidelity?.unmatched).toBe(1)
+    // 原 content 不被改写：回答正文只做展示层标注
+    expect(store.messages[0].content).toBe('夏普 1.82')
+  })
+
+  it('末尾有 tool 消息时仍能命中前面的回答', () => {
+    const store = setup()
+    store.addMessage({ role: 'assistant', content: 'a', timestamp: 1 })
+    store.addMessage({ role: 'tool', content: 't', toolName: 'x', timestamp: 2 })
+    store.attachFidelity({ annotated: 'a', total: 0, issues: [] })
+    expect(store.messages[0].displayContent).toBe('a')
+    expect(store.messages[1].displayContent).toBeUndefined()
+  })
+
+  it('跳过错误消息', () => {
+    const store = setup()
+    store.addMessage({ role: 'assistant', content: '成功', timestamp: 1 })
+    store.addMessage({ role: 'assistant', content: '失败', error: true, timestamp: 2 })
+    store.attachFidelity({ annotated: '成功', total: 0, issues: [] })
+    expect(store.messages[0].displayContent).toBe('成功')
+    expect(store.messages[1].displayContent).toBeUndefined()
+  })
+})
+
 describe('chat store 窗口位置与尺寸', () => {
   it('setPosition/setSize 写入；resetPosition 回默认', () => {
     const store = setup()

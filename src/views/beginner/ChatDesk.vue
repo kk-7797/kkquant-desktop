@@ -17,6 +17,7 @@ import {
 } from '@/api/modules/local'
 import { useAgentChat } from '@/composables/useAgentChat'
 import { useChatStore } from '@/stores/chat'
+import MessageFidelity from '@/components/agent/MessageFidelity.vue'
 
 const router = useRouter()
 const chat = useAgentChat()
@@ -178,10 +179,20 @@ function sideOf(a: LocalAdvice) {
                   <div
                     v-if="m.role !== 'user'"
                     class="bubble-text"
-                    v-html="chat.renderMessage(m.content || (m.streaming ? '思考中…' : ''))"
+                    v-html="
+                      chat.renderMessage(
+                        m.displayContent || m.content || (m.streaming ? '思考中…' : '')
+                      )
+                    "
                   />
                   <div v-else class="bubble-text plain">{{ m.content }}</div>
                 </template>
+                <MessageFidelity
+                  v-if="m.role === 'assistant' && m.fidelity && !m.streaming"
+                  :total="m.fidelity.total"
+                  :unmatched="m.fidelity.unmatched"
+                  :issues="m.fidelity.issues"
+                />
                 <span v-if="m.streaming" class="caret">▋</span>
               </div>
             </div>
