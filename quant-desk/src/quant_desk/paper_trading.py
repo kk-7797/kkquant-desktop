@@ -18,8 +18,8 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+from .fees import FeeProfile
 from .trading_calendar import load_holidays
-from .fees import FeeProfile, TradeFee
 
 logger = logging.getLogger(__name__)
 

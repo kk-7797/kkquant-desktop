@@ -22,7 +22,8 @@ logger = logging.getLogger(__name__)
 __all__ = ["Availability", "MarketProvider", "MarketService", "MarketUnavailable"]
 
 
-class Availability(str, Enum):
+class Availability(str, Enum):  # noqa: UP042 —— 不换 StrEnum：str(member) 的返回会从
+    # "Availability.AVAILABLE" 变成 "AVAILABLE"，日志与 /market/health 的字符串比对都会跟着变
     """行情 Provider 可用性三态，与 kkdate `/v1/health` 的 status 对齐。"""
 
     AVAILABLE = "AVAILABLE"

@@ -9,14 +9,13 @@ import asyncio
 import hmac
 import json
 import logging
-import math
 import os
 import re
 import time
 from contextlib import asynccontextmanager
 from dataclasses import asdict
 from datetime import date as _date
-from datetime import datetime, timedelta
+from datetime import datetime
 from decimal import Decimal
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
@@ -29,7 +28,6 @@ from pydantic import BaseModel, Field
 
 from ..accounts import Account, AccountService, SwitchBlockedError
 from ..clients import (
-    FQGateUnavailable,
     KKDateClient,
     KKTradeClient,
     MarketService,
@@ -45,23 +43,12 @@ from ..core import (
     CONTRACT_GATE_ENFORCED,
     LIVE_CHANNELS,
     MARKET_SOURCE_OFFLINE,
-    AdviceCreate,
-    AdviceDecide,
-    AdviceRevise,
     AdviceStateError,
-    AlertCreate,
     ChannelRegistry,
     LlmClient,
-    MemoryCreate,
-    MemoryUpdate,
     PositionRow,
     RiskControlService,
     RiskGate,
-    Rule,
-    StrategySignalCreate,
-    build_daily_review,
-    build_weekly_review,
-    explain_alert,
     get_registry,
     make_advice_service,
     make_agent_service,
@@ -101,7 +88,6 @@ from ..data.manifest import ManifestError
 from ..data.quote_freshness import attach_freshness, build_context
 from ..data.store import canonical_symbol
 from ..emergency import EmergencyCooldownError, EmergencyService
-from ..fees import FeeProfile
 from ..fingerprint import BUILD_FINGERPRINT_ENGINE, log_startup_fingerprint
 from ..licensing import live_allowed
 from ..llm_config import LlmConfigService
@@ -113,7 +99,6 @@ from ..local.ops import ops_report, purge_all_local_data, purge_data_history, pu
 from ..local.order_gate import audit_actor, check_channel_order_access, check_order_source
 from ..local.receipt import (
     ReceiptStore,
-    build_receipt,
     position_view,
 )
 from ..local.scope import sanitize_owner_id, storage_scope
@@ -128,7 +113,7 @@ from ..local.settings_store import (
     whitelist_keys,
 )
 from ..local.sync_outbox import EVENT_ORDER_CANCELLED, EVENT_ORDER_PLACED, SyncOutboxStore
-from ..paper_trading import PaperAccountBook, PaperTradingAccount
+from ..paper_trading import PaperAccountBook
 from ..presence import PresenceReporter, register_presence_api
 from ..relay import READONLY_METHODS, TraderHub, ws_router
 from ..relay import local_fqgate as lf  # noqa: F401  legacy 兼容：部分历史接口仍引用该模块
@@ -136,14 +121,14 @@ from ..relay import local_trader as lt  # noqa: F401  legacy 兼容：部分历�
 from ..relay.hub import TraderOffline, TraderTimeout
 from ..rewards import RewardError, RewardStore
 from ..strategy_risk import StrategyRiskConfig, StrategyRiskGate
-from ..trading_calendar import load_holidays, sync_holidays
+from ..trading_calendar import load_holidays
 from ..trading_rules import TradingRules
 from .context import OwnerContext, get_owner_context
 from .routers import advice as advice_router
 from .routers import backtest as backtest_router
 from .routers import data_capability as data_capability_router
-from .routers import local_sync as local_sync_router
 from .routers import local_pulse as local_pulse_router
+from .routers import local_sync as local_sync_router
 from .routers import market as market_router
 from .routers import strategy as strategy_router
 from .routers import strategy_plaza as strategy_plaza_router

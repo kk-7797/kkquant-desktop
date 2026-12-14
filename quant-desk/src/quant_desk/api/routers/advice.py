@@ -6,7 +6,6 @@
 from __future__ import annotations
 
 import logging
-
 from datetime import date as _date
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any

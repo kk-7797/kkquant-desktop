@@ -25,7 +25,7 @@ class FeeProfile:
     stamp_duty_rate: float = 0.001
     transfer_fee_rate: float = 0.00001
 
-    def normalized(self) -> "FeeProfile":
+    def normalized(self) -> FeeProfile:
         """把外部输入收口到合理区间，避免负费率/离谱费率把账算穿。"""
         return FeeProfile(
             commission_rate=_rate(self.commission_rate, 0.0003),
@@ -34,7 +34,7 @@ class FeeProfile:
             transfer_fee_rate=_rate(self.transfer_fee_rate, 0.00001),
         )
 
-    def compute(self, value: float, side: str) -> "TradeFee":
+    def compute(self, value: float, side: str) -> TradeFee:
         value = max(0.0, _num(value, 0.0))
         if value <= 0:
             return ZERO_FEE

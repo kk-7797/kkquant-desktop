@@ -12,7 +12,6 @@ from fastapi.testclient import TestClient
 
 from quant_desk.advice.review import build_daily_review, build_weekly_review
 from quant_desk.api.app import create_app
-
 from quant_desk.api.routers import advice as advice_router
 
 

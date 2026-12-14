@@ -11,7 +11,8 @@ import threading
 import time
 import urllib.request
 import uuid
-from typing import Any, Callable, Dict, Optional
+from collections.abc import Callable
+from typing import Any
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
@@ -24,23 +25,23 @@ class PresenceReporter:
     APP = "KK_QUANT_DESKTOP"
 
     def __init__(self, interval_s: float = 15.0) -> None:
-        self._token: Optional[str] = None
-        self._cloud_url: Optional[str] = None
+        self._token: str | None = None
+        self._cloud_url: str | None = None
         self._instance_id = f"quantdesk-{uuid.uuid4().hex[:8]}"
         self._interval = interval_s
         self._last_report_at = 0.0
         self._last_error = ""
-        self._status_provider: Optional[Callable[[], Dict[str, Any]]] = None
-        self._last_snapshot: Dict[str, Any] = {}
+        self._status_provider: Callable[[], dict[str, Any]] | None = None
+        self._last_snapshot: dict[str, Any] = {}
         self._stop = threading.Event()
-        self._thread: Optional[threading.Thread] = None
+        self._thread: threading.Thread | None = None
         self._lock = threading.Lock()
 
-    def set_status_provider(self, provider: Callable[[], Dict[str, Any]]) -> None:
+    def set_status_provider(self, provider: Callable[[], dict[str, Any]]) -> None:
         """注入本机 Provider 实测结果，不写死「未知」。"""
         self._status_provider = provider
 
-    def _snapshot(self) -> Dict[str, Any]:
+    def _snapshot(self) -> dict[str, Any]:
         provider = self._status_provider
         if provider is None:
             return {"marketStatus": "UNKNOWN", "tradeStatus": "UNKNOWN"}
@@ -64,7 +65,7 @@ class PresenceReporter:
         self.report()
         return True
 
-    def status(self) -> Dict[str, Any]:
+    def status(self) -> dict[str, Any]:
         return {
             "app": self.APP,
             "instance_id": self._instance_id,
@@ -95,7 +96,7 @@ class PresenceReporter:
             return
         snapshot = self._snapshot()
         self._last_snapshot = snapshot
-        payload: Dict[str, Any] = {
+        payload: dict[str, Any] = {
             "app": self.APP,
             "instanceId": self._instance_id,
             "sessionMode": "ONLINE",
@@ -140,5 +141,5 @@ def register_presence_api(app: FastAPI, reporter: PresenceReporter) -> None:
         return JSONResponse(status_code=200 if accepted else 400, content={"accepted": accepted})
 
     @app.get("/api/presence/status", include_in_schema=False)
-    async def presence_status() -> Dict[str, Any]:
+    async def presence_status() -> dict[str, Any]:
         return reporter.status()
