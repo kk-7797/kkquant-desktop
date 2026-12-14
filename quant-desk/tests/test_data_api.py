@@ -91,6 +91,12 @@ def test_capabilities_without_probe_is_honest(api) -> None:
     sector = next(item for item in body["capabilities"] if item["id"] == "sector.member")
     assert sector["planned"] is False
     assert sector["status"] == "unconfigured"
+    # 能取数 ≠ 策略能用：板块成分可取数，但运行时只投递日线/涨停池/画像/横截面
+    assert sector["runtimeDelivered"] is False
+    flags = {item["id"]: item["runtimeDelivered"] for item in body["capabilities"]}
+    assert flags["bar.daily"] is True
+    assert flags["universe.cn"] is True      # 回测/模拟的横截面白名单
+    assert flags["fundamental.report"] is False
 
 
 def test_refresh_runs_probe_and_fills_matrix(api) -> None:

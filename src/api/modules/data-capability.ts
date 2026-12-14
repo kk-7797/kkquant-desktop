@@ -51,6 +51,8 @@ export interface CapabilityItem {
   license: string
   phase: string
   planned: boolean
+  /** 是否在回测/模拟/实盘的运行时投递白名单里；false 表示「能取数但策略用不了」 */
+  runtimeDelivered?: boolean
   derived: boolean
   status: CapabilityStatus
   statusLabel: string

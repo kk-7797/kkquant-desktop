@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import Any
 
 from .catalog import CAPABILITIES, CAPABILITY_BY_ID
+from .manifest import BACKTEST_RUNTIME_CAPABILITIES
 from .schema import ensure_data_tables
 
 __all__ = [
@@ -466,6 +467,10 @@ class DataRegistry:
                 "status": overall,
                 "statusLabel": STATUS_LABELS.get(overall, overall),
                 "providers": cells,
+                # 「能取数」和「策略能用」是两件事：后者只由运行时投递白名单决定。
+                # 放在这里是为了让面板能直接标出来，而不是让用户点开策略才发现
+                # 被 gate 拦下（板块成分就是这种状态）。
+                "runtimeDelivered": cap.id in BACKTEST_RUNTIME_CAPABILITIES,
             })
             out.append(item)
         return out

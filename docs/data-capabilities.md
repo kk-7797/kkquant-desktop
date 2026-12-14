@@ -427,7 +427,9 @@ class CrossMomentum(bt.Strategy):
 `limit.pool` / `profile.security`（横截面另加 `universe.cn`）。板块成分能取、能落库，
 但把它声明为必需能力时，`gate.py::check_manifest` 会照常报
 `DATA_RUNTIME_UNSUPPORTED`——「能取到」不等于「策略能用」，这里不新增状态枚举，
-而是复用既有门禁语义，接口里直接标 `runtimeDelivered: false`。
+而是复用既有门禁语义：板块端点返回 `runtimeDelivered: false`，能力矩阵每一项也带
+`runtimeDelivered`（取 `BACKTEST_RUNTIME_CAPABILITIES`），设置页对 false 的项就地显示
+「运行时未投递」，悬停里写明「策略不能声明为必需」。
 
 已知死路（勿重试）：`RPT_BOARD_CONSTITUENT`（11.1 万行）按 `BOARD_CODE_BK` 过滤
 恒返回 0，只可按个股过滤；`push2.eastmoney.com` 全系（含 `82.push2` / `push2delay` /
