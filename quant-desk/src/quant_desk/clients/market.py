@@ -306,6 +306,21 @@ def _quote_snapshot(row: dict[str, Any]) -> dict[str, Any] | None:
         except (TypeError, ValueError):
             return 0.0
 
+    def num_opt(key: str) -> float | None:
+        """源没给就留 None，与「真零成交」区分开。
+
+        原来缺字段一律补 0.0，下游 ``assess_quote`` 收盘后会把它读成
+        「当日无成交（疑似停牌）」→ 整仓被排除在今日盈亏之外。停牌本身
+        应当由源返回的 0 判定，缺失不等于零成交。
+        """
+        raw = _field(row.get(key))
+        if raw is None or (isinstance(raw, str) and not raw.strip()):
+            return None
+        try:
+            return float(raw)
+        except (TypeError, ValueError):
+            return None
+
     price = num("10")
     if price <= 0:
         return None
@@ -316,7 +331,7 @@ def _quote_snapshot(row: dict[str, Any]) -> dict[str, Any] | None:
         "name": str(_field(row.get("55")) or "").strip(),
         "price": price,
         "prev_close": num("6"),
-        "volume": num("13"),
-        "amount": num("19"),
+        "volume": num_opt("13"),
+        "amount": num_opt("19"),
     }
 

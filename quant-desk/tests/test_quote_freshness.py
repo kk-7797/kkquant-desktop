@@ -110,6 +110,13 @@ class TestAssess:
             build_context(_at(10, 0)))
         assert state["quote_status"] == STATUS_FRESH
 
+    def test_post_close_missing_turnover_is_fresh_not_suspended(self):
+        """源没给量额 ≠ 零成交：缺字段时不能把整仓判成停牌。"""
+        state = attach_freshness(
+            self._quote(amount=None, volume=None), build_context(_at(16, 0)))
+        assert state["quote_status"] == STATUS_FRESH
+        assert "有效报价" in state["quote_reason"]
+
     def test_quote_date_behind_reference_is_stale(self):
         state = attach_freshness(
             self._quote(amount=1_000_000.0, volume=600.0, quote_date="2026-12-10"),

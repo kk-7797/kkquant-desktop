@@ -135,6 +135,24 @@ async def test_quote_snapshots_preserves_prev_close():
 
 
 @pytest.mark.asyncio
+async def test_quote_snapshots_missing_turnover_stays_none():
+    """缺 13/19 字段时留 None，真零成交才是 0.0——下游靠这个区分停牌与缺数。"""
+    class _Partial:
+        async def quote(self, securities, market_group: str = "cn"):
+            rows = [{"5": s, "10": "10.5", "6": "10.0", "55": s} for s in securities]
+            rows.append({"5": "USHA600001", "10": "9.0", "6": "9.0",
+                         "13": "0", "19": "0", "55": "USHA600001"})
+            return {"records": [rows]}
+
+    rows = await MarketService(_Partial()).quote_snapshots(
+        ["USHA600519", "USHA600001"])
+    by_symbol = {r["symbol"]: r for r in rows}
+    assert by_symbol["USHA600519"]["volume"] is None
+    assert by_symbol["USHA600519"]["amount"] is None
+    assert by_symbol["USHA600001"]["amount"] == 0.0
+
+
+@pytest.mark.asyncio
 async def test_quote_snapshots_strict_raises_when_all_batches_fail():
     market = MarketService(FakeKKDate(error=FQGateUnavailable("down")))
     with pytest.raises(MarketUnavailable, match="批量行情失败"):
