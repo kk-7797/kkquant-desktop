@@ -11,6 +11,18 @@ from typing import Any
 __all__ = ["TradingRules", "RuleCheckResult", "TradeCost"]
 
 
+def _prev_close(bar: dict[str, Any]) -> float:
+    """前收可能叫 ``prev_close``（本地算的）也可能叫 ``pre_close``（行情契约）。"""
+    for key in ("prev_close", "pre_close"):
+        try:
+            value = float(bar.get(key) or 0)
+        except (TypeError, ValueError):
+            continue
+        if value > 0:
+            return value
+    return 0.0
+
+
 @dataclass
 class RuleCheckResult:
     ok: bool
@@ -40,26 +52,32 @@ class TradingRules:
     commission_rate: float = 0.0003      # 佣金万三
     stamp_duty_rate: float = 0.001       # 印花税千一（卖出）
     transfer_fee_rate: float = 0.00001   # 过$过户费十万分之一
-    price_limit_pct: float = 0.10        # 涨跌停 10%
+    price_limit_pct: float = 0.10        # 涨跌停 10%（主板）
     st_price_limit_pct: float = 0.05     # ST 涨跌停 5%
+    # 双创同一档 20%，北交所 30%。写死在代码里的只有「哪个代码属于哪个板块」，
+    # 百分比仍然可配——政策变了改配置，不用改逻辑。
+    growth_price_limit_pct: float = 0.20
+    bse_price_limit_pct: float = 0.30
 
     def can_buy(self, symbol: str, price: float, qty: int,
-                bar: dict[str, Any] | None = None) -> RuleCheckResult:
+                bar: dict[str, Any] | None = None,
+                name: str = "") -> RuleCheckResult:
         if self.enable_qty_round and qty % 100 != 0:
             return RuleCheckResult(False, f"买入数量 {qty} 非 100 整数倍")
         if bar and self.enable_suspend and bar.get("suspended"):
             return RuleCheckResult(False, f"{symbol} 停牌，无法买入")
         if bar and self.enable_price_limit:
-            prev_close = bar.get("prev_close", 0)
+            prev_close = _prev_close(bar)
             if prev_close > 0:
-                limit = self._price_limit(symbol, prev_close)
-                if price >= prev_close * (1 + limit):
+                limit = self._price_limit(symbol, name or str(bar.get("name") or ""))
+                if price >= prev_close * (1 + limit) - 1e-9:
                     return RuleCheckResult(False, f"{symbol} 涨停，买入可能废单")
         return RuleCheckResult(True)
 
     def can_sell(self, symbol: str, price: float, qty: int,
                  position: dict[str, Any] | None = None,
-                 bar: dict[str, Any] | None = None) -> RuleCheckResult:
+                 bar: dict[str, Any] | None = None,
+                 name: str = "") -> RuleCheckResult:
         if self.enable_t_plus_1 and position:
             available = position.get("available_qty", 0)
             if available < qty:
@@ -68,10 +86,10 @@ class TradingRules:
         if bar and self.enable_suspend and bar.get("suspended"):
             return RuleCheckResult(False, f"{symbol} 停牌，无法卖出")
         if bar and self.enable_price_limit:
-            prev_close = bar.get("prev_close", 0)
+            prev_close = _prev_close(bar)
             if prev_close > 0:
-                limit = self._price_limit(symbol, prev_close)
-                if price <= prev_close * (1 - limit):
+                limit = self._price_limit(symbol, name or str(bar.get("name") or ""))
+                if price <= prev_close * (1 - limit) + 1e-9:
                     return RuleCheckResult(False, f"{symbol} 跌停，卖出可能废单")
         return RuleCheckResult(True)
 
@@ -87,9 +105,24 @@ class TradingRules:
         """A 股最小变动价位 0.01 元。"""
         return round(price, 2)
 
-    def _price_limit(self, symbol: str, prev_close: float) -> float:
-        if symbol.startswith("ST") or symbol.startswith("*ST"):
+    def _price_limit(self, symbol: str, name: str = "") -> float:
+        """这只标的今天的涨跌幅。
+
+        以前只认「symbol 以 ST 开头」+ 全局 10%：symbol 形如 ``SH600000``，
+        那条判断永远不成立；创业板/科创板涨 15% 的委托被 10% 误判越界。
+        现在按代码判板块，ST 只能靠简称——名字由行情快照带过来，没带就按板块。
+        """
+        if "ST" in str(name or "").upper():
             return self.st_price_limit_pct
+        code = "".join(ch for ch in str(symbol or "") if ch.isdigit())[:6]
+        if not code:
+            return self.price_limit_pct
+        if code.startswith(("688", "689")):
+            return self.growth_price_limit_pct
+        if code.startswith(("300", "301", "302")):
+            return self.growth_price_limit_pct
+        if code.startswith(("43", "83", "87", "92")):
+            return self.bse_price_limit_pct
         return self.price_limit_pct
 
     def summary(self) -> dict[str, Any]:

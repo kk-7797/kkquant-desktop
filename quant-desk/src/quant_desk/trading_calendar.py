@@ -8,7 +8,8 @@
 来源按可信度排序，与 ``data/calendar.py`` 保持一致：
 
 1. 调用方给的本机日历快照（``store.trading_calendar_days``，可能是指数反推的）；
-2. 网关日历端点 ``/v1/market/calendar/trading-days``（只有行情网关有，kkdate 没有）；
+2. kkdate 的日历端点 ``/v1/market/calendar/trading-days``（2.0.14 起由行情中台出，
+   自带 ``complete`` / ``covered_until``）；老网关若只给行式日期也能认；
 3. 上证指数日线反推（指数不停牌，日期序列就是交易日）。
 
 取不到时保持现有本地文件不变，仍按周一~周五计算——宁可多算一天让门槛晚一点，
@@ -29,6 +30,7 @@ from typing import Any
 __all__ = [
     "CALENDAR_INDEX",
     "HOLIDAYS_FILE",
+    "CalendarPayload",
     "HolidayDerivation",
     "covers_window",
     "derive_holidays",
@@ -37,6 +39,7 @@ __all__ = [
     "save_holidays",
     "normalize_calendar_day",
     "parse_calendar_dates",
+    "parse_calendar_payload",
     "sync_holidays",
 ]
 
@@ -49,6 +52,9 @@ CALENDAR_INDEX: dict[str, tuple[str, str]] = {"CN": ("SH", "000001")}
 
 _DATE_KEYS = ("date", "trade_date", "trading_date", "calendar_date", "day",
               "日期", "交易日期")
+
+#: 接口常见的外层包装键：解析时逐层剥，剥到 list 或带 trading_days 的 dict 为止。
+_WRAPPER_KEYS = ("records", "data", "rows", "items", "list")
 
 
 def _normalize_date(value: Any) -> str:
@@ -109,7 +115,7 @@ def parse_calendar_dates(payload: Any) -> set[str]:
         if not isinstance(rows, dict):
             break
         hit = None
-        for key in ("records", "data", "rows", "items", "list"):
+        for key in _WRAPPER_KEYS:
             value = rows.get(key)
             if value not in (None, "", [], {}):
                 hit = value
@@ -166,6 +172,69 @@ class HolidayDerivation:
     judged: frozenset[str]      # 日历覆盖到、且落在区间内的工作日
     holidays: frozenset[str]    # 其中不在交易日序列里的——休市日
     covered_until: str          # 这份交易日序列真正覆盖到的最后一天
+
+
+@dataclass(frozen=True)
+class CalendarPayload:
+    """网关日历返回里能用的部分。
+
+    ``complete`` / ``covered_until`` 是 kkdate 2.0.14 起才有的：端点会明说
+    「证据覆盖到哪天、够不够」。老网关只给一串日期，这两个字段就是空的。
+    """
+
+    days: frozenset[str]
+    holidays: frozenset[str] = frozenset()
+    complete: bool | None = None
+    covered_until: str = ""
+    source: str = ""
+    note: str = ""
+
+
+def parse_calendar_payload(payload: Any) -> CalendarPayload:
+    """认两种形状：kkdate 的「摘要式」与老网关的「行式」。
+
+    摘要式：``{"data": [{"trading_days": [...], "complete": true, ...}]}``
+    行式：  ``{"records": [{"date": "2026-01-05"}, ...]}``
+
+    摘要式优先。认不出就返回空集合，绝不猜一个日期——猜错会把工作日判成
+    节假日，把模拟天数往下抹。
+    """
+    node: Any = payload
+    for _ in range(4):
+        if isinstance(node, dict):
+            if "trading_days" in node:
+                return _summary_payload(node)
+            node = next(
+                (node[key] for key in _WRAPPER_KEYS if node.get(key) not in (None, "", [], {})),
+                None,
+            )
+            if node is None:
+                return CalendarPayload(frozenset())
+        elif isinstance(node, list):
+            first = node[0] if node else None
+            if isinstance(first, dict) and "trading_days" in first:
+                return _summary_payload(first)
+            return CalendarPayload(frozenset(parse_calendar_dates(payload)))
+        else:
+            break
+    return CalendarPayload(frozenset())
+
+
+def _summary_payload(node: dict[str, Any]) -> CalendarPayload:
+    days = frozenset(
+        iso for iso in (normalize_calendar_day(v) for v in node.get("trading_days") or ()) if iso)
+    holidays = frozenset(
+        iso for iso in (normalize_calendar_day(v) for v in node.get("holidays") or ()) if iso)
+    complete = node.get("complete")
+    covered_until = normalize_calendar_day(node.get("covered_until"))
+    return CalendarPayload(
+        days=days,
+        holidays=holidays,
+        complete=complete if isinstance(complete, bool) else None,
+        covered_until=covered_until,
+        source=str(node.get("source") or ""),
+        note=str(node.get("note") or ""),
+    )
 
 
 def _weekdays(begin: date, finish: date) -> list[date]:
@@ -236,15 +305,22 @@ async def sync_holidays(client: Any, account: Any, *,
     if start >= end:
         return {"source": "local", "note": "模拟尚未跨日，无需修正"}
 
-    traded, source, failure = await _resolve_traded(client, start, end, days, timeout)
+    traded, source, failure, covered_until = await _resolve_traded(
+        client, start, end, days, timeout)
     if not traded:
         return {"source": "local", "note": failure or "交易日历不可用，沿用本地日历"}
 
-    # 账本的统计区间是 [started_at, today)：两端都不算，今天尤其不能判（当天 K 线还没出）
-    derived = derive_holidays(traded, begin=start + timedelta(days=1),
-                              end=end - timedelta(days=1))
+    # 账本的统计区间是 [started_at, today)：两端都不算，今天尤其不能判（当天 K 线还没出）。
+    # 网关自带「覆盖到哪天」时以它为准：没覆盖到的那些工作日不是休市，是没证据。
+    judge_end = end - timedelta(days=1)
+    if covered_until:
+        judge_end = min(judge_end, date.fromisoformat(covered_until))
+    if judge_end < start + timedelta(days=1):
+        return {"source": "local",
+                "note": f"交易日历只覆盖到 {covered_until}，账本区间还没到，本次不修正"}
+    derived = derive_holidays(traded, begin=start + timedelta(days=1), end=judge_end)
     if derived is None:
-        if _weekdays(start + timedelta(days=1), end - timedelta(days=1)):
+        if _weekdays(start + timedelta(days=1), judge_end):
             return {"source": "local", "note": "交易日历数据异常（休市占比过高），沿用本地日历"}
         return {"source": "local", "note": "区间内没有工作日，无需修正"}
 
@@ -286,15 +362,16 @@ def _join(reason: str, more: str) -> str:
 
 async def _resolve_traded(client: Any, start: date, end: date,
                           days: Iterable[str] | None,
-                          timeout: float) -> tuple[set[str], str, str]:
-    """按「快照 → 网关日历 → 指数反推」的顺序拿交易日，返回 ``(集合, 来源, 失败原因)``。
+                          timeout: float) -> tuple[set[str], str, str, str]:
+    """按「快照 → 网关日历 → 指数反推」的顺序拿交易日。
 
-    每一层的失败原因都要留下：最后一句提示要能说明「三条路各自为什么不行」，
-    只报最后一个错会让人以为日历本身坏了。
+    返回 ``(集合, 来源, 失败原因, 日历自称覆盖到哪天)``。每一层的失败原因都要
+    留下：最后一句提示要能说明「三条路各自为什么不行」，只报最后一个错会让人
+    以为日历本身坏了。
     """
     snapshot = {iso for iso in (normalize_calendar_day(v) for v in days or ()) if iso}
     if covers_window(snapshot, start, end):
-        return snapshot, "snapshot", ""
+        return snapshot, "snapshot", "", ""
     # 快照覆盖不全时如实说：用它算节假日会把没同步的天当作休市
     failure = "本机日历快照没覆盖整段区间" if snapshot else ""
 
@@ -303,10 +380,15 @@ async def _resolve_traded(client: Any, start: date, end: date,
             payload = await asyncio.wait_for(
                 client.trading_days(start.strftime("%Y%m%d"), end.strftime("%Y%m%d")),
                 timeout=timeout)
-            traded = parse_calendar_dates(payload)
-            if traded:
-                return traded, "fqgate", ""
-            failure = _join(failure, "交易日历返回空")
+            calendar = parse_calendar_payload(payload)
+            if calendar.days:
+                if calendar.complete is False:
+                    # 端点自己说证据不够：日期照用，但要让调用方知道覆盖到哪，
+                    # 免得把「还没收盘的日子」当成休市写进节假日文件
+                    logger.info("网关交易日历自报覆盖不全（covered_until=%s），按已覆盖区间计算",
+                                calendar.covered_until or "?")
+                return set(calendar.days), "fqgate", "", calendar.covered_until
+            failure = _join(failure, calendar.note or "交易日历返回空")
         except Exception as exc:  # noqa: BLE001 - 日历是可选增强，失败继续走反推
             logger.info("网关交易日历不可用，尝试指数反推：%s", exc)
             failure = _join(failure, f"网关日历不可用（{type(exc).__name__}）")
@@ -318,5 +400,5 @@ async def _resolve_traded(client: Any, start: date, end: date,
             derived = set()
             failure = _join(failure, f"指数日线也取不到（{type(exc).__name__}）")
         if derived:
-            return derived, "index", ""
-    return set(), "", failure or "交易日历不可用"
+            return derived, "index", "", ""
+    return set(), "", failure or "交易日历不可用", ""

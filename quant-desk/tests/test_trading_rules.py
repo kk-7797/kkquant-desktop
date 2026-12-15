@@ -54,10 +54,43 @@ def test_round_price():
 
 
 def test_st_price_limit_5pct():
+    """ST 只能靠简称判：代码里看不出 ST，symbol 是 ``SH600000`` 这种形态。"""
     rules = TradingRules()
     bar = {"prev_close": 10.0}
-    assert not rules.can_buy("ST600000", 10.6, 100, bar=bar).ok
-    assert rules.can_buy("ST600000", 10.4, 100, bar=bar).ok
+    assert not rules.can_buy("SH600000", 10.6, 100, bar=bar, name="*ST浦发").ok
+    assert rules.can_buy("SH600000", 10.4, 100, bar=bar, name="*ST浦发").ok
+
+
+def test_st_without_name_falls_back_to_board():
+    """没简称就按主板 10%，绝不猜 ST——猜错会把合法委托拒掉。"""
+    rules = TradingRules()
+    bar = {"prev_close": 10.0}
+    assert rules.can_buy("SH600000", 10.6, 100, bar=bar).ok
+
+
+def test_growth_board_has_20pct():
+    """创业板/科创板 20%：涨 15% 是合法委托，以前被 10% 误判越界。"""
+    rules = TradingRules()
+    bar = {"prev_close": 10.0}
+    assert rules.can_buy("SZ300750", 11.5, 100, bar=bar).ok
+    assert not rules.can_buy("SZ300750", 12.0, 100, bar=bar).ok
+    assert rules.can_buy("SH688981", 11.5, 100, bar=bar).ok
+
+
+def test_bse_board_has_30pct():
+    rules = TradingRules()
+    bar = {"prev_close": 10.0}
+    assert rules.can_buy("BJ830799", 12.9, 100, bar=bar).ok
+    assert not rules.can_buy("BJ830799", 13.0, 100, bar=bar).ok
+
+
+def test_pre_close_key_is_understood():
+    """行情契约里叫 ``pre_close``，本地算的叫 ``prev_close``，两个都认。"""
+    rules = TradingRules()
+    bar = {"pre_close": 10.0}
+    assert not rules.can_buy("SH600000", 11.0, 100, bar=bar).ok
+    assert not rules.can_sell("SH600000", 9.0, 100, bar=bar,
+                              position={"available_qty": 100}).ok
 
 
 def test_disabled_rules_skip_check():

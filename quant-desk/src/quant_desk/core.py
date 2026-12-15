@@ -1245,15 +1245,16 @@ class _RemoteRunService(_RemoteService):
         if rules is None:
             return {"ok": True, "reason": ""}
         bar = payload.get("bar") or None
+        name = str(payload.get("name") or "")
         if payload.get("side") == "buy":
             result = rules.can_buy(str(payload["code"]), float(payload["price"]),
-                                   int(payload["qty"]), bar=bar)
+                                   int(payload["qty"]), bar=bar, name=name)
         else:
             result = rules.can_sell(
                 str(payload["code"]), float(payload["price"]),
                 int(payload["qty"]),
                 position={"available_qty": int(payload.get("available") or 0)},
-                bar=bar)
+                bar=bar, name=name)
         return {"ok": bool(result.ok), "reason": str(result.reason or "")}
 
     async def _op_risk_rules(self, payload: dict[str, Any]) -> dict[str, Any]:

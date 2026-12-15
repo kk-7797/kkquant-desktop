@@ -25,7 +25,7 @@ from ..trading_calendar import (
     derive_index_days,
     load_holidays,
     normalize_calendar_day,
-    parse_calendar_dates,
+    parse_calendar_payload,
     save_holidays,
 )
 
@@ -173,7 +173,9 @@ async def sync_calendar(store: Any, client: Any, *, start: str | None = None,
     if client is not None and hasattr(client, "trading_days"):
         try:
             payload = await client.trading_days(begin.replace("-", ""), finish.replace("-", ""))
-            days = _trim((day for day in parse_calendar_dates(payload)), begin, finish)
+            # 认「摘要式」（kkdate 2.0.14：data[0].trading_days）与「行式」两种形状
+            calendar = parse_calendar_payload(payload)
+            days = _trim(calendar.days, begin, finish)
             if days:
                 written = store.upsert_trading_calendar(days, source=GATEWAY_SOURCE, market=market)
                 return {**base, "ok": True, "written": written, "source": GATEWAY_SOURCE,

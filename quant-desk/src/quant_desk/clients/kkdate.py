@@ -92,6 +92,18 @@ def _num(value: Any) -> float:
         return 0.0
 
 
+def _iso_day(value: str) -> str:
+    """``20260105`` / ``2026-01-05`` / ``2026/01/05`` → ``2026-01-05``。
+
+    kkdate 的日历端点只认 ISO；认不出来就原样传，让服务端按 400 明确报错，
+    不要在这里猜一个日期顶上。
+    """
+    digits = "".join(ch for ch in str(value or "") if ch.isdigit())[:8]
+    if len(digits) != 8:
+        return str(value or "").strip()
+    return f"{digits[:4]}-{digits[4:6]}-{digits[6:8]}"
+
+
 def _code6(text: str) -> str:
     """从 ``510300.SH`` / ``510300SH`` / ``USHA510300`` 里取出 6 位数字码。"""
     digits = "".join(ch for ch in text if ch.isdigit())
@@ -515,7 +527,17 @@ class KKDateClient:
         self._unsupported("除权除息")
 
     async def trading_days(self, start_date: str, end_date: str) -> Any:
-        self._unsupported("交易日历")
+        """交易日历：``/v1/market/calendar/trading-days``。
+
+        调用方（模拟盘）习惯传 ``YYYYMMDD``，端点只认 ISO，这里统一。
+        返回原始 body 交给 ``trading_calendar`` 解析：那边同时认「摘要式」
+        （``data[0].trading_days``，kkdate 2.0.14 起的形状）与「行式」
+        （每行带 ``date`` 的旧网关形状）。取不到就抛，让调用方走指数反推。
+        """
+        start = _iso_day(start_date)
+        end = _iso_day(end_date)
+        return await self._get(
+            f"/v1/market/calendar/trading-days?start={start}&end={end}")
 
     async def stock_cn(self, limit: int = 50, offset: int = 0) -> Any:
         self._unsupported("A 股证券目录")
