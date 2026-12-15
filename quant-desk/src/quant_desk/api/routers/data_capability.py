@@ -572,7 +572,8 @@ async def data_store_sync(request: Request, req: DataSyncReq) -> dict[str, Any]:
     results = await asyncio.gather(*(one(s) for s in symbols))
     ok_symbols = [str(r["symbol"]) for r in results if r["ok"]]
     # 顺手补一次日历快照：日线补齐了，但缺口判定需要「哪天该开市」的参照。
-    # 拿不到就跳过——日历旧几天不影响已经灌进去的日线。
+    # 拿不到就跳过——日历旧几天不影响已经灌进去的日线。顺带产出的休市日会被
+    # 写进节假日文件（交易时段/报价时效判定都读它，见 data/calendar.py）。
     calendar_info: dict[str, Any] | None = None
     if ok_symbols:
         calendar_info = await sync_calendar(

@@ -97,6 +97,45 @@ describe('calendarSyncOutcome', () => {
     expect(out.text).not.toContain('反推')
   })
 
+  it('顺带导出的节假日要说改了几条、判到哪天', () => {
+    const out = calendarSyncOutcome({
+      ok: true,
+      start: '2025-12-15',
+      end: '2027-02-13',
+      written: 242,
+      error: null,
+      holidays: { ok: true, written: 11, added: 11, removed: 0, judgedUntil: '2026-12-14' }
+    })
+    expect(out.tone).toBe('success')
+    expect(out.text).toContain('节假日文件 +11 / −0 天')
+    expect(out.text).toContain('2026-12-14')
+  })
+
+  it('节假日没写成也要说原因，不静默跳过', () => {
+    const out = calendarSyncOutcome({
+      ok: true,
+      start: '2026-01-01',
+      end: '2026-01-31',
+      written: 20,
+      error: null,
+      holidays: { ok: false, reason: '日历没覆盖整个区间，节假日文件保持不变' }
+    })
+    expect(out.tone).toBe('success')
+    expect(out.text).toContain('节假日文件未改动')
+    expect(out.text).toContain('没覆盖整个区间')
+  })
+
+  it('后端没给节假日字段时不硬编一句话', () => {
+    const out = calendarSyncOutcome({
+      ok: true,
+      start: '2026-01-01',
+      end: '2026-01-31',
+      written: 20,
+      error: null
+    })
+    expect(out.text).not.toContain('节假日文件')
+  })
+
   it('两条来源都失败时原样给出后端原因', () => {
     const out = calendarSyncOutcome({
       ok: false,

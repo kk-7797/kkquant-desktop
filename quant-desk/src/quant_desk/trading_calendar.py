@@ -21,6 +21,7 @@ import json
 import logging
 import re
 from collections.abc import Iterable
+from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -28,7 +29,9 @@ from typing import Any
 __all__ = [
     "CALENDAR_INDEX",
     "HOLIDAYS_FILE",
+    "HolidayDerivation",
     "covers_window",
+    "derive_holidays",
     "derive_index_days",
     "load_holidays",
     "save_holidays",
@@ -152,6 +155,62 @@ async def derive_index_days(client: Any, begin: date | str, end: date | str, *,
     return sorted(day for day in days if len(day) == 10 and lo <= day <= hi)
 
 
+#: 区间内休市日超过工作日的 2/3，一律当「日历不完整」处理，不落盘。
+_MAX_HOLIDAY_RATIO = 2 / 3
+
+
+@dataclass(frozen=True)
+class HolidayDerivation:
+    """一次「工作日 − 交易日」的结果。"""
+
+    judged: frozenset[str]      # 日历覆盖到、且落在区间内的工作日
+    holidays: frozenset[str]    # 其中不在交易日序列里的——休市日
+    covered_until: str          # 这份交易日序列真正覆盖到的最后一天
+
+
+def _weekdays(begin: date, finish: date) -> list[date]:
+    out: list[date] = []
+    cursor = begin
+    while cursor <= finish:
+        if cursor.weekday() < 5:
+            out.append(cursor)
+        cursor += timedelta(days=1)
+    return out
+
+
+def derive_holidays(days: Iterable[str], *, begin: date,
+                    end: date) -> HolidayDerivation | None:
+    """区间内的休市日 = 工作日 − 交易日，供所有「要节假日」的地方共用。
+
+    两条边界缺一不可：
+
+    1. **只判到日历真正覆盖到的最后一天**。指数反推的最后一根 K 线今天收盘前不存在，
+       把「今天」判成假日会让模拟天数永远少一天，而且写进文件不会自愈；
+    2. **日历疑似不完整就返回 ``None``**。区间内超过 2/3 的工作日都不是交易日，通常
+       意味着这份日历只同步了几天——照它落盘会把日历抹成「只剩几天开市」，比不修正
+       糟得多。
+
+    窗口开头没有交易日不算证据不足：元旦、春节经常正好压在窗口起点上。真正「起点没
+    覆盖到」的情况由调用方先用 ``covers_window`` 挡掉（见 ``apply_holiday_snapshot``）。
+    """
+    traded = {iso for iso in (normalize_calendar_day(v) for v in days or ()) if iso}
+    if not traded:
+        return None
+    covered = min(date.fromisoformat(max(traded)), end)
+    if covered < begin:
+        return None
+    judged = _weekdays(begin, covered)
+    if not judged:
+        return None
+    found = frozenset(d.isoformat() for d in judged if d.isoformat() not in traded)
+    if len(found) > len(judged) * _MAX_HOLIDAY_RATIO:
+        logger.warning("交易日历疑似不完整（休市 %d / 工作日 %d），本次不修正节假日",
+                       len(found), len(judged))
+        return None
+    return HolidayDerivation(judged=frozenset(d.isoformat() for d in judged),
+                             holidays=found, covered_until=covered.isoformat())
+
+
 async def sync_holidays(client: Any, account: Any, *,
                         today: date | None = None,
                         timeout: float = 4.0,
@@ -181,26 +240,13 @@ async def sync_holidays(client: Any, account: Any, *,
     if not traded:
         return {"source": "local", "note": failure or "交易日历不可用，沿用本地日历"}
 
-    weekdays: list[date] = []
-    cursor = start
-    while cursor < end:
-        cursor += timedelta(days=1)
-        if cursor.weekday() < 5:
-            weekdays.append(cursor)
-    if not weekdays:
+    # 账本的统计区间是 [started_at, today)：两端都不算，今天尤其不能判（当天 K 线还没出）
+    derived = derive_holidays(traded, begin=start + timedelta(days=1),
+                              end=end - timedelta(days=1))
+    if derived is None:
+        if _weekdays(start + timedelta(days=1), end - timedelta(days=1)):
+            return {"source": "local", "note": "交易日历数据异常（休市占比过高），沿用本地日历"}
         return {"source": "local", "note": "区间内没有工作日，无需修正"}
-
-    # 只在日历真正覆盖到的日期内判休市：指数反推的最后一根 K 线今天收盘前不存在，
-    # 把「今天」当成假日会让模拟天数永远少一天，而且写进文件后不会自愈。
-    covered_end = date.fromisoformat(max(traded))
-    judged = [d for d in weekdays if d <= covered_end]
-    found = {d.isoformat() for d in judged if d.isoformat() not in traded}
-    # 合理性保护：超过 2/3 的工作日都不是交易日，通常意味着日历不完整，
-    # 此时落盘会把天数大幅抹掉，宁可放弃这次同步。
-    if len(found) * 3 > len(judged) * 2:
-        logger.warning("交易日历疑似不完整（假日 %d / 工作日 %d），已忽略本次同步",
-                       len(found), len(judged))
-        return {"source": "local", "note": "交易日历数据异常（假日占比过高），沿用本地日历"}
 
     base_dir = Path(storage).parent
     # 内存里的与文件里的取并集：账本在文件写完之后才建的场景下，只看 account.holidays
@@ -208,15 +254,15 @@ async def sync_holidays(client: Any, account: Any, *,
     old = set(getattr(account, "holidays", set()) or set()) | load_holidays(base_dir)
     # 覆盖到的区间里以日历为准，两个方向都改：既有「该休没记」，也有「记错了」。
     # 否则一次误判（比如把今天记成假日）会永远留在文件里。
-    judged_iso = {d.isoformat() for d in judged}
-    merged = (old - judged_iso) | found
+    merged = (old - derived.judged) | derived.holidays
     added = len(merged - old)
     removed = len(old - merged)
     if merged != old:
         save_holidays(base_dir, merged)
         account.holidays = merged
     return {"source": source, "added": added, "removed": removed,
-            "holidays": len(merged), "tradingDays": len(traded)}
+            "holidays": len(merged), "tradingDays": len(traded),
+            "judgedUntil": derived.covered_until}
 
 
 def covers_window(days: Iterable[str], start: date, end: date,

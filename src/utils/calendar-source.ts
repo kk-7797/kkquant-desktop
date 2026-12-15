@@ -52,13 +52,27 @@ export function calendarSyncOutcome(
     return { tone: 'warning', text: sync.error || '没取到交易日历，保持现有快照不变' }
   }
   const span = `${sync.start} ~ ${sync.end}`
+  const tail = holidayTail(sync)
   if (sync.derived) {
     return {
       tone: 'success',
       text: `交易日历已按上证指数日线反推：${sync.written} 天（${span}）；网关日历不可用${
         sync.priorError ? `（${sync.priorError}）` : ''
-      }`
+      }${tail}`
     }
   }
-  return { tone: 'success', text: `交易日历已更新：${sync.written} 天（${span}）` }
+  return {
+    tone: 'success',
+    text: `交易日历已更新：${sync.written} 天（${span}）${tail}`
+  }
+}
+
+/** 顺带导出的节假日：说清改了几条，跳过时也说原因（不静默）。 */
+function holidayTail(sync: DataCalendarSync): string {
+  const holidays = sync.holidays
+  if (!holidays) return ''
+  if (!holidays.ok) return `；节假日文件未改动（${holidays.reason || '没有可用日历'}）`
+  const parts = [`+${holidays.added ?? 0}`, `−${holidays.removed ?? 0}`]
+  const until = holidays.judgedUntil ? `，判到 ${holidays.judgedUntil}` : ''
+  return `；节假日文件 ${parts.join(' / ')} 天${until}`
 }

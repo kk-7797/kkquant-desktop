@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+from datetime import date, timedelta
 from pathlib import Path
 
 from fastapi.testclient import TestClient
@@ -10,7 +11,7 @@ from quant_desk.api.app import create_app
 from quant_desk.data.calendar import calendar_view, sync_calendar
 from quant_desk.data.registry import DataRegistry
 from quant_desk.data.store import DataStore
-from quant_desk.trading_calendar import normalize_calendar_day
+from quant_desk.trading_calendar import load_holidays, normalize_calendar_day, save_holidays
 
 
 def _store(tmp_path: Path) -> DataStore:
@@ -318,3 +319,103 @@ def test_api_calendar_without_refresh_source_still_answers(tmp_path: Path) -> No
     finally:
         store.close()
         registry.close()
+
+
+def _january_weekdays() -> list[str]:
+    """2026-01-01~01-31 的工作日（假期自己从这里剔除）。"""
+    day = date(2026, 1, 1)
+    out = []
+    while day <= date(2026, 1, 31):
+        if day.weekday() < 5:
+            out.append(day.isoformat())
+        day += timedelta(days=1)
+    return out
+
+
+def _trading_days_except(*skip: str) -> list[dict]:
+    return [{"date": d} for d in _january_weekdays() if d not in skip]
+
+
+def test_sync_calendar_writes_holidays_next_to_store(tmp_path: Path) -> None:
+    """日历同步顺带把休市日导进节假日文件——不再等模拟盘结算才产出。"""
+    store = _store(tmp_path)
+    gateway = FakeGateway({"records": _trading_days_except("2026-01-01", "2026-01-02")})
+    try:
+        result = asyncio.run(sync_calendar(store, gateway,
+                                           start="2026-01-01", end="2026-01-31"))
+        info = result["holidays"]
+        assert info["ok"] is True
+        assert info["written"] == 2
+        assert info["judgedUntil"] == "2026-01-30"      # 最后一个工作日
+        assert load_holidays(tmp_path) == {"2026-01-01", "2026-01-02"}
+    finally:
+        store.close()
+
+
+def test_sync_calendar_holiday_file_is_cleaned_both_ways(tmp_path: Path) -> None:
+    """区间内以日历为准：误判的要清掉，漏记的要补上，区间外的旧记录保留。"""
+    store = _store(tmp_path)
+    save_holidays(tmp_path, ["2026-01-20", "2025-05-01"])   # 01-20 是误判，05-01 在区间外
+    gateway = FakeGateway({"records": _trading_days_except("2026-01-01")})
+    try:
+        result = asyncio.run(sync_calendar(store, gateway,
+                                           start="2026-01-01", end="2026-01-31"))
+        assert result["holidays"]["added"] == 1
+        assert result["holidays"]["removed"] == 1
+        assert load_holidays(tmp_path) == {"2025-05-01", "2026-01-01"}
+    finally:
+        store.close()
+
+
+def test_sync_calendar_leaves_holidays_alone_when_calendar_is_thin(tmp_path: Path) -> None:
+    """日历只有几天时不许落盘：照它算会把大半工作日判成休市。"""
+    store = _store(tmp_path)
+    save_holidays(tmp_path, ["2025-05-01"])
+    gateway = FakeGateway({"records": [{"date": "2026-01-05"}, {"date": "2026-01-06"}]})
+    try:
+        result = asyncio.run(sync_calendar(store, gateway,
+                                           start="2026-01-01", end="2026-01-31"))
+        assert result["ok"] is True                      # 日历照样落库
+        assert result["holidays"]["ok"] is False
+        assert load_holidays(tmp_path) == {"2025-05-01"}
+    finally:
+        store.close()
+
+
+def test_sync_calendar_holidays_take_effect_in_same_process(tmp_path: Path) -> None:
+    """写完文件后同进程的交易日判定立刻改口（不必重启）。"""
+    from quant_desk.clients import hours
+    from quant_desk.clients.hours import set_holiday_source
+
+    store = _store(tmp_path)
+    gateway = FakeGateway({"records": _trading_days_except("2026-01-01")})
+    set_holiday_source(tmp_path)
+    try:
+        assert hours.is_trading_day(date(2026, 1, 1)) is True    # 同步前：只按星期几
+        asyncio.run(sync_calendar(store, gateway, start="2026-01-01", end="2026-01-31"))
+        assert hours.is_trading_day(date(2026, 1, 1)) is False
+        assert hours.is_trading_day(date(2026, 1, 2)) is True
+    finally:
+        set_holiday_source(None)
+        store.close()
+
+
+def test_sync_calendar_without_store_path_skips_holidays(tmp_path: Path) -> None:
+    """拿不到数据仓位置就跳过这一步，日历同步本身照旧成功。"""
+
+    class _BareStore:
+        def __init__(self) -> None:
+            self.inner = _store(tmp_path)
+
+        def upsert_trading_calendar(self, *a, **kw):
+            return self.inner.upsert_trading_calendar(*a, **kw)
+
+    store = _BareStore()
+    gateway = FakeGateway({"records": [{"date": "2026-01-05"}]})
+    try:
+        result = asyncio.run(sync_calendar(store, gateway,
+                                           start="2026-01-01", end="2026-01-31"))
+        assert result["ok"] is True
+        assert result["holidays"] is None
+    finally:
+        store.inner.close()

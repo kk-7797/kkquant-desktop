@@ -1488,7 +1488,8 @@ onMounted(() => {
               已缓存 {{ calendarInfo.snapshot.days }} 个交易日（{{ calendarInfo.snapshot.firstDay }} ~
               {{ calendarInfo.snapshot.lastDay }}），来源 {{ calendarSourceText }}，最近写入
               {{ (calendarInfo.snapshot.updatedAt || '').replace('T', ' ') || '—' }}。区间缺口按这份日历判断
-              「哪天该开市」，休市日不再算缺口。
+              「哪天该开市」，休市日不再算缺口；同步时会顺带把休市日写进节假日文件，交易时段与报价时效
+              判定都按它认假期。
               <span v-if="calendarInfo.sourceKind === 'index'" class="dc-note">{{ calendarInfo.note }}</span>
               <span v-else-if="calendarInfo.sourceKind === 'mixed'" class="dc-note">{{ calendarInfo.note }}</span>
             </template>

@@ -15,9 +15,19 @@
 from __future__ import annotations
 
 from datetime import date, timedelta
+from pathlib import Path
 from typing import Any
 
-from ..trading_calendar import CALENDAR_INDEX, derive_index_days, parse_calendar_dates
+from ..clients.hours import reload_holidays
+from ..trading_calendar import (
+    CALENDAR_INDEX,
+    derive_holidays,
+    derive_index_days,
+    load_holidays,
+    normalize_calendar_day,
+    parse_calendar_dates,
+    save_holidays,
+)
 
 __all__ = [
     "CALENDAR_CAPABILITY",
@@ -25,6 +35,7 @@ __all__ = [
     "DEFAULT_LOOKBACK_DAYS",
     "DEFAULT_LOOKAHEAD_DAYS",
     "INDEX_SOURCE_PREFIX",
+    "apply_holiday_snapshot",
     "sync_calendar",
     "calendar_view",
 ]
@@ -39,6 +50,13 @@ DEFAULT_LOOKAHEAD_DAYS = 60
 INDEX_SOURCE_PREFIX = "index.kline"
 
 GATEWAY_SOURCE = "fqgate"
+
+#: 窗口开头与第一个交易日之间最多容忍多少天空白（A 股最长连休：春节 / 国庆 9 天）。
+#: 超过它就不再是「假期」而是「这份日历没覆盖到这里」。
+_MAX_HOLIDAY_GAP_DAYS = 12
+
+#: 交易日序列至少要铺满窗口的一半，才拿它去推断「哪天休市」。
+_MIN_COVERAGE_RATIO = 0.5
 
 INDEX_NOTE = ("这份日历按上证指数日线反推：节假日自然消失，但指数自己缺一天和休市分不开，"
               "所以它证明「哪天开市」比证明「哪天休市」更可靠。反推只能覆盖到最近一个已收盘"
@@ -71,17 +89,84 @@ async def _derive_from_index(client: Any, begin: str, finish: str,
     return days, f"{INDEX_SOURCE_PREFIX}:{venue}.{code}", ""
 
 
+def _holiday_dir(store: Any, data_dir: str | Path | None) -> Path | None:
+    """节假日文件放哪：默认跟数据仓同目录（``settings.data_dir``）。
+
+    显式给了 ``data_dir`` 就用它；否则从 ``store.db_path`` 的父目录推——生产里
+    数据仓就是 ``data_dir/quant_desk.sqlite3``，两者天然同一个目录，不必再多传一个
+    参数（多传一次就多一处可能传错）。拿不到就返回 ``None``，跳过这一步。
+    """
+    if data_dir is not None:
+        return Path(data_dir)
+    db_path = getattr(store, "db_path", None)
+    return Path(db_path).parent if db_path is not None else None
+
+
+def apply_holiday_snapshot(days: list[str], begin: str, finish: str,
+                           data_dir: str | Path | None) -> dict[str, Any] | None:
+    """把一次刚同步到的交易日序列导成节假日文件（休市日 = 工作日 − 交易日）。
+
+    为什么日历要顺手管节假日：``trading_holidays.json`` 原本只有模拟盘结算
+    （``trading_calendar.sync_holidays``）会写，于是在没开过模拟盘的机器上，
+    交易时段判定、报价时效判定这些行情侧消费者一直只按周一~周五算，国庆、
+    春节照样被当成盘中。日历既然已经算出「哪天开市」，就在同一处把补集写到
+    文件里，不必让每个消费者各自去问日历。
+
+    边界与 ``sync_holidays`` 共用同一套（``derive_holidays``）：只判到日历真正
+    覆盖到的最后一天、日历疑似不完整就不落盘、区间内**双向**以日历为准。
+    ``data_dir`` 为空表示调用方没给落点，直接跳过（保持原有行为）。
+    """
+    if data_dir is None:
+        return None
+    lo, hi = date.fromisoformat(begin), date.fromisoformat(finish)
+    iso = sorted(day for day in (normalize_calendar_day(v) for v in days or ()) if day)
+    if not iso:
+        return {"ok": False, "reason": "没有可用交易日，节假日文件保持不变"}
+    # 只查开头：结尾本来就会被 derive_holidays 收到「最后一个已收盘交易日」，
+    # 而同步窗口有意往后多看 60 天（未来的开市日排不出来，不判）。
+    # 开头空太多只有一种解释——这份日历没覆盖到窗口起点，那段没有证据。
+    head = date.fromisoformat(iso[0])
+    if head - lo > timedelta(days=_MAX_HOLIDAY_GAP_DAYS):
+        return {"ok": False, "reason": "日历没覆盖到区间开头，节假日文件保持不变"}
+    # 覆盖不到窗口一半时也别动文件：这次同步只拿到零头（源只回几根线），
+    # 却会把「零头之外」全判成休市。日历照样落库，只是不据此改节假日。
+    span = date.fromisoformat(iso[-1]) - head
+    if span < (hi - lo) * _MIN_COVERAGE_RATIO:
+        return {"ok": False, "reason": "日历只覆盖了区间的一小部分，节假日文件保持不变"}
+    derived = derive_holidays(iso, begin=lo, end=hi)
+    if derived is None:
+        return {"ok": False, "reason": "交易日历不完整或区间内没有工作日，节假日文件保持不变"}
+    old = load_holidays(data_dir)
+    merged = (old - derived.judged) | derived.holidays
+    if not save_holidays(data_dir, merged):
+        return {"ok": False, "reason": "节假日文件写入失败"}
+    # 同一进程里的交易时段判定按 mtime 才会重读，这里强制刷一次；别处进程靠 mtime 自愈。
+    reload_holidays(force=True)
+    return {
+        "ok": True,
+        "written": len(derived.holidays),
+        "added": len(merged - old),
+        "removed": len(old - merged),
+        "judgedUntil": derived.covered_until,
+        "total": len(merged),
+    }
+
+
 async def sync_calendar(store: Any, client: Any, *, start: str | None = None,
                         end: str | None = None, market: str = "CN",
-                        today: date | None = None) -> dict[str, Any]:
+                        today: date | None = None,
+                        data_dir: str | Path | None = None) -> dict[str, Any]:
     """同步一次交易日历并落库：先问网关日历，退一步按指数日线反推。
 
     返回值只用于界面提示，不抛异常：两条来源都拿不到就保持现有快照不变，并把两边的
-    原因都写进 ``error``——日历旧几天比日历被清空要好得多。
+    原因都写进 ``error``——日历旧几天比日历被清空要好得多。落库成功后顺带把休市日
+    导进节假日文件（见 ``apply_holiday_snapshot``），``data_dir`` 缺省跟数据仓同目录。
     """
     begin, finish = _window(start, end, today)
+    target_dir = _holiday_dir(store, data_dir)
     base = {"start": begin, "end": finish, "written": 0, "firstDay": None,
-            "lastDay": None, "error": None, "source": None, "derived": False}
+            "lastDay": None, "error": None, "source": None, "derived": False,
+            "holidays": None}
 
     # 1) 网关日历：最可信，直接就是官方口径
     reason = "没有可用的交易日历来源（本地网关未就绪）"
@@ -92,7 +177,8 @@ async def sync_calendar(store: Any, client: Any, *, start: str | None = None,
             if days:
                 written = store.upsert_trading_calendar(days, source=GATEWAY_SOURCE, market=market)
                 return {**base, "ok": True, "written": written, "source": GATEWAY_SOURCE,
-                        "firstDay": days[0], "lastDay": days[-1]}
+                        "firstDay": days[0], "lastDay": days[-1],
+                        "holidays": apply_holiday_snapshot(days, begin, finish, target_dir)}
             reason = "网关返回里没有可用日期"
         except Exception as exc:  # noqa: BLE001 —— 同步失败不影响已有快照
             reason = f"网关日历不可用（{type(exc).__name__}：{exc}）"
@@ -103,6 +189,7 @@ async def sync_calendar(store: Any, client: Any, *, start: str | None = None,
         written = store.upsert_trading_calendar(days, source=source, market=market)
         return {**base, "ok": True, "written": written, "source": source, "derived": True,
                 "firstDay": days[0], "lastDay": days[-1], "priorError": reason,
+                "holidays": apply_holiday_snapshot(days, begin, finish, target_dir),
                 "note": INDEX_NOTE}
 
     return {**base, "ok": False,

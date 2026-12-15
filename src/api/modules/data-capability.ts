@@ -384,7 +384,22 @@ export interface DataCalendarSync {
   derived?: boolean
   /** 反推时把网关那边的失败原因也带上，不吞掉。 */
   priorError?: string
+  /** 顺带写进节假日文件的结果：交易时段判定、报价时效都用这份。 */
+  holidays?: DataCalendarHolidays | null
   note?: string
+}
+
+/** 日历同步顺带导出的节假日（休市日 = 工作日 − 交易日）。 */
+export interface DataCalendarHolidays {
+  ok: boolean
+  /** 本次判定为休市的天数。 */
+  written?: number
+  added?: number
+  removed?: number
+  /** 日历真正覆盖到的最后一天，之后的日期不判休市。 */
+  judgedUntil?: string
+  total?: number
+  reason?: string
 }
 
 /** 快照来源种类：`index` 是上证指数日线反推，`mixed` 表示两种来源混在一份快照里。 */
