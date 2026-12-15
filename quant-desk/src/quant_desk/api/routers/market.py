@@ -76,6 +76,13 @@ class CachedLoginRequest(BaseModel):
     client_path: str
 
 
+class IdentityRequest(BaseModel):
+    """当前登录身份；空 account 表示退出登录，之后取数不再带账号。"""
+
+    account: str = ""
+    token: str = ""
+
+
 class QrPollRequest(BaseModel):
     flow_id: int
 
@@ -235,6 +242,20 @@ async def market_stock_cn(req: CatalogPageRequest, request: Request) -> dict[str
         raise HTTPException(503, str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
+
+
+@router.post("/api/market/identity")
+async def market_identity(req: IdentityRequest, request: Request) -> dict[str, Any]:
+    """登记当前登录用户，让 kkdate 的用量页能按账号统计。
+
+    为什么单独一个端点、而不复用 ``/api/market/login``：后者是行情服务登录
+    （同花顺遗留，还被 MCP 工具占着语义），跟"这台机器上是谁在用"不是一件事。
+    桌面端的登录在云端完成，能把用户名告诉本机引擎的地方只有登录回调这一处，
+    所以这里只做登记，不做认证——写进来的账号在 kkdate 侧标记为「自报」。
+    """
+    kkdate: KKDateClient = _state(request, "fqgate")
+    kkdate.set_session(account=req.account, token=req.token)
+    return {"ok": True, "account": req.account.strip(), "token": bool(req.token.strip())}
 
 
 @router.post("/api/market/login")

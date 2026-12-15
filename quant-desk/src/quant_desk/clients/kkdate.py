@@ -11,6 +11,7 @@ FQGate hxfile 形状的 ``records``（数字字段码），但数据完全来自
 from __future__ import annotations
 
 import logging
+import urllib.parse
 from datetime import date, datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -24,6 +25,18 @@ logger = logging.getLogger(__name__)
 __all__ = ["KKDateClient", "KKDateUnavailable", "UNSUPPORTED_MESSAGE"]
 
 UNSUPPORTED_MESSAGE = "kkdate 行情网关暂不提供该能力"
+
+#: kkdate 用量页按这个头认终端。中文必须 percent-encode：HTTP 头只能是
+#: ISO-8859-1，直接塞中文会让 httpx 在发请求前抛错（kkdate 的 2.0.11 就是
+#: 这么让整个桌面端连不上网关的）。
+CLIENT_LABEL = "KK量化 桌面端"
+
+
+def header_value(raw: str) -> str:
+    """把任意标签编码成可以放进 HTTP 头的 ASCII 值。"""
+    if all(0x20 <= ord(ch) <= 0x7E for ch in raw):
+        return raw
+    return urllib.parse.quote(raw, safe="")
 
 # FQGate hxfile 行情字段码（只用于兼容存量解析，不改变数据来源）
 _Q_SYMBOL = "5"
@@ -131,13 +144,37 @@ class KKDateClient:
         self.base_url = base_url.rstrip("/")
         self.timeout_secs = timeout_secs
         self._client: httpx.AsyncClient | None = None
+        # 账号与令牌由上层在登录/切换用户时注入；空表示这次调用没有身份。
+        self._account = ""
+        self._token = ""
+
+    def _headers(self) -> dict[str, str]:
+        headers = {
+            "Accept": "application/json",
+            # 不设这几项时 httpx 会发 python-httpx/… ，kkdate 的用量页只能把它
+            # 归成「Python 脚本」，一台机器和一段脚本分不开。
+            "User-Agent": "kkquant-desktop/0.1",
+            "X-KKDate-Client": header_value(CLIENT_LABEL),
+        }
+        if self._account:
+            headers["X-KKDate-Account"] = header_value(self._account)
+        if self._token:
+            headers["X-KKDate-Token"] = header_value(self._token)
+        return headers
+
+    def set_session(self, *, token: str = "", account: str = "") -> None:
+        """登记当前登录身份；已建好的连接复用同一组头，立即生效。"""
+        self._token = (token or "").strip()
+        self._account = (account or "").strip()
+        if self._client is not None and not self._client.is_closed:
+            self._client.headers.update(self._headers())
 
     async def _get_client(self) -> httpx.AsyncClient:
         if self._client is None or self._client.is_closed:
             self._client = httpx.AsyncClient(
                 base_url=self.base_url,
                 timeout=httpx.Timeout(self.timeout_secs, connect=0.8),
-                headers={"Accept": "application/json"},
+                headers=self._headers(),
             )
         return self._client
 
