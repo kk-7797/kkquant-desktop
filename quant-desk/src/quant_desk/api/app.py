@@ -122,7 +122,6 @@ from ..relay import local_trader as lt  # noqa: F401  legacy 兼容：部分历�
 from ..relay.hub import TraderOffline, TraderTimeout
 from ..rewards import RewardError, RewardStore
 from ..strategy_risk import StrategyRiskConfig, StrategyRiskGate
-from ..trading_calendar import load_holidays
 from ..trading_rules import TradingRules
 from .context import OwnerContext, get_owner_context
 from .routers import advice as advice_router
@@ -1568,10 +1567,11 @@ def create_app() -> FastAPI:
                 if not snaps:
                     quotes_error = "行情接口未返回持仓报价"
                 else:
-                    # 报价时效在这里判（纯函数，不联网）：盘前 / 停牌 / 废码的
+                    # 报价时效在这里判（只读本机文件，不联网）：盘前 / 停牌 / 废码的
                     # 报价贴进持仓后，内核才不会把「现价 == 昨收」算成「今天没动」。
-                    context = build_context(
-                        datetime.now(), load_holidays(_state(app, "settings").data_dir))
+                    # 节假日不再自己读：启动时已把 data_dir 交给 clients.hours，
+                    # 这里传 None 就走那份带缓存的同一口径。
+                    context = build_context(datetime.now())
                     snaps = [attach_freshness(s, context) for s in snaps]
             except MarketUnavailable as exc:
                 quotes_error = str(exc)

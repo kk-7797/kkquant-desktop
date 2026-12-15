@@ -1,43 +1,69 @@
-"""A 股交易时段判定（公开基础设施）。
+"""A 股交易时段判定（公开基础设施，也是「现在是什么时段」的唯一实现）。
 
 巡检、本机风控、运行引擎都要问「现在是不是交易时段」，而这三者分属不同归属：
 ``monitor`` 私有、``clients`` 公开。把它放在公开侧，私有模块单向依赖公开模块，
 公开模块（如本机风控执行壳）就不必为了一行时间判断反向依赖私有包。
 
+时段分五段（``session_phase``）：盘前 / 盘中 / 午休 / 盘后 / 非交易日。报价时效判定
+原先自己抄了一套时点常量和相位判断（``data/quote_freshness.py``），两边各改一次就会
+漂移——现在那里改为直接调用本模块，时点只在这里定义。
+
 **节假日**：只看「星期几」会把国庆、春节的长假当成交易日——运行实例照样 tick、
 照样生成下单意图，风控也照样判定「盘中」。节假日集合来自 ``trading_holidays.json``
-（由 ``trading_calendar.sync_holidays`` 写入），这里只做只读缓存：
+（由 ``trading_calendar`` / ``data.calendar.sync_calendar`` 写入），这里只做只读缓存：
 
 - ``set_holiday_source(data_dir)`` 由应用启动时调用，指明去哪读；
 - 文件被改过（mtime 变化）时下一次判定自动重读，跨进程写入也能生效；
-- 没设来源／文件不存在时退回纯周一~周五，即改造前的行为，不会因为读不到而更激进。
+- 没设来源／文件不存在时退回纯周一~周五，即改造前的行为，不会因为读不到而更激进；
+- 调用方也可以显式传 ``holidays``（测试、以及「按另一份日历算」的场景），传了就
+  以传入的为准，不去碰缓存。
 """
 from __future__ import annotations
 
 import json
 import logging
 import re
-from datetime import date, datetime
+from datetime import date, datetime, time, timedelta
 from pathlib import Path
 
 __all__ = [
+    "AFTERNOON_OPEN",
+    "CLOSE",
     "HOLIDAYS_FILE",
+    "MORNING_CLOSE",
+    "OPEN",
+    "PHASE_LUNCH",
+    "PHASE_NON_TRADING",
+    "PHASE_POST_CLOSE",
+    "PHASE_PRE_OPEN",
+    "PHASE_TRADING",
     "current_holidays",
     "is_trading_day",
     "is_trading_hours",
     "is_weekday",
+    "previous_trading_day",
     "reload_holidays",
     "reset_holiday_source",
+    "session_phase",
     "set_holiday_source",
 ]
 
 logger = logging.getLogger(__name__)
 
 # A 股交易时段（24h 制）
-_MORNING_START = (9, 30)
-_MORNING_END = (11, 30)
-_AFTERNOON_START = (13, 0)
-_AFTERNOON_END = (15, 0)
+OPEN = time(9, 30)
+MORNING_CLOSE = time(11, 30)
+AFTERNOON_OPEN = time(13, 0)
+CLOSE = time(15, 0)
+
+PHASE_PRE_OPEN = "pre_open"
+PHASE_TRADING = "trading"
+PHASE_LUNCH = "lunch_break"
+PHASE_POST_CLOSE = "post_close"
+PHASE_NON_TRADING = "non_trading_day"
+
+#: 往前找上一个交易日最多看多少天（春节 + 连休也够）。
+_LOOKBACK_DAYS = 30
 
 HOLIDAYS_FILE = "trading_holidays.json"
 
@@ -128,9 +154,44 @@ def is_trading_day(day: date | datetime | None = None,
 def is_trading_hours(dt: datetime | None = None,
                      holidays: frozenset[str] | set[str] | None = None) -> bool:
     """当前是否在 A 股交易时段内（节假日不是交易日）。"""
+    return session_phase(dt, holidays) == PHASE_TRADING
+
+
+def session_phase(dt: datetime | None = None,
+                  holidays: frozenset[str] | set[str] | None = None) -> str:
+    """此刻处在哪一段：``pre_open`` / ``trading`` / ``lunch_break`` /
+    ``post_close`` / ``non_trading_day``。
+
+    非交易日一律 ``non_trading_day``——盘前和「今天不开市」是两件事，报价时效判定
+    要靠这个区分「昨天的收盘价」和「一只停牌股」。
+    """
     dt = dt or datetime.now()
     if not is_trading_day(dt, holidays):
-        return False
-    t = (dt.hour, dt.minute)
-    return (_MORNING_START <= t < _MORNING_END
-            or _AFTERNOON_START <= t < _AFTERNOON_END)
+        return PHASE_NON_TRADING
+    clock = dt.time()
+    if clock < OPEN:
+        return PHASE_PRE_OPEN
+    if clock < MORNING_CLOSE:
+        return PHASE_TRADING
+    if clock < AFTERNOON_OPEN:
+        return PHASE_LUNCH
+    if clock < CLOSE:
+        return PHASE_TRADING
+    return PHASE_POST_CLOSE
+
+
+def previous_trading_day(day: date | datetime,
+                         holidays: frozenset[str] | set[str] | None = None,
+                         lookback: int = _LOOKBACK_DAYS) -> date:
+    """往前找最近一个交易日（不含 ``day`` 本身）。
+
+    找不到就抛 ``ValueError``——宁可报错，也不返回一个猜出来的日期。
+    """
+    if isinstance(day, datetime):
+        day = day.date()
+    cursor = day - timedelta(days=1)
+    for _ in range(lookback):
+        if is_trading_day(cursor, holidays):
+            return cursor
+        cursor -= timedelta(days=1)
+    raise ValueError(f"往前 {lookback} 天找不到交易日：{day.isoformat()}")

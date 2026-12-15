@@ -140,3 +140,61 @@ class TestAssess:
 
     def test_non_dict_passthrough(self):
         assert attach_freshness(None, None) is None  # type: ignore[arg-type]
+
+
+class TestSharesOneImplementationWithHours:
+    """时段/交易日口径只允许有一份实现——这里锁住「就是同一份」，不是抄得像。"""
+
+    def test_same_function_objects(self):
+        from quant_desk import clients
+        from quant_desk.data import quote_freshness as qf
+
+        assert qf.session_phase is clients.hours.session_phase
+        assert qf.is_trading_day is clients.hours.is_trading_day
+        assert qf.previous_trading_day is clients.hours.previous_trading_day
+        assert qf.PHASE_NON_TRADING == clients.hours.PHASE_NON_TRADING
+
+    def test_hours_phase_matches_quote_freshness(self):
+        from quant_desk.clients import hours
+
+        for moment, expected in (
+            (_at(9, 0), PHASE_PRE_OPEN),
+            (_at(10, 0), PHASE_TRADING),
+            (_at(12, 0), PHASE_LUNCH),
+            (_at(16, 0), PHASE_POST_CLOSE),
+            (_at(10, 0, SUNDAY), PHASE_NON_TRADING),
+        ):
+            assert hours.session_phase(moment) == expected == session_phase(moment)
+
+    def test_is_trading_hours_is_phase_trading(self):
+        from quant_desk.clients import hours
+
+        assert hours.is_trading_hours(_at(10, 0)) is True
+        assert hours.is_trading_hours(_at(12, 0)) is False     # 午休
+        assert hours.is_trading_hours(_at(9, 0)) is False      # 盘前
+        assert hours.is_trading_hours(_at(16, 0)) is False     # 盘后
+
+    def test_no_holidays_arg_reads_the_shared_cache(self, tmp_path):
+        """不传 holidays 时走 hours 的只读缓存：启动接线之后，假期自动生效。"""
+        from quant_desk.clients.hours import set_holiday_source
+        from quant_desk.trading_calendar import save_holidays
+
+        save_holidays(tmp_path, [MONDAY.isoformat()])
+        set_holiday_source(tmp_path)
+        try:
+            assert session_phase(_at(10, 0)) == PHASE_NON_TRADING
+            assert reference_quote_day(_at(10, 0)) == FRIDAY
+        finally:
+            set_holiday_source(None)
+
+    def test_explicit_holidays_win_over_cache(self, tmp_path):
+        from quant_desk.clients.hours import set_holiday_source
+        from quant_desk.trading_calendar import save_holidays
+
+        save_holidays(tmp_path, [MONDAY.isoformat()])
+        set_holiday_source(tmp_path)
+        try:
+            # 显式传空集就是不认任何假期（测试/按另一份日历算的场景）
+            assert session_phase(_at(10, 0), set()) == PHASE_TRADING
+        finally:
+            set_holiday_source(None)

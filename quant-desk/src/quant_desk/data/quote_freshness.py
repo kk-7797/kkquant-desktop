@@ -9,8 +9,12 @@
 3. **盘前**：09:30 前的报价就是上一交易日收盘，此时算「今日盈亏」会把
    昨天的涨跌算成今天的。
 
-判定是纯函数：交易日历以「节假日集合 + 当前时间」传进来，不读盘、不联网。
-时间按**本机本地时间**判定（与 ``clients.hours`` 一致，A 股终端默认 Asia/Shanghai）。
+时段与交易日**不在这里判**：时点常量、相位划分、节假日口径全部交给
+``clients.hours``（那边是唯一实现，应用启动时把节假日文件指过去）。本模块只做
+「这个报价 vs 现在的时段/应有的日期」这件事。调用方传 ``holidays`` 就以传入的为准
+（测试、按另一份日历算），不传则走 ``hours`` 的只读缓存——已不再是「完全不读盘」，
+但读到的是本机文件的一声 ``stat``，不联网。
+
 没有上下文时一律返回 ``unknown``——只标注、不拦截，避免把「不知道」当成
 「停牌」批量误伤。
 """
@@ -18,8 +22,20 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import date, datetime, time, timedelta
+from datetime import date, datetime
 from typing import Any
+
+from ..clients.hours import (
+    OPEN,
+    PHASE_LUNCH,
+    PHASE_NON_TRADING,
+    PHASE_POST_CLOSE,
+    PHASE_PRE_OPEN,
+    PHASE_TRADING,
+    is_trading_day,
+    previous_trading_day,
+    session_phase,
+)
 
 __all__ = [
     "PHASE_PRE_OPEN", "PHASE_TRADING", "PHASE_LUNCH", "PHASE_POST_CLOSE",
@@ -29,24 +45,12 @@ __all__ = [
     "reference_quote_day", "build_context", "assess_quote", "attach_freshness",
 ]
 
-PHASE_PRE_OPEN = "pre_open"
-PHASE_TRADING = "trading"
-PHASE_LUNCH = "lunch_break"
-PHASE_POST_CLOSE = "post_close"
-PHASE_NON_TRADING = "non_trading_day"
-
 STATUS_FRESH = "fresh"
 STATUS_PRE_OPEN = "pre_open"
 STATUS_STALE = "stale"
 STATUS_UNKNOWN = "unknown"
 
-_OPEN = time(9, 30)
-_MORNING_CLOSE = time(11, 30)
-_AFTERNOON_OPEN = time(13, 0)
-_CLOSE = time(15, 0)
-
 _PRICE_TOL = 0.005   # 半个最小变动单位
-_LOOKBACK_DAYS = 30
 
 
 @dataclass(frozen=True)
@@ -83,36 +87,6 @@ def _iso(day: date) -> str:
     return day.isoformat()
 
 
-def is_trading_day(day: date, holidays: set[str] | None = None) -> bool:
-    if day.weekday() >= 5:
-        return False
-    return _iso(day) not in (holidays or set())
-
-
-def previous_trading_day(day: date, holidays: set[str] | None = None) -> date:
-    cursor = day - timedelta(days=1)
-    for _ in range(_LOOKBACK_DAYS):
-        if is_trading_day(cursor, holidays):
-            return cursor
-        cursor -= timedelta(days=1)
-    raise ValueError(f"往前 {_LOOKBACK_DAYS} 天找不到交易日：{day.isoformat()}")
-
-
-def session_phase(now: datetime, holidays: set[str] | None = None) -> str:
-    if not is_trading_day(now.date(), holidays):
-        return PHASE_NON_TRADING
-    clock = now.time()
-    if clock < _OPEN:
-        return PHASE_PRE_OPEN
-    if clock < _MORNING_CLOSE:
-        return PHASE_TRADING
-    if clock < _AFTERNOON_OPEN:
-        return PHASE_LUNCH
-    if clock < _CLOSE:
-        return PHASE_TRADING
-    return PHASE_POST_CLOSE
-
-
 def reference_quote_day(now: datetime, holidays: set[str] | None = None) -> date:
     """此刻新鲜报价应有的日期。
 
@@ -120,7 +94,7 @@ def reference_quote_day(now: datetime, holidays: set[str] | None = None) -> date
     「休市 / 盘前」与「个股停牌」——只看价格永远分不出来。
     """
     today = now.date()
-    if is_trading_day(today, holidays) and now.time() >= _OPEN:
+    if is_trading_day(today, holidays) and now.time() >= OPEN:
         return today
     return previous_trading_day(today, holidays)
 
