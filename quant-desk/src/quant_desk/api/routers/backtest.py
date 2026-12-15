@@ -103,6 +103,26 @@ async def backtest_overfit(request: Request, req: BacktestRequest) -> dict[str, 
     except BacktestUnavailable as exc:
         raise HTTPException(501, str(exc)) from exc
 
+@router.post("/api/backtest/cost-drag")
+async def backtest_cost_drag(request: Request, req: BacktestRequest) -> dict[str, Any]:
+    """佣金吃掉多少：同一套信号把佣金归零重跑一次（印花税/滑点是估算、不进净值，单列）。"""
+    backtests = request.app.state.backtest
+    try:
+        klines = await _strict_backtest_klines(
+            request.app, req.market, req.code, req.count,
+            interval=req.interval, adjust=req.adjust)
+    except MarketUnavailable as exc:
+        raise HTTPException(503, str(exc)) from exc
+    try:
+        return await backtests.cost_drag(
+            klines, strategy=req.strategy, cash=req.cash,
+            commission=req.commission, **req.params)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    except BacktestUnavailable as exc:
+        raise HTTPException(501, str(exc)) from exc
+
+
 @router.post("/api/backtest/sweep")
 async def backtest_sweep(request: Request, req: BacktestRequest) -> dict[str, Any]:
     """参数扫描：把整张网格跑一遍，回整张网格 + 分布概括（不排序、不标最优）。"""

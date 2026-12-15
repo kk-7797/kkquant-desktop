@@ -243,6 +243,32 @@ def test_backtest_can_run_from_local_store_with_gateway_down(api) -> None:
     assert res.json().get("bars") or res.json().get("status") != "failed"
 
 
+def test_cost_drag_endpoint_returns_measured_and_estimated(api) -> None:
+    """佣金对照：真扣的佣金给差值，印花税/滑点单列（估算、未进净值）。"""
+    client, _ = api
+    store = client.app.state.data_store
+    start = date(2025, 1, 1)
+    rows = [{
+        "date": (start + timedelta(days=i)).isoformat(),
+        "open": 10 + (i % 7) * 0.02, "high": 10.3 + (i % 7) * 0.02,
+        "low": 9.7 + (i % 7) * 0.02, "close": 10 + ((i * 3) % 11) * 0.02,
+        "volume": 1000 + i, "amount": 20000 + i,
+    } for i in range(300)]
+    store.upsert_bars("600519", rows, adjust="forward", source="fqgate")
+
+    res = client.post("/api/backtest/cost-drag", json={
+        "market": "USHA", "code": "600519", "strategy": "sma_cross",
+        "count": 250, "adjust": "forward", "commission": 0.001,
+    })
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert "error" not in body
+    assert body["cost_free"]["fee"] == 0.0
+    assert body["commission_drag"]["return_pct"] >= 0
+    assert body["estimated_only"]["total"] >= 0
+    assert "佣金" in body["note"]
+
+
 def test_file_import_specs_and_roundtrip(api, tmp_path: Path) -> None:
     """P2b：预览不落库，确认后落库，记录可查、可删。"""
     client, _ = api

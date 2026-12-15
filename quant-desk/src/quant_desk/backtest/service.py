@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 from typing import Any
 
+from .cost_compare import compare_cost_drag
 from .engine import (
     STRATEGIES,
     detect_overfitting,
@@ -69,6 +70,20 @@ class BacktestService:
         return await asyncio.to_thread(
             run_param_sweep, klines, strategy=strategy, cash=cash,
             commission=commission, param_grid=param_grid)
+
+    async def cost_drag(
+        self,
+        klines: list[dict[str, Any]],
+        *,
+        strategy: str = "sma_cross",
+        cash: float = 1_000_000.0,
+        commission: float = 0.0003,
+        **params: Any,
+    ) -> dict[str, Any]:
+        """同一套信号把佣金归零重跑一次：佣金吃掉多少收益。"""
+        return await asyncio.to_thread(
+            compare_cost_drag, klines, strategy=strategy, cash=cash,
+            commission=commission, **params)
 
     async def overfit(
         self,

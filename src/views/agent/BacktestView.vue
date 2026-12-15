@@ -15,6 +15,7 @@ import {
   listLocalStrategies,
   listLocalStrategyBacktests,
   repairLocalRuntime,
+  runLocalCostDrag,
   runLocalOverfit,
   runLocalParamSweep,
   runLocalPortfolioBacktest,
@@ -22,6 +23,7 @@ import {
   uploadLocalStrategyToCloud,
   type LocalBacktestRecord,
   type LocalBacktestResult,
+  type LocalCostDragResult,
   type LocalOverfitResult,
   type LocalPortfolioResult,
   type LocalSweepResult,
@@ -33,6 +35,12 @@ import { CLOUD_PAID_MESSAGE, hasCloudSubscription } from '@/config/entitlements'
 import { strategyStatusText } from '@/utils/live-gate'
 import { isCloudDialectError } from '@/utils/cloudStrategyCode'
 import { strategySymbol } from '@/utils/strategy-symbol'
+import {
+  costDragCaveats,
+  costDragHeadlineOrReason,
+  costDragPairs,
+  estimateLine,
+} from '@/utils/cost-drag'
 import {
   cellNote,
   cellReadable,
@@ -437,9 +445,10 @@ function builtinLabel(key: string) {
 }
 const robustStrategy = ref('')
 const robustSymbol = ref('')
-const robustBusy = ref<'' | 'overfit' | 'sweep' | 'portfolio'>('')
+const robustBusy = ref<'' | 'overfit' | 'sweep' | 'cost' | 'portfolio'>('')
 const overfit = ref<LocalOverfitResult | null>(null)
 const sweep = ref<LocalSweepResult | null>(null)
+const costDrag = ref<LocalCostDragResult | null>(null)
 const portfolio = ref<LocalPortfolioResult | null>(null)
 const portfolioInput = ref('')
 
@@ -511,8 +520,22 @@ async function runSweep() {
   }
 }
 
-async function runPortfolio() {
-  if (!robustStrategy.value) {
+async function runCostDrag() {
+  if (!robustReady()) return
+  robustBusy.value = 'cost'
+  costDrag.value = null
+  try {
+    const r = await runLocalCostDrag(robustPayload())
+    costDrag.value = r
+    if (r.error) ElMessage.warning(r.error)
+  } catch (e) {
+    ElMessage.error(`佣金对照失败：${(e as Error)?.message || '接口异常'}`)
+  } finally {
+    robustBusy.value = ''
+  }
+}
+
+async function runPortfolio() {  if (!robustStrategy.value) {
     ElMessage.warning('先选一个内置策略')
     return
   }
@@ -849,6 +872,7 @@ onMounted(async () => {
         </label>
         <el-button :loading="robustBusy === 'overfit'" @click="runOverfit">过拟合检测</el-button>
         <el-button :loading="robustBusy === 'sweep'" @click="runSweep">参数扫描</el-button>
+        <el-button :loading="robustBusy === 'cost'" @click="runCostDrag">佣金吃掉多少</el-button>
       </div>
       <div class="form-row robust-portfolio">
         <label>
@@ -897,6 +921,28 @@ onMounted(async () => {
               </template>
             </el-table-column>
           </el-table>
+        </template>
+      </div>
+
+      <div v-if="costDrag" class="robust-block">
+        <div class="label">佣金吃掉多少</div>
+        <div class="robust-note" :class="{ 'robust-warn': !!costDrag.error }">
+          {{ costDragHeadlineOrReason(costDrag, costDrag.error) }}
+        </div>
+        <template v-if="!costDrag.error">
+          <el-table
+            :data="costDragPairs(costDrag)"
+            size="small"
+            style="width: 100%"
+            class="cost-pairs"
+          >
+            <el-table-column prop="label" label="口径" width="140" />
+            <el-table-column prop="value" label="值" />
+          </el-table>
+          <div v-if="estimateLine(costDrag)" class="robust-note">{{ estimateLine(costDrag) }}</div>
+          <div v-for="(note, i) in costDragCaveats(costDrag)" :key="i" class="robust-note">
+            {{ note }}
+          </div>
         </template>
       </div>
 
@@ -1346,6 +1392,9 @@ onMounted(async () => {
 }
 .sweep-caveat {
   margin: 2px 0 6px;
+}
+.cost-pairs {
+  margin: 4px 0 6px;
 }
 .muted {
   color: var(--kk-text-faint);

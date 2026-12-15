@@ -1682,6 +1682,13 @@ class _RemoteBacktestService(_RemoteService):
             commission=commission, param_grid=param_grid)
         return dict(data or {})
 
+    async def cost_drag(self, klines: Any, *, strategy: str = "sma_cross",
+                        cash: float = 1_000_000.0, commission: float = 0.0003,
+                        **params: Any) -> dict[str, Any]:
+        return dict(await self._rpc(
+            "cost_drag", list(klines), strategy=strategy, cash=cash,
+            commission=commission, **params) or {})
+
     async def overfit(self, klines: Any, *, strategy: str = "sma_cross",
                       cash: float = 1_000_000.0, commission: float = 0.0003,
                       split_ratio: float = 0.7,

@@ -529,6 +529,41 @@ export function runLocalParamSweep(payload: {
   })
 }
 
+/** 佣金吃掉多少：同一套信号把佣金归零重跑一次
+ *
+ * 量词是「佣金」不是「成本」：账上真扣的只有佣金，印花税与滑点是估算、不进净值，
+ * 所以单列在 `estimated_only`，不并进 `commission_drag`。
+ */
+export interface LocalCostDragResult {
+  error?: string
+  strategy?: string
+  commission?: number
+  actual?: { return_pct: number; final_value: number | null; fee: number | null; trades: number }
+  cost_free?: { return_pct: number; final_value: number | null; fee: number; trades: number }
+  commission_drag?: { return_pct: number; amount: number }
+  estimated_only?: { stamp_tax: number; slippage: number; total: number; pct_of_cash: number | null }
+  trades_differ?: boolean
+  note?: string
+}
+
+/** 佣金吃掉多少：同一套信号把佣金归零重跑一次 */
+export function runLocalCostDrag(payload: {
+  market?: string
+  code: string
+  strategy: string
+  count?: number
+  interval?: string
+  adjust?: string
+  cash?: number
+  commission?: number
+  params?: Record<string, unknown>
+}) {
+  return localJson<LocalCostDragResult>('/api/backtest/cost-drag', {
+    method: 'POST',
+    body: JSON.stringify({ market: 'USHA', count: 500, interval: 'day', adjust: 'forward', ...payload })
+  })
+}
+
 /** 多标的组合回测（权重按传入值归一化） */
 export function runLocalPortfolioBacktest(payload: {
   symbols: LocalPortfolioSymbol[]
