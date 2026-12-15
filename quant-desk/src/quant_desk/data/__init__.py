@@ -6,6 +6,7 @@ P3b 起把派生结果投递进策略数据线并接入商城门禁（见
 """
 from __future__ import annotations
 
+from .calendar import CALENDAR_CAPABILITY, calendar_view, sync_calendar
 from .catalog import CAPABILITIES, CAPABILITY_BY_ID, Capability, get_capability
 from .delivery import (
     DERIVED_CAPABILITIES,
@@ -60,4 +61,5 @@ __all__ = [
     "derive_adj_factors",
     "DERIVED_CAPABILITIES", "DERIVED_LINES", "DerivedCoverageError",
     "attach_derived",
+    "CALENDAR_CAPABILITY", "calendar_view", "sync_calendar",
 ]

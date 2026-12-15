@@ -21,6 +21,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from ..trading_calendar import normalize_calendar_day
 from .schema import ensure_data_tables
 
 __all__ = ["DataStore", "canonical_symbol", "normalize_bar_rows"]
@@ -230,16 +231,80 @@ class DataStore:
             (sym, adjust)).fetchone()
         return int(row["n"] or 0) >= int(count or 1)
 
-    # --- 交易日历（近似）----------------------------------------------------
+    # --- 交易日历 -----------------------------------------------------------
+
+    def upsert_trading_calendar(self, days: Any, *, source: str,
+                                market: str = "CN") -> int:
+        """写入交易日历快照（幂等）。返回实际写进去的天数。
+
+        只收能解析成 ISO 日期的值：网关可能给 ``20260101``、也可能给带时间的字符串，
+        认不出的直接丢，不猜——一条错日期会让缺口判定把整段历史判成缺失。
+        """
+        normalized = sorted({iso for iso in (normalize_calendar_day(day) for day in days or ())
+                             if iso})
+        if not normalized:
+            return 0
+        stamp = _now()
+        self._conn.executemany(
+            """INSERT INTO trading_calendar (day, market, source, updated_at)
+               VALUES (?, ?, ?, ?)
+               ON CONFLICT(day, market) DO UPDATE SET
+                 source=excluded.source, updated_at=excluded.updated_at""",
+            [(day, str(market or "CN"), str(source or ""), stamp) for day in normalized])
+        self._conn.commit()
+        return len(normalized)
+
+    def trading_calendar_days(self, *, start: str | None = None,
+                              end: str | None = None,
+                              market: str = "CN") -> list[str]:
+        """本机日历快照里的交易日（升序）。空表示还没同步过，不代表没有交易日。"""
+        clauses = ["market=?"]
+        args: list[Any] = [str(market or "CN")]
+        if start:
+            clauses.append("day>=?")
+            args.append(str(start)[:10])
+        if end:
+            clauses.append("day<=?")
+            args.append(str(end)[:10])
+        rows = self._conn.execute(
+            "SELECT day FROM trading_calendar WHERE " + " AND ".join(clauses)
+            + " ORDER BY day", args).fetchall()
+        return [str(r["day"]) for r in rows]
+
+    def trading_calendar_status(self, *, market: str = "CN") -> dict[str, Any]:
+        """快照概况：有多少天、从哪天到哪天、最后写入时间与来源。没有快照时全空。"""
+        row = self._conn.execute(
+            """SELECT COUNT(*) AS n, MIN(day) AS first_day, MAX(day) AS last_day,
+                      MAX(updated_at) AS updated_at
+                 FROM trading_calendar WHERE market=?""",
+            (str(market or "CN"),)).fetchone()
+        count = int(row["n"] or 0) if row else 0
+        if not count:
+            return {"days": 0, "firstDay": None, "lastDay": None,
+                    "updatedAt": None, "source": None}
+        source_row = self._conn.execute(
+            """SELECT source FROM trading_calendar WHERE market=?
+                ORDER BY updated_at DESC, day DESC LIMIT 1""",
+            (str(market or "CN"),)).fetchone()
+        return {
+            "days": count,
+            "firstDay": row["first_day"],
+            "lastDay": row["last_day"],
+            "updatedAt": row["updated_at"],
+            "source": source_row["source"] if source_row else None,
+        }
 
     def calendar_dates(self, *, start: str | None = None, end: str | None = None,
                        adjust: str = "none", limit: int = 20000) -> list[str]:
-        """本机交易日历的近似：已缓存标的日期的并集。
+        """「哪天应该有行情」的参照：优先本机日历快照，没有快照时退回日线并集。
 
-        引擎不单独维护日历表（``calendar.trading`` 仍由 FQGate 提供），但缺口判定
-        需要一个"哪天应该有行情"的参照。全标的日期并集在同市场内足够准：
-        单只股票停牌造成的空档会表现为该股自己的缺口，不会被误判为"历史不足"。
+        快照来自网关交易日历，休市日是明确的；退回并集时，单只股票停牌造成的空档
+        会表现为该股自己的缺口，不会被误判为「历史不足」——但整段休市期只靠并集
+        看不出来，所以能同步就该同步。
         """
+        snapshot = self.trading_calendar_days(start=start, end=end)
+        if snapshot:
+            return snapshot[:max(1, min(int(limit), 20000))]
         clauses = ["adjust=?"]
         args: list[Any] = [adjust]
         if start:
@@ -256,19 +321,24 @@ class DataStore:
 
     def missing_dates(self, symbol: str, *, start: str, end: str,
                       adjust: str = "none", limit: int = 200) -> list[str]:
-        """标的在 [start, end] 内"日历上有、自己没有"的日期（升序，最多 limit 个）。"""
+        """标的在 [start, end] 内"日历上有、自己没有"的日期（升序，最多 limit 个）。
+
+        参照 ``calendar_dates``：有快照就用快照（休市日不算缺口），没快照退回日线并集。
+        停牌日同样会在这里出现——这份清单回答的是"数据有没有断"，不是"股票停没停"。
+        """
         sym = canonical_symbol(symbol)
         if not sym or not start or not end:
             return []
+        expected = self.calendar_dates(start=start, end=end, adjust=adjust)
+        if not expected:
+            return []
         rows = self._conn.execute(
-            """
-            SELECT DISTINCT date FROM bar_daily
-             WHERE adjust=? AND date BETWEEN ? AND ?
-               AND date NOT IN (SELECT date FROM bar_daily WHERE symbol=? AND adjust=?)
-             ORDER BY date LIMIT ?
-            """, (adjust, str(start)[:10], str(end)[:10], sym, adjust,
-                  max(1, min(int(limit), 2000)))).fetchall()
-        return [str(r["date"]) for r in rows]
+            "SELECT DISTINCT date FROM bar_daily WHERE symbol=? AND adjust=?"
+            " AND date BETWEEN ? AND ?",
+            (sym, adjust, str(start)[:10], str(end)[:10])).fetchall()
+        have = {str(r["date"]) for r in rows}
+        cap = max(1, min(int(limit), 2000))
+        return [day for day in expected if day not in have][:cap]
 
     # --- 复权因子 -----------------------------------------------------------
 

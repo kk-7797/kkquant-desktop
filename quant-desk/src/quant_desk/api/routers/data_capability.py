@@ -29,6 +29,7 @@ from ...data import (
     probe_fqgate,
     probe_public_research,
 )
+from ...data.calendar import calendar_view, sync_calendar
 from ...data.derive import (
     LIMIT_RULE_VERSION,
     SecurityProfile,
@@ -221,6 +222,21 @@ def _public_sources_required(app) -> None:
             "message": ("公共研究源默认关闭：先到「设置 → 数据能力」打开开关，"
                         "并确认来源使用限制（仅本机自用，不得再分发）"),
         })
+
+
+@router.get("/api/data/calendar")
+async def data_calendar(request: Request, start: str | None = None,
+                        end: str | None = None, refresh: int = 0) -> dict[str, Any]:
+    """交易日历快照：默认只读本地；``refresh=1`` 才向网关拉一次并落库。
+
+    缺快照不是故障：``days`` 为空、``snapshot.days=0``，界面据此提示去同步一次。
+    """
+    store = _data_store_or_503(request.app)
+    sync: dict[str, Any] | None = None
+    if refresh:
+        sync = await sync_calendar(store, getattr(request.app.state, "fqgate", None),
+                                   start=start, end=end)
+    return {"ok": True, "sync": sync, **calendar_view(store, start=start, end=end)}
 
 
 @router.get("/api/data/research/summary")
@@ -445,6 +461,12 @@ async def data_store_sync(request: Request, req: DataSyncReq) -> dict[str, Any]:
 
     results = await asyncio.gather(*(one(s) for s in symbols))
     ok_symbols = [str(r["symbol"]) for r in results if r["ok"]]
+    # 顺手补一次日历快照：日线补齐了，但缺口判定需要「哪天该开市」的参照。
+    # 拿不到就跳过——日历旧几天不影响已经灌进去的日线。
+    calendar_info: dict[str, Any] | None = None
+    if ok_symbols:
+        calendar_info = await sync_calendar(
+            _data_store_or_503(request.app), getattr(request.app.state, "fqgate", None))
     derive_info: dict[str, Any] | None = None
     if req.auto_derive and ok_symbols:
         # 同步只负责补日线；派生失败不能反过来把一次成功同步标成失败。
@@ -474,6 +496,7 @@ async def data_store_sync(request: Request, req: DataSyncReq) -> dict[str, Any]:
     return {
         "ok": any(r["ok"] for r in results),
         "results": results,
+        "calendar": calendar_info,
         "derive": derive_info,
         "summary": _data_store_or_503(request.app).summary(adjust=req.adjust),
     }

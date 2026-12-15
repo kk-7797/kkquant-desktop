@@ -24,6 +24,7 @@ __all__ = [
     "HOLIDAYS_FILE",
     "load_holidays",
     "save_holidays",
+    "normalize_calendar_day",
     "parse_calendar_dates",
     "sync_holidays",
 ]
@@ -47,6 +48,11 @@ def _normalize_date(value: Any) -> str:
     except ValueError:
         return ""
     return iso
+
+
+def normalize_calendar_day(value: Any) -> str:
+    """``20260101`` / ``2026-01-01`` / ``2026/01/01 00:00`` → ISO 日期；认不出返回空串。"""
+    return _normalize_date(value)
 
 
 def holidays_path(data_dir: str | Path) -> Path:

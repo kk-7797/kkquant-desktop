@@ -28,6 +28,7 @@ import { getBaseURL } from '@/api/base'
 import { getLocalHealth, getLocalTrust, getPythonChoice, purgeAllLocalData, type LocalHealth, type PythonChoiceInfo } from '@/api/modules/local'
 import { startMarketApp } from '@/api/modules/market-app'
 import {
+  getDataCalendar,
   getDataCapabilities,
   getDataQuality,
   getDataStore,
@@ -35,6 +36,7 @@ import {
   probeDataCapabilities,
   syncDataStore,
   type CapabilityItem,
+  type DataCalendarResponse,
   type DataCapabilitiesResponse,
   type DataQualityEvent,
   type DataQualityResponse,
@@ -462,6 +464,8 @@ function focusCapabilityCard() {
 // 避免用户误以为能「一键补齐全市场」——补数需要明确标的与区间。
 const dataStoreInfo = ref<DataStoreResponse | null>(null)
 const dataQuality = ref<DataQualityResponse | null>(null)
+const calendarInfo = ref<DataCalendarResponse | null>(null)
+const calendarSyncing = ref(false)
 const dataStoreLoading = ref(false)
 const dataStoreSyncing = ref(false)
 const dataDeriving = ref(false)
@@ -473,13 +477,37 @@ async function loadDataStore() {
   dataStoreLoading.value = true
   dataStoreError.value = ''
   try {
-    const [storeRes, qualityRes] = await Promise.all([getDataStore(), getDataQuality(30)])
+    const [storeRes, qualityRes, calendarRes] = await Promise.all([
+      getDataStore(),
+      getDataQuality(30),
+      // 日历快照拿不到不该拖垮整块面板：失败就当没有快照（界面提示去同步）
+      getDataCalendar().catch(() => null)
+    ])
     dataStoreInfo.value = storeRes
     dataQuality.value = qualityRes
+    if (calendarRes) calendarInfo.value = calendarRes
   } catch (e) {
     dataStoreError.value = (e as Error)?.message || '读取本地数据仓失败'
   } finally {
     dataStoreLoading.value = false
+  }
+}
+
+/** 只有点这个按钮才出网：向本机网关要一次交易日历并落库。 */
+async function syncCalendar() {
+  calendarSyncing.value = true
+  try {
+    const res = await getDataCalendar(true)
+    calendarInfo.value = res
+    if (res.sync?.ok) {
+      ElMessage.success(`交易日历已更新：${res.sync.written} 天（${res.sync.start} ~ ${res.sync.end}）`)
+    } else {
+      ElMessage.warning(res.sync?.error || '没取到交易日历，保持现有快照不变')
+    }
+  } catch (e) {
+    ElMessage.error(`同步交易日历失败：${(e as Error)?.message || '接口异常'}`)
+  } finally {
+    calendarSyncing.value = false
   }
 }
 
@@ -1303,6 +1331,28 @@ onMounted(() => {
           </el-button>
           <el-button size="small" plain :loading="dataDeriving" @click="deriveLocalAdjFactor">
             生成复权因子
+          </el-button>
+        </div>
+      </div>
+      <div class="st-row">
+        <div class="row-main">
+          <div class="row-title">交易日历（本机快照）</div>
+          <div class="row-desc">
+            <template v-if="calendarInfo?.snapshot.days">
+              已缓存 {{ calendarInfo.snapshot.days }} 个交易日（{{ calendarInfo.snapshot.firstDay }} ~
+              {{ calendarInfo.snapshot.lastDay }}），来源 {{ calendarInfo.snapshot.source || '—' }}，最近写入
+              {{ (calendarInfo.snapshot.updatedAt || '').replace('T', ' ') || '—' }}。区间缺口按这份日历判断
+              「哪天该开市」，休市日不再算缺口。
+            </template>
+            <template v-else>
+              尚未同步：缺口判定暂用本机日线并集，整段休市（谁都没数据）看不出来。同步一次即可，只写本机日历，
+              不拉任何标的行情。
+            </template>
+          </div>
+        </div>
+        <div class="row-action">
+          <el-button size="small" plain :loading="calendarSyncing" @click="syncCalendar">
+            同步日历
           </el-button>
         </div>
       </div>

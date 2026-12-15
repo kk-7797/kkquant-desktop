@@ -11,7 +11,7 @@ P2b 的文件导入与 P3a 的派生结果各占一次版本（v16 / v17），DD
 from __future__ import annotations
 
 __all__ = ["DATA_TABLES", "FILE_TABLES", "DERIVED_TABLES", "RESEARCH_TABLES",
-           "ensure_data_tables"]
+           "CALENDAR_TABLES", "ensure_data_tables"]
 
 DATA_TABLES: tuple[str, ...] = (
     # 能力矩阵：每能力 × 每 Provider 一行
@@ -190,8 +190,28 @@ RESEARCH_TABLES: tuple[str, ...] = (
 )
 
 
+# v19：交易日历快照。网关有 ``/v1/market/calendar/trading-days``，但只在在线时可用；
+# 区间缺口判定、跨休市涨跌、回测对齐都需要「哪天应该开市」的本地参照，所以把取到的
+# 日期落一张表。按 (日期, 市场) 幂等覆盖：同一天被不同来源写过，以最后一次为准，
+# 并在行上留 source，界面能看出这份日历是从哪来的。
+CALENDAR_TABLES: tuple[str, ...] = (
+    """
+    CREATE TABLE IF NOT EXISTS trading_calendar (
+        day        TEXT NOT NULL,
+        market     TEXT NOT NULL DEFAULT 'CN',
+        source     TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        PRIMARY KEY (day, market)
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS idx_calendar_market_day"
+    " ON trading_calendar (market, day)",
+)
+
+
 def ensure_data_tables(conn) -> None:
     """幂等建表：供不跑迁移的单元测试/轻量脚本使用。"""
-    for stmt in (*DATA_TABLES, *FILE_TABLES, *DERIVED_TABLES, *RESEARCH_TABLES):
+    for stmt in (*DATA_TABLES, *FILE_TABLES, *DERIVED_TABLES, *RESEARCH_TABLES,
+                 *CALENDAR_TABLES):
         conn.execute(stmt)
     conn.commit()

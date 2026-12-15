@@ -9,7 +9,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('@/api/modules/local', () => ({ localJson: mocks.localJson }))
 
-import { fetchResearch, getResearchSummary } from './data-capability'
+import { fetchResearch, getDataCalendar, getResearchSummary } from './data-capability'
 
 beforeEach(() => mocks.localJson.mockClear())
 
@@ -31,5 +31,17 @@ describe('公共研究源端点', () => {
     expect(mocks.localJson.mock.calls[0][0]).toBe(
       '/api/data/research/valuation.history?symbol=USHA600519&refresh=1&limit=8'
     )
+  })
+})
+
+describe('交易日历快照', () => {
+  it('默认只读本地：不带 refresh 参数', () => {
+    getDataCalendar()
+    expect(mocks.localJson.mock.calls[0][0]).toBe('/api/data/calendar')
+  })
+
+  it('显式刷新才带 refresh=1', () => {
+    getDataCalendar(true)
+    expect(mocks.localJson.mock.calls[0][0]).toBe('/api/data/calendar?refresh=1')
   })
 })

@@ -323,6 +323,7 @@ export interface DataSyncDerive {
 export interface DataSyncResponse {
   ok: boolean
   results: DataSyncResult[]
+  calendar?: DataCalendarSync | null
   derive?: DataSyncDerive | null
   summary: DataStoreSummary
 }
@@ -351,6 +352,43 @@ export function syncDataStore(
 export function getDataQuality(limit = 50): Promise<DataQualityResponse> {
   return localJson<DataQualityResponse>(
     `/api/data/quality/events?limit=${encodeURIComponent(String(limit))}`
+  )
+}
+
+export interface DataCalendarSnapshot {
+  days: number
+  firstDay: string | null
+  lastDay: string | null
+  updatedAt: string | null
+  source: string | null
+}
+
+export interface DataCalendarSync {
+  ok: boolean
+  start: string
+  end: string
+  written: number
+  firstDay?: string
+  lastDay?: string
+  error: string | null
+}
+
+export interface DataCalendarResponse {
+  ok: boolean
+  sync: DataCalendarSync | null
+  capability: string
+  market: string
+  snapshot: DataCalendarSnapshot
+  days: string[]
+  count: number
+  coverageGaps: [string, string][]
+  note: string
+}
+
+/** 交易日历快照：默认只读本地，refresh 才会向本机网关要一次并落库。 */
+export function getDataCalendar(refresh = false): Promise<DataCalendarResponse> {
+  return localJson<DataCalendarResponse>(
+    `/api/data/calendar${refresh ? '?refresh=1' : ''}`
   )
 }
 
