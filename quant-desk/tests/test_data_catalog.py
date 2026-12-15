@@ -22,7 +22,8 @@ def test_capability_ids_are_unique_and_well_formed() -> None:
     assert len(ids) == len(set(ids))
     for cap_id in ids:
         assert re.fullmatch(r"[a-z][a-z0-9]*(\.[a-z0-9]+)+", cap_id), cap_id
-    assert len(CAPABILITIES) == 20
+    # 20 → 22：涨跌分布 / 成交额榜 2026-12-15 起进目录（展示用，不进数据线）
+    assert len(CAPABILITIES) == 22
     assert CAPABILITY_BY_ID["bar.daily"].phase == "P0"
 
 

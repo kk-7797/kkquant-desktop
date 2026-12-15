@@ -37,14 +37,20 @@ from typing import Any
 __all__ = [
     "ResearchFetch", "PublicResearchClient", "PublicResearchUnavailable",
     "CAPABILITIES", "SOURCE_ID", "SECTOR_CAPABILITY", "SECTOR_DIRECTORY_KEY",
+    "MARKET_BREADTH", "MARKET_TURNOVER", "MARKET_KEY", "BREADTH_NOTE", "TURNOVER_NOTE",
     "parse_financials", "parse_estimates",
     "parse_pe_history", "parse_announcements",
     "parse_sector_directory", "parse_sector_members",
+    "parse_market_breadth", "summarize_breadth", "parse_turnover_rank",
     "board_numeric", "code_of", "classify_error",
 ]
 
 DATACENTER_URL = "https://datacenter-web.eastmoney.com/api/data/v1/get"
 ANNOUNCEMENT_URL = "https://np-anotice-stock.eastmoney.com/api/security/ann"
+# 市场宽度两条来源都**不是**数据中心的报表接口：分布走 push2ex，成交额榜走新浪。
+BREADTH_URL = "https://push2ex.eastmoney.com/getTopicZDFenBu"
+TURNOVER_URL = ("https://vip.stock.finance.sina.com.cn/quotes_service/api/json_v2.php/"
+                "Market_Center.getHQNodeData")
 SOURCE_ID = "eastmoney_public"
 SOURCE_LABEL = "东方财富公开接口"
 
@@ -62,6 +68,16 @@ SECTOR_CAPABILITY = "sector.member"
 SECTOR_DIRECTORY_KEY = "DIRECTORY"
 _INDUSTRY_REPORT = "RPT_INDUSTRY_LIST"
 _MEMBER_REPORT = "RPT_F10_CORETHEME_BOARDTYPE"
+
+#: 按市场取的第六、第七类：涨跌分布与成交额榜。同样不走 ``fetch`` 的按标的路径，
+#: 落库键统一 ``MARKET``。这两个只用于展示市场宽度，不进策略数据线。
+MARKET_BREADTH = "market.breadth"
+MARKET_TURNOVER = "market.turnover"
+MARKET_KEY = "MARKET"
+BREADTH_NOTE = ("东财涨跌分布（push2ex）：档位以来源为准，11 为涨停、-11 为跌停、"
+                "0 为平盘；只给家数，没有成分，不用于算个股涨跌幅")
+TURNOVER_NOTE = ("成交额榜取新浪 hs_a 节点，单位元、按成交额降序；来源不给交易日期，"
+                 "asOf 是取数当天。与东财口径不可拼接——两家的成交额统计范围不同")
 
 _DATACENTER_REPORTS = {
     "fundamental.report": ("RPT_LICO_FN_CPD", "REPORTDATE"),
@@ -361,6 +377,124 @@ def parse_sector_members(payload: Any) -> tuple[list[dict[str, Any]], list[str]]
     return out, missing
 
 
+# --- 市场宽度：涨跌分布与成交额榜（按市场取，不按标的）------------------------
+
+def _iso_day(value: Any) -> str:
+    """``20261215`` / ``2026-12-15`` → ``2026-12-15``；认不出给空串（不猜今天）。"""
+    text = re.sub(r"\D", "", str(value or ""))[:8]
+    if len(text) < 8:
+        return ""
+    iso = f"{text[:4]}-{text[4:6]}-{text[6:8]}"
+    try:
+        datetime.fromisoformat(iso)
+    except ValueError:
+        return ""
+    return iso
+
+
+def parse_market_breadth(payload: Any) -> tuple[list[dict[str, Any]], list[str]]:
+    """涨跌分布（``push2ex/getTopicZDFenBu``）：23 档家数。
+
+    档位是 -11…11 的整数：``11`` 涨停、``-11`` 跌停、``0`` 平盘，其余按 1 个
+    百分点分段（``k>0`` 为上涨第 k 档）。来源只给家数不给成分，别拿它算个股。
+    """
+    if not isinstance(payload, dict):
+        raise ValueError("返回不是 JSON 对象")
+    if payload.get("rc") not in (0, "0", None):
+        raise ValueError(f"来源报错：rc={payload.get('rc')}")
+    data = payload.get("data")
+    if not isinstance(data, dict):
+        raise ValueError("返回缺少 data（接口可能已改版）")
+    rows = data.get("fenbu")
+    if not isinstance(rows, list):
+        raise ValueError("返回缺少 fenbu（接口可能已改版）")
+    # 空列表是「当前没有档位数据」（如非交易时段），交给调用方报 empty，
+    # 不要和「字段改版」混成同一种错误。
+    day = _iso_day(data.get("qdate"))
+    out: list[dict[str, Any]] = []
+    missing: list[str] = []
+    for row in rows:
+        if not isinstance(row, dict) or len(row) != 1:
+            continue
+        raw_bucket, raw_count = next(iter(row.items()))
+        try:
+            bucket = int(str(raw_bucket).strip())
+            count = int(float(raw_count))
+        except (TypeError, ValueError):
+            continue
+        if not -11 <= bucket <= 11 or count < 0:
+            continue
+        if bucket == 11:
+            kind = "limit_up"
+        elif bucket == -11:
+            kind = "limit_down"
+        elif bucket == 0:
+            kind = "flat"
+        else:
+            kind = "up" if bucket > 0 else "down"
+        out.append({"asOf": day, "bucket": bucket, "kind": kind, "count": count})
+    if not day:
+        missing.append("asOf")
+    out.sort(key=lambda r: r["bucket"])
+    return out, missing
+
+
+def summarize_breadth(items: list[dict[str, Any]]) -> dict[str, Any]:
+    """把 23 档折成一眼能看的几个数。算不出的比率给 ``None``，不填 0。"""
+    counts = {int(row.get("bucket", 0)): int(row.get("count", 0)) for row in items}
+    up = sum(c for b, c in counts.items() if 0 < b < 11)
+    down = sum(c for b, c in counts.items() if -11 < b < 0)
+    limit_up = counts.get(11, 0)
+    limit_down = counts.get(-11, 0)
+    flat = counts.get(0, 0)
+    total = up + down + flat + limit_up + limit_down
+    return {
+        "total": total,
+        "up": up + limit_up,
+        "down": down + limit_down,
+        "flat": flat,
+        "limitUp": limit_up,
+        "limitDown": limit_down,
+        "upShare": round((up + limit_up) / total, 4) if total else None,
+    }
+
+
+def parse_turnover_rank(payload: Any, *,
+                        as_of: str = "") -> tuple[list[dict[str, Any]], list[str]]:
+    """成交额榜（新浪 ``Market_Center.getHQNodeData``）。
+
+    新浪这个接口**不给交易日期**，只有 ``ticktime``（时分秒）。所以 ``asOf`` 由调用方
+    用当天日期传入，并在返回里标 ``dateFromSource=False``——不能假装来源给了日期。
+    成交额单位是元（原始值直传，不在这一层换算成「亿」）。
+    """
+    if not isinstance(payload, list):
+        raise ValueError("返回不是列表（接口可能已改版）")
+    day = _iso_day(as_of) or datetime.now().strftime("%Y-%m-%d")
+    out: list[dict[str, Any]] = []
+    for row in payload:
+        if not isinstance(row, dict):
+            continue
+        code = str(row.get("code") or "").strip()
+        amount = _num(row.get("amount"))
+        if not re.fullmatch(r"\d{6}", code) or amount is None:
+            continue
+        out.append({
+            "asOf": day,
+            "symbol": code,
+            "name": str(row.get("name") or "").strip(),
+            "price": _num(row.get("trade")),
+            "changePct": _num(row.get("changepercent")),
+            "amount": amount,
+            "turnoverRate": _num(row.get("turnoverratio")),
+            "tickTime": str(row.get("ticktime") or "").strip() or None,
+        })
+    out.sort(key=lambda r: r["amount"] or 0, reverse=True)
+    missing: list[str] = []
+    if out and all(r["price"] is None for r in out):
+        missing.append("price")
+    return out, missing
+
+
 # --- 异常分类：消息里带上 probe 能识别的中文关键词 ----------------------------
 
 def classify_error(exc: BaseException) -> tuple[str, str]:
@@ -590,6 +724,84 @@ class PublicResearchClient:
         return ResearchFetch(
             capability=SECTOR_CAPABILITY,
             symbol=key,
+            status="failed",
+            errors=[{"class": error_class, "message": message[:500]}],
+            source=SOURCE_ID,
+            url=url,
+            latency_ms=int((time.perf_counter() - started) * 1000),
+            fetched_at=_now(),
+        )
+
+    # -- 市场宽度（按市场取，键固定 MARKET） --------------------------------------
+    async def fetch_market_breadth(self) -> ResearchFetch:
+        """涨跌分布：一次请求拿 23 档家数，快照随盘中变化。"""
+        started = time.perf_counter()
+        if not self.enabled:
+            return self._market_failed(MARKET_BREADTH, "disabled",
+                                       "公共研究源默认关闭：到「设置 → 数据能力」开启后再取数",
+                                       started)
+        # ``ut`` 是公开页面自带的固定参数，不带会返回空
+        params = {"ut": "7eea3edcaed734bea9cbfc24409ed989", "dpt": "wz.ztzt"}
+        return await self._market_request(
+            MARKET_BREADTH, parse_market_breadth, BREADTH_URL, params, started,
+            empty_hint="涨跌分布返回 0 档：可能非交易时段，或接口参数已变更")
+
+    async def fetch_turnover_rank(self, *, limit: int = 20) -> ResearchFetch:
+        """成交额榜：新浪沪深 A 股节点，按成交额降序取前 N。"""
+        started = time.perf_counter()
+        if not self.enabled:
+            return self._market_failed(MARKET_TURNOVER, "disabled",
+                                       "公共研究源默认关闭：到「设置 → 数据能力」开启后再取数",
+                                       started)
+        params = {
+            "page": 1,
+            "num": max(1, min(int(limit), 100)),
+            "sort": "amount",
+            "asc": 0,
+            "node": "hs_a",
+            "symbol": "",
+            "_s_r_a": "page",
+        }
+        return await self._market_request(
+            MARKET_TURNOVER,
+            lambda payload: parse_turnover_rank(
+                payload, as_of=datetime.now().strftime("%Y-%m-%d")),
+            TURNOVER_URL, params, started,
+            empty_hint="成交额榜返回 0 条：可能非交易时段，或接口已改版")
+
+    async def _market_request(
+        self, capability: str, parser: Callable[[Any], tuple[list[dict[str, Any]], list[str]]],
+        url: str, params: dict[str, Any], started: float, *, empty_hint: str,
+    ) -> ResearchFetch:
+        try:
+            payload = await self._get_json(url, params)
+        except Exception as exc:  # noqa: BLE001 - 网络/HTTP 失败一律落信封
+            error_class, message = classify_error(exc)
+            return self._market_failed(capability, error_class, message, started, url=url)
+        try:
+            items, missing = parser(payload)
+        except ValueError as exc:
+            error_class, message = classify_error(exc)
+            return self._market_failed(capability, error_class, message, started, url=url)
+        if not items:
+            return self._market_failed(capability, "empty", empty_hint, started, url=url)
+        return ResearchFetch(
+            capability=capability,
+            symbol=MARKET_KEY,
+            status="partial" if missing else "ok",
+            items=items,
+            missing=missing,
+            source=SOURCE_ID,
+            url=url,
+            latency_ms=int((time.perf_counter() - started) * 1000),
+            fetched_at=_now(),
+        )
+
+    def _market_failed(self, capability: str, error_class: str, message: str,
+                       started: float, *, url: str = "") -> ResearchFetch:
+        return ResearchFetch(
+            capability=capability,
+            symbol=MARKET_KEY,
             status="failed",
             errors=[{"class": error_class, "message": message[:500]}],
             source=SOURCE_ID,

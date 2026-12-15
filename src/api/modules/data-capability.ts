@@ -679,3 +679,79 @@ export function fetchResearch(
     `/api/data/research/${encodeURIComponent(capability)}?${query.toString()}`
   )
 }
+
+export type BreadthKind = 'up' | 'down' | 'flat' | 'limit_up' | 'limit_down'
+
+export interface MarketBreadthBucket {
+  asOf: string
+  bucket: number
+  kind: BreadthKind
+  count: number
+}
+
+export interface MarketBreadthSummary {
+  total: number
+  up: number
+  down: number
+  flat: number
+  limitUp: number
+  limitDown: number
+  upShare: number | null
+}
+
+export interface MarketBreadthResponse {
+  ok: boolean
+  cached?: boolean
+  capability: string
+  asOf: string | null
+  items: MarketBreadthBucket[]
+  summary: MarketBreadthSummary
+  source: string
+  fetchedAt?: string
+  note: string
+  status?: string
+  errors?: { class: string; message: string }[]
+}
+
+export interface TurnoverRow {
+  asOf: string
+  symbol: string
+  name: string
+  price: number | null
+  changePct: number | null
+  amount: number
+  turnoverRate: number | null
+  tickTime: string | null
+}
+
+export interface MarketTurnoverResponse {
+  ok: boolean
+  cached?: boolean
+  capability: string
+  asOf: string | null
+  items: TurnoverRow[]
+  source: string
+  fetchedAt?: string
+  note: string
+  status?: string
+  errors?: { class: string; message: string }[]
+}
+
+/** 涨跌分布（23 档家数）：默认读本地快照，refresh 才出网。开关关着时 409。 */
+export function getMarketBreadth(refresh = false): Promise<MarketBreadthResponse> {
+  return localJson<MarketBreadthResponse>(
+    `/api/data/market/breadth${refresh ? '?refresh=1' : ''}`
+  )
+}
+
+/** 成交额榜：默认读本地快照，refresh 才出网。口径与东财不可拼接。 */
+export function getMarketTurnover(
+  refresh = false,
+  limit = 10
+): Promise<MarketTurnoverResponse> {
+  const query = new URLSearchParams({ limit: String(limit) })
+  if (refresh) query.set('refresh', '1')
+  return localJson<MarketTurnoverResponse>(
+    `/api/data/market/turnover?${query.toString()}`
+  )
+}

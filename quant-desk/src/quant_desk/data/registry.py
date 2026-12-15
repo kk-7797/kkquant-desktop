@@ -167,9 +167,11 @@ PROVIDERS: tuple[Provider, ...] = (
     Provider(
         id="public_research", label="公共研究源（公开网页接口）", kind="public",
         description=("财务报表 / 一致预期 / 公告 / 估值历史（按标的）+ 行业板块成分"
-                     "（按板块），按需抓取；公开接口，不保证 SLA，字段随来源改版可能变化"),
+                     "（按板块）+ 涨跌分布与成交额榜（按市场），按需抓取；公开接口，"
+                     "不保证 SLA，字段随来源改版可能变化"),
         capabilities=("fundamental.report", "estimate.consensus",
-                      "valuation.history", "news.announcement", "sector.member"),
+                      "valuation.history", "news.announcement", "sector.member",
+                      "market.breadth", "market.turnover"),
         markets=("USHA", "USZA", "XBEI"),
         priority={"live": 900, "backtest": 900, "research": 30},
         requires="设置 → 数据能力 → 公共研究源（默认关闭）",

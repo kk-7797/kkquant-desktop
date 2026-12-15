@@ -210,6 +210,26 @@ CAPABILITIES: tuple[Capability, ...] = (
         phase="P2",
     ),
     Capability(
+        id="market.breadth", label="涨跌分布",
+        description=("全市场按涨跌幅分档的家数（含涨停/跌停），用于看当日市场宽度；"
+                     "只给家数、没有成分，公共源按需抓取，仅展示、不投递策略"),
+        grain=("market", "date"),
+        fields=("up", "down", "flat", "limit_up", "limit_down"),
+        frequency="realtime", history_depth_days=0, adjust_supported=("none",),
+        pit_required=False, latency_class="intraday", license="third_party",
+        phase="P2",
+    ),
+    Capability(
+        id="market.turnover", label="成交额榜",
+        description=("按成交额降序的个股榜单（新浪 hs_a 节点），用于看资金集中在哪里；"
+                     "来源不给交易日期，不能与自选股快照拼接使用；仅展示、不投递策略"),
+        grain=("market", "date", "symbol"),
+        fields=("symbol", "name", "price", "change_pct", "amount", "turnover_rate"),
+        frequency="realtime", history_depth_days=0, adjust_supported=("none",),
+        pit_required=False, latency_class="intraday", license="third_party",
+        phase="P2",
+    ),
+    Capability(
         id="lhb.detail", label="龙虎榜",
         description="营业部买卖席位与上榜原因，事件型策略使用",
         grain=("symbol", "date"),

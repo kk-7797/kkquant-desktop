@@ -84,10 +84,12 @@ def test_capabilities_without_probe_is_honest(api) -> None:
     body = res.json()
     assert body["ok"] is True
     # 板块成分 2026-12-14 起不再算「后续」，进入矩阵：默认开关关着 → unconfigured
-    assert body["summary"]["total"] == 17
+    # 涨跌分布 / 成交额榜 2026-12-15 起进矩阵（同样默认关着）
+    assert body["summary"]["total"] == 19
     assert body["summary"]["ok"] == 0
     ids = {item["id"] for item in body["capabilities"]}
-    assert {"bar.daily", "quote.snapshot", "sector.member"} <= ids
+    assert {"bar.daily", "quote.snapshot", "sector.member",
+            "market.breadth", "market.turnover"} <= ids
     sector = next(item for item in body["capabilities"] if item["id"] == "sector.member")
     assert sector["planned"] is False
     assert sector["status"] == "unconfigured"

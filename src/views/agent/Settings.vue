@@ -33,6 +33,8 @@ import {
   getDataCapabilities,
   getDataQuality,
   getDataStore,
+  getMarketBreadth,
+  getMarketTurnover,
   deriveLocalData,
   probeDataCapabilities,
   syncDataStore,
@@ -42,9 +44,18 @@ import {
   type DataQualityEvent,
   type DataQualityResponse,
   type DataStoreResponse,
-  type AdjustCheckResponse
+  type AdjustCheckResponse,
+  type MarketBreadthResponse,
+  type MarketTurnoverResponse
 } from '@/api/modules/data-capability'
 import { adjustCaveat, adjustHeadline, jumpText } from '@/utils/adjust-check'
+import {
+  breadthHeadline,
+  breadthSegments,
+  limitHeadline,
+  marketCaveat,
+  turnoverLine
+} from '@/utils/market-breadth'
 import { invoke, isTauri } from '@/composables/useTauri'
 import { engineContractState } from '@/utils/engine-contract'
 import { marketStatusText } from '@/utils/personal-workbench'
@@ -471,6 +482,9 @@ const calendarInfo = ref<DataCalendarResponse | null>(null)
 const calendarSyncing = ref(false)
 const adjustChecking = ref(false)
 const adjustCheckResult = ref<AdjustCheckResponse | null>(null)
+const marketBreadth = ref<MarketBreadthResponse | null>(null)
+const marketTurnover = ref<MarketTurnoverResponse | null>(null)
+const marketLoading = ref(false)
 const dataStoreLoading = ref(false)
 const dataStoreSyncing = ref(false)
 const dataDeriving = ref(false)
@@ -564,13 +578,37 @@ async function syncLocalBars() {
   }
 }
 
+/** 市场宽度：开关打开后才有这块；默认读本地快照，点「取一次」才出网。 */
+async function loadMarket(refresh = false) {
+  marketLoading.value = true
+  try {
+    const [breadth, turnover] = await Promise.all([
+      getMarketBreadth(refresh).catch(() => null),
+      getMarketTurnover(refresh, 10).catch(() => null)
+    ])
+    if (breadth) marketBreadth.value = breadth
+    if (turnover) marketTurnover.value = turnover
+    if (refresh) {
+      const failed = breadth && !breadth.ok
+      if (failed) {
+        ElMessage.warning(breadth.errors?.[0]?.message || '没取到涨跌分布')
+      } else if (turnover && !turnover.ok) {
+        ElMessage.warning(turnover.errors?.[0]?.message || '没取到成交额榜')
+      } else if (breadth || turnover) {
+        ElMessage.success('已更新市场宽度快照')
+      }
+    }
+  } finally {
+    marketLoading.value = false
+  }
+}
+
 function openDataImport(capability = 'fundamental.report') {
   dataImportCapability.value = capability
   dataImportOpen.value = true
 }
 
-/** 前复权对账：拿「来源给的前复权价」和「因子表推的换算系数」互相对，只读本地。 */
-async function checkForward(symbol?: string) {
+/** 前复权对账：拿「来源给的前复权价」和「因子表推的换算系数」互相对，只读本地。 */async function checkForward(symbol?: string) {
   let input = symbol || ''
   if (!input) {
     try {
@@ -1008,6 +1046,8 @@ onMounted(() => {
   void loadRuntime()
   void loadDataCaps(false, 3)
   void loadDataStore()
+  // 市场宽度只在开关打开时才读；关着时不发请求（端点也会 409）
+  if (settingsStore.isOn('data.public_sources')) void loadMarket(false)
   focusCapabilityCard()
   // 单机模式没有账号，云端两块（AI 渠道 / 接入令牌）一律不发请求：
   // 否则云侧回 401，全局 401 处理会把用户踢到 /login——而单机模式下根本没有登录入口
@@ -1222,6 +1262,45 @@ onMounted(() => {
             :loading="settingsStore.saving"
             @change="(v) => toggleDataSwitch('data.public_sources', Boolean(v))"
           />
+        </div>
+      </div>
+      <div
+        v-if="settingsStore.isOn('data.public_sources')"
+        class="st-row"
+      >
+        <div class="row-main">
+          <div class="row-title">市场宽度（涨跌分布 / 成交额榜）</div>
+          <div class="row-desc">
+            涨跌分布来自东财 push2ex（只给家数），成交额榜来自新浪 hs_a（单位元、来源不给交易日期）。
+            两家统计范围不同，不能拼在一起算；这两条只用于看当日市场，不进策略数据线。
+          </div>
+          <div v-if="marketBreadth?.summary.total" class="mw-bars">
+            <span
+              v-for="seg in breadthSegments(marketBreadth.summary)"
+              :key="seg.key"
+              class="mw-seg"
+              :class="`mw-seg--${seg.key}`"
+              :style="{ width: `${seg.pct}%` }"
+              :title="`${seg.key} ${seg.count}`"
+            />
+          </div>
+          <div class="mw-text">{{ breadthHeadline(marketBreadth?.summary) }}</div>
+          <div v-if="limitHeadline(marketBreadth?.summary)" class="mw-text mw-text--muted">
+            {{ limitHeadline(marketBreadth?.summary) }}
+            <span v-if="marketBreadth?.asOf"> · {{ marketBreadth.asOf }}</span>
+          </div>
+          <div v-if="marketTurnover?.items.length" class="dc-list">
+            <div v-for="row in marketTurnover.items.slice(0, 5)" :key="row.symbol" class="dc-row">
+              <span class="dc-label">{{ row.symbol }}</span>
+              <span class="dc-source">{{ turnoverLine(row) }}</span>
+            </div>
+          </div>
+          <div class="dc-note">{{ marketCaveat() }}</div>
+        </div>
+        <div class="row-action">
+          <el-button size="small" plain :loading="marketLoading" @click="loadMarket(true)">
+            取一次
+          </el-button>
         </div>
       </div>
       <div v-if="capGroups.ready.length" class="dc-list">
@@ -2466,6 +2545,45 @@ onMounted(() => {
   color: var(--kk-text-muted);
   font-size: var(--kk-font-size-xs);
   line-height: 1.5;
+}
+
+/* 涨/平/跌 三段堆叠条：只表达占比，不加图例——下面一行文字给家数 */
+.mw-bars {
+  display: flex;
+  gap: 2px;
+  height: 6px;
+  margin: 8px 0 6px;
+  border-radius: var(--kk-radius-3xs);
+  overflow: hidden;
+  background: var(--kk-bg-sunken);
+}
+
+.mw-seg {
+  display: block;
+  height: 100%;
+}
+
+.mw-seg--up {
+  background: var(--kk-finance-up);
+}
+
+.mw-seg--flat {
+  background: var(--kk-text-muted);
+}
+
+.mw-seg--down {
+  background: var(--kk-finance-down);
+}
+
+.mw-text {
+  color: var(--kk-text-primary);
+  font-size: var(--kk-font-size-sm);
+  line-height: 1.6;
+}
+
+.mw-text--muted {
+  color: var(--kk-text-muted);
+  font-size: var(--kk-font-size-xs);
 }
 
 .dc-pop {

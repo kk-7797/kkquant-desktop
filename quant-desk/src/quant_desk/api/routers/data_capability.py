@@ -18,11 +18,17 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Request
 
 from ...clients import MarketUnavailable
-from ...clients.public_research import CAPABILITIES as PUBLIC_CAPABILITIES
 from ...clients.public_research import (
+    BREADTH_NOTE,
+    MARKET_BREADTH,
+    MARKET_KEY,
+    MARKET_TURNOVER,
     SECTOR_CAPABILITY,
     SECTOR_DIRECTORY_KEY,
+    TURNOVER_NOTE,
+    summarize_breadth,
 )
+from ...clients.public_research import CAPABILITIES as PUBLIC_CAPABILITIES
 from ...data import (
     DataRegistry,
     DataStore,
@@ -238,6 +244,84 @@ async def data_calendar(request: Request, start: str | None = None,
         sync = await sync_calendar(store, getattr(request.app.state, "fqgate", None),
                                    start=start, end=end)
     return {"ok": True, "sync": sync, **calendar_view(store, start=start, end=end)}
+
+
+_MARKET_NOTE = ("市场宽度只用于展示：涨跌分布来自东财 push2ex（家数、无成分），"
+                "成交额榜来自新浪 hs_a 节点（单位元、来源不给日期）。两家口径不可拼接，"
+                "也不进策略数据线——策略读不到这两条")
+
+
+@router.get("/api/data/market/breadth")
+async def market_breadth(request: Request, refresh: bool = False) -> dict[str, Any]:
+    """涨跌分布（23 档家数）。默认读本地快照，``refresh=1`` 才出网。"""
+    _public_sources_required(request.app)
+    store = _data_store_or_503(request.app)
+    if not refresh:
+        cached = store.research_payload(MARKET_BREADTH, MARKET_KEY)
+        if cached:
+            payload = dict(cached["payload"])
+            items = list(payload.get("items") or [])
+            return {
+                "ok": True, "cached": True, "capability": MARKET_BREADTH,
+                "asOf": payload.get("asOf") or cached["asOf"],
+                "items": items,
+                "summary": payload.get("summary") or summarize_breadth(items),
+                "source": cached["source"], "fetchedAt": cached["fetchedAt"],
+                "note": BREADTH_NOTE,
+            }
+    client = _research_client_or_503(request.app)
+    fetch = await client.fetch_market_breadth()
+    written = 0
+    as_of = str(fetch.items[0].get("asOf") or "") if fetch.items else ""
+    if fetch.status != "failed" and fetch.items:
+        written = store.upsert_research_payload(
+            MARKET_BREADTH, MARKET_KEY,
+            {"items": fetch.items, "summary": summarize_breadth(fetch.items),
+             "asOf": as_of or None},
+            source=fetch.source, as_of=as_of or None)
+    return {
+        "ok": fetch.status != "failed", "cached": False, "written": written,
+        **fetch.as_dict(),
+        "asOf": as_of or None,
+        "summary": summarize_breadth(fetch.items),
+        "note": BREADTH_NOTE,
+    }
+
+
+@router.get("/api/data/market/turnover")
+async def market_turnover(request: Request, refresh: bool = False,
+                          limit: int = 20) -> dict[str, Any]:
+    """成交额榜。默认读本地快照，``refresh=1`` 才出网；``limit`` 上限 100。"""
+    _public_sources_required(request.app)
+    store = _data_store_or_503(request.app)
+    want = max(1, min(int(limit or 20), 100))
+    if not refresh:
+        cached = store.research_payload(MARKET_TURNOVER, MARKET_KEY)
+        if cached:
+            payload = dict(cached["payload"])
+            items = list(payload.get("items") or [])[:want]
+            return {
+                "ok": True, "cached": True, "capability": MARKET_TURNOVER,
+                "asOf": payload.get("asOf") or cached["asOf"],
+                "items": items,
+                "source": cached["source"], "fetchedAt": cached["fetchedAt"],
+                "note": TURNOVER_NOTE,
+            }
+    client = _research_client_or_503(request.app)
+    fetch = await client.fetch_turnover_rank(limit=want)
+    written = 0
+    as_of = str(fetch.items[0].get("asOf") or "") if fetch.items else ""
+    if fetch.status != "failed" and fetch.items:
+        written = store.upsert_research_payload(
+            MARKET_TURNOVER, MARKET_KEY,
+            {"items": fetch.items, "asOf": as_of or None},
+            source=fetch.source, as_of=as_of or None)
+    return {
+        "ok": fetch.status != "failed", "cached": False, "written": written,
+        **fetch.as_dict(),
+        "asOf": as_of or None,
+        "note": TURNOVER_NOTE,
+    }
 
 
 @router.get("/api/data/adjust/check")
