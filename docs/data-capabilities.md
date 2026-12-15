@@ -428,10 +428,14 @@ class CrossMomentum(bt.Strategy):
 但**模拟/实盘**才允许把它当标的池用，回测不行——公开源只有当日成分快照，用它跑
 历史回测等于用今天的名单穿越回过去（成分漂移 + 幸存者偏差）。所以 `sector.member`
 只进 `SIM_LIVE_RUNTIME_CAPABILITIES`：契约里 `required` 声明它、模式却是回测时，
-`gate.py::check_manifest` 照常报 `DATA_RUNTIME_UNSUPPORTED`。这里不新增状态枚举，
-而是复用既有门禁语义：板块端点返回 `runtimeDelivered: false`，能力矩阵每一项也带
-`runtimeDelivered`（取 `BACKTEST_RUNTIME_CAPABILITIES`），设置页对 false 的项就地显示
-「运行时未投递」，悬停里写明「策略不能声明为必需」。
+`gate.py::check_manifest` 照常报 `DATA_RUNTIME_UNSUPPORTED`。
+
+面板按**模式**表态，而不是一句「可用/不可用」：能力矩阵每项带 `runtimeModes`
+（`backtest` / `sim` / `live` 的子集，由 `registry.runtime_modes()` 按两张白名单算），
+`runtimeDelivered` 就是「模式列表非空」。`Settings.vue` 对 `bar.daily` 这类全模式可用的
+项不打扰；对 `sector.member` 这类只有后半段的显式标「仅模拟实盘可用」，悬停里写
+「仅模拟/实盘：回测声明会被门禁拦下」；对完全没投递的写「运行时未投递」。板块端点
+返回体同样带 `runtimeModes: ["sim","live"]` 与对应说明。
 
 ### 7.2 用板块当标的池（`universe.kind=sector`，模拟/实盘）
 

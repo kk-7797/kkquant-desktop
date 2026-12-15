@@ -21,8 +21,26 @@ from pathlib import Path
 from typing import Any
 
 from .catalog import CAPABILITIES, CAPABILITY_BY_ID
-from .manifest import BACKTEST_RUNTIME_CAPABILITIES
+from .manifest import (
+    BACKTEST_RUNTIME_CAPABILITIES,
+    SIM_LIVE_RUNTIME_CAPABILITIES,
+)
 from .schema import ensure_data_tables
+
+# 运行时投递模式：回测一次跑完整段历史，模拟/实盘每 tick 重放后只执行最新一根。
+# 板块成分只在后两者开放，所以面板必须分模式回答「哪里能用」。
+RUNTIME_MODES = ("backtest", "sim", "live")
+
+
+def runtime_modes(capability: str) -> list[str]:
+    """该能力在哪些运行时模式下会被真正投递（空列表＝能取数但策略用不了）。"""
+    cap = str(capability or "")
+    modes: list[str] = []
+    if cap in BACKTEST_RUNTIME_CAPABILITIES:
+        modes.append("backtest")
+    if cap in SIM_LIVE_RUNTIME_CAPABILITIES:
+        modes.extend(("sim", "live"))
+    return [m for m in RUNTIME_MODES if m in modes]
 
 __all__ = [
     "Provider", "PROVIDERS", "PROVIDER_BY_ID", "DataRegistry",
@@ -463,14 +481,17 @@ class DataRegistry:
             else:
                 overall = STATUS_PLANNED
             item = cap.to_dict()
+            modes = runtime_modes(cap.id)
             item.update({
                 "status": overall,
                 "statusLabel": STATUS_LABELS.get(overall, overall),
                 "providers": cells,
                 # 「能取数」和「策略能用」是两件事：后者只由运行时投递白名单决定。
                 # 放在这里是为了让面板能直接标出来，而不是让用户点开策略才发现
-                # 被 gate 拦下（板块成分就是这种状态）。
-                "runtimeDelivered": cap.id in BACKTEST_RUNTIME_CAPABILITIES,
+                # 被 gate 拦下。三种模式分开给：板块成分只进模拟/实盘（回测拿它
+                # 就是拿今天的名单穿越），面板要能说清「哪能用、哪不能用」。
+                "runtimeModes": modes,
+                "runtimeDelivered": bool(modes),
             })
             out.append(item)
         return out

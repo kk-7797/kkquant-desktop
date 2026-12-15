@@ -48,6 +48,7 @@ import GuestDataAdoptDialog from '@/components/business/GuestDataAdoptDialog.vue
 import { useGuestDataAdopt } from '@/composables/useGuestDataAdopt'
 import { useCapabilitySummary } from '@/composables/useCapabilitySummary'
 import { adoptEntryDesc, adoptProbeFeedback } from '@/utils/standalone-adopt'
+import { deliveryBadge, deliveryText } from '@/utils/runtime-modes'
 import MemoryPanel from '@/views/agent/components/MemoryPanel.vue'
 import EnvironmentSetupDialog from '@/components/business/EnvironmentSetupDialog.vue'
 import DataImportDialog from '@/components/business/DataImportDialog.vue'
@@ -1168,7 +1169,7 @@ onMounted(() => {
               <span class="dc-label">{{ cap.label }}</span>
               <span class="dc-source">{{ capSource(cap) }}</span>
               <span class="dc-state" :class="`dc-state--${capTone(cap.status)}`">{{ cap.statusLabel }}</span>
-              <span v-if="cap.runtimeDelivered === false" class="dc-state dc-state--muted">运行时未投递</span>
+              <span v-if="deliveryBadge(cap)" class="dc-state dc-state--muted">{{ deliveryBadge(cap)?.text }}</span>
             </div>
           </template>
           <div class="dc-pop">
@@ -1182,7 +1183,7 @@ onMounted(() => {
               <div><span>频率</span><b>{{ cap.frequency }}</b></div>
               <div><span>历史</span><b>{{ capHistoryText(cap) }}</b></div>
               <div><span>时点</span><b>{{ cap.pitRequired ? '需发布时点（PIT）' : '无要求' }}</b></div>
-              <div v-if="cap.runtimeDelivered === false"><span>运行时</span><b>未投递：策略不能声明为必需</b></div>
+              <div v-if="deliveryBadge(cap)"><span>运行时</span><b>{{ deliveryText(cap) }}</b></div>
               <div><span>字段</span><b>{{ capFieldsText(cap) }}</b></div>
               <div><span>最近成功</span><b>{{ capLastOk(cap) || '尚无成功记录' }}</b></div>
             </div>

@@ -289,9 +289,12 @@ async def research_fetch(request: Request, capability: str, symbol: str,
         "summary": store.research_summary(cap),
     }
 
-# 板块成分：取数可以，投递还不行。两个端点都在返回里显式带 ``runtimeDelivered``，
-# 免得界面把「能取到」当成「策略能用」——运行时只投递日线/涨停池/画像。
-_SECTOR_NOTE = "可取数并落本机仓；策略运行时尚未投递板块成分（声明为必需会被门禁拦下）"
+# 板块成分：能取数、能落本机仓，**只在模拟/实盘**当标的池用（universe.kind=sector）。
+# 回测不投递——公开源只有当日成分快照，拿它跑历史等于用今天的名单穿越。返回里带
+# ``runtimeModes``，免得界面把「能取到」当成「哪个模式都能用」。
+_SECTOR_MODES = ["sim", "live"]
+_SECTOR_NOTE = ("可取数并落本机仓；模拟/实盘可当标的池（universe.kind=sector），"
+                "回测不投递：公开源只有当日成分快照，会引入成分漂移与幸存者偏差")
 
 
 @router.get("/api/data/sectors")
@@ -310,7 +313,8 @@ async def sector_directory(request: Request, refresh: bool = False) -> dict[str,
                 "items": list(cached["payload"].get("sectors") or []),
                 "source": cached["source"],
                 "fetchedAt": cached["fetchedAt"],
-                "runtimeDelivered": False,
+                "runtimeDelivered": True,
+                "runtimeModes": list(_SECTOR_MODES),
                 "note": _SECTOR_NOTE,
             }
     client = _research_client_or_503(request.app)
@@ -327,7 +331,8 @@ async def sector_directory(request: Request, refresh: bool = False) -> dict[str,
         "cached": False,
         "written": written,
         **payload,
-        "runtimeDelivered": False,
+        "runtimeDelivered": True,
+        "runtimeModes": list(_SECTOR_MODES),
         "note": _SECTOR_NOTE,
     }
 
@@ -352,7 +357,8 @@ async def sector_members(request: Request, board: str, refresh: bool = False,
                 "items": list(cached["payload"].get("members") or [])[:want],
                 "source": cached["source"],
                 "fetchedAt": cached["fetchedAt"],
-                "runtimeDelivered": False,
+                "runtimeDelivered": True,
+                "runtimeModes": list(_SECTOR_MODES),
                 "note": _SECTOR_NOTE,
             }
     client = _research_client_or_503(request.app)
@@ -370,7 +376,8 @@ async def sector_members(request: Request, board: str, refresh: bool = False,
         "written": written,
         "board": fetch.symbol or key,
         **payload,
-        "runtimeDelivered": False,
+        "runtimeDelivered": True,
+        "runtimeModes": list(_SECTOR_MODES),
         "note": _SECTOR_NOTE,
     }
 

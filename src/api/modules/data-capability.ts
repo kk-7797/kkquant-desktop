@@ -51,8 +51,12 @@ export interface CapabilityItem {
   license: string
   phase: string
   planned: boolean
-  /** 是否在回测/模拟/实盘的运行时投递白名单里；false 表示「能取数但策略用不了」 */
+  /**
+   * 是否在回测/模拟/实盘的运行时投递白名单里；false 表示「能取数但策略用不了」
+   */
   runtimeDelivered?: boolean
+  /** 具体在哪些模式投递：板块成分只有 ['sim','live']（回测会引入成分漂移） */
+  runtimeModes?: Array<'backtest' | 'sim' | 'live'>
   derived: boolean
   status: CapabilityStatus
   statusLabel: string

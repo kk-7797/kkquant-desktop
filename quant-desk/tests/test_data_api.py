@@ -91,12 +91,16 @@ def test_capabilities_without_probe_is_honest(api) -> None:
     sector = next(item for item in body["capabilities"] if item["id"] == "sector.member")
     assert sector["planned"] is False
     assert sector["status"] == "unconfigured"
-    # 能取数 ≠ 策略能用：板块成分可取数，但运行时只投递日线/涨停池/画像/横截面
-    assert sector["runtimeDelivered"] is False
+    # 能取数 ≠ 哪个模式都能用：板块成分只在模拟/实盘当标的池，回测不投递
+    assert sector["runtimeDelivered"] is True
+    assert sector["runtimeModes"] == ["sim", "live"]
     flags = {item["id"]: item["runtimeDelivered"] for item in body["capabilities"]}
     assert flags["bar.daily"] is True
     assert flags["universe.cn"] is True      # 回测/模拟的横截面白名单
     assert flags["fundamental.report"] is False
+    modes = {item["id"]: item["runtimeModes"] for item in body["capabilities"]}
+    assert modes["bar.daily"] == ["backtest", "sim", "live"]
+    assert modes["fundamental.report"] == []
 
 
 def test_refresh_runs_probe_and_fills_matrix(api) -> None:
@@ -585,10 +589,10 @@ def test_probe_public_blocked_until_switch_on(api) -> None:
     assert run["total"] == 6
 
 
-# --- P1 板块：可取数、运行时未投递 ---------------------------------------------
+# --- P1 板块：可取数，投递只到模拟/实盘 -----------------------------------------
 
 class StubSectors:
-    """替身板块客户端：验证「先缓存后出网」与 runtimeDelivered=False 的语义。"""
+    """替身板块客户端：验证「先缓存后出网」与投递模式（sim/live 而非回测）的语义。"""
 
     def __init__(self) -> None:
         self.calls: list[tuple[str, str]] = []
@@ -629,9 +633,10 @@ def test_sectors_fetch_then_serve_cache(api) -> None:
     assert first["cached"] is False
     assert first["written"] == 1
     assert first["items"][0]["code"] == "BK0896"
-    # 关键语义：能取到 ≠ 策略能用
-    assert first["runtimeDelivered"] is False
-    assert "运行时尚未投递" in first["note"]
+    # 关键语义：模式要分开说——模拟/实盘能当标的池，回测不行
+    assert first["runtimeDelivered"] is True
+    assert first["runtimeModes"] == ["sim", "live"]
+    assert "回测不投递" in first["note"]
 
     cached = client.get("/api/data/sectors").json()
     assert cached["cached"] is True
@@ -642,7 +647,7 @@ def test_sectors_fetch_then_serve_cache(api) -> None:
     assert members["cached"] is False
     assert members["board"] == "BK0896"
     assert members["items"][0]["symbol"] == "600519"
-    assert members["runtimeDelivered"] is False
+    assert members["runtimeModes"] == ["sim", "live"]
     again = client.get("/api/data/sectors/BK0896/members").json()
     assert again["cached"] is True
     assert len(stub.calls) == 2

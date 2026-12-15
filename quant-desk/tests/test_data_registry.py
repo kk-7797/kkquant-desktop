@@ -9,6 +9,7 @@ from quant_desk.data.registry import (
     STATUS_UNCONFIGURED,
     STATUS_UNKNOWN,
     DataRegistry,
+    runtime_modes,
 )
 from quant_desk.data.store import DataStore
 
@@ -193,3 +194,11 @@ def test_results_without_capability_are_kept_in_run_detail_only(tmp_path: Path) 
         assert rows == 4  # PB-01 没有能力 ID，只进批次明细
     finally:
         reg.close()
+
+
+def test_runtime_modes_split_by_execution_mode() -> None:
+    """「能取数」之外还要说清「哪个模式能用」：板块成分只在模拟/实盘投递。"""
+    assert runtime_modes("bar.daily") == ["backtest", "sim", "live"]
+    assert runtime_modes("sector.member") == ["sim", "live"]
+    assert runtime_modes("fundamental.report") == []
+    assert runtime_modes("") == []
