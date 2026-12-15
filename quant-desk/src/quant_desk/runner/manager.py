@@ -422,6 +422,22 @@ class RunManager:
             raise ValueError(
                 f"无效标的代码：{', '.join(bad)}（示例：600000 或 USHA600000）")
         manifest = strategy.data_requirements or {}
+        universe = manifest.get("universe") or {}
+        sector_pool = ""
+        if not clean_symbols and str(universe.get("kind") or "") == "sector":
+            # 板块标的池：只读本地已落库的成分快照，启动时不打外部接口。
+            board = str(universe.get("sector") or "").strip().upper()
+            limit = int(universe.get("limit") or 50)
+            members = (self.data_store.sector_symbols(board, limit=limit)
+                       if self.data_store is not None else [])
+            if not members:
+                raise ValueError(
+                    f"板块 {board or '（未填）'} 还没有成分数据：先到「设置 → 数据能力」"
+                    "打开公共研究源并抓一次该板块，再启动"
+                    "（板块成分只有当日快照，引擎不会在启动时临时出网）")
+            clean_symbols = self._normalize_symbols(members)
+            symbols_source = "sector"
+            sector_pool = board
         if manifest.get("crossSection"):
             unique = {_split_symbol(s) for s in clean_symbols
                       if _split_symbol(s) is not None}
@@ -518,6 +534,14 @@ class RunManager:
                 detail={"event": "auto_universe_pending",
                         "note": (f"标的留空：开盘后自动选股"
                                  f"（全A成交额前 {_AUTO_UNIVERSE_TOP_N}）")})
+        if symbols_source == "sector":
+            self.store.add_event(
+                run.id, "info",
+                detail={"event": "sector_universe",
+                        "sector": sector_pool,
+                        "symbols": len(clean_symbols),
+                        "note": (f"标的池取自板块 {sector_pool} 的当日成分"
+                                 f"（{len(clean_symbols)} 只，运行时不会自动跟随成分调整）")})
         if run.phase == "waiting_open":
             at = (run.next_open_at[11:16]
                   if len(run.next_open_at) >= 16 else "09:30")

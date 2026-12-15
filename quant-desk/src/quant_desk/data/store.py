@@ -783,6 +783,20 @@ class DataStore:
             "fetchedAt": row["fetched_at"], "payload": payload,
         }
 
+    def sector_symbols(self, board: str, *, limit: int = 500) -> list[str]:
+        """已落库的板块成分代码；没抓过返回 ``[]``。
+
+        只读本地：启动一个板块标的池时不该顺手打外部接口（那会把"启动"变成
+        随机失败点）。没数据就让上层明确提示「先去数据能力里抓一次」。
+        """
+        cached = self.research_payload("sector.member", board)
+        if cached is None:
+            return []
+        members = (cached.get("payload") or {}).get("members") or []
+        codes = [str(m.get("symbol") or "").strip()
+                 for m in members if isinstance(m, dict)]
+        return list(dict.fromkeys(c for c in codes if c))[:max(1, int(limit))]
+
     def research_summary(self, capability: str | None = None) -> dict[str, Any]:
         sql = ("SELECT capability_id, COUNT(*) AS rows, "
                "COUNT(DISTINCT symbol) AS symbols, MIN(as_of) AS start_date, "

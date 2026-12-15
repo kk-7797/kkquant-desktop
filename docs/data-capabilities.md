@@ -425,11 +425,35 @@ class CrossMomentum(bt.Strategy):
 
 **为什么它不在 `RUNTIME_CAPABILITIES` 里**：策略运行时只投递 `bar.daily` /
 `limit.pool` / `profile.security`（横截面另加 `universe.cn`）。板块成分能取、能落库，
-但把它声明为必需能力时，`gate.py::check_manifest` 会照常报
-`DATA_RUNTIME_UNSUPPORTED`——「能取到」不等于「策略能用」，这里不新增状态枚举，
+但**模拟/实盘**才允许把它当标的池用，回测不行——公开源只有当日成分快照，用它跑
+历史回测等于用今天的名单穿越回过去（成分漂移 + 幸存者偏差）。所以 `sector.member`
+只进 `SIM_LIVE_RUNTIME_CAPABILITIES`：契约里 `required` 声明它、模式却是回测时，
+`gate.py::check_manifest` 照常报 `DATA_RUNTIME_UNSUPPORTED`。这里不新增状态枚举，
 而是复用既有门禁语义：板块端点返回 `runtimeDelivered: false`，能力矩阵每一项也带
 `runtimeDelivered`（取 `BACKTEST_RUNTIME_CAPABILITIES`），设置页对 false 的项就地显示
 「运行时未投递」，悬停里写明「策略不能声明为必需」。
+
+### 7.2 用板块当标的池（`universe.kind=sector`，模拟/实盘）
+
+```json
+{
+  "required": ["bar.daily", "sector.member"],
+  "crossSection": true,
+  "universe": {"kind": "sector", "sector": "BK0896", "limit": 50}
+}
+```
+
+- `sector` 必须是 `BKxxxx`；`required` 必须声明 `sector.member`，否则契约校验直接拒绝
+  （用了板块池却隐瞒数据依赖）。
+- `crossSection=true` 时，`kind=list` 要求声明 `universe.cn`，`kind=sector` 则要求
+  `sector.member`——两条路径都是「横截面必须有明确标的池」。
+- 启动时（`POST /api/runs` 且 `symbols` 留空）由引擎从**本机仓已落库**的成分展开池子，
+  启动过程不出网。没抓过就 `ValueError`：「板块 BK0896 还没有成分数据：先到设置里抓一次」
+  ——不拿空池子冒充“跑起来了”。
+- 池子是一次性快照：运行中**不会**跟随成分调整，启动事件里会写一条
+  `sector_universe`（板块 / 成分数量 / 该说明）。要换池子就重新抓取后重启实例。
+- 回测刻意不支持：`sector.member` 不在 `BACKTEST_RUNTIME_CAPABILITIES`，声明了会在
+  门禁处被拦下。要做历史板块回测，得先有**历史成分快照**（当前源不提供）。
 
 已知死路（勿重试）：`RPT_BOARD_CONSTITUENT`（11.1 万行）按 `BOARD_CODE_BK` 过滤
 恒返回 0，只可按个股过滤；`push2.eastmoney.com` 全系（含 `82.push2` / `push2delay` /

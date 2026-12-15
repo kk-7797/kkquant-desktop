@@ -37,12 +37,16 @@ RUNTIME_CAPABILITIES = frozenset({
 # 回测一次跑完整段历史，模拟/实盘每个 tick 重放历史后只执行最后一根 bar 的
 # 信号。``RUNTIME_CAPABILITIES`` 仍保留为「单标的投递」的基础集合。
 BACKTEST_RUNTIME_CAPABILITIES = RUNTIME_CAPABILITIES | frozenset({"universe.cn"})
-SIM_LIVE_RUNTIME_CAPABILITIES = RUNTIME_CAPABILITIES | frozenset({"universe.cn"})
+# 模拟/实盘另加板块成分：公开源只有**当日**成分快照，用它跑历史回测等于用今天的
+# 成分回测过去（成分漂移 + 幸存者偏差），所以回测不开放，只有 sim/live 可以把
+# 一个板块展成当日标的池。
+SIM_LIVE_RUNTIME_CAPABILITIES = RUNTIME_CAPABILITIES | frozenset({
+    "universe.cn", "sector.member"})
 
 _ADJUSTS = ("none", "forward", "backward")
 _ALIGNMENTS = ("open", "close")
 _DECISION_TIMES = ("open", "close", "intraday")
-_UNIVERSE_KINDS = ("list", "auto")
+_UNIVERSE_KINDS = ("list", "auto", "sector")
 _MAX_SYMBOLS = 500
 
 # 参数里常见的「慢线周期」写法：默认历史长度要够慢线回看，否则策略一启动就
@@ -222,14 +226,31 @@ def normalize_manifest(raw: Any, *,
         if kind == "auto":
             universe["limit"] = _positive_int(
                 universe_raw.get("limit"), default=50, minimum=1, maximum=500)
+        elif kind == "sector":
+            sector = str(universe_raw.get("sector") or "").strip().upper()
+            if not (sector.startswith("BK") and sector[2:].isdigit()):
+                raise ManifestError(
+                    "MANIFEST_INVALID",
+                    "universe.kind=sector 需要 universe.sector，形如 BK0896",
+                    field="universe.sector")
+            universe["sector"] = sector
+            universe["limit"] = _positive_int(
+                universe_raw.get("limit"), default=50, minimum=2, maximum=500)
+            if "sector.member" not in required:
+                raise ManifestError(
+                    "MANIFEST_INVALID",
+                    "universe.kind=sector 时 required 必须声明 sector.member"
+                    "（否则板块成分不会被算作这个策略的数据依赖）",
+                    field="required")
 
     cross_section = bool(raw.get("crossSection", base["crossSection"]))
-    if cross_section and universe["kind"] != "list":
+    if cross_section and universe["kind"] not in ("list", "sector"):
         raise ManifestError(
             "MANIFEST_INVALID",
-            "crossSection=true 需要 universe.kind=list（横截面必须明确标的池）",
+            "crossSection=true 需要 universe.kind=list 或 sector"
+            "（横截面必须有明确标的池）",
             field="universe")
-    if cross_section and "universe.cn" not in required:
+    if cross_section and universe["kind"] == "list" and "universe.cn" not in required:
         raise ManifestError(
             "MANIFEST_INVALID",
             "crossSection=true 时 required 必须声明 universe.cn",
