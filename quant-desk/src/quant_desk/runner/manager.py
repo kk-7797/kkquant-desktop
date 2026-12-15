@@ -22,6 +22,7 @@ from typing import Any
 
 from ..advice import StrategySignalCreate
 from ..backtest.engine import BacktestUnavailable
+from ..clients.hours import current_holidays
 from ..clients.market import MarketService, MarketUnavailable
 from ..contracts.runner import LIVE_CHANNELS
 from ..data.bundle import build_bundle
@@ -170,11 +171,13 @@ def _age_seconds(created_at: Any) -> float | None:
     return max(0.0, (datetime.now() - created).total_seconds())
 
 
-def _next_session_start(now: datetime) -> datetime | None:
-    """下一个 A 股交易时段开始时间（周一至周五 09:30 / 13:00）。"""
-    for offset in range(0, 10):
+def _next_session_start(now: datetime,
+                        holidays: frozenset[str] | None = None) -> datetime | None:
+    """下一个 A 股交易时段开始时间（跳过周末与节假日）。"""
+    pool = current_holidays() if holidays is None else holidays
+    for offset in range(0, 12):
         day = (now + timedelta(days=offset)).date()
-        if day.weekday() >= 5:
+        if day.weekday() >= 5 or day.isoformat() in pool:
             continue
         for hour, minute in ((9, 30), (13, 0)):
             start = datetime.combine(day, dt_time(hour, minute))

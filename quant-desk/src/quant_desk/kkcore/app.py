@@ -16,6 +16,7 @@ from pydantic import BaseModel, Field
 
 from ..advice.review import build_daily_review, build_weekly_review
 from ..backtest import sample_klines
+from ..clients.hours import set_holiday_source
 from ..contracts.advice import Advice, AdviceOutcome
 from ..contracts.strategy import (
     AssumptionsMissing,
@@ -99,6 +100,9 @@ def create_core_app(registry: Registry | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):
+        # 内核单独进程时也要认节假日：巡检的「是否交易时段」读的是同一份文件
+        data_dir = getattr(getattr(services, "settings", None), "data_dir", None)
+        set_holiday_source(data_dir)
         yield
         services.close_all()
 

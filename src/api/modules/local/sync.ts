@@ -640,8 +640,17 @@ export function settleLocalPaper() {
   return localJson<{
     settled: boolean
     trading_days: number
-    /** 交易日历同步结果：source=local 表示沿用本地周一~周五口径 */
-    calendar?: { source: 'fqgate' | 'local'; note?: string; added?: number }
+    /**
+     * 交易日历同步结果。`snapshot` 用本机日历快照、`fqgate` 现问网关、
+     * `index` 按上证指数日线反推，`local` 表示三条都没拿到、沿用周一~周五口径。
+     */
+    calendar?: {
+      source: 'snapshot' | 'fqgate' | 'index' | 'local'
+      note?: string
+      added?: number
+      removed?: number
+      tradingDays?: number
+    }
   }>('/api/paper-trading/settle', {
     method: 'POST'
   })

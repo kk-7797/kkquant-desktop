@@ -70,6 +70,7 @@ from ..core import (
 
 if TYPE_CHECKING:  # 仅类型标注；http 模式下客户端不含这些私有实现
     from ..core import AdviceService, AgentService, AIEngine, RunManager, RunStore
+from ..clients.hours import set_holiday_source
 from ..core_launcher import ensure as ensure_core
 from ..core_status import CoreStatus
 from ..data import (
@@ -794,6 +795,8 @@ async def _warm_data_capabilities(registry: DataRegistry, client: KKDateClient) 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     settings = get_settings()
+    # 交易时段判定要认节假日：不指定来源时只看星期几，长假照样 tick、照样算盘中
+    set_holiday_source(settings.data_dir)
     core = ensure_core()
     app.state.core_status = core.status
     app.state.core_process = core

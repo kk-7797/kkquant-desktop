@@ -1177,6 +1177,28 @@ async def test_run_off_hours_reports_waiting_open(manager, svc):
 
 # --- RunManager：跳过原因可见 -------------------------------------------------
 
+
+def test_next_session_start_skips_holidays():
+    """长假期间「下一个开盘」要指到假期之后，不能落在假日的 09:30。"""
+    from datetime import datetime
+
+    from quant_desk.clients.hours import reset_holiday_source
+    from quant_desk.runner.manager import _next_session_start
+
+    reset_holiday_source()
+    holidays = frozenset({"2026-10-01", "2026-10-02", "2026-10-05",
+                          "2026-10-06", "2026-10-07"})
+    # 节前最后一天收盘后 → 应直接跳到 10-08 09:30
+    assert _next_session_start(datetime(2026, 9, 30, 15, 30), holidays) \
+        == datetime(2026, 10, 8, 9, 30)
+    # 假期中段（10-05 周一上午）→ 同样跳到 10-08
+    assert _next_session_start(datetime(2026, 10, 5, 10, 0), holidays) \
+        == datetime(2026, 10, 8, 9, 30)
+    # 没有节假日的普通周五收盘后 → 下周一
+    assert _next_session_start(datetime(2026, 10, 23, 15, 30)) \
+        == datetime(2026, 10, 26, 9, 30)
+
+
 class DeadMarket:
     """行情不可用：klines 直接抛 MarketUnavailable。"""
 

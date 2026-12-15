@@ -45,6 +45,48 @@ def test_trading_hours_lunch_break():
     assert not is_trading_hours(datetime(2026, 10, 23, 12, 0))
 
 
+def test_trading_hours_respects_holidays(tmp_path):
+    """长假的工作日照样不是交易时段——否则运行实例会在休市日 tick、生成下单意图。"""
+    from quant_desk.clients.hours import set_holiday_source
+    from quant_desk.trading_calendar import save_holidays
+
+    save_holidays(tmp_path, ["2026-10-01", "2026-10-02"])
+    set_holiday_source(tmp_path)
+    try:
+        # 2026-10-01 周四、10-02 周五：都是工作日，但在节假日里
+        assert not is_trading_hours(datetime(2026, 10, 1, 10, 30))
+        assert not is_trading_hours(datetime(2026, 10, 2, 14, 0))
+        # 节假日之外的工作日不受影响
+        assert is_trading_hours(datetime(2026, 10, 9, 10, 30))
+    finally:
+        set_holiday_source(None)
+    # 没有来源时退回纯周一~周五：读不到日历不该让判定更激进
+    assert is_trading_hours(datetime(2026, 10, 1, 10, 30))
+
+
+def test_holiday_cache_follows_file_changes(tmp_path):
+    """文件改了、不用重启：按 mtime 自动重读（写入方可能是另一个进程）。"""
+    import os
+    import time
+
+    from quant_desk.clients.hours import current_holidays, set_holiday_source
+    from quant_desk.trading_calendar import save_holidays
+
+    save_holidays(tmp_path, ["2026-10-01"])
+    set_holiday_source(tmp_path)
+    try:
+        assert current_holidays() == frozenset({"2026-10-01"})
+        time.sleep(0.01)
+        save_holidays(tmp_path, ["2026-10-01", "2026-10-02"])
+        os.utime(tmp_path / "trading_holidays.json", None)
+        assert current_holidays() == frozenset({"2026-10-01", "2026-10-02"})
+        # 文件被删掉也不该抛：当作没有节假日
+        (tmp_path / "trading_holidays.json").unlink()
+        assert current_holidays() == frozenset()
+    finally:
+        set_holiday_source(None)
+
+
 # --- 规则评估 -------------------------------------------------------------
 
 def _snap(**kw) -> MarketSnapshot:
