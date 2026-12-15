@@ -120,6 +120,9 @@ async def test_remote_backtest_matches_inproc(
                                fast=5, slow=20)
     expected_overfit = await local.overfit(
         klines, strategy="sma_cross", cash=1_000_000.0, split_ratio=0.7)
+    expected_sweep = await local.sweep(
+        klines, strategy="sma_cross", cash=1_000_000.0,
+        param_grid={"fast": [5, 10], "slow": [20, 30]})
     assert await local.strategies() == ["sma_cross", "buy_and_hold",
                                         "rsi_reversal", "kdj_reversal"]
 
@@ -134,6 +137,9 @@ async def test_remote_backtest_matches_inproc(
                                   fast=5, slow=20)
         actual_overfit = await remote.overfit(
             klines, strategy="sma_cross", cash=1_000_000.0, split_ratio=0.7)
+        actual_sweep = await remote.sweep(
+            klines, strategy="sma_cross", cash=1_000_000.0,
+            param_grid={"fast": [5, 10], "slow": [20, 30]})
         # 策略清单只问一次内核，之后走本地缓存
         assert await remote.strategies() == ["sma_cross", "buy_and_hold",
                                              "rsi_reversal", "kdj_reversal"]
@@ -142,6 +148,7 @@ async def test_remote_backtest_matches_inproc(
 
     assert _without_refs(actual) == _without_refs(expected)
     assert actual_overfit == expected_overfit
+    assert actual_sweep == expected_sweep
     assert actual["trades"]["total"] > 0
 
 

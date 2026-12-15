@@ -24,7 +24,7 @@ import {
   type LocalBacktestResult,
   type LocalOverfitResult,
   type LocalPortfolioResult,
-  type LocalSweepRow,
+  type LocalSweepResult,
   type LocalStrategy,
 } from '@/api/modules/local'
 import type { BacktestResult } from '@kk/agent-core'
@@ -33,6 +33,15 @@ import { CLOUD_PAID_MESSAGE, hasCloudSubscription } from '@/config/entitlements'
 import { strategyStatusText } from '@/utils/live-gate'
 import { isCloudDialectError } from '@/utils/cloudStrategyCode'
 import { strategySymbol } from '@/utils/strategy-symbol'
+import {
+  cellNote,
+  cellReadable,
+  cellStatusLabel,
+  paramText,
+  sweepCaveat,
+  sweepHeadline,
+  sweepIncompleteNote,
+} from '@/utils/sweep'
 import { fromLocalBacktest, pctToRatio } from '@/utils/backtestMetrics'
 import {
   RUNTIME_REPAIR_CANCEL,
@@ -430,7 +439,7 @@ const robustStrategy = ref('')
 const robustSymbol = ref('')
 const robustBusy = ref<'' | 'overfit' | 'sweep' | 'portfolio'>('')
 const overfit = ref<LocalOverfitResult | null>(null)
-const sweepRows = ref<LocalSweepRow[]>([])
+const sweep = ref<LocalSweepResult | null>(null)
 const portfolio = ref<LocalPortfolioResult | null>(null)
 const portfolioInput = ref('')
 
@@ -490,11 +499,11 @@ async function runOverfit() {
 async function runSweep() {
   if (!robustReady()) return
   robustBusy.value = 'sweep'
-  sweepRows.value = []
+  sweep.value = null
   try {
     const r = await runLocalParamSweep(robustPayload())
-    sweepRows.value = r.results ?? []
-    if (!sweepRows.value.length) ElMessage.info('这次网格没有产出有效结果')
+    sweep.value = r
+    if (!r.count) ElMessage.info('这次网格是空的')
   } catch (e) {
     ElMessage.error(`参数扫描失败：${(e as Error)?.message || '接口异常'}`)
   } finally {
@@ -535,11 +544,18 @@ async function runPortfolio() {
   }
 }
 
-function paramText(params: Record<string, number>): string {
-  return Object.entries(params)
-    .map(([k, v]) => `${k}=${v}`)
-    .join(' ')
-}
+/** 扫描结果转表格行：不成立/没跑出来的格子也要占一行，只把值换成原因 */
+const sweepRows = computed(() => (sweep.value?.cells ?? []).map((cell) => ({
+  paramsText: paramText(cell.params),
+  statusLabel: cellStatusLabel(cell),
+  readable: cellReadable(cell),
+  note: cellNote(cell),
+  tone: cellReadable(cell) ? retTone(cell.return_pct) : 'muted',
+  return_pct: cell.return_pct,
+  max_drawdown_pct: cell.max_drawdown_pct,
+  sharpe_ratio: cell.sharpe_ratio,
+  win_rate: cell.win_rate,
+})))
 
 /** 过拟合结果转表格行：样本内/外都可能缺，缺了就不进表（避免 el-table 收到 undefined） */
 const overfitRows = computed(() => {
@@ -884,29 +900,53 @@ onMounted(async () => {
         </template>
       </div>
 
-      <div v-if="sweepRows.length" class="robust-block">
-        <div class="label">参数扫描结果（{{ sweepRows.length }} 组，按收益降序）</div>
+      <div v-if="sweep" class="robust-block">
+        <div class="label">参数扫描结果（{{ sweep.count }} 格 · 网格顺序）</div>
+        <div class="robust-note">{{ sweepHeadline(sweep.summary) }}</div>
+        <div class="robust-note sweep-caveat">{{ sweepCaveat() }}</div>
+        <div v-if="sweepIncompleteNote(sweep.summary)" class="robust-warn">
+          {{ sweepIncompleteNote(sweep.summary) }}
+        </div>
         <el-table :data="sweepRows" size="small" max-height="260" style="width: 100%">
           <el-table-column label="参数" min-width="150">
-            <template #default="{ row }">{{ paramText(row.params) }}</template>
+            <template #default="{ row }">{{ row.paramsText }}</template>
+          </el-table-column>
+          <el-table-column label="状态" width="100">
+            <template #default="{ row }">
+              <span :class="{ muted: !row.readable }">{{ row.statusLabel }}</span>
+            </template>
           </el-table-column>
           <el-table-column label="收益" width="100">
             <template #default="{ row }">
-              <span :class="retTone(row.return_pct)">{{ pct(row.return_pct) }}</span>
+              <span :class="row.readable ? row.tone : 'muted'" :title="row.note">
+                {{ row.readable ? pct(row.return_pct) : '—' }}
+              </span>
             </template>
           </el-table-column>
           <el-table-column label="最大回撤" width="110">
             <template #default="{ row }">
-              {{ row.max_drawdown_pct == null ? '判不了' : `-${Number(row.max_drawdown_pct).toFixed(2)}%` }}
+              <span :class="{ muted: !row.readable }" :title="row.note">
+                {{ row.readable
+                  ? (row.max_drawdown_pct == null ? '判不了' : `-${Number(row.max_drawdown_pct).toFixed(2)}%`)
+                  : '—' }}
+              </span>
             </template>
           </el-table-column>
           <el-table-column label="夏普" width="90">
             <template #default="{ row }">
-              {{ row.sharpe_ratio == null ? '判不了' : Number(row.sharpe_ratio).toFixed(2) }}
+              <span :class="{ muted: !row.readable }" :title="row.note">
+                {{ row.readable
+                  ? (row.sharpe_ratio == null ? '判不了' : Number(row.sharpe_ratio).toFixed(2))
+                  : '—' }}
+              </span>
             </template>
           </el-table-column>
           <el-table-column label="胜率" width="90">
-            <template #default="{ row }">{{ Number(row.win_rate).toFixed(1) }}%</template>
+            <template #default="{ row }">
+              <span :class="{ muted: !row.readable }" :title="row.note">
+                {{ row.readable ? `${Number(row.win_rate).toFixed(1)}%` : '—' }}
+              </span>
+            </template>
           </el-table-column>
         </el-table>
       </div>
@@ -1303,6 +1343,12 @@ onMounted(async () => {
 .robust-warn {
   font-size: var(--kk-font-size-xs);
   color: var(--kk-chart-2);
+}
+.sweep-caveat {
+  margin: 2px 0 6px;
+}
+.muted {
+  color: var(--kk-text-faint);
 }
 
 .kpis {

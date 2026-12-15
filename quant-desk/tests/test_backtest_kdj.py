@@ -29,7 +29,11 @@ def test_backtest_result_carries_market_price_curve():
 
 def test_kdj_sweep_covers_j_thresholds():
     bars = sample_klines("510300", 250)
-    rows = run_param_sweep(bars, strategy="kdj_reversal")
-    assert rows
-    assert {tuple(sorted(r["params"])) for r in rows} == {("j_buy", "j_sell")}
-    assert rows[0]["return_pct"] >= rows[-1]["return_pct"]
+    sweep = run_param_sweep(bars, strategy="kdj_reversal")
+    cells = sweep["cells"]
+    assert cells
+    assert {tuple(sorted(cell["params"])) for cell in cells} == {("j_buy", "j_sell")}
+    # 16 格：4 档 j_buy × 4 档 j_sell，整张网格都留在结果里，且不按收益排序
+    assert sweep["summary"]["cells"] == 16
+    assert sweep["summary"]["ok"] == 16
+    assert sweep["summary"]["cells"] == len(cells)

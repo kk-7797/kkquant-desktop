@@ -65,7 +65,7 @@ class BacktestService:
         cash: float = 1_000_000.0,
         commission: float = 0.0003,
         param_grid: dict[str, list[Any]] | None = None,
-    ) -> list[dict[str, Any]]:
+    ) -> dict[str, Any]:
         return await asyncio.to_thread(
             run_param_sweep, klines, strategy=strategy, cash=cash,
             commission=commission, param_grid=param_grid)

@@ -105,7 +105,7 @@ async def backtest_overfit(request: Request, req: BacktestRequest) -> dict[str, 
 
 @router.post("/api/backtest/sweep")
 async def backtest_sweep(request: Request, req: BacktestRequest) -> dict[str, Any]:
-    """参数扫描：网格搜索关键参数。"""
+    """参数扫描：把整张网格跑一遍，回整张网格 + 分布概括（不排序、不标最优）。"""
     backtests = request.app.state.backtest
     try:
         klines = await _strict_backtest_klines(
@@ -115,9 +115,11 @@ async def backtest_sweep(request: Request, req: BacktestRequest) -> dict[str, An
         raise HTTPException(503, str(exc)) from exc
     grid = req.params.get("grid") if req.params else None
     try:
-        results = await backtests.sweep(
+        payload = await backtests.sweep(
             klines, strategy=req.strategy, cash=req.cash,
             commission=req.commission, param_grid=grid)
-        return {"count": len(results), "results": results}
+        return {"count": int(payload.get("summary", {}).get("cells", 0)), **payload}
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
     except BacktestUnavailable as exc:
         raise HTTPException(501, str(exc)) from exc

@@ -432,13 +432,37 @@ export interface LocalOverfitResult {
   warning?: string
 }
 
-export interface LocalSweepRow {
+/** 参数扫描的一格。invalid = 参数本身不成立；error = 这一格没跑出来（都不从网格里删） */
+export interface LocalSweepCell {
   params: Record<string, number>
-  return_pct: number
-  max_drawdown_pct: number
-  sharpe_ratio: number | null
-  win_rate: number
-  final_value: number
+  status: 'ok' | 'invalid' | 'error'
+  reason: string | null
+  return_pct?: number
+  max_drawdown_pct?: number
+  sharpe_ratio?: number | null
+  win_rate?: number
+  final_value?: number
+}
+
+/** 扫描的分布概括：整张网格跑成什么样，不给「最优」。 */
+export interface LocalSweepSummary {
+  cells: number
+  ok: number
+  invalid: number
+  error: number
+  positive_share: number | null
+  return_min: number | null
+  return_max: number | null
+  complete: boolean
+}
+
+export interface LocalSweepResult {
+  count: number
+  strategy: string
+  grid: Record<string, number[]>
+  cells: LocalSweepCell[]
+  summary: LocalSweepSummary
+  note: string
 }
 
 export interface LocalPortfolioSymbol {
@@ -483,7 +507,11 @@ export function runLocalOverfit(payload: {
   })
 }
 
-/** 参数网格扫描（内置策略；不传 grid 时后端用默认 fast/slow 网格） */
+/** 参数网格扫描（内置策略；不传 grid 时后端按策略给默认网格）
+ *
+ * 回的是整张网格：`cells` 按网格顺序排列、不排序，`summary` 只给分布概括。
+ * 这里没有「最优参数」字段，界面上也不该自己挑一格出来说事。
+ */
 export function runLocalParamSweep(payload: {
   market?: string
   code: string
@@ -495,7 +523,7 @@ export function runLocalParamSweep(payload: {
   commission?: number
   params?: Record<string, unknown>
 }) {
-  return localJson<{ count: number; results: LocalSweepRow[] }>('/api/backtest/sweep', {
+  return localJson<LocalSweepResult>('/api/backtest/sweep', {
     method: 'POST',
     body: JSON.stringify({ market: 'USHA', count: 500, interval: 'day', adjust: 'forward', ...payload })
   })

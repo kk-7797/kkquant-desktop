@@ -5,6 +5,7 @@
 """
 from __future__ import annotations
 
+import itertools
 import logging
 from collections.abc import Callable
 from typing import Any
@@ -855,37 +856,118 @@ def detect_overfitting(klines: list[dict[str, Any]], *,
     }
 
 
+SWEEP_NOTE = (
+    "参数扫描回答的是「参数稍微换一下，结论还在不在」，不是「哪组参数最好」："
+    "结果按网格顺序原样返回，不排序、不标最优——在同一段历史上挑出表现最好的那一格、"
+    "再拿那组参数说事，正是过拟合本身。status=invalid 表示这一格参数本身不成立"
+    "（如快线周期不短于慢线），status=error 表示这一格没跑出来；两种都留在网格里，不从结果里删。"
+)
+
+#: 每个内置策略各自的默认网格。不同策略的参数名不同，拿一张 fast/slow 网格套所有策略
+#: 会得到「参数不被接受」的整盘空结果（这正是以前 ``except Exception: pass`` 掩盖掉的那种）。
+DEFAULT_GRIDS: dict[str, dict[str, list[Any]]] = {
+    "sma_cross": {"fast": [5, 10, 15], "slow": [20, 30, 40]},
+    "rsi_reversal": {"oversold": [20, 30, 40], "overbought": [60, 70, 80]},
+    "kdj_reversal": {"j_buy": [-10.0, 0.0, 5.0, 10.0],
+                     "j_sell": [70.0, 80.0, 90.0, 100.0]},
+    "buy_and_hold": {"ratio": [0.5, 0.8, 0.95]},
+}
+
+#: (策略, 低值参数, 高值参数, 不成立的说法)。低值参数不小于高值参数的格子本身不成立。
+_PARAM_ORDER = (
+    ("sma_cross", "fast", "slow", "快线周期不短于慢线"),
+    ("rsi_reversal", "oversold", "overbought", "超卖线不低于超买线"),
+    ("kdj_reversal", "j_buy", "j_sell", "J 值买入线不低于卖出线"),
+)
+
+
+def _invalid_reason(strategy: str, params: dict[str, Any]) -> str | None:
+    """这一格参数本身是否成立。不成立就标 invalid，不靠裁剪网格取值去躲。"""
+    for name, low_key, high_key, reason in _PARAM_ORDER:
+        if name != strategy:
+            continue
+        low, high = params.get(low_key), params.get(high_key)
+        if (isinstance(low, (int, float)) and isinstance(high, (int, float))
+                and not isinstance(low, bool) and not isinstance(high, bool)
+                and low >= high):
+            return f"{reason}，这一格不成立"
+    return None
+
+
 def run_param_sweep(klines: list[dict[str, Any]], *,
                     strategy: str = "sma_cross",
                     cash: float = 1_000_000.0,
                     commission: float = 0.0003,
                     param_grid: dict[str, list] | None = None,
-                    ) -> list[dict[str, Any]]:
-    """参数扫描：对关键参数做网格搜索，展示参数敏感性（方案 4.5.4）。"""
-    if not param_grid:
-        if strategy == "kdj_reversal":
-            # J 值会超出 0–100，买入线给负值也有意义；网格按收益降序回传，前端直接看最优一组
-            param_grid = {"j_buy": [-10.0, 0.0, 5.0, 10.0],
-                          "j_sell": [70.0, 80.0, 90.0, 100.0]}
-        else:
-            param_grid = {"fast": [5, 10, 15], "slow": [20, 30, 40]}
-    import itertools
-    keys = list(param_grid.keys())
-    results: list[dict[str, Any]] = []
-    for combo in itertools.product(*[param_grid[k] for k in keys]):
+                    ) -> dict[str, Any]:
+    """参数扫描：把整张网格跑一遍，看结论稳不稳（方案 4.5.4）。
+
+    返回的是**整张网格**加几个分布性概括，不是排名。调用方若要排序，那是调用方的选择；
+    引擎这一层不给「最优」这种口径。
+    """
+    # 显式传了网格就按传的来：空的网格要报错，不能悄悄换成默认网格再跑一遍
+    grid = (DEFAULT_GRIDS.get(strategy) or DEFAULT_GRIDS["sma_cross"]
+            if param_grid is None else param_grid)
+    if not isinstance(grid, dict) or not grid:
+        raise ValueError("参数网格必须是非空对象：{参数名: [取值...]}")
+    keys = list(grid)
+    for key in keys:
+        values = grid[key]
+        if not isinstance(values, (list, tuple)) or not values:
+            raise ValueError(f"参数 {key} 的取值必须是非空数组")
+
+    cells: list[dict[str, Any]] = []
+    for combo in itertools.product(*[list(grid[k]) for k in keys]):
         params = dict(zip(keys, combo, strict=False))
+        reason = _invalid_reason(strategy, params)
+        if reason is not None:
+            cells.append({"params": params, "status": "invalid", "reason": reason})
+            continue
         try:
             r = run_backtest(klines, strategy=strategy, cash=cash,
                              commission=commission, **params)
-            results.append({
-                "params": params,
-                "return_pct": r.get("return_pct", 0),
-                "max_drawdown_pct": r.get("max_drawdown_pct", 0),
-                "sharpe_ratio": r.get("sharpe_ratio", 0),
-                "win_rate": r.get("trades", {}).get("win_rate", 0),
-                "final_value": r.get("final_value", 0),
-            })
-        except Exception:
-            pass
-    results.sort(key=lambda x: x.get("return_pct", 0), reverse=True)
-    return results
+        except (TypeError, ValueError) as exc:
+            # 参数名/取值不被这一策略接受：这一格不成立，不是引擎坏了
+            cells.append({"params": params, "status": "invalid",
+                          "reason": f"参数不被这一策略接受：{exc}"})
+            continue
+        except Exception as exc:  # noqa: BLE001 —— 一格跑挂不影响其余格子，但必须留在结果里
+            cells.append({"params": params, "status": "error",
+                          "reason": f"{type(exc).__name__}"})
+            continue
+        cells.append({
+            "params": params,
+            "status": "ok",
+            "reason": None,
+            "return_pct": r.get("return_pct", 0),
+            "max_drawdown_pct": r.get("max_drawdown_pct", 0),
+            "sharpe_ratio": r.get("sharpe_ratio"),
+            "win_rate": r.get("trades", {}).get("win_rate", 0),
+            "final_value": r.get("final_value", 0),
+        })
+
+    returns = [float(cell["return_pct"]) for cell in cells
+               if cell["status"] == "ok"
+               and isinstance(cell.get("return_pct"), (int, float))
+               and not isinstance(cell.get("return_pct"), bool)]
+    ok = sum(1 for cell in cells if cell["status"] == "ok")
+    invalid = sum(1 for cell in cells if cell["status"] == "invalid")
+    error = sum(1 for cell in cells if cell["status"] == "error")
+    return {
+        "strategy": strategy,
+        "grid": {key: list(grid[key]) for key in keys},
+        "cells": cells,
+        "summary": {
+            "cells": len(cells),
+            "ok": ok,
+            "invalid": invalid,
+            "error": error,
+            "positive_share": (round(sum(1 for v in returns if v > 0) / len(returns), 4)
+                               if returns else None),
+            "return_min": round(min(returns), 4) if returns else None,
+            "return_max": round(max(returns), 4) if returns else None,
+            # complete = 没有因异常没跑出来的格子；invalid 是参数本身不成立，不算没跑完
+            "complete": error == 0,
+        },
+        "note": SWEEP_NOTE,
+    }

@@ -1676,11 +1676,11 @@ class _RemoteBacktestService(_RemoteService):
     async def sweep(self, klines: Any, *, strategy: str = "sma_cross",
                     cash: float = 1_000_000.0, commission: float = 0.0003,
                     param_grid: dict[str, list[Any]] | None = None,
-                    ) -> list[dict[str, Any]]:
+                    ) -> dict[str, Any]:
         data = await self._rpc(
             "sweep", list(klines), strategy=strategy, cash=cash,
             commission=commission, param_grid=param_grid)
-        return list(data or [])
+        return dict(data or {})
 
     async def overfit(self, klines: Any, *, strategy: str = "sma_cross",
                       cash: float = 1_000_000.0, commission: float = 0.0003,

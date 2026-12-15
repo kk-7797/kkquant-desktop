@@ -20,6 +20,7 @@
 
 ### 变更
 
+- **参数扫描不再排序、不标最优（回测口径）**：`run_param_sweep` 原来按收益降序回传、注释写「前端直接看最优一组」——在同一段历史上挑出表现最好的那一格再拿它说事，正是过拟合本身。现在返回整张网格 `{strategy, grid, cells, summary, note}`，`cells` 按网格顺序原样排列，每格带 `status`（`ok`/`invalid`/`error`）与 `reason`；`summary` 只给分布（跑了多少格、多少格为正、收益区间、是否完整）。参数本身不成立的格子（快线不短于慢线、不列不低于卖列、参数名不被策略接受）标 `invalid` 并说明原因，跑挂的标 `error`，两种都留在网格里，不再 `except: pass` 静默消失。默认网格按策略分开（以前拿 fast/slow 套 rsi 会整盘「参数不被接受」且被吞成空结果）。端点 `/api/backtest/sweep` 回整张网格、空网格报 422；界面按网格顺序出表，`invalid`/`error` 占行显示「—」并悬停给原因，表头一句话概括整张网格并固定写明不排序、不标最优。判定抽到 `src/utils/sweep.ts`（10 例），引擎侧 `tests/test_param_sweep.py`（9 例）。
 - 数据能力词表 18 → 20 项：`fundamental.report`、`news.announcement` 由「后续」提前到 P2，新增 `estimate.consensus`、`valuation.history`。设置页「数据能力」增加公共研究源开关与来源使用限制说明，能力悬停里展示 `compliance`。
 - `_apply_cached_switches` 增加公共研究源同步并回写注册表与客户端；四个设置写入端点补传 `app`，保存后当次请求即生效（此前要重启）。
 - `tests/test_zero_egress.py` 的外部域名白名单从「仅 `llm_config.py`」扩到「`llm_config.py` + `public_research.py`」，并新增断言：`DataConfig().public_sources` 默认 `False`、`PublicResearchClient().enabled` 默认 `False`。
