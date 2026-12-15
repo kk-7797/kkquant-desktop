@@ -323,6 +323,9 @@ class RunManager:
         self._auto_note: dict[str, str] = {}
         self._universe_day = ""
         self._universe_top: list[dict[str, Any]] = []
+        # 简称缓存：ST 的涨跌停宽度只能靠名字判，日线里没有名字。
+        # 进程内缓存即可——一只票一天里改名的概率远低于查一次快照的代价。
+        self._names: dict[str, str] = {}
 
     # --- 引擎面 I/O（S3 / B4）-------------------------------------------------
 
@@ -1387,7 +1390,7 @@ class RunManager:
                 return {"ok": False,
                         "reason": f"模拟盘无可用持仓（{symbol}，T+1 或未持仓）"}
             check = await self._check_sell(code, price, qty, bar,
-                                           available=available)
+                                           available=available, symbol=symbol)
             if not check[0]:
                 return {"ok": False, "reason": check[1]}
             result = await self._io("paper_sell", {
@@ -1412,7 +1415,8 @@ class RunManager:
             return {"ok": False,
                     "reason": f"本运行实例未持有 {symbol}（卖出以本 run 成交为准），跳过"}
         qty = min(_desired_sell_qty(intent, held), held)
-        check = await self._check_sell(code, price, qty, bar, available=held)
+        check = await self._check_sell(code, price, qty, bar, available=held,
+                                       symbol=symbol)
         if not check[0]:
             return {"ok": False, "reason": check[1]}
         gate = await self.channel_readiness(run.channel)
@@ -1507,9 +1511,36 @@ class RunManager:
 
     # --- 风控与状态同步 -------------------------------------------------------
 
+    async def _bar_with_name(self, symbol: str, bar: dict[str, Any]) -> dict[str, Any]:
+        """给规则引擎补上简称：ST 的 5% 只能靠名字判，日线里没有名字。
+
+        快照是唯一的名字来源，拿不到就填空串——规则引擎会按板块判，
+        宁可漏拦 ST，也不能把合法委托按 5% 误拒。查名失败绝不影响下单。
+        """
+        context = dict(bar or {})
+        if context.get("name"):
+            return context
+        name = self._names.get(symbol, "")
+        if not name:
+            try:
+                rows = await self._io("quotes", {"symbols": [symbol]})
+            except Exception:  # noqa: BLE001 - 查名是尽力而为，失败就按板块判
+                rows = []
+            for row in rows or []:
+                if str(row.get("symbol") or "").upper() != symbol.upper():
+                    continue
+                name = str(row.get("name") or "").strip()
+                if name:
+                    self._names[symbol] = name
+                break
+        if name:
+            context["name"] = name
+        return context
+
     async def _pre_buy(self, run: RunInstance, symbol: str, code: str,
                        price: float, qty: int,
                        bar: dict[str, Any]) -> tuple[bool, str]:
+        bar = await self._bar_with_name(symbol, bar)
         check = await self._io("rule_check", {
             "side": "buy", "code": code, "price": price,
             "qty": qty, "bar": bar or {}})
@@ -1525,7 +1556,9 @@ class RunManager:
 
     async def _check_sell(self, code: str, price: float, qty: int,
                           bar: dict[str, Any],
-                          *, available: int) -> tuple[bool, str]:
+                          *, available: int, symbol: str = "") -> tuple[bool, str]:
+        if symbol:
+            bar = await self._bar_with_name(symbol, bar)
         check = await self._io("rule_check", {
             "side": "sell", "code": code, "price": price, "qty": qty,
             "bar": bar or {}, "available": int(available)})
