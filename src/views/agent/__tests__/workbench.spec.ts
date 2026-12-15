@@ -324,6 +324,26 @@ describe('Workbench 持仓风险', () => {
     gain.unmount()
   })
 
+  it('今日盈亏剔除了停牌/陈旧报价时，首屏必须说清剔了几只', async () => {
+    getLocalRiskOverview.mockResolvedValue(overview({
+      today_pnl: {
+        value: 460,
+        pct: 0.54,
+        covered: 2,
+        total: 3,
+        excluded_stale: 1,
+        reason: '按 2/3 只有现价与昨收的持仓计算；1 只停牌/报价陈旧已排除',
+      },
+    }))
+    const wrapper = mount(Workbench, { global: { stubs } })
+    await flushPromises()
+
+    const text = wrapper.text()
+    expect(text).toContain('2/3')
+    expect(text).toContain('已排除')
+    wrapper.unmount()
+  })
+
   it('指标接口不可用时退回估算，并写明接口不可用', async () => {
     getLocalRiskOverview.mockRejectedValue(new Error('本机量化引擎（quant-desk）未连接'))
     getLocalTraderPosition.mockRejectedValue(new Error('没有在线的 guling-trader 受控端'))

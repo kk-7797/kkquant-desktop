@@ -793,6 +793,7 @@ import {
   type RiskOverviewView,
 } from '@/utils/personal-workbench'
 import { resolveLiveChannel } from '@/utils/live-channel'
+import { pnlCoverageNote } from '@/utils/pnl-coverage'
 import { channelLabelText } from '@/utils/channel-label'
 import {
   confirmCardView,
@@ -1245,6 +1246,9 @@ const accountOverview = computed<AccountOverview>(() => {
     notes.push('本机模拟账本 · 本机引擎未返回市值口径，持仓市值暂不可用')
   }
   if (riskFallbackReason.value) notes.push(riskFallbackReason.value)
+  // 今日盈亏剔了停牌/陈旧报价就要说：不显示，用户只会看到一个更小的数字
+  const pnlCoverage = pnlCoverageNote(riskOverviewRaw.value?.today_pnl)
+  if (pnlCoverage) notes.push(pnlCoverage)
 
   return {
     totalAsset,

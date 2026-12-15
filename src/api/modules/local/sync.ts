@@ -752,6 +752,8 @@ export interface LocalRiskOverview {
     pct: number | null
     covered: number
     total: number
+    /** 因停牌/报价陈旧被剔除的持仓数量：剔除了就要在界面上说出来 */
+    excluded_stale?: number
     reason: string | null
   }
   daily_quota: {
