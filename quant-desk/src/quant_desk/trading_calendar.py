@@ -1,13 +1,18 @@
-"""交易日历：用 FQGate 的交易日历修正本地「节假日」集合。
+"""交易日历：修正本地「节假日」集合，并给出可复用的交易日序列。
 
 模拟盘的「运行天数」原先只按周一~周五推算，遇到春节/国庆会把假日也算成
-交易日，导致「模拟满 N 个交易日」的门槛被提前满足。FQGate 已有
-``/v1/market/calendar/trading-days`` 接口（此前只给前端查询用），这里把它
-接到模拟盘：把区间内「工作日但不是交易日」的日期落成本地节假日文件，
-天数计算据此剔除。
+交易日，导致「模拟满 N 个交易日」的门槛被提前满足（``can_go_live`` 的
+``min_days`` 会因此虚高）。这里把真实交易日序列接到模拟盘：把区间内
+「工作日但不是交易日」的日期落成本地节假日文件，天数计算据此剔除。
 
-取不到日历（网关未启动/未登录/返回空）时保持现有本地文件不变，仍按
-周一~周五计算——宁可多算一天让门槛晚一点，也不因为一次网络失败把天数抹成 0。
+来源按可信度排序，与 ``data/calendar.py`` 保持一致：
+
+1. 调用方给的本机日历快照（``store.trading_calendar_days``，可能是指数反推的）；
+2. 网关日历端点 ``/v1/market/calendar/trading-days``（只有行情网关有，kkdate 没有）；
+3. 上证指数日线反推（指数不停牌，日期序列就是交易日）。
+
+取不到时保持现有本地文件不变，仍按周一~周五计算——宁可多算一天让门槛晚一点，
+也不因为一次网络失败把天数抹成 0。
 """
 from __future__ import annotations
 
@@ -21,7 +26,10 @@ from pathlib import Path
 from typing import Any
 
 __all__ = [
+    "CALENDAR_INDEX",
     "HOLIDAYS_FILE",
+    "covers_window",
+    "derive_index_days",
     "load_holidays",
     "save_holidays",
     "normalize_calendar_day",
@@ -32,6 +40,9 @@ __all__ = [
 logger = logging.getLogger(__name__)
 
 HOLIDAYS_FILE = "trading_holidays.json"
+
+#: 反推用哪个指数：上证指数全市场开市日都在，且成分股停牌不影响它。
+CALENDAR_INDEX: dict[str, tuple[str, str]] = {"CN": ("SH", "000001")}
 
 _DATE_KEYS = ("date", "trade_date", "trading_date", "calendar_date", "day",
               "日期", "交易日期")
@@ -119,18 +130,45 @@ def parse_calendar_dates(payload: Any) -> set[str]:
     return out
 
 
+async def derive_index_days(client: Any, begin: date | str, end: date | str, *,
+                            market: str = "CN") -> list[str]:
+    """按指数日线反推交易日（指数不停牌，每个开市日都有 K 线）。
+
+    拿不到就抛：不支持日线查抛 ``RuntimeError``，请求失败原样抛出，日线为空返回
+    空列表——调用方据此决定提示写法。边界：只覆盖指数有数据的区间，且排不出未来
+    开市日（未来没有 K 线）。
+    """
+    target = CALENDAR_INDEX.get(market)
+    if not target:
+        raise RuntimeError(f"没有 {market} 市场的指数日线可用")
+    if not hasattr(client, "klines"):
+        raise RuntimeError("本地网关不支持日线查询")
+    venue, code = target
+    rows = await client.klines(venue, code, start_date=str(begin)[:10],
+                               end_date=str(end)[:10], interval="day", adjust="none")
+    lo, hi = str(begin)[:10], str(end)[:10]
+    days = {str((row or {}).get("date") or "")[:10] for row in rows or []
+            if isinstance(row, dict)}
+    return sorted(day for day in days if len(day) == 10 and lo <= day <= hi)
+
+
 async def sync_holidays(client: Any, account: Any, *,
                         today: date | None = None,
-                        timeout: float = 4.0) -> dict[str, Any]:
-    """用网关交易日历修正账本所属数据目录的节假日文件。
+                        timeout: float = 4.0,
+                        days: Iterable[str] | None = None) -> dict[str, Any]:
+    """修正账本所属数据目录的节假日文件。
 
     口径与 ``_trading_days_since`` 保持一致：统计 ``started_at`` 之后（不含当天）
-    到今天的工作日，其中「不在交易日历里」的就是节假日。任何异常都不改动
-    现有文件，返回值只用于界面提示。
+    到今天的工作日，其中「不在交易日序列里」的就是节假日。
+
+    ``days`` 是调用方给的本机日历快照（可能已含指数反推）。只有它覆盖
+    ``[started_at, today]`` 整段时才采用——用半截日历算节假日会把没同步到的
+    工作日全判成假日，把模拟天数往下抹。任何异常都不改动现有文件，返回值只用
+    于界面提示。
     """
     storage = getattr(account, "storage_path", None)
-    if client is None or storage is None or not hasattr(client, "trading_days"):
-        return {"source": "local", "note": "交易日历不可用（未配置行情网关或本地账本）"}
+    if storage is None:
+        return {"source": "local", "note": "本地账本不可用，沿用本地日历"}
     end = today or date.today()
     try:
         start = date.fromisoformat(str(getattr(account, "started_at", "") or "")[:10])
@@ -139,18 +177,9 @@ async def sync_holidays(client: Any, account: Any, *,
     if start >= end:
         return {"source": "local", "note": "模拟尚未跨日，无需修正"}
 
-    try:
-        payload = await asyncio.wait_for(
-            client.trading_days(start.strftime("%Y%m%d"),
-                                end.strftime("%Y%m%d")),
-            timeout=timeout)
-    except Exception as exc:  # noqa: BLE001 - 日历是可选增强，失败沿用本地口径
-        logger.info("交易日历同步失败，沿用本地日历：%s", exc)
-        return {"source": "local", "note": f"交易日历读取失败：{exc}"}
-
-    traded = parse_calendar_dates(payload)
+    traded, source, failure = await _resolve_traded(client, start, end, days, timeout)
     if not traded:
-        return {"source": "local", "note": "交易日历返回空，沿用本地日历"}
+        return {"source": "local", "note": failure or "交易日历不可用，沿用本地日历"}
 
     weekdays: list[date] = []
     cursor = start
@@ -161,19 +190,87 @@ async def sync_holidays(client: Any, account: Any, *,
     if not weekdays:
         return {"source": "local", "note": "区间内没有工作日，无需修正"}
 
-    found = {d.isoformat() for d in weekdays if d.isoformat() not in traded}
-    # 合理性保护：超过 2/3 的工作日都不是交易日，通常意味着网关返回不完整，
+    # 只在日历真正覆盖到的日期内判休市：指数反推的最后一根 K 线今天收盘前不存在，
+    # 把「今天」当成假日会让模拟天数永远少一天，而且写进文件后不会自愈。
+    covered_end = date.fromisoformat(max(traded))
+    judged = [d for d in weekdays if d <= covered_end]
+    found = {d.isoformat() for d in judged if d.isoformat() not in traded}
+    # 合理性保护：超过 2/3 的工作日都不是交易日，通常意味着日历不完整，
     # 此时落盘会把天数大幅抹掉，宁可放弃这次同步。
-    if len(found) * 3 > len(weekdays) * 2:
+    if len(found) * 3 > len(judged) * 2:
         logger.warning("交易日历疑似不完整（假日 %d / 工作日 %d），已忽略本次同步",
-                       len(found), len(weekdays))
+                       len(found), len(judged))
         return {"source": "local", "note": "交易日历数据异常（假日占比过高），沿用本地日历"}
 
-    old = set(getattr(account, "holidays", set()) or set())
-    merged = old | found
-    added = len(merged) - len(old)
-    if added:
-        save_holidays(Path(storage).parent, merged)
+    base_dir = Path(storage).parent
+    # 内存里的与文件里的取并集：账本在文件写完之后才建的场景下，只看 account.holidays
+    # 会把文件里已有的误判当成「不存在」，从而永远清不掉。
+    old = set(getattr(account, "holidays", set()) or set()) | load_holidays(base_dir)
+    # 覆盖到的区间里以日历为准，两个方向都改：既有「该休没记」，也有「记错了」。
+    # 否则一次误判（比如把今天记成假日）会永远留在文件里。
+    judged_iso = {d.isoformat() for d in judged}
+    merged = (old - judged_iso) | found
+    added = len(merged - old)
+    removed = len(old - merged)
+    if merged != old:
+        save_holidays(base_dir, merged)
         account.holidays = merged
-    return {"source": "fqgate", "added": added,
+    return {"source": source, "added": added, "removed": removed,
             "holidays": len(merged), "tradingDays": len(traded)}
+
+
+def covers_window(days: Iterable[str], start: date, end: date,
+                  slack_days: int = 4) -> bool:
+    """这份交易日序列是否覆盖整段区间（两端各容 4 天：今天是交易日、当日数据还没出）。
+
+    覆盖不全就别拿来算节假日：没同步到的那些工作日会被全部判成假日，模拟天数
+    往下抹，比多算几天更糟。
+    """
+    iso = {v for v in (normalize_calendar_day(day) for day in days or ()) if v}
+    if not iso:
+        return False
+    lo, hi = min(iso), max(iso)
+    return lo <= (start + timedelta(days=slack_days)).isoformat() \
+        and hi >= (end - timedelta(days=slack_days)).isoformat()
+
+
+def _join(reason: str, more: str) -> str:
+    return f"{reason}；{more}" if reason else more
+
+
+async def _resolve_traded(client: Any, start: date, end: date,
+                          days: Iterable[str] | None,
+                          timeout: float) -> tuple[set[str], str, str]:
+    """按「快照 → 网关日历 → 指数反推」的顺序拿交易日，返回 ``(集合, 来源, 失败原因)``。
+
+    每一层的失败原因都要留下：最后一句提示要能说明「三条路各自为什么不行」，
+    只报最后一个错会让人以为日历本身坏了。
+    """
+    snapshot = {iso for iso in (normalize_calendar_day(v) for v in days or ()) if iso}
+    if covers_window(snapshot, start, end):
+        return snapshot, "snapshot", ""
+    # 快照覆盖不全时如实说：用它算节假日会把没同步的天当作休市
+    failure = "本机日历快照没覆盖整段区间" if snapshot else ""
+
+    if client is not None and hasattr(client, "trading_days"):
+        try:
+            payload = await asyncio.wait_for(
+                client.trading_days(start.strftime("%Y%m%d"), end.strftime("%Y%m%d")),
+                timeout=timeout)
+            traded = parse_calendar_dates(payload)
+            if traded:
+                return traded, "fqgate", ""
+            failure = _join(failure, "交易日历返回空")
+        except Exception as exc:  # noqa: BLE001 - 日历是可选增强，失败继续走反推
+            logger.info("网关交易日历不可用，尝试指数反推：%s", exc)
+            failure = _join(failure, f"网关日历不可用（{type(exc).__name__}）")
+
+    if client is not None:
+        try:
+            derived = set(await derive_index_days(client, start, end))
+        except Exception as exc:  # noqa: BLE001 - 反推也失败就沿用本地口径
+            derived = set()
+            failure = _join(failure, f"指数日线也取不到（{type(exc).__name__}）")
+        if derived:
+            return derived, "index", ""
+    return set(), "", failure or "交易日历不可用"

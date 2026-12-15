@@ -1,6 +1,8 @@
 """本机模拟盘 + 本机脉搏路由（P2 拆分：从 ``api/app.py`` 抽出）。
 
-边界：只读本机账本（paper_book / run_store / market），不出网、不下单。
+边界：只读本机账本（paper_book / run_store / market）、不下单。唯一的出网点是
+``paper_settle`` 里的交易日历同步（网关日历 → 上证指数日线反推）——日历不对，
+模拟天数会把节假日算成交易日，``can_go_live`` 的门槛就被虚高了。
 抽离原则：只搬路由，不改行为——返回结构、指标算法、降级路径与原实现逐一对应。
 """
 from __future__ import annotations
@@ -8,13 +10,14 @@ from __future__ import annotations
 import asyncio
 import logging
 import math
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
 
+from ...data.calendar import sync_calendar
 from ...paper_trading import PaperAccountBook, PaperTradingAccount
-from ...trading_calendar import sync_holidays
+from ...trading_calendar import covers_window, sync_holidays
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -71,13 +74,42 @@ async def paper_settle(request: Request) -> dict[str, Any]:
 
     模拟交易日现在由日历推算（见 ``_trading_days_since``），按钮只做一次刷新，
     不再能靠点击堆出「模拟满 20 个交易日」。
-    顺带用 FQGate 交易日历修正本地节假日文件：取不到网关时沿用原日历，
-    不会把天数抹掉（``sync_holidays`` 内部 fail-open）。
+    日历来源按「本机快照 → 网关日历 → 上证指数日线反推」取：快照没覆盖整段区间
+    时先同步一次，拿到什么就用什么；一份都拿不到才沿用本地周一~周五口径
+    （``sync_holidays`` 内部 fail-open，不会把天数抹掉）。
     """
     account: PaperTradingAccount = _paper_account_for(request)
-    calendar = await sync_holidays(getattr(request.app.state, "fqgate", None), account)
+    begun = str(getattr(account, "started_at", "") or "")[:10]
+    days = await _ledger_calendar_days(request, begun)
+    calendar = await sync_holidays(getattr(request.app.state, "fqgate", None), account,
+                                   days=days)
     return {"settled": True, "trading_days": account.sync_day(),
             "calendar": calendar}
+
+
+async def _ledger_calendar_days(request: Request, begun: str) -> list[str]:
+    """账本区间内可用的交易日序列；本机快照没覆盖就先同步一次。
+
+    同步会出网（网关日历，拿不到就按指数日线反推）。这是本路由唯一的出网点：
+    日历不对，模拟天数就会把春节/国庆算成交易日，``can_go_live`` 的 20 天门槛
+    能被节假日凑出来。
+    """
+    store = getattr(request.app.state, "data_store", None)
+    if store is None or not begun:
+        return []
+    today = datetime.now().date()
+    days = store.trading_calendar_days(start=begun, end=today.isoformat())
+    if covers_window(days, date.fromisoformat(begun), today):
+        return days
+    client = getattr(request.app.state, "fqgate", None)
+    if client is None:
+        return days
+    try:
+        await sync_calendar(store, client, start=begun, end=today.isoformat())
+    except Exception as exc:  # noqa: BLE001 - 日历是增强项，同步失败照旧用现有快照
+        logger.info("模拟盘交易日历同步失败，沿用现有快照：%s", exc)
+        return days
+    return store.trading_calendar_days(start=begun, end=today.isoformat())
 
 
 @router.post("/api/paper-trading/deposit")

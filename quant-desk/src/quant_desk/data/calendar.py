@@ -17,7 +17,7 @@ from __future__ import annotations
 from datetime import date, timedelta
 from typing import Any
 
-from ..trading_calendar import parse_calendar_dates
+from ..trading_calendar import CALENDAR_INDEX, derive_index_days, parse_calendar_dates
 
 __all__ = [
     "CALENDAR_CAPABILITY",
@@ -34,9 +34,6 @@ CALENDAR_CAPABILITY = "calendar.trading"
 #: 默认同步窗口：往前一年（覆盖回测常用的中长区间）、往后两个月（覆盖已排期休市）。
 DEFAULT_LOOKBACK_DAYS = 365
 DEFAULT_LOOKAHEAD_DAYS = 60
-
-#: 反推用哪个指数：上证指数全市场开市日都在，且成分股停牌不影响它。
-CALENDAR_INDEX: dict[str, tuple[str, str]] = {"CN": ("SH", "000001")}
 
 #: 反推快照的 source 前缀，写在 ``trading_calendar.source`` 里，界面和接口据此区分来源。
 INDEX_SOURCE_PREFIX = "index.kline"
@@ -63,20 +60,14 @@ async def _derive_from_index(client: Any, begin: str, finish: str,
                              market: str) -> tuple[list[str], str, str]:
     """按指数日线反推交易日。返回 ``(days, source, why)``，拿不到时 ``days`` 为空。"""
     target = CALENDAR_INDEX.get(market)
-    if not target:
-        return [], "", f"没有 {market} 市场的指数日线可用"
-    if not hasattr(client, "klines"):
-        return [], "", "本地网关不支持日线查询"
-    venue, code = target
     try:
-        rows = await client.klines(venue, code, start_date=begin, end_date=finish,
-                                   interval="day", adjust="none")
+        days = await derive_index_days(client, begin, finish, market=market)
     except Exception as exc:  # noqa: BLE001 —— 反推也失败时按「没有来源」处理
         return [], "", f"指数日线也取不到（{type(exc).__name__}：{exc}）"
-    days = _trim((str((r or {}).get("date") or "")[:10] for r in rows or []
-                  if isinstance(r, dict)), begin, finish)
     if not days:
+        venue, code = target or ("—", "—")
         return [], "", f"指数 {venue}.{code} 在这个区间没有日线"
+    venue, code = target or ("—", "—")
     return days, f"{INDEX_SOURCE_PREFIX}:{venue}.{code}", ""
 
 

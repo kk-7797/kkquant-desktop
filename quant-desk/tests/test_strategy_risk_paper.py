@@ -240,6 +240,157 @@ async def test_sync_holidays_failure_keeps_local_calendar(tmp_path):
                                holidays=acct.holidays) == 9
 
 
+class _IndexOnlyClient:
+    """网关没有日历端点（本机 kkdate 的形态），但指数日线照常有。"""
+
+    def __init__(self, days: list[str]) -> None:
+        self.days = days
+        self.bar_calls: list[tuple[str, str, str, str]] = []
+
+    async def trading_days(self, start_date: str, end_date: str):
+        raise RuntimeError("kkdate 行情网关暂不提供该能力：交易日历")
+
+    async def klines(self, market: str, code: str, *, start_date=None, end_date=None,
+                     interval="day", adjust="forward", **_):
+        self.bar_calls.append((market, code, str(start_date), str(end_date)))
+        return [{"date": day} for day in self.days]
+
+
+async def test_sync_holidays_prefers_local_snapshot(tmp_path):
+    """本机快照覆盖整段就用它，不再问网关：日历已经同步过一次，不必每次都出网。"""
+    from datetime import date
+
+    from quant_desk.trading_calendar import load_holidays, sync_holidays
+
+    acct = PaperTradingAccount(initial_cash=100000,
+                               storage_path=tmp_path / "paper_account.json")
+    acct.started_at = "2026-09-28T09:30:00"
+    end = date(2026, 10, 9)
+    snapshot = ["2026-09-29", "2026-09-30", "2026-10-08", "2026-10-09"]
+
+    client = _FakeCalendarClient({"records": ["20260101"]})
+    meta = await sync_holidays(client, acct, today=end, days=snapshot)
+
+    assert meta["source"] == "snapshot" and meta["added"] == 5
+    assert client.calls == []          # 有快照就不出网
+    assert load_holidays(tmp_path) == {
+        "2026-10-01", "2026-10-02", "2026-10-05", "2026-10-06", "2026-10-07"}
+
+
+async def test_sync_holidays_ignores_snapshot_that_covers_too_little(tmp_path):
+    """快照只覆盖最近几天时不能拿来算：没同步到的工作日会被全判成假日。"""
+    from datetime import date
+
+    from quant_desk.trading_calendar import load_holidays, sync_holidays
+
+    acct = PaperTradingAccount(initial_cash=100000,
+                               storage_path=tmp_path / "paper_account.json")
+    acct.started_at = "2026-09-28T09:30:00"
+
+    meta = await sync_holidays(_BrokenCalendarClient(), acct, today=date(2026, 10, 9),
+                               days=["2026-10-08", "2026-10-09"])
+
+    assert meta["source"] == "local"
+    assert "没覆盖整段区间" in meta["note"]
+    assert "指数日线" in meta["note"]          # 三条路各自的原因都要在
+    assert load_holidays(tmp_path) == set()
+
+
+async def test_sync_holidays_falls_back_to_index_bars(tmp_path):
+    """网关日历不通时用指数日线：国庆 5 个工作日照样被剔除，模拟天数不再虚高。"""
+    from datetime import date
+
+    from quant_desk.paper_trading import _trading_days_since
+    from quant_desk.trading_calendar import load_holidays, sync_holidays
+
+    acct = PaperTradingAccount(initial_cash=100000,
+                               storage_path=tmp_path / "paper_account.json")
+    acct.started_at = "2026-09-28T09:30:00"
+    end = date(2026, 10, 9)
+
+    client = _IndexOnlyClient(["2026-09-29", "2026-09-30", "2026-10-08", "2026-10-09"])
+    meta = await sync_holidays(client, acct, today=end)
+
+    assert meta["source"] == "index" and meta["added"] == 5
+    assert client.bar_calls == [("SH", "000001", "2026-09-28", "2026-10-09")]
+    assert load_holidays(tmp_path) == {
+        "2026-10-01", "2026-10-02", "2026-10-05", "2026-10-06", "2026-10-07"}
+    assert _trading_days_since(acct.started_at, end, holidays=acct.holidays) == 4
+
+
+def test_covers_window_needs_both_ends(tmp_path):
+    """覆盖判定两端都要够：只多一张旧日历不算覆盖到最近。"""
+    from datetime import date
+
+    from quant_desk.trading_calendar import covers_window
+
+    start, end = date(2026, 9, 28), date(2026, 10, 9)
+    assert covers_window(["2026-09-29", "2026-10-09"], start, end) is True
+    assert covers_window(["2026-09-01", "2026-09-30"], start, end) is False  # 末端不够
+    assert covers_window(["2026-10-08", "2026-10-09"], start, end) is False  # 起点不够
+    assert covers_window([], start, end) is False
+
+
+async def test_sync_holidays_does_not_mark_today_when_index_lags(tmp_path):
+    """指数最后一个 K 线是昨天时，今天不能被判成休市——那会让模拟天数永远少一天。
+
+    顺带验证「以日历为准」是双向的：文件里原先误记的今天会被清掉。
+    """
+    from datetime import date, timedelta
+
+    from quant_desk.trading_calendar import load_holidays, save_holidays, sync_holidays
+
+    acct = PaperTradingAccount(initial_cash=100000,
+                               storage_path=tmp_path / "paper_account.json")
+    acct.started_at = "2026-10-08T09:30:00"
+    save_holidays(tmp_path, ["2026-10-12"])      # 误判：那天其实是交易日
+
+    # 10-09 到 12-14 的每个工作日都有 K 线；今天 12-15 的当日 K 线还没出
+    bars: list[str] = []
+    cursor = date(2026, 10, 9)
+    while cursor <= date(2026, 12, 14):
+        if cursor.weekday() < 5:
+            bars.append(cursor.isoformat())
+        cursor += timedelta(days=1)
+
+    client = _IndexOnlyClient(bars)
+    meta = await sync_holidays(client, acct, today=date(2026, 12, 15))
+
+    assert meta["source"] == "index"
+    assert meta["removed"] == 1                  # 10-12 的误判被纠正
+    assert "2026-12-15" not in load_holidays(tmp_path)
+    assert "2026-10-12" not in load_holidays(tmp_path)
+
+
+def test_ledger_calendar_days_syncs_snapshot_once(tmp_path):
+    """模拟盘结算先看本机快照，没有就同步一次（网关 → 指数反推），再交给天数计算。"""
+    import asyncio
+    from datetime import date, timedelta
+    from types import SimpleNamespace
+
+    from quant_desk.api.routers.local_pulse import _ledger_calendar_days
+    from quant_desk.data.store import DataStore
+
+    store = DataStore(tmp_path / "q.sqlite3")
+    try:
+        today = date.today()
+        begun = (today - timedelta(days=30)).isoformat()
+        weekdays = [d.isoformat() for d in
+                    (today - timedelta(days=n) for n in range(0, 31))
+                    if d.weekday() < 5]
+        request = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(
+            data_store=store, fqgate=_IndexOnlyClient(weekdays))))
+
+        days = asyncio.run(_ledger_calendar_days(request, begun))
+
+        assert days and days[0] >= begun
+        assert store.trading_calendar_status()["source"] == "index.kline:SH.000001"
+        # 第二次不再出网：快照已覆盖
+        assert asyncio.run(_ledger_calendar_days(request, begun)) == days
+    finally:
+        store.close()
+
+
 def test_paper_sell_records_realized_pnl():
     """卖出要落已实现盈亏：这是「模拟胜率」的唯一可信口径。"""
     acct = PaperTradingAccount(initial_cash=100000)
