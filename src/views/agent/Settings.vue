@@ -49,6 +49,7 @@ import {
   type MarketTurnoverResponse
 } from '@/api/modules/data-capability'
 import { adjustCaveat, adjustHeadline, jumpText } from '@/utils/adjust-check'
+import { calendarSourceLabel, calendarSyncOutcome } from '@/utils/calendar-source'
 import {
   breadthHeadline,
   breadthSegments,
@@ -479,6 +480,8 @@ function focusCapabilityCard() {
 const dataStoreInfo = ref<DataStoreResponse | null>(null)
 const dataQuality = ref<DataQualityResponse | null>(null)
 const calendarInfo = ref<DataCalendarResponse | null>(null)
+/** 快照来源的人话：反推的要写「上证指数日线反推」，不能只丢一个 index.kline:SH.000001。 */
+const calendarSourceText = computed(() => calendarSourceLabel(calendarInfo.value))
 const calendarSyncing = ref(false)
 const adjustChecking = ref(false)
 const adjustCheckResult = ref<AdjustCheckResponse | null>(null)
@@ -518,11 +521,9 @@ async function syncCalendar() {
   try {
     const res = await getDataCalendar(true)
     calendarInfo.value = res
-    if (res.sync?.ok) {
-      ElMessage.success(`交易日历已更新：${res.sync.written} 天（${res.sync.start} ~ ${res.sync.end}）`)
-    } else {
-      ElMessage.warning(res.sync?.error || '没取到交易日历，保持现有快照不变')
-    }
+    const outcome = calendarSyncOutcome(res.sync)
+    if (outcome.tone === 'success') ElMessage.success(outcome.text)
+    else ElMessage.warning(outcome.text)
   } catch (e) {
     ElMessage.error(`同步交易日历失败：${(e as Error)?.message || '接口异常'}`)
   } finally {
@@ -1485,9 +1486,11 @@ onMounted(() => {
           <div class="row-desc">
             <template v-if="calendarInfo?.snapshot.days">
               已缓存 {{ calendarInfo.snapshot.days }} 个交易日（{{ calendarInfo.snapshot.firstDay }} ~
-              {{ calendarInfo.snapshot.lastDay }}），来源 {{ calendarInfo.snapshot.source || '—' }}，最近写入
+              {{ calendarInfo.snapshot.lastDay }}），来源 {{ calendarSourceText }}，最近写入
               {{ (calendarInfo.snapshot.updatedAt || '').replace('T', ' ') || '—' }}。区间缺口按这份日历判断
               「哪天该开市」，休市日不再算缺口。
+              <span v-if="calendarInfo.sourceKind === 'index'" class="dc-note">{{ calendarInfo.note }}</span>
+              <span v-else-if="calendarInfo.sourceKind === 'mixed'" class="dc-note">{{ calendarInfo.note }}</span>
             </template>
             <template v-else>
               尚未同步：缺口判定暂用本机日线并集，整段休市（谁都没数据）看不出来。同步一次即可，只写本机日历，

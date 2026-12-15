@@ -147,3 +147,42 @@ async def test_total_budget_marks_remaining_as_unknown() -> None:
     statuses = {r.status for r in results}
     assert STATUS_UNKNOWN in statuses
     assert any(r.error_class == "budget_exhausted" for r in results)
+
+
+class CalendarUnsupportedClient(OkClient):
+    """网关没有日历端点（本机 kkdate 的默认形态），但日线照常有。"""
+
+    def __init__(self, bars: list[dict] | None = None) -> None:
+        self.bars = bars if bars is not None else [
+            {"date": "2026-12-08"}, {"date": "2026-12-09"},
+            {"date": "2026-12-10"}, {"date": "2026-12-11"}, {"date": "2026-12-14"},
+        ]
+
+    async def trading_days(self, start, end):
+        raise RuntimeError("kkdate 行情网关暂不提供该能力：交易日历")
+
+    async def klines(self, market, code, *, start_date=None, end_date=None,
+                     interval="day", adjust="forward", **_):
+        assert (market, code) == ("SH", "000001"), "反推只认上证指数"
+        return list(self.bars)
+
+
+@pytest.mark.asyncio
+async def test_calendar_probe_falls_back_to_index_bars() -> None:
+    """日历端点不支持时，探测按指数日线反推，不能记成「不支持」——功能其实能用。"""
+    results = await probe_fqgate(CalendarUnsupportedClient())
+    by_cap = {r.capability: r for r in results if r.capability}
+    calendar = by_cap["calendar.trading"]
+    assert calendar.status == STATUS_OK
+    assert "反推" in calendar.detail
+    assert "5 个交易日" in calendar.detail
+
+
+@pytest.mark.asyncio
+async def test_calendar_probe_reports_original_reason_when_both_fail() -> None:
+    results = await probe_fqgate(CalendarUnsupportedClient(bars=[]))
+    by_cap = {r.capability: r for r in results if r.capability}
+    calendar = by_cap["calendar.trading"]
+    # 两条路都断了：保留网关那边的原话（「暂不提供该能力」），不换成反推的失败
+    assert calendar.status == STATUS_UNSUPPORTED
+    assert "暂不提供该能力" in calendar.error_msg

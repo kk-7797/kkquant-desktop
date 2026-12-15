@@ -18,18 +18,30 @@ def _store(tmp_path: Path) -> DataStore:
 
 
 class FakeGateway:
-    """只实现 trading_days；``payload`` 决定返回形状，``raises`` 模拟网关不可用。"""
+    """实现 trading_days 与 klines；``payload``/``bars`` 决定返回，``raises`` 模拟不可用。"""
 
-    def __init__(self, payload=None, raises: Exception | None = None) -> None:
+    def __init__(self, payload=None, raises: Exception | None = None,
+                 bars: list[dict] | None = None,
+                 bars_raises: Exception | None = None) -> None:
         self.payload = payload if payload is not None else {"records": []}
         self.raises = raises
+        self.bars = bars
+        self.bars_raises = bars_raises
         self.calls: list[tuple[str, str]] = []
+        self.bar_calls: list[tuple[str, str, str, str]] = []
 
     async def trading_days(self, start: str, end: str):
         self.calls.append((start, end))
         if self.raises:
             raise self.raises
         return self.payload
+
+    async def klines(self, market: str, code: str, *, start_date=None, end_date=None,
+                     interval="day", adjust="forward", **_):
+        self.bar_calls.append((market, code, str(start_date), str(end_date)))
+        if self.bars_raises:
+            raise self.bars_raises
+        return list(self.bars or [])
 
 
 def test_normalize_calendar_day_accepts_three_shapes() -> None:
@@ -144,6 +156,89 @@ def test_sync_without_gateway_or_dates_is_a_noop(tmp_path: Path) -> None:
         assert store.trading_calendar_status()["days"] == 0
     finally:
         store.close()
+
+
+def test_sync_falls_back_to_index_bars_when_gateway_calendar_down(tmp_path: Path) -> None:
+    """网关没有日历端点时，按上证指数日线反推——这是本机默认形态。"""
+    store = _store(tmp_path)
+    gateway = FakeGateway(raises=RuntimeError("kkdate 无该能力：交易日历"), bars=[
+        {"date": "2026-01-05"}, {"date": "2026-01-06"},
+        {"date": "2026-01-08"}, {"date": "2025-12-31"},
+    ])
+    try:
+        result = asyncio.run(sync_calendar(store, gateway, start="2026-01-01", end="2026-01-31"))
+        assert result["ok"] is True
+        assert result["derived"] is True
+        assert result["source"] == "index.kline:SH.000001"
+        assert result["written"] == 3
+        assert (result["firstDay"], result["lastDay"]) == ("2026-01-05", "2026-01-08")
+        assert "交易日历" in result["priorError"]      # 网关那边的失败原因没被吞掉
+        assert gateway.bar_calls == [("SH", "000001", "2026-01-01", "2026-01-31")]
+        assert store.trading_calendar_status()["source"] == "index.kline:SH.000001"
+        # 12-31 在窗口外，不许混进快照
+        assert store.trading_calendar_days() == ["2026-01-05", "2026-01-06", "2026-01-08"]
+    finally:
+        store.close()
+
+
+def test_gateway_calendar_wins_over_index_fallback(tmp_path: Path) -> None:
+    """两条都拿得到时用网关的：官方日历不该被反推覆盖。"""
+    store = _store(tmp_path)
+    gateway = FakeGateway({"records": [{"date": "2026-01-07"}]},
+                          bars=[{"date": "2026-01-05"}])
+    try:
+        result = asyncio.run(sync_calendar(store, gateway, start="2026-01-01", end="2026-01-31"))
+        assert result["ok"] is True and result["derived"] is False
+        assert result["source"] == "fqgate"
+        assert gateway.bar_calls == []
+        assert store.trading_calendar_days() == ["2026-01-07"]
+    finally:
+        store.close()
+
+
+def test_both_sources_down_keeps_snapshot_and_names_both_reasons(tmp_path: Path) -> None:
+    store = _store(tmp_path)
+    gateway = FakeGateway(raises=RuntimeError("gateway down"),
+                          bars_raises=RuntimeError("bars down"))
+    try:
+        store.upsert_trading_calendar(["2026-01-05"], source="fqgate")
+        result = asyncio.run(sync_calendar(store, gateway, start="2026-01-01", end="2026-01-31"))
+        assert result["ok"] is False and result["written"] == 0
+        assert "gateway down" in result["error"]
+        assert "bars down" in result["error"]          # 两边的失败都要说清楚
+        assert "保持现有快照不变" in result["error"]
+        assert store.trading_calendar_days() == ["2026-01-05"]
+    finally:
+        store.close()
+
+
+def test_view_says_where_the_calendar_came_from(tmp_path: Path) -> None:
+    store = _store(tmp_path)
+    try:
+        empty = calendar_view(store)
+        assert empty["sourceKind"] is None
+        assert "refresh=1" in empty["note"]
+
+        store.upsert_trading_calendar(["2026-01-05", "2026-01-06"],
+                                      source="index.kline:SH.000001")
+        derived = calendar_view(store)
+        assert derived["sourceKind"] == "index"
+        assert "上证指数日线反推" in derived["note"]
+
+        store.upsert_trading_calendar(["2026-01-05"], source="fqgate")
+        # 01-06 还是 index 来源 → 快照混源；只改一天的来源不该被当成「整份都是网关」
+        mixed = calendar_view(store)
+        assert mixed["sourceKind"] == "mixed"
+        assert "混了两种来源" in mixed["note"]
+    finally:
+        store.close()
+
+    fresh = _store(tmp_path / "b")
+    try:
+        fresh.upsert_trading_calendar(["2026-01-05"], source="fqgate")
+        assert calendar_view(fresh)["sourceKind"] == "gateway"
+    finally:
+        fresh.close()
 
 
 def test_view_reports_empty_snapshot_as_empty_not_error(tmp_path: Path) -> None:

@@ -234,13 +234,40 @@ async def _pb09_intraday(client: Any) -> str:
 
 
 async def _pb10_calendar(client: Any) -> str:
+    """交易日历。先问网关日历端点，没有就按上证指数日线反推（指数不停牌，日期序列即交易日）。
+
+    反推要标注出来：它证明「哪天开市」，但不能证明「哪天休市」——指数自己缺一天和休市
+    分不开。能力矩阵据此不再把日历记成「该来源不支持」，而是记成「可用（反推）」。
+    """
     end = datetime.now()
     start = end - timedelta(days=7)
-    data = await client.trading_days(start.strftime("%Y%m%d"), end.strftime("%Y%m%d"))
-    rows = _records(data)
-    if not rows:
-        raise ProbeEmpty("交易日历为空")
-    return f"近 7 天 {len(rows)} 个交易日"
+    failure: Exception | None = None
+    try:
+        data = await client.trading_days(start.strftime("%Y%m%d"), end.strftime("%Y%m%d"))
+        rows = _records(data)
+        if rows:
+            return f"近 7 天 {len(rows)} 个交易日"
+        failure = ProbeEmpty("交易日历为空")
+    except Exception as exc:  # noqa: BLE001 —— 端点不存在也走反推，不直接判失败
+        failure = exc
+
+    if hasattr(client, "klines"):
+        try:
+            bars = await client.klines(
+                "SH", "000001",
+                start_date=start.date().isoformat(), end_date=end.date().isoformat(),
+                interval="day", adjust="none")
+        except Exception:  # noqa: BLE001 —— 反推也失败就报原始原因，别拿第二条错盖住第一条
+            bars = []
+        days = {str((row or {}).get("date") or "")[:10] for row in bars or []
+                if isinstance(row, dict)}
+        days = {day for day in days if len(day) == 10}
+        if days:
+            return f"近 7 天 {len(days)} 个交易日（按上证指数日线反推）"
+
+    if isinstance(failure, ProbeEmpty):
+        raise failure
+    raise failure if failure is not None else ProbeEmpty("交易日历为空")
 
 
 async def _pb11_catalog(client: Any) -> str:

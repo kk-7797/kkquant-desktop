@@ -272,7 +272,12 @@ class DataStore:
         return [str(r["day"]) for r in rows]
 
     def trading_calendar_status(self, *, market: str = "CN") -> dict[str, Any]:
-        """快照概况：有多少天、从哪天到哪天、最后写入时间与来源。没有快照时全空。"""
+        """快照概况：有多少天、从哪天到哪天、最后写入时间与来源。没有快照时全空。
+
+        来源按行统计：两次同步的区间不同时，快照里可能同时存在网关日历与指数反推的
+        日期，这时 ``sources`` 会给出两条，``source`` 只取天数多的那条——别把它当成
+        「整份快照都是这个来源」。
+        """
         row = self._conn.execute(
             """SELECT COUNT(*) AS n, MIN(day) AS first_day, MAX(day) AS last_day,
                       MAX(updated_at) AS updated_at
@@ -281,17 +286,20 @@ class DataStore:
         count = int(row["n"] or 0) if row else 0
         if not count:
             return {"days": 0, "firstDay": None, "lastDay": None,
-                    "updatedAt": None, "source": None}
-        source_row = self._conn.execute(
-            """SELECT source FROM trading_calendar WHERE market=?
-                ORDER BY updated_at DESC, day DESC LIMIT 1""",
-            (str(market or "CN"),)).fetchone()
+                    "updatedAt": None, "source": None, "sources": []}
+        rows = self._conn.execute(
+            """SELECT source, COUNT(*) AS n FROM trading_calendar WHERE market=?
+                GROUP BY source ORDER BY n DESC, source""",
+            (str(market or "CN"),)).fetchall()
+        sources = [{"source": str(r["source"] or ""), "days": int(r["n"] or 0)}
+                   for r in rows]
         return {
             "days": count,
             "firstDay": row["first_day"],
             "lastDay": row["last_day"],
             "updatedAt": row["updated_at"],
-            "source": source_row["source"] if source_row else None,
+            "source": sources[0]["source"] if sources else None,
+            "sources": sources,
         }
 
     def calendar_dates(self, *, start: str | None = None, end: str | None = None,

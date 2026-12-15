@@ -355,12 +355,19 @@ export function getDataQuality(limit = 50): Promise<DataQualityResponse> {
   )
 }
 
+export interface DataCalendarSource {
+  source: string
+  days: number
+}
+
 export interface DataCalendarSnapshot {
   days: number
   firstDay: string | null
   lastDay: string | null
   updatedAt: string | null
   source: string | null
+  /** 按来源分行统计：两次同步区间不同时会有多条，`source` 只是天数最多的那条。 */
+  sources?: DataCalendarSource[]
 }
 
 export interface DataCalendarSync {
@@ -371,7 +378,17 @@ export interface DataCalendarSync {
   firstDay?: string
   lastDay?: string
   error: string | null
+  /** 实际写入的来源，如 `fqgate`、`index.kline:SH.000001`。 */
+  source?: string | null
+  /** true 表示网关日历不可用，这份是按指数日线反推的。 */
+  derived?: boolean
+  /** 反推时把网关那边的失败原因也带上，不吞掉。 */
+  priorError?: string
+  note?: string
 }
+
+/** 快照来源种类：`index` 是上证指数日线反推，`mixed` 表示两种来源混在一份快照里。 */
+export type DataCalendarSourceKind = 'gateway' | 'index' | 'mixed'
 
 export interface DataCalendarResponse {
   ok: boolean
@@ -382,6 +399,8 @@ export interface DataCalendarResponse {
   days: string[]
   count: number
   coverageGaps: [string, string][]
+  /** 没同步过时是 null——不是故障。 */
+  sourceKind?: DataCalendarSourceKind | null
   note: string
 }
 
