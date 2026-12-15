@@ -254,8 +254,10 @@ async def market_identity(req: IdentityRequest, request: Request) -> dict[str, A
     所以这里只做登记，不做认证——写进来的账号在 kkdate 侧标记为「自报」。
     """
     kkdate: KKDateClient = _state(request, "fqgate")
-    kkdate.set_session(account=req.account, token=req.token)
-    return {"ok": True, "account": req.account.strip(), "token": bool(req.token.strip())}
+    account = req.account.strip()
+    # 只报账号时不动已换来的令牌；退出登录（account 为空）才连令牌一起清。
+    kkdate.set_session(account=account, token=req.token or (None if account else ""))
+    return {"ok": True, "account": account, "token": bool(req.token.strip())}
 
 
 @router.post("/api/market/login")

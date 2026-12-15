@@ -180,6 +180,9 @@ class CalendarPayload:
 
     ``complete`` / ``covered_until`` 是 kkdate 2.0.14 起才有的：端点会明说
     「证据覆盖到哪天、够不够」。老网关只给一串日期，这两个字段就是空的。
+
+    ``open_days`` / ``holiday_covered_until`` / ``open_today`` 是「放假日历」上线后
+    才有的：指数日线只能证明过去，放假安排才能回答「明天、下个月开不开市」。
     """
 
     days: frozenset[str]
@@ -188,6 +191,12 @@ class CalendarPayload:
     covered_until: str = ""
     source: str = ""
     note: str = ""
+    #: 放假安排证明会开市的日子（未来为主，也可能含今天）。
+    open_days: frozenset[str] = frozenset()
+    #: 放假安排覆盖到哪一天。没有它，「没被列进休市」只能读成「没证据」。
+    holiday_covered_until: str = ""
+    #: 今天开不开市：True/False 有结论，None 表示两份证据都没盖到今天。
+    open_today: bool | None = None
 
 
 def parse_calendar_payload(payload: Any) -> CalendarPayload:
@@ -225,8 +234,12 @@ def _summary_payload(node: dict[str, Any]) -> CalendarPayload:
         iso for iso in (normalize_calendar_day(v) for v in node.get("trading_days") or ()) if iso)
     holidays = frozenset(
         iso for iso in (normalize_calendar_day(v) for v in node.get("holidays") or ()) if iso)
+    open_days = frozenset(
+        iso for iso in (normalize_calendar_day(v) for v in node.get("open_days") or ()) if iso)
     complete = node.get("complete")
     covered_until = normalize_calendar_day(node.get("covered_until"))
+    official_until = normalize_calendar_day(node.get("holiday_covered_until"))
+    raw_open_today = node.get("open_today")
     return CalendarPayload(
         days=days,
         holidays=holidays,
@@ -234,6 +247,9 @@ def _summary_payload(node: dict[str, Any]) -> CalendarPayload:
         covered_until=covered_until,
         source=str(node.get("source") or ""),
         note=str(node.get("note") or ""),
+        open_days=open_days,
+        holiday_covered_until=official_until,
+        open_today=raw_open_today if isinstance(raw_open_today, bool) else None,
     )
 
 

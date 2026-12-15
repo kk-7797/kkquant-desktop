@@ -419,3 +419,69 @@ def test_sync_calendar_without_store_path_skips_holidays(tmp_path: Path) -> None
         assert result["holidays"] is None
     finally:
         store.inner.close()
+
+
+def _december_weekdays(first: date, last: date) -> list[str]:
+    out: list[str] = []
+    day = first
+    while day <= last:
+        if day.weekday() < 5:
+            out.append(day.isoformat())
+        day += timedelta(days=1)
+    return out
+
+
+def test_sync_calendar_learns_future_open_days_from_holiday_feed(tmp_path: Path) -> None:
+    """放假安排能证明未来的开市日：12-16 以后没有 K 线，也不该被当成「没证据」。"""
+    store = _store(tmp_path)
+    past = _december_weekdays(date(2026, 12, 1), date(2026, 12, 15))
+    future = [d for d in _december_weekdays(date(2026, 12, 16), date(2026, 12, 31))
+              if d != "2026-12-25"]
+    gateway = FakeGateway(
+        {
+            "data": [
+                {
+                    "trading_days": past,
+                    "holidays": ["2026-12-25"],
+                    "complete": True,
+                    "covered_until": "2026-12-15",
+                    "holiday_source": "snapshot",
+                    "holiday_covered_until": "2026-12-31",
+                    "open_days": future,
+                    "open_today": True,
+                }
+            ]
+        }
+    )
+    try:
+        result = asyncio.run(
+            sync_calendar(store, gateway, start="2026-12-01", end="2026-12-31",
+                          today=date(2026, 12, 15))
+        )
+        assert result["ok"] is True
+        assert result["derived"] is False
+        assert result["openDays"] == len(future)
+        assert result["holidayCoveredUntil"] == "2026-12-31"
+        assert result["lastDay"] == "2026-12-31"
+        # 未来开市日单独标来源：它不是成交出来的证据
+        sources = {s["source"] for s in store.trading_calendar_status()["sources"]}
+        assert sources == {"fqgate", "fqgate.open"}
+        assert store.trading_calendar_days(start="2026-12-16") == future
+        # 未来的休市日也要落进节假日文件：12-25 还没到，交易时段判定当天就得认识它
+        assert load_holidays(tmp_path) == {"2026-12-25"}
+    finally:
+        store.close()
+
+
+def test_sync_calendar_without_open_days_reports_zero(tmp_path: Path) -> None:
+    """老网关没有 open_days：如实回 0，不能凭空补一段未来开市日。"""
+    store = _store(tmp_path)
+    gateway = FakeGateway({"records": [{"date": "2026-01-05"}, {"date": "2026-01-06"}]})
+    try:
+        result = asyncio.run(sync_calendar(store, gateway,
+                                           start="2026-01-01", end="2026-01-31"))
+        assert result["openDays"] == 0
+        assert result["holidayCoveredUntil"] is None
+        assert store.trading_calendar_days() == ["2026-01-05", "2026-01-06"]
+    finally:
+        store.close()

@@ -40,6 +40,34 @@ def test_parse_calendar_payload_reads_kkdate_summary() -> None:
     assert not parse_calendar_payload({"whatever": 1}).days
 
 
+def test_parse_calendar_payload_reads_official_open_days() -> None:
+    """放假日历给的未来开市日：指数反推永远排不出来，只能从这里拿。"""
+    payload = parse_calendar_payload(
+        {
+            "data": [
+                {
+                    "trading_days": [],
+                    "holidays": ["2026-12-25"],
+                    "holiday_covered_until": "2026-12-31",
+                    "open_days": ["2026-12-16", "20261217", "bad-day"],
+                    "open_today": True,
+                }
+            ]
+        }
+    )
+    assert payload.open_days == {"2026-12-16", "2026-12-17"}
+    assert payload.holiday_covered_until == "2026-12-31"
+    assert payload.open_today is True
+
+
+def test_parse_calendar_payload_without_new_fields_stays_neutral() -> None:
+    """老网关没有这三个字段：open_today 必须是 None，不能默认成「今天开市」。"""
+    payload = parse_calendar_payload(_SUMMARY)
+    assert payload.open_days == frozenset()
+    assert payload.holiday_covered_until == ""
+    assert payload.open_today is None
+
+
 class _Account:
     """``storage_path`` 指向账本文件，数据目录取它的父目录（与真实账户一致）。"""
 

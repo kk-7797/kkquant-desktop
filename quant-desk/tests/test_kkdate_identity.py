@@ -61,3 +61,12 @@ async def test_session_can_be_cleared_on_logout() -> None:
     client.set_session(account="zhang")
     client.set_session(account="")
     assert "X-KKDate-Account" not in client._headers()
+
+
+def test_account_only_update_keeps_the_token() -> None:
+    """桌面端登录后只报账号：顺手把令牌清空会把之前换来的会话一起抹掉。"""
+    client = KKDateClient()
+    client.set_session(account="zhang", token="tk")
+    client.set_session(account="li")
+    assert client._headers()["X-KKDate-Account"] == "li"
+    assert client._headers()["X-KKDate-Token"] == "tk"

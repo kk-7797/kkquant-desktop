@@ -174,9 +174,14 @@ class KKDateClient:
             headers["X-KKDate-Token"] = header_value(self._token)
         return headers
 
-    def set_session(self, *, token: str = "", account: str = "") -> None:
-        """登记当前登录身份；已建好的连接复用同一组头，立即生效。"""
-        self._token = (token or "").strip()
+    def set_session(self, *, token: str | None = None, account: str = "") -> None:
+        """登记当前登录身份；已建好的连接复用同一组头，立即生效。
+
+        ``token=None`` 表示「不动令牌」：桌面端登录后只会告诉引擎账号，若这里顺手
+        把令牌清空，就会把之前换来的会话令牌一起抹掉。
+        """
+        if token is not None:
+            self._token = (token or "").strip()
         self._account = (account or "").strip()
         if self._client is not None and not self._client.is_closed:
             self._client.headers.update(self._headers())

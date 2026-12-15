@@ -51,6 +51,10 @@ INDEX_SOURCE_PREFIX = "index.kline"
 
 GATEWAY_SOURCE = "fqgate"
 
+#: 「放假安排证明会开市」的那部分日子单独标来源：它们不是成交出来的证据，
+#: 而是官方放假安排推出来的，混在一起会让「快照里有几天是推断的」说不清。
+OFFICIAL_OPEN_SOURCE = "fqgate.open"
+
 #: 窗口开头与第一个交易日之间最多容忍多少天空白（A 股最长连休：春节 / 国庆 9 天）。
 #: 超过它就不再是「假期」而是「这份日历没覆盖到这里」。
 _MAX_HOLIDAY_GAP_DAYS = 12
@@ -166,7 +170,7 @@ async def sync_calendar(store: Any, client: Any, *, start: str | None = None,
     target_dir = _holiday_dir(store, data_dir)
     base = {"start": begin, "end": finish, "written": 0, "firstDay": None,
             "lastDay": None, "error": None, "source": None, "derived": False,
-            "holidays": None}
+            "holidays": None, "openDays": 0, "holidayCoveredUntil": None}
 
     # 1) 网关日历：最可信，直接就是官方口径
     reason = "没有可用的交易日历来源（本地网关未就绪）"
@@ -176,11 +180,23 @@ async def sync_calendar(store: Any, client: Any, *, start: str | None = None,
             # 认「摘要式」（kkdate 2.0.14：data[0].trading_days）与「行式」两种形状
             calendar = parse_calendar_payload(payload)
             days = _trim(calendar.days, begin, finish)
+            # 放假安排给的未来开市日：指数反推永远排不出来，却正是「明天开不开市」
+            # 唯一能有的答案。只收窗口内、且不与已证实交易日重复的部分。
+            upcoming = sorted(set(_trim(calendar.open_days, begin, finish)) - set(days))
             if days:
                 written = store.upsert_trading_calendar(days, source=GATEWAY_SOURCE, market=market)
+                if upcoming:
+                    written += store.upsert_trading_calendar(
+                        upcoming, source=OFFICIAL_OPEN_SOURCE, market=market)
+                horizon = [day for day in (*days, *upcoming) if day <= finish]
                 return {**base, "ok": True, "written": written, "source": GATEWAY_SOURCE,
-                        "firstDay": days[0], "lastDay": days[-1],
-                        "holidays": apply_holiday_snapshot(days, begin, finish, target_dir)}
+                        "firstDay": min(horizon), "lastDay": max(horizon),
+                        "openDays": len(upcoming),
+                        "holidayCoveredUntil": calendar.holiday_covered_until or None,
+                        # 节假日文件也用「已证实 + 放假安排」的并集来算：这样 2027 年元旦、
+                        # 春节这些还没到的休市日，交易时段判定当天就能认出来。
+                        "holidays": apply_holiday_snapshot(
+                            sorted({*days, *upcoming}), begin, finish, target_dir)}
             reason = "网关返回里没有可用日期"
         except Exception as exc:  # noqa: BLE001 —— 同步失败不影响已有快照
             reason = f"网关日历不可用（{type(exc).__name__}：{exc}）"

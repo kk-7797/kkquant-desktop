@@ -105,6 +105,20 @@ export function listLocalStrategyTemplates() {
   return localJson<{ count: number; templates: LocalStrategyTemplate[] }>('/api/strategy/templates')
 }
 
+/**
+ * 告诉本机引擎「这台机器上是谁在用」，让行情调用带上账号。
+ *
+ * 为什么要这一步：桌面端的登录发生在云端，而请求行情的是本机引擎，引擎自己
+ * 不知道账号是谁——结果 kkdate 的用量页只能看到「Python 脚本」，看不见在线用户。
+ * 只做登记不做认证：写进去的账号在 kkdate 侧标为「自报」，与令牌验证过的账号区分开。
+ */
+export function reportMarketIdentity(account: string) {
+  return localJson<{ ok: boolean; account: string; token: boolean }>('/api/market/identity', {
+    method: 'POST',
+    body: JSON.stringify({ account }),
+  })
+}
+
 /** 可回测的策略名（与后端 STRATEGIES 同源，避免下拉项被 400 拒） */
 export function listLocalBacktestStrategies() {
   return localJson<{ strategies: string[] }>('/api/backtest/strategies')

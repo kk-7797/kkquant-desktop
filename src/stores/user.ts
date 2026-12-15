@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia'
 import { getUserMenu, getUserPerms } from '@/api/auth'
+import { reportMarketIdentity } from '@/api/modules/local'
 import { secureStorage } from '@/utils/storage'
 import { setOwnerContext } from '@/config/ownerContext'
 import { invoke, isTauri } from '@/composables/useTauri'
@@ -298,6 +299,22 @@ export const useUserStore = defineStore('user', {
       secureStorage.set('nickname', this.nickname)
       secureStorage.set('tenant_id', this.tenantId)
       this.syncOwnerContext()
+      this.reportAccountToEngine()
+    },
+    /**
+     * 把登录账号告诉本机引擎，否则 kkdate 用量页只认得出「Python 脚本」。
+     *
+     * 只登记、不认证：账号在 kkdate 侧标为「自报」。单机模式没有账号，跳过；
+     * 失败静默——上报账号掉了不该影响登录本身。
+     */
+    reportAccountToEngine() {
+      const account = this.username.trim()
+      if (!account || !this.isOnline) return
+      // 登录流程是「先落身份、最后落 token」：等这一刻的微任务再报，免得把还没拿到
+      // 令牌的会话当成在用账号；没令牌就不报（单机/未登录态一律不出网）。
+      void Promise.resolve()
+        .then(() => (this.isLogin ? reportMarketIdentity(account) : undefined))
+        .catch(() => undefined)
     },
     setPermissions(perms: string[]) {
       this.permissions = perms
@@ -319,6 +336,9 @@ export const useUserStore = defineStore('user', {
       return target
     },
     async fetchMenuAndPerms() {
+      // 刷新页面后是「带令牌恢复会话」而不是重新登录，这条路径也必须把账号告诉引擎，
+      // 否则重启一次桌面端，kkdate 用量页又只剩「Python 脚本」。
+      this.reportAccountToEngine()
       // 个人端不加载企业菜单树：既不需要侧栏，也不该把 /system、/monitor、/scheduler
       // 这些后台页注册成可访问路由。权限仍照常拉，接口鉴权不受影响。
       const permsRes = await getUserPerms()
