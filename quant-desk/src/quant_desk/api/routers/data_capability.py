@@ -29,6 +29,7 @@ from ...data import (
     probe_fqgate,
     probe_public_research,
 )
+from ...data.adjust import check_forward_consistency
 from ...data.calendar import calendar_view, sync_calendar
 from ...data.derive import (
     LIMIT_RULE_VERSION,
@@ -237,6 +238,31 @@ async def data_calendar(request: Request, start: str | None = None,
         sync = await sync_calendar(store, getattr(request.app.state, "fqgate", None),
                                    start=start, end=end)
     return {"ok": True, "sync": sync, **calendar_view(store, start=start, end=end)}
+
+
+@router.get("/api/data/adjust/check")
+async def data_adjust_check(request: Request, symbol: str, count: int = 250) -> dict[str, Any]:
+    """前复权价与复权因子对账：只读本地两张表，不出网，不改数。"""
+    store = _data_store_or_503(request.app)
+    sym = canonical_symbol(symbol)
+    if not sym:
+        raise HTTPException(422, detail={
+            "code": "SYMBOL_INVALID",
+            "message": "代码格式应为 USHA600519 或 600519",
+        })
+    bars = max(5, min(int(count or 250), 2000))
+    raw = store.bars(sym, count=bars, adjust="none")
+    forward = store.bars(sym, count=bars, adjust="forward")
+    factors = store.adj_factors(sym, limit=5000)
+    return {
+        "ok": True,
+        "symbol": sym,
+        "requested": bars,
+        "rawBars": len(raw),
+        "forwardBars": len(forward),
+        "factorRows": len(factors),
+        "check": check_forward_consistency(raw, forward, factors),
+    }
 
 
 @router.get("/api/data/research/summary")

@@ -392,6 +392,49 @@ export function getDataCalendar(refresh = false): Promise<DataCalendarResponse> 
   )
 }
 
+export type AdjustJumpKind = 'price_only' | 'factor_only' | 'mismatch'
+
+export interface AdjustJump {
+  date: string
+  prevDate: string
+  kind: AdjustJumpKind
+  priceRatio: number
+  factorRatio: number
+  deviationPct: number
+}
+
+export interface AdjustCheck {
+  status: 'consistent' | 'differs' | 'insufficient'
+  days: number
+  checked: number
+  jumps: AdjustJump[]
+  jumpCount?: number
+  maxDeviationPct: number | null
+  tolerancePct: number
+  note: string
+  reason?: string
+}
+
+export interface AdjustCheckResponse {
+  ok: boolean
+  symbol: string
+  requested: number
+  rawBars: number
+  forwardBars: number
+  factorRows: number
+  check: AdjustCheck
+}
+
+/** 前复权价与复权因子对账：只读本地两张表，不出网。 */
+export function checkForwardAdjust(
+  symbol: string,
+  count = 250
+): Promise<AdjustCheckResponse> {
+  return localJson<AdjustCheckResponse>(
+    `/api/data/adjust/check?symbol=${encodeURIComponent(symbol)}&count=${encodeURIComponent(String(count))}`
+  )
+}
+
 export interface DataDeriveRequest {
   capability?: 'limit.pool' | 'profile.security' | 'adj.factor'
   symbols?: string[]

@@ -28,6 +28,7 @@ import { getBaseURL } from '@/api/base'
 import { getLocalHealth, getLocalTrust, getPythonChoice, purgeAllLocalData, type LocalHealth, type PythonChoiceInfo } from '@/api/modules/local'
 import { startMarketApp } from '@/api/modules/market-app'
 import {
+  checkForwardAdjust,
   getDataCalendar,
   getDataCapabilities,
   getDataQuality,
@@ -40,8 +41,10 @@ import {
   type DataCapabilitiesResponse,
   type DataQualityEvent,
   type DataQualityResponse,
-  type DataStoreResponse
+  type DataStoreResponse,
+  type AdjustCheckResponse
 } from '@/api/modules/data-capability'
+import { adjustCaveat, adjustHeadline, jumpText } from '@/utils/adjust-check'
 import { invoke, isTauri } from '@/composables/useTauri'
 import { engineContractState } from '@/utils/engine-contract'
 import { marketStatusText } from '@/utils/personal-workbench'
@@ -466,6 +469,8 @@ const dataStoreInfo = ref<DataStoreResponse | null>(null)
 const dataQuality = ref<DataQualityResponse | null>(null)
 const calendarInfo = ref<DataCalendarResponse | null>(null)
 const calendarSyncing = ref(false)
+const adjustChecking = ref(false)
+const adjustCheckResult = ref<AdjustCheckResponse | null>(null)
 const dataStoreLoading = ref(false)
 const dataStoreSyncing = ref(false)
 const dataDeriving = ref(false)
@@ -562,6 +567,44 @@ async function syncLocalBars() {
 function openDataImport(capability = 'fundamental.report') {
   dataImportCapability.value = capability
   dataImportOpen.value = true
+}
+
+/** 前复权对账：拿「来源给的前复权价」和「因子表推的换算系数」互相对，只读本地。 */
+async function checkForward(symbol?: string) {
+  let input = symbol || ''
+  if (!input) {
+    try {
+      const res = await ElMessageBox.prompt(
+        '输入要校验的代码（如 600519）。用本地已缓存的原始价、前复权价与因子表互相对账，不出网。',
+        '校验前复权',
+        {
+          inputPlaceholder: '600519',
+          confirmButtonText: '开始校验',
+          cancelButtonText: '取消',
+          inputValidator: (v: string) => (v && v.trim() ? true : '至少输入一个代码')
+        }
+      )
+      input = res.value
+    } catch {
+      return
+    }
+  }
+  adjustChecking.value = true
+  try {
+    const res = await checkForwardAdjust(input.trim(), 250)
+    adjustCheckResult.value = res
+    if (res.check.status === 'differs') {
+      ElMessage.warning(adjustHeadline(res.check, res.symbol))
+    } else if (res.check.status === 'insufficient') {
+      ElMessage.info(adjustHeadline(res.check, res.symbol))
+    } else {
+      ElMessage.success(adjustHeadline(res.check, res.symbol))
+    }
+  } catch (e) {
+    ElMessage.error(`校验失败：${(e as Error)?.message || '接口异常'}`)
+  } finally {
+    adjustChecking.value = false
+  }
 }
 
 async function deriveLocal(capability: 'limit.pool' | 'profile.security' | 'adj.factor') {
@@ -1332,7 +1375,30 @@ onMounted(() => {
           <el-button size="small" plain :loading="dataDeriving" @click="deriveLocalAdjFactor">
             生成复权因子
           </el-button>
+          <el-button size="small" plain :loading="adjustChecking" @click="checkForward()">
+            校验前复权
+          </el-button>
         </div>
+      </div>
+      <div v-if="adjustCheckResult" class="dc-list">
+        <div class="dc-row">
+          <span
+            class="dc-dot"
+            :class="adjustCheckResult.check.status === 'differs' ? 'dc-dot--warn' : 'dc-dot--ok'"
+          />
+          <span class="dc-label">{{ adjustCheckResult.symbol }}</span>
+          <span class="dc-source">{{ adjustHeadline(adjustCheckResult.check) }}</span>
+        </div>
+        <div
+          v-for="jump in adjustCheckResult.check.jumps.slice(0, 3)"
+          :key="`${adjustCheckResult.symbol}-${jump.date}`"
+          class="dc-row"
+        >
+          <span class="dc-dot dc-dot--warn" />
+          <span class="dc-label">{{ jump.date }}</span>
+          <span class="dc-source">{{ jumpText(jump) }}</span>
+        </div>
+        <div class="dc-row dc-note">{{ adjustCaveat() }}</div>
       </div>
       <div class="st-row">
         <div class="row-main">
@@ -2394,6 +2460,12 @@ onMounted(() => {
 
 .dc-dot--muted {
   background: var(--kk-text-muted);
+}
+
+.dc-note {
+  color: var(--kk-text-muted);
+  font-size: var(--kk-font-size-xs);
+  line-height: 1.5;
 }
 
 .dc-pop {
