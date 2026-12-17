@@ -16,15 +16,20 @@ from fastapi import APIRouter, HTTPException, Request
 
 from ...clients import MarketUnavailable
 from ...factor import (
-    cross_section_report, cross_sectional_ic,
-    factor_report, ic_analysis, layered_backtest, rolling_oos,
+    cross_section_report,
+    cross_sectional_ic,
+    factor_compare,
+    factor_report,
+    ic_analysis,
+    layered_backtest,
+    rolling_oos,
 )
-from ..schemas_factor import CrossSectionRequest, FactorRequest
+from ..schemas_factor import CrossSectionRequest, FactorCompareRequest, FactorRequest
 
 router = APIRouter()
 
 
-async def _klines(app, req: FactorRequest) -> list[dict[str, Any]]:
+async def _klines(app, req: FactorRequest | FactorCompareRequest) -> list[dict[str, Any]]:
     from ..app import _strict_backtest_klines
 
     try:
@@ -114,6 +119,22 @@ async def factor_oos(request: Request, req: FactorRequest) -> dict[str, Any]:
     return await asyncio.to_thread(
         rolling_oos, klines, req.factor, horizon=req.horizon,
         window=req.oos_window, step=req.oos_step, params=req.params)
+
+
+@router.post("/api/factor/compare")
+async def factor_compare_endpoint(request: Request,
+                                  req: FactorCompareRequest) -> dict[str, Any]:
+    """同一标的横评多个因子：IC/分层/滚动 OOS 摘要，按输入顺序返回，不排序不标最优。
+
+    单个因子未知或算不出来只在该行带 ``errors``，不影响其他因子；HTTP 仍 200。
+    """
+    klines = await _klines(request.app, req)
+    if not klines:
+        raise HTTPException(404, "行情源未返回 K 线数据")
+    return await asyncio.to_thread(
+        factor_compare, klines, req.factors or None, horizon=req.horizon,
+        layers=req.layers, oos_window=req.oos_window, oos_step=req.oos_step,
+        params=req.params)
 
 
 @router.post("/api/factor/report")

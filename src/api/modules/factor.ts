@@ -79,3 +79,22 @@ export function runCrossSectionIc(q: CrossSectionQuery): Promise<Record<string, 
 export function runCrossSectionReport(q: CrossSectionQuery): Promise<Record<string, unknown>> {
   return localJson('/api/factor/cross-section/report', { method: 'POST', body: JSON.stringify(q) })
 }
+
+/** 同一标的多因子横评请求（P3 深化）：factors 留空=全部内置因子。 */
+export interface FactorCompareQuery {
+  code: string
+  market?: string
+  factors?: string[]
+  count?: number
+  interval?: string
+  adjust?: string
+  horizon?: number
+  layers?: number
+  oos_window?: number
+  oos_step?: number
+  params?: Record<string, unknown>
+}
+
+export function runFactorCompare(q: FactorCompareQuery): Promise<Record<string, unknown>> {
+  return localJson('/api/factor/compare', { method: 'POST', body: JSON.stringify(q) })
+}

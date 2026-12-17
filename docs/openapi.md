@@ -54,7 +54,7 @@ python -m uvicorn quant_desk.api.app:app --port 18788
 | 契约校验失败 `ManifestError` | 422 | `{"detail": {"code": "...", "message": "...", "field": "..."}}` | `app.py:1209` 异常处理器 |
 | 内核未就绪写请求 | 503 | `{"code": "CORE_UNAVAILABLE", "msg": "内核服务未就绪", "detail": "..."}` | `app.py:1197` 中间件（**无 `detail` 包裹**） |
 | LLM 连通性测试失败 | 200 | `{"ok": false, "error": "..."}` | `app.py:2778` 附近 |
-| 因子报告单项失败 | 200 | 报告内对应项带 `"error"`（样本不足/参数非法），不清空整份报告 | `routers/factor.py` 文件头 + `factor.py` |
+| 因子报告单项失败 | 200 | 报告内对应项带 `"error"`（样本不足/参数非法），不清空整份报告；多因子横评单行标 `status="error"` + `errors`，不影响其他因子 | `routers/factor.py` 文件头 + `factor.py` |
 
 数据类错误的 HTTP 语义（`docs/features.md` / `docs/data-capabilities.md` 的失败显性哲学）：
 
@@ -78,7 +78,7 @@ MCP 层会把 HTTP ≥ 400 转成 `RuntimeError("HTTP <code>: <resp.text[:300]>"
 | `local_sync.py` | `/api/local/sync/*`、`/api/local/sync-outbox/*` | 13 | 本机同步游标、冲突处理、outbox 状态与运维 |
 | `local_pulse.py` | `/api/paper-trading/*`、`/api/local-pulse/*` | 10 | 模拟盘买卖/结算/出入金、权益曲线、委托分布、转实盘资格 |
 | `backtest.py` | `/api/backtest/*` | 6 | 单标的/组合回测、过拟合与成本拖拽分析、参数扫描 |
-| `factor.py` | `/api/factor/*` | 7 | 因子清单、IC/IR、分层回测、滚动样本外、一页式报告、多标的横截面 IC/报告（见 4.3） |
+| `factor.py` | `/api/factor/*` | 8 | 因子清单、IC/IR、分层回测、滚动样本外、一页式报告、多因子横评、多标的横截面 IC/报告（见 4.3） |
 | `strategy_plaza.py` | `/api/strategy-plaza/*` | 4 | 策略广场浏览、发布、导入 |
 
 路由在 `app.py` 中通过 `include_router(...)` 挂载；上表数量按 `@router.<method>` 装饰器统计，新增路由后以源码为准。
@@ -106,10 +106,11 @@ MCP 层会把 HTTP ≥ 400 转成 `RuntimeError("HTTP <code>: <resp.text[:300]>"
 | `POST` | `/api/factor/layered` | 分层回测 |
 | `POST` | `/api/factor/oos` | 滚动样本外检验 |
 | `POST` | `/api/factor/report` | 一页式报告：IC + 分层 + 滚动 OOS 合并，任一项失败只在自己那项带 `error` |
+| `POST` | `/api/factor/compare` | 多因子横评：同一标的同区间比较各内置因子 IC/滚动 IR/分层单调（`factors` 留空=全部内置），不排序不标最优；单个因子失败只在该行带 `errors` |
 | `POST` | `/api/factor/cross-section/ic` | 多标的横截面 IC（`codes` 为必填 list，取数失败标的列在 `failures`，不静默丢弃） |
 | `POST` | `/api/factor/cross-section/report` | 多标的横截面一页式报告：横截面 IC + 分层，各自独立带 `error` |
 
-实现约定：计算走纯函数 `quant_desk.factor`（无 I/O、不撮合、不落库），用 `asyncio.to_thread` 避免长计算堵住事件循环；取数统一走 `_strict_backtest_klines`，沿用「行情不可用 503 / 无 K 线 404 / 参数非法 400」语义。对应 MCP 工具已补齐（`factor_list` / `factor_ic` / `factor_layered` / `factor_oos` / `factor_report` / `factor_cross_section_ic` / `factor_cross_section_report`，均只读纯计算，见 `docs/mcp-tools.md` 1.16；以 `mcp_server.py` 为准）。
+实现约定：计算走纯函数 `quant_desk.factor`（无 I/O、不撮合、不落库），用 `asyncio.to_thread` 避免长计算堵住事件循环；取数统一走 `_strict_backtest_klines`，沿用「行情不可用 503 / 无 K 线 404 / 参数非法 400」语义。对应 MCP 工具已补齐（`factor_list` / `factor_ic` / `factor_layered` / `factor_oos` / `factor_report` / `factor_compare` / `factor_cross_section_ic` / `factor_cross_section_report`，均只读纯计算，见 `docs/mcp-tools.md` 1.16；以 `mcp_server.py` 为准）。
 
 ## 5. MCP 与 OpenAPI 的关系
 

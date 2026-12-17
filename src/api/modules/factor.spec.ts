@@ -17,6 +17,7 @@ import {
   listFactors,
   runCrossSectionIc,
   runCrossSectionReport,
+  runFactorCompare,
   runFactorIc,
   runFactorLayered,
   runFactorOos,
@@ -81,6 +82,25 @@ describe('横截面因子端点（P3 深化）', () => {
     expect(Array.isArray(body.codes)).toBe(true)
     expect(body.codes).toHaveLength(5)
     expect(body).toMatchObject({ factor: 'momentum', layers: 5, horizon: 3 })
+  })
+})
+
+describe('多因子横评端点（P3 深化）', () => {
+  it('compare 走本机 POST 并透传标的与因子列表', () => {
+    runFactorCompare({
+      code: '600519',
+      factors: ['momentum', 'reversal'],
+      count: 120,
+      horizon: 3,
+      layers: 5,
+      params: { window: 20 },
+    })
+    const call = mocks.localJson.mock.calls[0]
+    expect(call[0]).toBe('/api/factor/compare')
+    expect(call[1]).toMatchObject({ method: 'POST' })
+    const body = JSON.parse((call[1] as { body: string }).body)
+    expect(body).toMatchObject({ code: '600519', factors: ['momentum', 'reversal'], horizon: 3, layers: 5 })
+    expect(body.params).toEqual({ window: 20 })
   })
 })
 

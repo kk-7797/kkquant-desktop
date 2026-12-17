@@ -9,7 +9,6 @@ from fastapi.testclient import TestClient
 
 from quant_desk.api.app import create_app
 from quant_desk.data.registry import DataRegistry
-from quant_desk.data.resolver import DataResolver
 from quant_desk.data.store import DataStore
 
 
@@ -97,4 +96,39 @@ def test_no_klines_is_404(api):
 
     api.app.state.market = Empty()
     r = api.post("/api/factor/ic", json={"code": "600000", "count": 120})
+    assert r.status_code == 404
+
+
+def test_compare_endpoint_returns_all_factors_rows(api):
+    r = api.post("/api/factor/compare", json={
+        "code": "600000", "count": 120, "horizon": 3, "layers": 5})
+    assert r.status_code == 200
+    body = r.json()
+    assert "error" not in body
+    names = [row["factor"] for row in body["factors"]]
+    assert names == ["momentum", "reversal", "volatility", "volume_ratio"]
+    by_name = {row["factor"]: row for row in body["factors"]}
+    assert by_name["momentum"]["status"] == "ok"
+    assert by_name["momentum"]["ic"] > 0.8
+    assert "不排序" in body["note"]
+
+
+def test_compare_endpoint_unknown_factor_row_error_visible(api):
+    r = api.post("/api/factor/compare", json={
+        "code": "600000", "count": 120, "factors": ["momentum", "no_such"]})
+    assert r.status_code == 200
+    rows = r.json()["factors"]
+    assert rows[0]["factor"] == "momentum" and rows[0]["status"] == "ok"
+    assert rows[1]["factor"] == "no_such" and rows[1]["status"] == "error"
+    assert "未知因子" in rows[1]["errors"]["factor"]
+    assert rows[1]["ic"] is None
+
+
+def test_compare_endpoint_no_klines_is_404(api):
+    class Empty:
+        async def klines(self, *a, **k):
+            return "test", []
+
+    api.app.state.market = Empty()
+    r = api.post("/api/factor/compare", json={"code": "600000", "count": 120})
     assert r.status_code == 404

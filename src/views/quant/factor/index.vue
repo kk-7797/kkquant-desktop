@@ -2,21 +2,20 @@
   <div class="factor-page">
     <TitleArea
       title="因子研究"
-      subtitle="本机纯计算：IC/IR、分层回测、滚动样本外；横截面按多标的同日排序检验。只用历史数据，不撮合、不下单"
+      subtitle="本机纯计算：IC/IR、分层回测、滚动样本外；横截面按多标的同日排序检验；多因子同标的横评。只用历史数据，不撮合、不下单"
     />
 
     <div class="factor-mode">
       <el-radio-group v-model="mode" aria-label="检验模式" @change="onModeChange">
         <el-radio-button value="time_series">时序因子检验</el-radio-button>
         <el-radio-button value="cross_section">横截面因子检验</el-radio-button>
+        <el-radio-button value="compare">多因子横评</el-radio-button>
       </el-radio-group>
-      <span class="factor-mode-hint">
-        {{ mode === 'time_series' ? '单标的：因子在时间上能否预测未来收益' : '多标的：同一交易日因子能否区分标的强弱' }}
-      </span>
+      <span class="factor-mode-hint">{{ modeHint }}</span>
     </div>
 
     <SearchArea :model="query" @search="run" @reset="reset">
-      <el-form-item v-if="mode === 'time_series'" label="标的">
+      <el-form-item v-if="mode !== 'cross_section'" label="标的">
         <el-input v-model="query.code" placeholder="6 位代码" clearable style="width:130px" aria-label="6 位代码" />
       </el-form-item>
       <el-form-item v-else label="标的池">
@@ -28,7 +27,7 @@
           aria-label="标的池"
         />
       </el-form-item>
-      <el-form-item label="因子">
+      <el-form-item v-if="mode !== 'compare'" label="因子">
         <el-select v-model="query.factor" style="width:140px" aria-label="因子">
           <el-option v-for="f in factors" :key="f.name" :label="f.label" :value="f.name" />
         </el-select>
@@ -39,7 +38,7 @@
       <el-form-item label="预测周期">
         <el-input-number v-model="query.horizon" :min="1" :max="20" style="width:100px" aria-label="预测周期" />
       </el-form-item>
-      <el-form-item v-if="mode === 'time_series'" label="窗口">
+      <el-form-item v-if="mode !== 'cross_section'" label="窗口">
         <el-input-number v-model="query.window" :min="2" :max="120" style="width:100px" aria-label="因子窗口" />
       </el-form-item>
       <el-form-item v-else label="分层">
@@ -129,7 +128,7 @@
       </template>
 
       <!-- ============ 横截面因子 ============ -->
-      <template v-else>
+      <template v-else-if="mode === 'cross_section'">
         <template v-if="crossReport">
           <el-card shadow="never" class="factor-card">
             <template #header>
@@ -189,6 +188,54 @@
           description="填入至少 5 只标的、选择因子，点「搜索」开始横截面检验"
         />
       </template>
+
+      <!-- ============ 多因子横评 ============ -->
+      <template v-else>
+        <template v-if="compareReport">
+          <el-card shadow="never" class="factor-card">
+            <template #header>
+              <span class="factor-card-title">多因子横评 · 同一标的同一区间</span>
+              <el-tag type="info" size="small">{{ compareReport.factors.length }} 个因子</el-tag>
+            </template>
+            <el-table :data="compareReport.factors" size="small" max-height="420">
+              <el-table-column prop="factor" label="因子" width="140" />
+              <el-table-column label="IC" min-width="90" align="right">
+                <template #default="{ row }">{{ fmt(row.ic) }}</template>
+              </el-table-column>
+              <el-table-column label="滚动 IC 均值" min-width="120" align="right">
+                <template #default="{ row }">{{ fmt(row.oos_ic_mean) }}</template>
+              </el-table-column>
+              <el-table-column label="IR" min-width="90" align="right">
+                <template #default="{ row }">{{ fmt(row.oos_ir) }}</template>
+              </el-table-column>
+              <el-table-column label="正比例" min-width="90" align="right">
+                <template #default="{ row }">{{ pct(row.oos_positive_ratio) }}</template>
+              </el-table-column>
+              <el-table-column label="分层单调" min-width="100" align="center">
+                <template #default="{ row }">
+                  {{ row.layered_monotone === true ? '是' : row.layered_monotone === false ? '否' : '—' }}
+                </template>
+              </el-table-column>
+              <el-table-column label="分位收益差" min-width="110" align="right">
+                <template #default="{ row }">
+                  {{ row.layer_spread === null || row.layer_spread === undefined ? '—' : pct(row.layer_spread) }}
+                </template>
+              </el-table-column>
+              <el-table-column label="说明" min-width="220" show-overflow-tooltip>
+                <template #default="{ row }">{{ rowErrorsText(row) }}</template>
+              </el-table-column>
+            </el-table>
+            <p class="factor-note">
+              {{ compareReport.note || '按输入顺序返回，不排序、不标最优；未扣手续费/滑点，不等于可实现收益' }}
+            </p>
+          </el-card>
+        </template>
+
+        <el-empty
+          v-else-if="!loading"
+          description="选择标的，点「搜索」横向对比全部内置因子"
+        />
+      </template>
     </div>
   </div>
 </template>
@@ -201,8 +248,10 @@ import {
   isFactorError,
   listFactors,
   runCrossSectionReport,
+  runFactorCompare,
   runFactorReport,
   type CrossSectionQuery,
+  type FactorCompareQuery,
   type FactorQuery,
   type FactorSpec,
 } from '@/api/modules/factor'
@@ -216,8 +265,21 @@ interface CrossReport {
   availableCodes?: number
 }
 interface CodeFailure { code: string; reason: string }
+interface CompareRow {
+  factor: string
+  status: string
+  ic: number | null
+  ic_samples: number | null
+  layered_monotone: boolean | null
+  layer_spread: number | null
+  oos_ic_mean: number | null
+  oos_ir: number | null
+  oos_positive_ratio: number | null
+  errors?: Record<string, string>
+}
+interface CompareReport { bars?: number; factors: CompareRow[]; note: string }
 
-type Mode = 'time_series' | 'cross_section'
+type Mode = 'time_series' | 'cross_section' | 'compare'
 
 const MIN_CROSS_SECTION_CODES = 5
 
@@ -234,8 +296,15 @@ const query = ref({
 })
 const report = ref<Report | null>(null)
 const crossReport = ref<CrossReport | null>(null)
+const compareReport = ref<CompareReport | null>(null)
 const loading = ref(false)
 const engineError = ref('')
+
+const modeHint = computed(() => {
+  if (mode.value === 'compare') return '同一标的：横评内置因子的 IC/IR、分层单调与滚动稳定性'
+  if (mode.value === 'cross_section') return '多标的：同一交易日因子能否区分标的强弱'
+  return '单标的：因子在时间上能否预测未来收益'
+})
 
 // 错误段用显式文案渲染，不吞 error、不拿 0 冒充结论（失败显性）
 const ErrorNote = (props: { message: string }) =>
@@ -281,6 +350,16 @@ function parseCodes(text: string): string[] {
 const crossFailuresText = computed(() =>
   (crossReport.value?.failures || []).map((f: CodeFailure) => `${f.code}：${f.reason}`).join('；'))
 
+/** 单行失败原因拼成可读文案：有错就说「判不了」，没有错标 —（失败显性）。 */
+function rowErrorsText(row: { errors?: unknown }): string {
+  const raw = row?.errors
+  const errs = raw && typeof raw === 'object'
+    ? Object.values(raw as Record<string, unknown>)
+      .filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
+    : []
+  return errs.length ? `判不了：${errs.join('；')}` : '—'
+}
+
 async function loadFactors() {
   try {
     const res = await listFactors()
@@ -295,10 +374,16 @@ async function run() {
     await runCrossSection()
     return
   }
+  if (mode.value === 'compare') {
+    await runCompare()
+    return
+  }
   if (!query.value.code) return
   loading.value = true
   engineError.value = ''
   report.value = null
+  crossReport.value = null
+  compareReport.value = null
   const q: FactorQuery = {
     code: query.value.code,
     factor: query.value.factor,
@@ -317,10 +402,40 @@ async function run() {
   }
 }
 
+async function runCompare() {
+  if (!query.value.code) return
+  loading.value = true
+  engineError.value = ''
+  report.value = null
+  crossReport.value = null
+  compareReport.value = null
+  const q: FactorCompareQuery = {
+    code: query.value.code,
+    count: query.value.count,
+    horizon: query.value.horizon,
+    layers: query.value.layers,
+    params: { window: query.value.window },
+  }
+  try {
+    const res: any = await runFactorCompare(q)
+    compareReport.value = {
+      bars: typeof res.bars === 'number' ? res.bars : undefined,
+      factors: Array.isArray(res.factors) ? res.factors : [],
+      note: typeof res.note === 'string' ? res.note : '',
+    }
+  } catch (e: any) {
+    engineError.value = e?.message || '多因子横评计算失败'
+  } finally {
+    loading.value = false
+  }
+}
+
 async function runCrossSection() {
   const codes = parseCodes(query.value.codes)
   engineError.value = ''
+  report.value = null
   crossReport.value = null
+  compareReport.value = null
   if (codes.length < MIN_CROSS_SECTION_CODES) {
     // 失败显性：先在前端拦住明显不足，不等后端返回模糊错误
     engineError.value = `横截面至少需要 ${MIN_CROSS_SECTION_CODES} 只标的，当前 ${codes.length} 只`
@@ -352,9 +467,10 @@ async function runCrossSection() {
 }
 
 function onModeChange() {
-  // 切换模式清掉上一次结果与错误，避免把时序结果留在横截面标签下
+  // 切换模式清掉上一次结果与错误，避免把上一模式的结果留在其他标签下
   report.value = null
   crossReport.value = null
+  compareReport.value = null
   engineError.value = ''
 }
 
@@ -370,6 +486,7 @@ function reset() {
   }
   report.value = null
   crossReport.value = null
+  compareReport.value = null
   engineError.value = ''
 }
 

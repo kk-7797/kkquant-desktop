@@ -356,6 +356,30 @@ class AgentService:
                           "count": cnt, "horizon": horizon, "layers": layers,
                           "window": window},
                 as_text=True)
+        elif name == "factor_compare":
+            raw_factors = args.get("factors") or []
+            if isinstance(raw_factors, str):
+                raw_factors = re.split(r"[\s,，;；]+", raw_factors)
+            factors: list[str] = []
+            for item in raw_factors:
+                f = str(item).strip()
+                if f and f not in factors:
+                    factors.append(f)
+            code = str(args.get("code") or "").strip()
+            market = str(args.get("market") or "USHA")
+            cnt = int(args.get("count") or 250)
+            horizon = int(args.get("horizon") or 5)
+            layers = int(args.get("layers") or 5)
+            window = int(args.get("window") or 20)
+            text, call = await _summarize_call(
+                "factor_compare",
+                lambda: self._factor_compare(code, market, factors,
+                                             cnt, horizon, layers, window),
+                evidence={"source": "fqgate:klines+factor:compare", "code": code,
+                          "market": market, "factors": factors or "all",
+                          "count": cnt, "horizon": horizon, "layers": layers,
+                          "window": window},
+                as_text=True)
         elif name == "trade_advice":
             resp = await self._skill_trade(str(args.get("message") or ""))
             advice_card = resp.advice_card
@@ -525,6 +549,25 @@ class AgentService:
             "count": count, "comparison": comparison, "attribution": attribution,
             "note": "以上为回测客观统计，不代表未来收益；不构成投资建议。",
         }
+
+    async def _factor_compare(self, code: str, market: str, factors: list[str],
+                              count: int, horizon: int, layers: int,
+                              window: int) -> dict[str, Any]:
+        """factor_compare：同一标的横评多个因子（只读纯计算，不撮合、不下单）。
+
+        取数复用 ``klines`` I/O 端口；``factors`` 为空表示全部内置因子。
+        单个因子未知或样本不足只在该行带 ``errors``，不影响其他因子、也不排序。
+        """
+        if not code:
+            raise ValueError("缺少股票代码 code")
+        _source, bars = await self._io(
+            "klines", {"market": market, "code": code, "count": int(count)})
+        if not bars:
+            raise ValueError("行情源未返回 K 线，多因子横评判不了")
+        from ..factor import factor_compare
+
+        return factor_compare(list(bars), factors or None, horizon=horizon,
+                              layers=layers, params={"window": window})
 
     async def _factor_report(self, code: str, market: str, factor: str,
                              count: int, horizon: int, layers: int,

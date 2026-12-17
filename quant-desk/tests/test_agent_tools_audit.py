@@ -128,7 +128,7 @@ def _tool_text(llm: ScriptedLlm, index: int = -1) -> str:
 def test_new_tools_in_whitelist_with_schemas():
     assert set(AGENT_TOOL_NAMES) >= NEW_TOOLS
     names = [item["function"]["name"] for item in AGENT_TOOL_SCHEMAS]
-    assert len(names) == len(set(names)) == 16
+    assert len(names) == len(set(names)) == 17
     # 高风险工具依旧不暴露
     assert "place_order" not in AGENT_TOOL_NAMES
     assert "cancel_order" not in AGENT_TOOL_NAMES

@@ -110,6 +110,20 @@ AGENT_TOOL_SCHEMAS: list[dict[str, Any]] = [
            "layers": {"type": "integer", "default": 5},
            "window": {"type": "integer", "default": 20}},
           ["codes"]),
+    _tool("factor_compare",
+          "同一标的多因子横向对比（只读纯计算，不撮合、不下单）：同区间横评内置因子的 IC、"
+          "滚动 IC/IR 与分层单调性。factors 留空对比全部内置因子；"
+          "单个因子算不出来只在该行带 errors（判不了），不排序、不标最优。",
+          {"code": {"type": "string", "description": "6 位股票代码"},
+           "market": {"type": "string", "default": "USHA",
+                      "description": "市场：USHA(沪A)/USZA(深A)"},
+           "factors": {"type": "array", "items": {"type": "string"},
+                       "description": "因子名列表，留空=全部内置因子"},
+           "count": {"type": "integer", "default": 250},
+           "horizon": {"type": "integer", "default": 5},
+           "layers": {"type": "integer", "default": 5},
+           "window": {"type": "integer", "default": 20}},
+          ["code"]),
     _tool("risk_status", "查看风控闸门配置（含 dry_run 状态与当日已用额度）。"),
     _tool("trade_advice",
           "生成一笔交易建议卡片（含标的/方向/数量/价格/仓位/止损/风控核对），供用户确认。"
@@ -138,6 +152,7 @@ _FALLBACK_SYSTEM_PROMPT = """你是 QuantDesk 的首席量化交易员 Octop，�
 分析类工具按需编排：draft_strategy 只起草策略文本（需人工审阅，不构成投资建议）；
 explain_backtest_diff 对比两次回测，缺数据说"判不了"；ledger_summary 汇总成交/盈亏/待结算，缺数据说"判不了"；
 factor_report 检验单标的因子有效性（IC/分层/滚动样本外），factor_cross_section 做多标的横截面检验（至少 5 只），
+factor_compare 在同一标的上横评多个因子（留空=全部内置因子，不排序、不标最优），
 都不撮合、不下单，样本不足或参数非法时如实说"判不了"。
 你只能调用给出的工具，不能凭空声称已下单或已成交。回复要简洁专业，用中文。"""
 
@@ -154,7 +169,8 @@ def build_system_prompt() -> str:
                     "确认与执行由服务端闸门和用户完成。\n"
                     "分析类工具：draft_strategy 只起草策略文本（需人工审阅，不构成投资建议，"
                     "不执行、不落库）；explain_backtest_diff / ledger_summary / factor_report / "
-                    "factor_cross_section 缺数据或样本不足时明确说'判不了'，不编造原因、不拿 0 顶替。")
+                    "factor_cross_section / factor_compare 缺数据或样本不足时明确说'判不了'，"
+                    "不编造原因、不拿 0 顶替。")
     except (OSError, UnicodeDecodeError) as exc:
         logger.debug("SOUL.md 不可读，使用内置 system prompt：%s", exc)
     return _FALLBACK_SYSTEM_PROMPT

@@ -655,6 +655,46 @@ async def factor_report(code: str, market: str = "USHA", factor: str = "momentum
 
 
 @mcp.tool()
+async def factor_compare(code: str, market: str = "USHA",
+                         factors: list[str] | None = None,
+                         count: int = 500, interval: str = "day",
+                         adjust: str = "forward", horizon: int = 5,
+                         layers: int = 5, oos_window: int = 40,
+                         oos_step: int = 20,
+                         params_json: str | None = None) -> str:
+    """同一标的多因子横向对比：IC、滚动 IC 均值/IR、分层单调与分位收益差。
+
+    factors 留空对比全部内置因子；按输入顺序返回，不排序、不标最优。
+    单个因子未知或算不出只在该行带 errors，不影响其他因子。
+    code: 6 位证券代码
+    market: 沪A=USHA，深A=USZA
+    factors: 因子名列表，如 ["momentum","reversal"]；留空=全部内置因子
+    horizon: 预测未来收益的根数，默认 5
+    layers: 分层组数，默认 5
+    oos_window: 滚动窗口根数，默认 40
+    oos_step: 滚动步长根数，默认 20
+    params_json: 因子自身参数 JSON，如 '{"window":20}'；留空用因子默认参数
+    只读纯计算，不落库、不撮合、不下单。
+    """
+    params: dict[str, Any] = {}
+    if params_json:
+        try:
+            parsed = json.loads(params_json)
+            if isinstance(parsed, dict):
+                params = parsed
+        except ValueError:
+            return f"params_json 不是合法 JSON：{params_json}"
+    try:
+        return _fmt(await _post("/api/factor/compare", {
+            "market": market, "code": code, "factors": factors or [],
+            "count": count, "interval": interval, "adjust": adjust,
+            "horizon": horizon, "layers": layers,
+            "oos_window": oos_window, "oos_step": oos_step, "params": params}))
+    except Exception as exc:
+        return f"多因子对比失败：{_hint(exc)}"
+
+
+@mcp.tool()
 async def factor_cross_section_ic(codes: list[str], market: str = "USHA",
                                   factor: str = "momentum", count: int = 500,
                                   interval: str = "day", adjust: str = "forward",

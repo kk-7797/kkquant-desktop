@@ -37,7 +37,7 @@ READONLY_POST = {
     "plaza_list", "accounts_managed_list", "allocation_summary", "allocation_get",
     # 因子研究：全部为纯计算（不落库、不撮合、不改会话），POST 仅用于传参数
     "factor_ic", "factor_layered", "factor_oos", "factor_report",
-    "factor_cross_section_ic", "factor_cross_section_report",
+    "factor_compare", "factor_cross_section_ic", "factor_cross_section_report",
 }
 # 会话操作：改变行情网关登录态，但不属于查询，也不属于交易写库。
 SESSION_TOOLS = {
@@ -71,8 +71,8 @@ GROUPS = [
     ("紧急处置", ["emergency_all_stop", "emergency_all_close",
                   "emergency_cancel_all", "emergency_tighten_risk"]),
     ("因子研究", ["factor_list", "factor_ic", "factor_layered", "factor_oos",
-                  "factor_report", "factor_cross_section_ic",
-                  "factor_cross_section_report"]),
+                  "factor_report", "factor_compare",
+                  "factor_cross_section_ic", "factor_cross_section_report"]),
 ]
 
 

@@ -19,7 +19,7 @@ from quant_desk.agent.llm_client import (
 )
 from quant_desk.clients.market import MarketUnavailable
 
-FACTOR_TOOLS = {"factor_report", "factor_cross_section"}
+FACTOR_TOOLS = {"factor_report", "factor_cross_section", "factor_compare"}
 
 
 def _bars(slope: float, n: int = 90) -> list[dict[str, Any]]:
@@ -85,7 +85,7 @@ def _tool_text(llm: ScriptedLlm, index: int = -1) -> str:
 def test_factor_tools_in_whitelist_with_schemas():
     assert set(AGENT_TOOL_NAMES) >= FACTOR_TOOLS
     names = [item["function"]["name"] for item in AGENT_TOOL_SCHEMAS]
-    assert len(names) == len(set(names)) == 16
+    assert len(names) == len(set(names)) == 17
     assert "place_order" not in AGENT_TOOL_NAMES
 
     params = {item["function"]["name"]: item["function"]["parameters"]
@@ -103,6 +103,13 @@ def test_factor_tools_in_whitelist_with_schemas():
     assert cross["properties"]["codes"]["items"]["type"] == "string"
     for key in ("market", "factor", "count", "horizon", "layers", "window"):
         assert key in cross["properties"]
+
+    compare = params["factor_compare"]
+    assert compare["required"] == ["code"]
+    assert compare["properties"]["factors"]["type"] == "array"
+    assert compare["properties"]["factors"]["items"]["type"] == "string"
+    for key in ("market", "factors", "count", "horizon", "layers", "window"):
+        assert key in compare["properties"]
 
 
 async def test_factor_report_dispatch_records_evidence_and_compacts_series():
@@ -220,11 +227,60 @@ async def test_cross_section_all_unavailable_is_explicit():
     assert resp.advice_card is None
 
 
+async def test_factor_compare_dispatch_all_builtin_records_evidence():
+    llm = ScriptedLlm([
+        LlmCompletion(tool_calls=[ToolCallRequest(
+            "fc1", "factor_compare",
+            {"code": "600519", "count": 90, "horizon": 3,
+             "layers": 2, "window": 10})]),
+        LlmCompletion(content="多因子横评已生成。"),
+    ])
+    resp = await make_agent(FactorMarket(), llm).chat("横评 600519 的内置因子")
+
+    call = resp.tool_calls[0]
+    assert call.name == "factor_compare" and call.ok
+    assert call.evidence == {
+        "source": "fqgate:klines+factor:compare", "code": "600519",
+        "market": "USHA", "factors": "all", "count": 90,
+        "horizon": 3, "layers": 2, "window": 10,
+    }
+    data = json.loads(_tool_text(llm))
+    names = [row["factor"] for row in data["factors"]]
+    assert names == ["momentum", "reversal", "volatility", "volume_ratio"]
+    by_name = {row["factor"]: row for row in data["factors"]}
+    assert by_name["momentum"]["ic"] > 0
+    assert "不排序" in data["note"]
+    assert resp.advice_card is None
+
+
+async def test_factor_compare_unknown_factor_row_error_is_visible():
+    llm = ScriptedLlm([
+        LlmCompletion(tool_calls=[ToolCallRequest(
+            "fc2", "factor_compare",
+            {"code": "600519", "factors": ["momentum", "no_such"],
+             "count": 90, "horizon": 3, "layers": 2, "window": 10})]),
+        LlmCompletion(content="其中一个因子判不了。"),
+    ])
+    resp = await make_agent(FactorMarket(), llm).chat("横评两个因子")
+
+    call = resp.tool_calls[0]
+    assert call.ok is True
+    assert call.evidence["factors"] == ["momentum", "no_such"]
+    data = json.loads(_tool_text(llm))
+    assert data["factors"][0]["factor"] == "momentum"
+    assert data["factors"][0]["ic"] > 0
+    bad = data["factors"][1]
+    assert bad["factor"] == "no_such" and bad["status"] == "error"
+    assert bad["ic"] is None
+    assert "未知因子" in bad["errors"]["factor"]
+
+
 async def test_guest_cannot_reach_factor_tools():
     agent = make_agent(FactorMarket(), ScriptedLlm([], ready=False))
     assert not (FACTOR_TOOLS & set(agent.GUEST_SKILLS))
     assert not (FACTOR_TOOLS & set(agent.GUEST_LOCKED_NAMES))
-    for message in ("帮我检验 600519 的动量因子", "横截面因子检验", "因子研报"):
+    for message in ("帮我检验 600519 的动量因子", "横截面因子检验", "因子研报",
+                    "多因子横评"):
         resp = await agent.chat_guest(message)
         assert resp.tool_calls == [], f"游客不该调到工具：{message}"
         assert resp.advice_card is None

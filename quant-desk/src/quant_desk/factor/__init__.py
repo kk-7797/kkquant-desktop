@@ -13,6 +13,7 @@ from .analysis import (
     rolling_oos,
     spearman,
 )
+from .compare import factor_compare
 from .cross_section import (
     cross_section_report,
     cross_sectional_ic,
@@ -24,8 +25,8 @@ from .definitions import (
     factor_momentum,
     factor_names,
     factor_reversal,
-    factor_volume_ratio,
     factor_volatility,
+    factor_volume_ratio,
     get_factor,
     register,
 )
@@ -34,6 +35,6 @@ __all__ = [
     "FACTORS", "FactorSpec", "factor_names", "get_factor", "register",
     "factor_momentum", "factor_reversal", "factor_volatility", "factor_volume_ratio",
     "future_returns", "spearman", "ic_analysis", "layered_backtest",
-    "rolling_oos", "factor_report",
+    "rolling_oos", "factor_report", "factor_compare",
     "cross_sectional_ic", "cross_sectional_layered", "cross_section_report",
 ]

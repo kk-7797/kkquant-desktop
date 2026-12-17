@@ -23,6 +23,7 @@ FACTOR_TOOLS = [
     "factor_layered",
     "factor_oos",
     "factor_report",
+    "factor_compare",
     "factor_cross_section_ic",
     "factor_cross_section_report",
 ]
@@ -74,7 +75,7 @@ def test_seven_factor_tools_exist_and_decorated():
         assert name in tools, f"缺少 @mcp.tool() {name}"
         fn = getattr(mcp, name)
         assert inspect.iscoroutinefunction(fn)
-    assert len(tools) == 67, f"@mcp.tool() 总数应为 67，实际 {len(tools)}"
+    assert len(tools) == 68, f"@mcp.tool() 总数应为 68，实际 {len(tools)}"
 
 
 # --- 参数转换 ---------------------------------------------------------------
@@ -141,6 +142,33 @@ async def test_factor_report_payload(rec: _Recorder):
     assert payload["params"] == {"window": 20}
 
 
+async def test_factor_compare_payload(rec: _Recorder):
+    out = await mcp.factor_compare(
+        code="600000", factors=["momentum", "reversal"], count=300,
+        horizon=3, layers=4, oos_window=50, oos_step=10,
+        params_json='{"window": 10}')
+    method, path, payload = rec.calls[0]
+    assert (method, path) == ("POST", "/api/factor/compare")
+    assert payload == {
+        "market": "USHA", "code": "600000",
+        "factors": ["momentum", "reversal"], "count": 300,
+        "interval": "day", "adjust": "forward", "horizon": 3,
+        "layers": 4, "oos_window": 50, "oos_step": 10,
+        "params": {"window": 10},
+    }
+    assert json.loads(out)["echo"] == payload
+
+
+async def test_factor_compare_defaults_all_builtin(rec: _Recorder):
+    await mcp.factor_compare(code="600000")
+    _, _, payload = rec.calls[0]
+    assert payload["factors"] == []
+    assert payload["market"] == "USHA"
+    assert payload["count"] == 500
+    assert payload["horizon"] == 5
+    assert payload["params"] == {}
+
+
 async def test_factor_cross_section_ic_payload(rec: _Recorder):
     codes = ["600000", "600001", "600002", "600003", "600004"]
     out = await mcp.factor_cross_section_ic(
@@ -178,6 +206,7 @@ async def test_cross_section_empty_codes_rejected_locally(name: str, rec: _Recor
     ("factor_layered", {"code": "600000"}),
     ("factor_oos", {"code": "600000"}),
     ("factor_report", {"code": "600000"}),
+    ("factor_compare", {"code": "600000"}),
     ("factor_cross_section_ic", {"codes": ["600000"]}),
     ("factor_cross_section_report", {"codes": ["600000"]}),
 ])
@@ -196,6 +225,7 @@ async def test_invalid_params_json_rejected_locally(
     ("factor_layered", {"code": "600000"}, "/api/factor/layered"),
     ("factor_oos", {"code": "600000"}, "/api/factor/oos"),
     ("factor_report", {"code": "600000"}, "/api/factor/report"),
+    ("factor_compare", {"code": "600000"}, "/api/factor/compare"),
     ("factor_cross_section_ic", {"codes": ["600000", "600001"]},
      "/api/factor/cross-section/ic"),
     ("factor_cross_section_report", {"codes": ["600000", "600001"]},

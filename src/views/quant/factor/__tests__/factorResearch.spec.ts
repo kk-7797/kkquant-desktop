@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   listFactors: vi.fn(),
   runFactorReport: vi.fn(),
   runCrossSectionReport: vi.fn(),
+  runFactorCompare: vi.fn(),
 }))
 
 vi.mock('@/api/modules/factor', async (importOriginal) => {
@@ -21,6 +22,7 @@ vi.mock('@/api/modules/factor', async (importOriginal) => {
     listFactors: (...a: unknown[]) => mocks.listFactors(...a),
     runFactorReport: (...a: unknown[]) => mocks.runFactorReport(...a),
     runCrossSectionReport: (...a: unknown[]) => mocks.runCrossSectionReport(...a),
+    runFactorCompare: (...a: unknown[]) => mocks.runFactorCompare(...a),
   }
 })
 
@@ -38,12 +40,14 @@ async function search(wrapper: ReturnType<typeof mountPage>) {
 }
 
 /** 切换模式：Element Plus radio-button 的模型更新靠内部 input 的 change 事件。 */
-async function switchToCrossSection(wrapper: ReturnType<typeof mountPage>) {
+async function switchToMode(wrapper: ReturnType<typeof mountPage>, index: number) {
   const radios = wrapper.findAll('.el-radio-button')
-  expect(radios.length).toBe(2)
-  await radios[1].find('input').setValue(true)
+  expect(radios.length).toBe(3)
+  await radios[index].find('input').setValue(true)
   await flushPromises()
 }
+const switchToCrossSection = (w: ReturnType<typeof mountPage>) => switchToMode(w, 1)
+const switchToCompare = (w: ReturnType<typeof mountPage>) => switchToMode(w, 2)
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -56,6 +60,22 @@ beforeEach(() => {
     ic: { ic: 0.31, samples: 100, bars: 120, horizon: 5 },
     layered: { rows: [], monotone_increasing: true },
     oos: { ic_mean: 0.2, ic_std: 0.1, ir: 2, positive_ratio: 0.8 },
+  })
+  mocks.runFactorCompare.mockResolvedValue({
+    bars: 120,
+    factors: [
+      {
+        factor: 'momentum', status: 'ok', ic: 0.31, ic_samples: 100,
+        layered_monotone: true, layer_spread: 0.05, oos_ic_mean: 0.2,
+        oos_ir: 1.5, oos_positive_ratio: 0.8, errors: {},
+      },
+      {
+        factor: 'no_such', status: 'error', ic: null, ic_samples: null,
+        layered_monotone: null, layer_spread: null, oos_ic_mean: null,
+        oos_ir: null, oos_positive_ratio: null, errors: { factor: '未知因子' },
+      },
+    ],
+    note: '按输入顺序返回，不排序、不标最优；未扣手续费/滑点，不等于可实现收益',
   })
   mocks.runCrossSectionReport.mockResolvedValue({
     factor: 'momentum',
@@ -137,5 +157,40 @@ describe('因子研究页', () => {
 
     expect(mocks.runCrossSectionReport).not.toHaveBeenCalled()
     expect(wrapper.text()).toContain('至少需要 5 只标的')
+  })
+
+  it('切到多因子横评：不传 factors（全部内置），展示指标与失败原因', async () => {
+    const wrapper = mountPage()
+    await flushPromises()
+    await switchToCompare(wrapper)
+    await search(wrapper)
+
+    expect(mocks.runFactorCompare).toHaveBeenCalledTimes(1)
+    const q = mocks.runFactorCompare.mock.calls[0][0]
+    expect(q.code).toBe('600519')
+    expect(q.factors).toBeUndefined()
+    expect(q.layers).toBe(5)
+    expect(q.params).toEqual({ window: 20 })
+    expect(mocks.runFactorReport).not.toHaveBeenCalled()
+
+    const text = wrapper.text()
+    expect(text).toContain('多因子横评 · 同一标的同一区间')
+    expect(text).toContain('0.3100')
+    expect(text).toContain('1.5000')
+    expect(text).toContain('80.0%')
+    expect(text).toContain('判不了：未知因子')
+    expect(text).toContain('不排序、不标最优')
+  })
+
+  it('多因子横评接口异常时显性报错，不拿空表冒充结论', async () => {
+    mocks.runFactorCompare.mockRejectedValueOnce(new Error('引擎连接失败'))
+    const wrapper = mountPage()
+    await flushPromises()
+    await switchToCompare(wrapper)
+    await search(wrapper)
+
+    const text = wrapper.text()
+    expect(text).toContain('引擎连接失败')
+    expect(text).not.toContain('多因子横评 · 同一标的同一区间')
   })
 })

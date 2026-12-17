@@ -40,3 +40,23 @@ class CrossSectionRequest(BaseModel):
     horizon: int = 5
     layers: int = 5
     params: dict[str, object] = Field(default_factory=dict)
+
+
+class FactorCompareRequest(BaseModel):
+    """同一标的多因子横向对比请求（P3 深化）。
+
+    ``factors`` 留空表示对比全部内置因子；单个因子未知只会让该行带 error，
+    不影响其他因子。
+    """
+
+    market: str = "USHA"
+    code: str
+    factors: list[str] = Field(default_factory=list)
+    count: int = 500
+    interval: str = "day"
+    adjust: str = "forward"
+    horizon: int = 5
+    layers: int = 5
+    oos_window: int = 40
+    oos_step: int = 20
+    params: dict[str, object] = Field(default_factory=dict)

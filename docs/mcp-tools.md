@@ -3,7 +3,7 @@
 这份文档回答四个问题：MCP 暴露了哪些工具、每个工具做什么、怎么把本机 MCP Server 接到 AI 客户端、哪些工具有副作用需要谨慎。
 
 > 单一事实源：`quant-desk/src/quant_desk/mcp_server.py`（所有 `@mcp.tool()`）。
-> 本文的 67 个工具、参数与分组由 `docs/scripts/export_mcp_tools.py` 从源码 AST 导出核对（`python docs/scripts/export_mcp_tools.py`）。
+> 本文的 68 个工具、参数与分组由 `docs/scripts/export_mcp_tools.py` 从源码 AST 导出核对（`python docs/scripts/export_mcp_tools.py`）。
 > 源码变更后重跑脚本；**本文与源码不一致时以源码为准**。
 
 ## 0. 定位与边界
@@ -14,13 +14,13 @@ MCP Server 是 **stdio 转发层**，不直连 FQGate / guling-trader：它用 `
 
 | 概念 | 数量 | 单一事实源 | 说明 |
 | --- | --- | --- | --- |
-| **MCP 工具**（本文） | **67** | `mcp_server.py` 的 `@mcp.tool()` | 经 stdio 暴露给 Octop / 其他 MCP 客户端，含下单、撤单、紧急处置等写操作 |
-| **agent 内部工具** | 16 | `agent/llm_client.py` 的 `AGENT_TOOL_SCHEMAS` / `AGENT_TOOL_NAMES` | 给模型 function-calling 的白名单：`desk_status`、`market_quote`、`market_klines`、`account_balance`、`account_position`、`orders_active`、`orders_filled`、`watchlist`、`backtest`、`draft_strategy`、`explain_backtest_diff`、`ledger_summary`、`factor_report`、`factor_cross_section`、`risk_status`、`trade_advice`。高风险工具刻意不暴露，模型只出建议卡片 |
+| **MCP 工具**（本文） | **68** | `mcp_server.py` 的 `@mcp.tool()` | 经 stdio 暴露给 Octop / 其他 MCP 客户端，含下单、撤单、紧急处置等写操作 |
+| **agent 内部工具** | 17 | `agent/llm_client.py` 的 `AGENT_TOOL_SCHEMAS` / `AGENT_TOOL_NAMES` | 给模型 function-calling 的白名单：`desk_status`、`market_quote`、`market_klines`、`account_balance`、`account_position`、`orders_active`、`orders_filled`、`watchlist`、`backtest`、`draft_strategy`、`explain_backtest_diff`、`ledger_summary`、`factor_report`、`factor_cross_section`、`factor_compare`、`risk_status`、`trade_advice`。高风险工具刻意不暴露，模型只出建议卡片 |
 | `quant-desk/README.md` 第 4 节的工具列表 | 28 | README（旧清单） | 只列到 `trust_status`，**已落后于源码**；新增的策略广场、多账户、资金分配、紧急处置等工具未列入。以源码 / 本文为准 |
 
-工具性质图例：**只读**＝查询或纯计算，不落库、不改会话、不发单；**会话**＝改变行情网关登录态；**写**＝落库、改配置、发单或改变运行态。统计：**只读 43 / 会话 5 / 写 19**。
+工具性质图例：**只读**＝查询或纯计算，不落库、不改会话、不发单；**会话**＝改变行情网关登录态；**写**＝落库、改配置、发单或改变运行态。统计：**只读 44 / 会话 5 / 写 19**。
 
-## 1. 全量工具（共 67）
+## 1. 全量工具（共 68）
 
 ### 1.1 系统（2）
 
@@ -177,7 +177,7 @@ MCP Server 是 **stdio 转发层**，不直连 FQGate / guling-trader：它用 `
 | `emergency_cancel_all` | — | 紧急撤单：撤销所有未成交委托 | 写 | `POST /api/emergency/cancel` |
 | `emergency_tighten_risk` | — | 风控一键收紧：单笔上限/日内额度降至 0，等效禁止新开仓 | 写 | `POST /api/emergency/tighten` |
 
-### 1.16 因子研究（7，全部只读纯计算）
+### 1.16 因子研究（8，全部只读纯计算）
 
 | 工具 | 参数 | 用途 | 性质 | 后端 |
 | --- | --- | --- | --- | --- |
@@ -186,10 +186,11 @@ MCP Server 是 **stdio 转发层**，不直连 FQGate / guling-trader：它用 `
 | `factor_layered` | `code: str`, `market: str = 'USHA'`, `factor: str = 'momentum'`, `count: int = 500`, `interval: str = 'day'`, `adjust: str = 'forward'`, `horizon: int = 5`, `layers: int = 5`, `params_json: str \| None = None` | 单因子分层回测：按因子值分 `layers` 组看各组未来收益是否单调 | 只读（纯计算） | `POST /api/factor/layered` |
 | `factor_oos` | `code: str`, `market: str = 'USHA'`, `factor: str = 'momentum'`, `count: int = 500`, `interval: str = 'day'`, `adjust: str = 'forward'`, `horizon: int = 5`, `oos_window: int = 40`, `oos_step: int = 20`, `params_json: str \| None = None` | 单因子滚动样本外检验（滚动窗口内算 IC，看因子是否稳定） | 只读（纯计算） | `POST /api/factor/oos` |
 | `factor_report` | `code: str`, `market: str = 'USHA'`, `factor: str = 'momentum'`, `count: int = 500`, `interval: str = 'day'`, `adjust: str = 'forward'`, `horizon: int = 5`, `layers: int = 5`, `oos_window: int = 40`, `oos_step: int = 20`, `params_json: str \| None = None` | 单因子一页式报告：IC + 分层 + 滚动 OOS 合并，任一项失败只在自己那项带 `error` | 只读（纯计算） | `POST /api/factor/report` |
+| `factor_compare` | `code: str`, `market: str = 'USHA'`, `factors: list[str] \| None = None`, `count: int = 500`, `interval: str = 'day'`, `adjust: str = 'forward'`, `horizon: int = 5`, `layers: int = 5`, `oos_window: int = 40`, `oos_step: int = 20`, `params_json: str \| None = None` | 同一标的多因子横评：IC、滚动 IC/IR、分层单调与分位收益差；`factors` 留空=全部内置因子，按输入顺序返回、不排序不标最优；单个因子算不出只在该行带 `errors` | 只读（纯计算） | `POST /api/factor/compare` |
 | `factor_cross_section_ic` | `codes: list[str]`, `market: str = 'USHA'`, `factor: str = 'momentum'`, `count: int = 500`, `interval: str = 'day'`, `adjust: str = 'forward'`, `horizon: int = 5`, `params_json: str \| None = None` | 多标的横截面 IC：每期按因子值排序算与未来收益的截面秩相关 | 只读（纯计算） | `POST /api/factor/cross-section/ic` |
 | `factor_cross_section_report` | `codes: list[str]`, `market: str = 'USHA'`, `factor: str = 'momentum'`, `count: int = 500`, `interval: str = 'day'`, `adjust: str = 'forward'`, `horizon: int = 5`, `layers: int = 5`, `params_json: str \| None = None` | 多标的横截面一页式报告：横截面 IC + 分层，各自独立带 `error` | 只读（纯计算） | `POST /api/factor/cross-section/report` |
 
-因子工具与回测同为 `POST` 传参的**只读纯计算**（不落库、不撮合、不改会话）：计算走纯函数 `quant_desk.factor`，MCP 层只是 `_post` 薄封装，同样受本机 API 闸门约束。`factor` 取内置因子名（先调 `factor_list` 看清单），`params_json` 为因子自身参数 JSON（如 `'{"window":20}'`，非法 JSON 本地拦截不发请求）。横截面工具的 `codes` 为必填代码列表（至少 5 只才有横截面意义，空列表本地拦截）；取数失败的标的会列在响应的 `failures` 中，不静默丢弃。因子报告单项失败时 HTTP 仍为 200，对应项带 `error` 字段，不清空整份报告。
+因子工具与回测同为 `POST` 传参的**只读纯计算**（不落库、不撮合、不改会话）：计算走纯函数 `quant_desk.factor`，MCP 层只是 `_post` 薄封装，同样受本机 API 闸门约束。`factor` 取内置因子名（先调 `factor_list` 看清单），`params_json` 为因子自身参数 JSON（如 `'{"window":20}'`，非法 JSON 本地拦截不发请求）。横截面工具的 `codes` 为必填代码列表（至少 5 只才有横截面意义，空列表本地拦截）；取数失败的标的会列在响应的 `failures` 中，不静默丢弃。因子报告单项失败时 HTTP 仍为 200，对应项带 `error` 字段，不清空整份报告。多因子横评 `factor_compare` 的 `factors` 留空（或 `[]`）表示对比全部内置因子；单个因子未知或算不出只在该行 `status="error"` 且 `errors` 给出原因，行内指标为 `null`，不影响其他因子，也不排序、不标最优。
 
 ## 2. 接入 AI 客户端（stdio 配置）
 
@@ -260,12 +261,12 @@ python scripts/install_mcp.py --uninstall
 | 台账/配置写入 | `advice_create`、`advice_decide`、`alert_rules_set`、`memory_create`、`memory_delete`、`strategy_create`、`strategy_generate`、`strategy_transition`、`plaza_import`、`allocation_set` | 落库或改状态，会影响建议统计、策略运行与资金分配 |
 | 会话/账户 | `market_login`、`market_cached_login`、`market_qr_begin`、`market_qr_poll`、`market_logout`、`switch_account`、`account_switch_safe` | 改变登录态或当前账户；因账号密码经参数传入，注意不要在日志/对话里回显凭据 |
 
-只读工具（43 个）可放心编排；写工具（19 个）与会话工具（5 个）建议先向用户展示意图再执行。`account_switch_safe` 已内置「在飞委托为空 + 待确认建议为空」的前置检查。
+只读工具（44 个）可放心编排；写工具（19 个）与会话工具（5 个）建议先向用户展示意图再执行。`account_switch_safe` 已内置「在飞委托为空 + 待确认建议为空」的前置检查。
 
 ### 3.3 游客 / 只读边界
 
-- MCP 本身没有独立鉴权体系，安全边界来自**本机进程 + 回环监听**。任何能连到 `127.0.0.1:<port>` 的本地进程都能调用全部 67 个工具，包括下单——不要把端口转发或共享给不可信进程。
-- agent 内部工具白名单（16 个，含只读因子检验 `factor_report` / `factor_cross_section`）刻意排除 `place_order` / `cancel_order` / `advice_decide` / `memory_delete` 等高风险工具；模型只能产出建议卡片，执行权在服务端闸门 + 用户手里。`agent/llm_client.py` 注释与 `SKILL.md` 的工具分级一致。
+- MCP 本身没有独立鉴权体系，安全边界来自**本机进程 + 回环监听**。任何能连到 `127.0.0.1:<port>` 的本地进程都能调用全部 68 个工具，包括下单——不要把端口转发或共享给不可信进程。
+- agent 内部工具白名单（17 个，含只读因子检验 `factor_report` / `factor_cross_section` / `factor_compare`）刻意排除 `place_order` / `cancel_order` / `advice_decide` / `memory_delete` 等高风险工具；模型只能产出建议卡片，执行权在服务端闸门 + 用户手里。`agent/llm_client.py` 注释与 `SKILL.md` 的工具分级一致。
 - 后端 `/api/trader/call` 只允许 `READONLY_METHODS`；`/api/local/chat` 的游客态只允许 `help`/`diagnose`，禁止 trade/review/scan/briefing/risk_check 且不返回建议卡片；GUEST 数据导入登录态必须显式确认（见 `docs/openapi.md`）。
 
 ## 4. 失败显性约定

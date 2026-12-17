@@ -242,7 +242,7 @@ pnpm build:tauri   # Windows: msi / nsis；macOS: dmg / app
 ## 路线图
 
 - [ ] macOS 签名包与公证
-- [ ] 只读 Web 演示（免安装查看回测与风控页面）
+- [x] 只读 Web 演示（免安装查看样例回测与风控页面，`/demo` 不接真实数据、不可下单）
 - [ ] 更多本机通道适配
 - [ ] 策略模板市场（本地导入 / 导出）
 
