@@ -1,0 +1,216 @@
+<template>
+  <div class="factor-page">
+    <TitleArea
+      title="因子研究"
+      subtitle="本机纯计算：IC/IR、分层回测、滚动样本外。只用历史数据，不撮合、不下单"
+    />
+
+    <SearchArea :model="query" @search="run" @reset="reset">
+      <el-form-item label="标的">
+        <el-input v-model="query.code" placeholder="6 位代码" clearable style="width:130px" aria-label="6 位代码" />
+      </el-form-item>
+      <el-form-item label="因子">
+        <el-select v-model="query.factor" style="width:140px" aria-label="因子">
+          <el-option v-for="f in factors" :key="f.name" :label="f.label" :value="f.name" />
+        </el-select>
+      </el-form-item>
+      <el-form-item label="根数">
+        <el-input-number v-model="query.count" :min="30" :max="500" :step="50" style="width:120px" aria-label="K线根数" />
+      </el-form-item>
+      <el-form-item label="预测周期">
+        <el-input-number v-model="query.horizon" :min="1" :max="20" style="width:100px" aria-label="预测周期" />
+      </el-form-item>
+      <el-form-item label="窗口">
+        <el-input-number v-model="query.window" :min="2" :max="120" style="width:100px" aria-label="因子窗口" />
+      </el-form-item>
+    </SearchArea>
+
+    <el-alert
+      v-if="engineError"
+      type="error"
+      :closable="false"
+      show-icon
+      title="本机引擎不可用"
+      :description="engineError"
+      class="factor-alert"
+    />
+
+    <div v-loading="loading" class="factor-body">
+      <template v-if="report">
+        <!-- 失败显性：每段各自显示 error，不整份清空 -->
+        <el-card shadow="never" class="factor-card">
+          <template #header>
+            <span class="factor-card-title">IC · 信息系数</span>
+            <el-tag v-if="!isErr(report.ic)" :type="icTagType(report.ic)" size="small">IC {{ fmt((report.ic as any).ic) }}</el-tag>
+          </template>
+          <ErrorNote v-if="isErr(report.ic)" :message="errText(report.ic)" />
+          <div v-else class="factor-metrics">
+            <Metric label="IC" :value="fmt((report.ic as any).ic)" />
+            <Metric label="有效样本" :value="String((report.ic as any).samples ?? '—')" />
+            <Metric label="样本根数" :value="String((report.ic as any).bars ?? '—')" />
+            <Metric label="预测周期" :value="`${(report.ic as any).horizon} 根`" />
+          </div>
+        </el-card>
+
+        <el-card shadow="never" class="factor-card">
+          <template #header><span class="factor-card-title">分层回测 · 各分位未来收益</span></template>
+          <ErrorNote v-if="isErr(report.layered)" :message="errText(report.layered)" />
+          <template v-else>
+            <el-table :data="(report.layered as any).rows || []" size="small" max-height="320">
+              <el-table-column prop="layer" label="分层" width="80" align="center" />
+              <el-table-column prop="samples" label="样本数" width="90" align="right" />
+              <el-table-column label="平均收益" min-width="120" align="right">
+                <template #default="{ row }">{{ row.error ? '判不了' : pct(row.mean_return) }}</template>
+              </el-table-column>
+              <el-table-column label="胜率" min-width="100" align="right">
+                <template #default="{ row }">{{ row.error ? '—' : pct(row.win_rate) }}</template>
+              </el-table-column>
+              <el-table-column label="因子区间" min-width="180" show-overflow-tooltip>
+                <template #default="{ row }">
+                  {{ row.error || (row.factor_range ? row.factor_range.map((n: number) => fmt(n)).join(' ~ ') : '—') }}
+                </template>
+              </el-table-column>
+            </el-table>
+            <p class="factor-note">
+              单调性：{{ (report.layered as any).monotone_increasing ? '成立（收益随因子值递增）' : '不成立' }}
+              · 未扣手续费/滑点，不等于可实现收益
+            </p>
+          </template>
+        </el-card>
+
+        <el-card shadow="never" class="factor-card">
+          <template #header><span class="factor-card-title">滚动样本外 · IC 稳定性</span></template>
+          <ErrorNote v-if="isErr(report.oos)" :message="errText(report.oos)" />
+          <div v-else class="factor-metrics">
+            <Metric label="IC 均值" :value="fmt((report.oos as any).ic_mean)" />
+            <Metric label="IC 标准差" :value="fmt((report.oos as any).ic_std)" />
+            <Metric label="IR" :value="fmt((report.oos as any).ir)" />
+            <Metric label="正比例" :value="pct((report.oos as any).positive_ratio)" />
+          </div>
+        </el-card>
+      </template>
+
+      <el-empty v-else-if="!loading" description="设置标的与因子，点「搜索」开始检验" />
+    </div>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { h, onMounted, ref } from 'vue'
+import TitleArea from '@/components/business/TitleArea.vue'
+import SearchArea from '@/components/business/SearchArea.vue'
+import {
+  isFactorError,
+  listFactors,
+  runFactorReport,
+  type FactorQuery,
+  type FactorSpec,
+} from '@/api/modules/factor'
+
+interface Report { ic: unknown; layered: unknown; oos: unknown }
+
+const factors = ref<FactorSpec[]>([])
+const query = ref({
+  code: '600519',
+  factor: 'momentum',
+  count: 250,
+  horizon: 5,
+  window: 20,
+})
+const report = ref<Report | null>(null)
+const loading = ref(false)
+const engineError = ref('')
+
+// 错误段用显式文案渲染，不吞 error、不拿 0 冒充结论（失败显性）
+const ErrorNote = (props: { message: string }) =>
+  h('div', { class: 'factor-error' }, `判不了：${props.message}`)
+const Metric = (props: { label: string; value: string }) =>
+  h('div', { class: 'factor-metric' }, [
+    h('span', { class: 'factor-metric-label' }, props.label),
+    h('span', { class: 'factor-metric-value' }, props.value),
+  ])
+
+function icTagType(v: unknown): 'danger' | 'success' | 'info' {
+  const ic = (v as any)?.ic ?? (v as any)?.ic_mean
+  return typeof ic === 'number' ? (ic > 0 ? 'danger' : ic < 0 ? 'success' : 'info') : 'info'
+}
+
+function isErr(v: unknown): boolean {
+  return isFactorError(v)
+}
+function errText(v: unknown): string {
+  return isFactorError(v) ? v.error : ''
+}
+function fmt(v: unknown): string {
+  return typeof v === 'number' && Number.isFinite(v) ? v.toFixed(4) : '—'
+}
+function pct(v: unknown): string {
+  return typeof v === 'number' && Number.isFinite(v) ? `${(v * 100).toFixed(1)}%` : '—'
+}
+
+async function loadFactors() {
+  try {
+    const res = await listFactors()
+    factors.value = res.factors || []
+  } catch (e: any) {
+    engineError.value = e?.message || '无法读取因子清单'
+  }
+}
+
+async function run() {
+  if (!query.value.code) return
+  loading.value = true
+  engineError.value = ''
+  report.value = null
+  const q: FactorQuery = {
+    code: query.value.code,
+    factor: query.value.factor,
+    count: query.value.count,
+    horizon: query.value.horizon,
+    params: { window: query.value.window },
+  }
+  try {
+    const res: any = await runFactorReport(q)
+    // 三段里只要有一段不是 error 就算有内容可显示；全 error 也照样显示（逐段失败显性）
+    report.value = { ic: res.ic, layered: res.layered, oos: res.oos }
+  } catch (e: any) {
+    engineError.value = e?.message || '因子计算失败'
+  } finally {
+    loading.value = false
+  }
+}
+
+function reset() {
+  query.value = {
+    code: '600519',
+    factor: 'momentum',
+    count: 250,
+    horizon: 5,
+    window: 20,
+  }
+  report.value = null
+  engineError.value = ''
+}
+
+onMounted(loadFactors)
+</script>
+
+<style scoped>
+.factor-page { padding: 16px; }
+.factor-alert { margin: 12px 0; }
+.factor-body { margin-top: 12px; display: grid; gap: 12px; }
+.factor-card { border-radius: var(--kk-radius-md, 8px); }
+.factor-card-title { font-weight: 600; }
+.factor-metrics { display: flex; flex-wrap: wrap; gap: 24px; padding: 8px 0; }
+.factor-metric { display: flex; flex-direction: column; gap: 4px; }
+.factor-metric-label { font-size: var(--kk-font-size-sm, 12px); color: var(--kk-text-tertiary); }
+.factor-metric-value { font-size: var(--kk-font-size-lg, 18px); font-weight: 600; color: var(--kk-text-primary); }
+.factor-note { margin: 8px 0 0; font-size: var(--kk-font-size-sm, 12px); color: var(--kk-text-tertiary); }
+.factor-error {
+  padding: 10px 12px;
+  border-radius: var(--kk-radius-xs);
+  background: var(--kk-warning-bg);
+  color: var(--kk-color-warning);
+  font-size: var(--kk-font-size-sm, 12px);
+}
+</style>

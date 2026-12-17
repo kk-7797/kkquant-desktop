@@ -127,6 +127,7 @@ from .context import OwnerContext, get_owner_context
 from .routers import advice as advice_router
 from .routers import backtest as backtest_router
 from .routers import data_capability as data_capability_router
+from .routers import factor as factor_router
 from .routers import local_pulse as local_pulse_router
 from .routers import local_sync as local_sync_router
 from .routers import market as market_router
@@ -2427,6 +2428,9 @@ def create_app() -> FastAPI:
 
     # --- 回测端点已拆到 api/routers/backtest.py（批次 C2 第四刀）----------------
     app.include_router(backtest_router.router)
+
+    # P2: 因子研究（IC/分层/滚动样本外），计算为纯函数、走 to_thread
+    app.include_router(factor_router.router)
 
     # P2: 建议/复盘/确认/信号/告警/记忆/信任已抽到 routers/advice.py（纯移动）
     app.include_router(advice_router.router)

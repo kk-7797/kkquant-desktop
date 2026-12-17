@@ -38,6 +38,8 @@ export interface LocalToolCall {
   result: string
   ok: boolean
   duration_ms: number
+  /** 数据来源与关键参数（P2 审计）：前端可展开核对 AI 结论来自哪次取数 */
+  evidence?: Record<string, unknown>
 }
 
 export interface LocalChatResp {

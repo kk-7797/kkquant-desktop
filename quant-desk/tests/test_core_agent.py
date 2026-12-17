@@ -239,3 +239,36 @@ async def test_remote_agent_reports_market_unavailable(
     assert response.tool_calls[0].ok is False
     assert "行情不可用" in response.tool_calls[0].result
     assert response.reply == "行情离线，无法判断。"
+
+
+@pytest.mark.asyncio
+async def test_http_mode_preserves_tool_evidence(tmp_path: Path, monkeypatch) -> None:
+    """工具调用审计字段跨进程保真：http 模式下 evidence 不能被丢掉。
+
+    Phase2-B 给 ToolCall 加了 evidence，客户端 _chat_result 重建时必须带上，
+    否则拆分部署时「每次 AI 输出可追到数据来源」的承诺会失效。
+    """
+    kernel = Kernel(Settings(data_dir=tmp_path))
+    kernel_thread = _KernelThread(kernel)
+    monkeypatch.setenv("QD_CORE_MODE", "http")
+    monkeypatch.setattr(core, "_core_open", kernel_thread.registry.open)
+    monkeypatch.setattr(core, "_core_rpc", kernel_thread.call)
+
+    llm = ScriptedLlm([
+        LlmCompletion(tool_calls=[
+            ToolCallRequest("l1", "ledger_summary", {"days": 7})]),
+        LlmCompletion(content="台账摘要如上。"),
+    ])
+    remote = core.make_agent_service(
+        market=FakeMarket(), trader=FakeTrader(), advice=None,
+        backtest=None, risk=FakeRisk(), strategy=None, llm=llm)
+    try:
+        response = await remote.chat("台账")
+    finally:
+        kernel_thread.close()
+
+    calls = [c for c in response.tool_calls if c.name == "ledger_summary"]
+    assert calls, "应记录 ledger_summary 工具调用"
+    evidence = calls[0].evidence
+    assert "source" in evidence and "trader" in evidence["source"]
+    assert evidence.get("days") == 7

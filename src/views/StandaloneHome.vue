@@ -408,9 +408,15 @@ async function runRepair() {
           <div class="gh-bubble">{{ m.text }}</div>
           <ul v-if="m.calls?.length" class="gh-calls">
             <li v-for="(c, ci) in m.calls" :key="ci">
-              <span :class="['gh-call-ok', c.ok ? 'ok' : 'fail']">{{ c.ok ? '✓' : '✗' }}</span>
-              {{ c.name }} · {{ c.duration_ms }}ms
-              <div class="gh-call-result">{{ c.result }}</div>
+              <details class="gh-call-detail">
+                <summary>
+                  <span :class="['gh-call-ok', c.ok ? 'ok' : 'fail']">{{ c.ok ? '✓' : '✗' }}</span>
+                  {{ c.name }} · {{ c.duration_ms }}ms
+                  <span v-if="c.evidence && Object.keys(c.evidence).length" class="gh-call-evidence-hint">· 数据来源</span>
+                </summary>
+                <div class="gh-call-result">{{ c.result }}</div>
+                <pre v-if="c.evidence && Object.keys(c.evidence).length" class="gh-call-evidence">{{ JSON.stringify(c.evidence, null, 2) }}</pre>
+              </details>
             </li>
           </ul>
         </div>
@@ -685,6 +691,20 @@ async function runRepair() {
 .gh-call-ok.ok { color: var(--kk-color-success); }
 .gh-call-ok.fail { color: var(--kk-color-danger); }
 .gh-call-result { color: var(--kk-text-secondary); margin-top: 2px; }
+/* P2 审计：工具调用可展开核对数据来源，失败也照样展开（失败显性） */
+.gh-call-detail summary { cursor: pointer; list-style: none; }
+.gh-call-detail summary::-webkit-details-marker { display: none; }
+.gh-call-evidence-hint { color: var(--kk-color-primary); margin-left: 4px; }
+.gh-call-evidence {
+  margin: 4px 0 0;
+  padding: 6px 8px;
+  background: var(--kk-bg-page);
+  border-radius: var(--kk-radius-xs);
+  font-size: var(--kk-font-size-xs, 11px);
+  color: var(--kk-text-secondary);
+  white-space: pre-wrap;
+  word-break: break-all;
+}
 
 .gh-input { display: flex; gap: 8px; margin-top: 12px; }
 

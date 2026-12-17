@@ -1412,7 +1412,8 @@ class _RemoteAgentService(_RemoteService):
                          args=dict(item.get("args") or {}),
                          result=str(item.get("result") or ""),
                          ok=bool(item.get("ok")),
-                         duration_ms=int(item.get("duration_ms") or 0))
+                         duration_ms=int(item.get("duration_ms") or 0),
+                         evidence=dict(item.get("evidence") or {}))
                 for item in row.get("tool_calls") or []
             ],
             advice_card=row.get("advice_card"),

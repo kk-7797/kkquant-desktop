@@ -63,6 +63,25 @@ AGENT_TOOL_SCHEMAS: list[dict[str, Any]] = [
           {"code": {"type": "string", "description": "6 位股票代码"},
            "strategy": {"type": "string", "default": "sma_cross"},
            "count": {"type": "integer", "default": 250}}, ["code"]),
+    _tool("draft_strategy",
+          "根据用户描述起草策略代码草稿（伪代码文本）。**只生成草稿，不执行、不保存、不建实盘策略；"
+          "需人工审阅，不构成投资建议**。用户说'帮我写个策略'时调它，intent 传原始描述。",
+          {"intent": {"type": "string", "description": "用户的策略意图原话"},
+           "strategy_type": {"type": "string",
+                             "description": "可选模板：sma_cross/rsi_reversal/boll_breakout/"
+                                            "macd_cross/kdj_reversal"}}, ["intent"]),
+    _tool("explain_backtest_diff",
+          "客观对比同一标的两次回测的收益率/最大回撤/胜率，给出数据差异与有限归因。"
+          "数据缺失时明确说'判不了'，不编造原因，也不代表未来收益。",
+          {"code": {"type": "string", "description": "6 位股票代码"},
+           "strategy_a": {"type": "string", "default": "sma_cross"},
+           "strategy_b": {"type": "string", "default": "rsi_reversal"},
+           "count": {"type": "integer", "default": 250}}, ["code"]),
+    _tool("ledger_summary",
+          "汇总近 N 天的成交笔数/盈亏分布/待结算数（受控端成交 + 建议结算台账）。"
+          "数据源缺失时显示'判不了'，绝不拿 0 顶替。",
+          {"days": {"type": "integer", "default": 30,
+                    "description": "回看天数，默认 30"}}, []),
     _tool("risk_status", "查看风控闸门配置（含 dry_run 状态与当日已用额度）。"),
     _tool("trade_advice",
           "生成一笔交易建议卡片（含标的/方向/数量/价格/仓位/止损/风控核对），供用户确认。"
@@ -88,6 +107,8 @@ _FALLBACK_SYSTEM_PROMPT = """你是 QuantDesk 的首席量化交易员 Octop，�
 6. 如实暴露工具报错、数据缺失、回测过拟合等不确定性。
 
 工作流：先 desk_status → 再按需查行情/K线/资金/持仓 → 需要验证时跑 backtest → 用 trade_advice 出建议卡片等用户确认。
+分析类工具按需编排：draft_strategy 只起草策略文本（需人工审阅，不构成投资建议）；
+explain_backtest_diff 对比两次回测，缺数据说"判不了"；ledger_summary 汇总成交/盈亏/待结算，缺数据说"判不了"。
 你只能调用给出的工具，不能凭空声称已下单或已成交。回复要简洁专业，用中文。"""
 
 
@@ -100,7 +121,10 @@ def build_system_prompt() -> str:
             return (text + "\n\n---\n\n"
                     "你现在通过 function-calling 调用工具。按上面的工作流编排，"
                     "用中文简洁回复。你**没有下单权限**——涉及买卖只能调 trade_advice 出建议卡片，"
-                    "确认与执行由服务端闸门和用户完成。")
+                    "确认与执行由服务端闸门和用户完成。\n"
+                    "分析类工具：draft_strategy 只起草策略文本（需人工审阅，不构成投资建议，"
+                    "不执行、不落库）；explain_backtest_diff / ledger_summary 缺数据时明确说"
+                    "'判不了'，不编造原因、不拿 0 顶替。")
     except (OSError, UnicodeDecodeError) as exc:
         logger.debug("SOUL.md 不可读，使用内置 system prompt：%s", exc)
     return _FALLBACK_SYSTEM_PROMPT

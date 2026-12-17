@@ -19,6 +19,7 @@ import logging
 import re
 import time
 from collections.abc import Awaitable, Callable
+from datetime import date, timedelta
 from typing import Any
 
 from ..advice.models import AdviceCreate
@@ -26,6 +27,7 @@ from ..clients.market import MarketService, MarketUnavailable
 from ..clients.risk_gate import RiskGate
 from ..clients.trader import TraderClient
 from ..contracts.agent import ChatResponse, ToolCall
+from ..contracts.strategy import TEMPLATES
 from .llm_client import (
     AGENT_TOOL_NAMES,
     AGENT_TOOL_SCHEMAS,
@@ -98,8 +100,13 @@ class AgentService:
     # 工具调用包装：统一记录轨迹
     # ------------------------------------------------------------------
     async def _tool(self, name: str, args: dict[str, Any],
-                    fn: Callable[[], Awaitable[Any]]) -> tuple[Any, ToolCall]:
-        """执行工具调用并记录轨迹。返回 (原始结果, ToolCall)。"""
+                    fn: Callable[[], Awaitable[Any]],
+                    evidence: dict[str, Any] | None = None) -> tuple[Any, ToolCall]:
+        """执行工具调用并记录轨迹。返回 (原始结果, ToolCall)。
+
+        evidence 记录本次调用的数据来源，供前端展开核对；缺省为空字典，
+        老代码用 3 个位置参数调用的行为保持不变。
+        """
         t0 = time.perf_counter()
         try:
             result = await fn()
@@ -115,7 +122,8 @@ class AgentService:
             summary = f"调用失败：{exc}"
             logger.warning("agent tool %s failed: %s", name, exc)
         ms = int((time.perf_counter() - t0) * 1000)
-        call = ToolCall(name=name, args=args, result=summary, ok=ok, duration_ms=ms)
+        call = ToolCall(name=name, args=args, result=summary, ok=ok,
+                        duration_ms=ms, evidence=evidence or {})
         return result, call
 
     # ------------------------------------------------------------------
@@ -209,9 +217,17 @@ class AgentService:
             return ("该操作不在你的权限内。下单/撤单/改风控必须由用户走确认闸门，"
                     "你只能调 trade_advice 出建议卡片。", call, None)
 
-        async def _summarize_call(label: str, fn: Callable[[], Awaitable[Any]]) -> tuple[str, ToolCall]:
-            raw, call = await self._tool(label, args, fn)
-            return _summarize(raw, limit=1500) if raw is not None else call.result, call
+        async def _summarize_call(label: str, fn: Callable[[], Awaitable[Any]],
+                                  evidence: dict[str, Any] | None = None,
+                                  as_text: bool = False) -> tuple[str, ToolCall]:
+            raw, call = await self._tool(label, args, fn, evidence=evidence)
+            if raw is None:
+                return call.result, call
+            # 分析类工具的返回值是给模型继续推理的结构化数据，摘要会把嵌套字段截没，
+            # 这里给模型发完整 JSON；ToolCall.result 仍保留一行摘要供前端展示。
+            if as_text:
+                return json.dumps(raw, ensure_ascii=False, default=str)[:4000], call
+            return _summarize(raw, limit=1500), call
 
         advice_card: dict[str, Any] | None = None
 
@@ -252,6 +268,34 @@ class AgentService:
                 "backtest",
                 lambda: self._io("backtest", {
                     "code": code, "strategy": strategy, "count": cnt}))
+        elif name == "draft_strategy":
+            intent = str(args.get("intent") or "")
+            stype = str(args.get("strategy_type") or "")
+            text, call = await _summarize_call(
+                "draft_strategy",
+                lambda: self._draft_strategy(intent, stype),
+                evidence={"source": "local:strategy_template", "strategy_type": stype,
+                          "executed": False, "persisted": False},
+                as_text=True)
+        elif name == "explain_backtest_diff":
+            code = str(args.get("code") or "")
+            strategy_a = str(args.get("strategy_a") or "sma_cross")
+            strategy_b = str(args.get("strategy_b") or "rsi_reversal")
+            cnt = int(args.get("count") or 250)
+            text, call = await _summarize_call(
+                "explain_backtest_diff",
+                lambda: self._explain_backtest_diff(code, strategy_a, strategy_b, cnt),
+                evidence={"source": "fqgate:klines+kernel:backtest", "code": code,
+                          "strategy_a": strategy_a, "strategy_b": strategy_b,
+                          "count": cnt},
+                as_text=True)
+        elif name == "ledger_summary":
+            days = int(args.get("days") or 30)
+            text, call = await _summarize_call(
+                "ledger_summary", lambda: self._ledger_summary(days),
+                evidence={"source": "trader:orders_filled+position/advice:outcomes",
+                          "days": days},
+                as_text=True)
         elif name == "trade_advice":
             resp = await self._skill_trade(str(args.get("message") or ""))
             advice_card = resp.advice_card
@@ -280,6 +324,252 @@ class AgentService:
             "dry_run": bool(getattr(cfg, "dry_run", None)),
             "daily_cap": getattr(cfg, "daily_cap", None),
             "max_order_value": getattr(cfg, "max_order_value", None),
+        }
+
+    # ------------------------------------------------------------------
+    # 分析类工具（只读/只产文本，绝不执行、不落库到实盘策略）
+    # ------------------------------------------------------------------
+    async def _draft_strategy(self, intent: str,
+                              strategy_type: str = "") -> dict[str, Any]:
+        """draft_strategy：按模板约定产出策略草稿文本，不 exec、不保存、不下单。
+
+        模板形状参考 strategy/loader.py：bt.Strategy 子类 + 类内 params + next()。
+        这里只拼文本；真实执行仍需用户人工审阅后走策略模块的正常流程。
+        """
+        key = str(strategy_type or "").strip()
+        if key not in TEMPLATES:
+            # 没指定模板时按意图关键词挑一个最接近的；挑不出就给通用骨架。
+            hints = (
+                ("rsi", "rsi_reversal"), ("超卖", "rsi_reversal"),
+                ("布林", "boll_breakout"), ("macd", "macd_cross"),
+                ("kdj", "kdj_reversal"),
+                ("均线", "sma_cross"), ("趋势", "sma_cross"),
+            )
+            lowered = str(intent or "").lower()
+            key = next((name for word, name in hints if word in lowered), "")
+        meta = TEMPLATES.get(key)
+        params = ({k: v["default"] for k, v in meta.params.items()}
+                  if meta is not None else {})
+
+        lines = [
+            "# 策略草稿（仅文本，未执行、未保存、未建实盘策略）",
+            f"# 意图：{intent or '（未填写）'}",
+            f"# 参考模板：{key or 'custom（无匹配模板）'}",
+            "# 约定：backtrader 风格；class Xxx(bt.Strategy)，params 类内声明，next() 逐 bar 决策。",
+            "",
+            "def _target_size(cash, price, ratio):",
+            "    if price <= 0:",
+            "        return 0",
+            "    return int(cash * ratio / price // 100 * 100)  # A 股 100 股整数倍",
+            "",
+            "class DraftStrategy(bt.Strategy):",
+            "    params = dict(" + ", ".join(
+                f"{k}={v!r}" for k, v in params.items()) + ")",
+            "",
+            "    def __init__(self):",
+            "        # TODO: 声明指标（如 bt.ind.SMA / bt.ind.RSI）",
+            "        pass",
+            "",
+            "    def next(self):",
+            "        # TODO: 写清入场/出场条件，并核对仓位与止损",
+            "        # 示例：if not self.position and <入场信号>: self.buy(size=_target_size(...))",
+            "        pass",
+            "",
+            "# 需人工审阅，不构成投资建议。",
+        ]
+        return {
+            "intent": intent,
+            "strategy_type": key or "custom",
+            "template_label": meta.label if meta is not None else "通用骨架",
+            "hypothesis": (meta.description if meta is not None
+                           else "无匹配模板，仅为骨架，交易假设需人工补充"),
+            "params": params,
+            "pseudo_code": "\n".join(lines),
+            "review_required": True,
+            "disclaimer": "需人工审阅，不构成投资建议；只生成草稿文本，不执行、不落库。",
+        }
+
+    async def _explain_backtest_diff(self, code: str, strategy_a: str,
+                                     strategy_b: str, count: int) -> dict[str, Any]:
+        """两次回测的客观差异：收益率/回撤/胜率对比 + 有限归因。
+
+        回测仍走 ``_io("backtest")``（inproc / http 共用同一动作，parity 不变）。
+        任一结果缺失就说"判不了"，不编造原因，不把回测当未来收益承诺。
+        """
+        async def _run(strategy: str) -> dict[str, Any] | None:
+            try:
+                result = await self._io("backtest", {
+                    "code": code, "strategy": strategy, "count": count})
+            except Exception as exc:  # noqa: BLE001 - 单次回测失败不影响另一次
+                logger.warning("explain_backtest_diff 回测失败(%s)：%s", strategy, exc)
+                return None
+            return result if isinstance(result, dict) else None
+
+        res_a, res_b = await _run(strategy_a), await _run(strategy_b)
+        if res_a is None or res_b is None:
+            missing = [label for label, res in (("A", res_a), ("B", res_b))
+                       if res is None]
+            return {
+                "code": code, "comparable": False,
+                "reason": f"回测 {','.join(missing)} 缺结果，判不了",
+                "note": "数据缺失，判不了；不编造原因。",
+            }
+
+        def _num(value: Any) -> float | None:
+            if isinstance(value, (int, float)) and not isinstance(value, bool):
+                return float(value)
+            return None
+
+        def _metrics(result: dict[str, Any]) -> dict[str, float | None]:
+            trades = result.get("trades") if isinstance(result.get("trades"), dict) else {}
+            return {
+                "return_pct": _num(result.get("return_pct")
+                                   or result.get("total_return_pct")),
+                "max_drawdown_pct": _num(result.get("max_drawdown_pct")),
+                "win_rate": _num(result.get("win_rate") or trades.get("win_rate")),
+            }
+
+        ma, mb = _metrics(res_a), _metrics(res_b)
+        labels = (("return_pct", "收益率", False),
+                  ("max_drawdown_pct", "最大回撤", True),
+                  ("win_rate", "胜率", False))
+        comparison: dict[str, Any] = {}
+        unknown: list[str] = []
+        for key, label, smaller_is_better in labels:
+            va, vb = ma[key], mb[key]
+            if va is None or vb is None:
+                comparison[key] = {"label": label, "a": va, "b": vb,
+                                   "delta": None, "verdict": "判不了"}
+                unknown.append(label)
+                continue
+            delta = round(vb - va, 4)
+            if smaller_is_better:
+                verdict = ("B 回撤更小" if delta < 0 else
+                           "A 回撤更小" if delta > 0 else "持平")
+            else:
+                verdict = "B 更优" if delta > 0 else "A 更优" if delta < 0 else "持平"
+            comparison[key] = {"label": label, "a": va, "b": vb,
+                               "delta": delta, "verdict": verdict}
+
+        if unknown:
+            attribution = (f"{'、'.join(unknown)}数据缺失，判不了；"
+                           "只用已有数据做客观对比，不推测原因。")
+        else:
+            attribution = (
+                f"两次回测仅策略不同（A={strategy_a}, B={strategy_b}），"
+                f"标的 {code}、样本 {count} 根、资金口径一致；"
+                "差异只能确定来自策略实现或成交路径，具体原因需看策略源码与逐笔成交，"
+                "现有汇总数据判不了。")
+        return {
+            "code": code, "strategy_a": strategy_a, "strategy_b": strategy_b,
+            "count": count, "comparison": comparison, "attribution": attribution,
+            "note": "以上为回测客观统计，不代表未来收益；不构成投资建议。",
+        }
+
+    async def _ledger_summary(self, days: int) -> dict[str, Any]:
+        """ledger_summary：近 N 天成交/盈亏/待结算摘要，缺数据源头写"判不了"。
+
+        受控端查询仍走 ``_io("trader")``；结算/已执行建议读 AgentService 持有的
+        advice 服务（与 _skill_trade 落库同一实例，http 模式下它在 kkcore 侧）。
+        受控端 orders_filled 是当日口径，days 只对结算记录窗口生效。
+        """
+        unknown = "判不了"
+        filled_items: list[Any] | None = None
+        positions: list[Any] | None = None
+        try:
+            filled = await self._io("trader", {"kind": "orders_filled"})
+            if filled and getattr(filled, "ok", False):
+                filled_items = list(
+                    (getattr(filled, "envelope", {}) or {}).get("items") or [])
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("ledger_summary 成交查询失败：%s", exc)
+        try:
+            pos = await self._io("trader", {"kind": "position"})
+            if pos and getattr(pos, "ok", False):
+                positions = list(
+                    (getattr(pos, "envelope", {}) or {}).get("positions") or [])
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("ledger_summary 持仓查询失败：%s", exc)
+
+        outcomes: list[Any] | None = None
+        executed: list[Any] | None = None
+        advice = getattr(self, "advice", None)
+        if advice is not None:
+            try:
+                fetch_outcomes = getattr(advice, "list_outcomes", None)
+                if fetch_outcomes is not None:
+                    outcomes = list(await fetch_outcomes() or [])
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("ledger_summary 结算记录查询失败：%s", exc)
+            try:
+                fetch_advice = getattr(advice, "list", None)
+                if fetch_advice is not None:
+                    executed = list(await fetch_advice(status="executed") or [])
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("ledger_summary 已执行建议查询失败：%s", exc)
+
+        if outcomes is not None:
+            cutoff = (date.today() - timedelta(days=days)).isoformat()
+            kept = []
+            for item in outcomes:
+                row = item if isinstance(item, dict) else None
+                settle_date = (row or {}).get("settle_date") if row else None
+                if settle_date is None:
+                    settle_date = getattr(item, "settle_date", None)
+                # 没有结算日期就无法判窗口，保留并如实说明（不拿 0 顶替）
+                if settle_date is None or str(settle_date) >= cutoff:
+                    kept.append(item)
+            outcomes = kept
+
+        distribution: dict[str, Any] = {"win": unknown, "loss": unknown, "flat": unknown}
+        if outcomes is not None:
+            distribution = {key: 0 for key in ("win", "loss", "flat")}
+            for item in outcomes:
+                row = item if isinstance(item, dict) else None
+                state = ((row or {}).get("outcome") if row else None)
+                if state is None:
+                    state = getattr(item, "outcome", "flat")
+                state = str(state or "flat")
+                if state in distribution:
+                    distribution[state] += 1
+
+        pending: int | str = unknown
+        if executed is not None and outcomes is not None:
+            settled_ids = set()
+            for item in outcomes:
+                row = item if isinstance(item, dict) else None
+                advice_id = ((row or {}).get("advice_id") if row else None)
+                if advice_id is None:
+                    advice_id = getattr(item, "advice_id", None)
+                if advice_id:
+                    settled_ids.add(str(advice_id))
+            pending = 0
+            for item in executed:
+                row = item if isinstance(item, dict) else None
+                advice_id = ((row or {}).get("id") if row else None)
+                if advice_id is None:
+                    advice_id = getattr(item, "id", None)
+                if advice_id and str(advice_id) not in settled_ids:
+                    pending += 1
+
+        notes: list[str] = []
+        if filled_items is None:
+            notes.append("成交笔数判不了：受控端未返回成交明细")
+        if positions is None:
+            notes.append("持仓数判不了：受控端未返回持仓")
+        if distribution["win"] == unknown:
+            notes.append("盈亏分布判不了：结算台账不可用")
+        if pending == unknown:
+            notes.append("待结算数判不了：建议台账或结算记录不可用")
+        return {
+            "days": days,
+            "filled_count": len(filled_items) if filled_items is not None else unknown,
+            "position_count": len(positions) if positions is not None else unknown,
+            "pnl_distribution": distribution,
+            "pending_settlement": pending,
+            "notes": notes,
+            "note": "受控端 orders_filled 为当日口径；days 仅用于结算记录窗口。"
+                    "缺数据源头就写判不了，不拿 0 顶替。",
         }
 
     def _fallback_react_reply(self, msg: str, calls: list[ToolCall],

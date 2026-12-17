@@ -357,7 +357,8 @@ const routes: RouteRecordRaw[] = [
             { key: 'dev', label: '开发工作台', load: () => import('@/views/quant/dev-studio/index.vue') },
             { key: 'strategy', label: '策略管理', load: () => import('@/views/quant/strategy/index.vue') },
             { key: 'backtest', label: '回测任务', load: () => import('@/views/quant/backtest/index.vue') },
-            { key: 'compare', label: '回测对比', load: () => import('@/views/quant/compare/index.vue') }
+            { key: 'compare', label: '回测对比', load: () => import('@/views/quant/compare/index.vue') },
+            { key: 'factor', label: '因子研究', load: () => import('@/views/quant/factor/index.vue') }
           ]
         }
       },
