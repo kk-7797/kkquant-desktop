@@ -77,7 +77,7 @@ python -m uvicorn quant_desk.api.app:app --port 18788
 | 级别 | 工具 | 调用规则 |
 |---|---|---|
 | **A · 只读** | `desk_status`、`risk_status`、`market_quote`、`market_klines`、`account_balance`、`account_position`、`orders_active`、`orders_filled`、`watchlist`、`strategy_*`（读）、`advice_list`、`advice_stats`、`memory_list`、`trust_status`、`alert_rules_list` | 可自由调用，无副作用 |
-| **B · 分析计算** | `backtest`、`backtest_portfolio`、`backtest_overfit`、`market_risk_overview`、`alert_why` | 本地计算，可频繁调用 |
+| **B · 分析计算** | `backtest`、`backtest_portfolio`、`backtest_overfit`、`market_risk_overview`、`alert_why`、`factor_report`、`factor_cross_section` | 本地计算，可频繁调用；因子检验只读纯计算，不撮合、不下单，样本不足说"判不了" |
 | **C · 状态变更（需确认）** | `advice_create`、`advice_decide`、`memory_create/delete`、`alert_rules_set/delete`、`strategy_transition/rollback`、`account_switch_safe` | 必须带来源/理由；`advice_decide(accept)` 必带用户 PIN+nonce；你只能**提议**，执行权在用户 |
 | **D · 资金/交易（闸门强制）** | `place_order`、`cancel_order`、`confirm_external_cancel`、`emergency_*`、`run_start/stop`、`paper_buy/sell` | 走四道风控闸门 + 幂等 + 用户确认；`place_order` 必带已 accepted 的 `advice_id`；`submitted_unconfirmed` 只能用同一 `client_order_id` 原样重发 |
 

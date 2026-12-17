@@ -82,6 +82,34 @@ AGENT_TOOL_SCHEMAS: list[dict[str, Any]] = [
           "数据源缺失时显示'判不了'，绝不拿 0 顶替。",
           {"days": {"type": "integer", "default": 30,
                     "description": "回看天数，默认 30"}}, []),
+    _tool("factor_report",
+          "单标的因子检验一页式报告（只读纯计算，不撮合、不下单）：IC/IR、分层回测、滚动样本外。"
+          "factor 取内置因子 momentum/reversal/volatility/volume_ratio；"
+          "参数非法或样本不足时对应段落带 error（判不了），绝不拿 0 顶替。",
+          {"code": {"type": "string", "description": "6 位股票代码"},
+           "market": {"type": "string", "default": "USHA",
+                      "description": "市场：USHA(沪A)/USZA(深A)"},
+           "factor": {"type": "string", "default": "momentum",
+                      "description": "momentum/reversal/volatility/volume_ratio"},
+           "count": {"type": "integer", "default": 250},
+           "horizon": {"type": "integer", "default": 5},
+           "layers": {"type": "integer", "default": 5},
+           "window": {"type": "integer", "default": 20,
+                      "description": "因子回看窗口（如 momentum 的 window）"}},
+          ["code"]),
+    _tool("factor_cross_section",
+          "多标的横截面因子检验（只读纯计算）：同一交易日按因子值排序，看因子能否区分标的强弱。"
+          "codes 至少 5 只；个别标的取数失败会列入 failures，不静默丢弃；样本不足如实说'判不了'。",
+          {"codes": {"type": "array", "items": {"type": "string"},
+                     "description": "至少 5 只股票代码"},
+           "market": {"type": "string", "default": "USHA"},
+           "factor": {"type": "string", "default": "momentum",
+                      "description": "momentum/reversal/volatility/volume_ratio"},
+           "count": {"type": "integer", "default": 250},
+           "horizon": {"type": "integer", "default": 5},
+           "layers": {"type": "integer", "default": 5},
+           "window": {"type": "integer", "default": 20}},
+          ["codes"]),
     _tool("risk_status", "查看风控闸门配置（含 dry_run 状态与当日已用额度）。"),
     _tool("trade_advice",
           "生成一笔交易建议卡片（含标的/方向/数量/价格/仓位/止损/风控核对），供用户确认。"
@@ -108,7 +136,9 @@ _FALLBACK_SYSTEM_PROMPT = """你是 QuantDesk 的首席量化交易员 Octop，�
 
 工作流：先 desk_status → 再按需查行情/K线/资金/持仓 → 需要验证时跑 backtest → 用 trade_advice 出建议卡片等用户确认。
 分析类工具按需编排：draft_strategy 只起草策略文本（需人工审阅，不构成投资建议）；
-explain_backtest_diff 对比两次回测，缺数据说"判不了"；ledger_summary 汇总成交/盈亏/待结算，缺数据说"判不了"。
+explain_backtest_diff 对比两次回测，缺数据说"判不了"；ledger_summary 汇总成交/盈亏/待结算，缺数据说"判不了"；
+factor_report 检验单标的因子有效性（IC/分层/滚动样本外），factor_cross_section 做多标的横截面检验（至少 5 只），
+都不撮合、不下单，样本不足或参数非法时如实说"判不了"。
 你只能调用给出的工具，不能凭空声称已下单或已成交。回复要简洁专业，用中文。"""
 
 
@@ -123,8 +153,8 @@ def build_system_prompt() -> str:
                     "用中文简洁回复。你**没有下单权限**——涉及买卖只能调 trade_advice 出建议卡片，"
                     "确认与执行由服务端闸门和用户完成。\n"
                     "分析类工具：draft_strategy 只起草策略文本（需人工审阅，不构成投资建议，"
-                    "不执行、不落库）；explain_backtest_diff / ledger_summary 缺数据时明确说"
-                    "'判不了'，不编造原因、不拿 0 顶替。")
+                    "不执行、不落库）；explain_backtest_diff / ledger_summary / factor_report / "
+                    "factor_cross_section 缺数据或样本不足时明确说'判不了'，不编造原因、不拿 0 顶替。")
     except (OSError, UnicodeDecodeError) as exc:
         logger.debug("SOUL.md 不可读，使用内置 system prompt：%s", exc)
     return _FALLBACK_SYSTEM_PROMPT

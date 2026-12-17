@@ -69,6 +69,26 @@ def _short(v: Any) -> str:
     return s if len(s) <= 30 else s[:30] + "…"
 
 
+def _compact_factor_section(value: Any) -> Any:
+    """裁剪因子报告里的长逐日序列，保留全部统计量/分层/错误字段。
+
+    给模型的 tool 消息上限 4000 字符；完整 ``series`` 逐日数组会把统计量和分层
+    挤出上下文，还可能截断成非法 JSON。这里只把 ``series`` / ``ic_series`` 列表
+    换成条目数（``series_count``），不更改任何结论字段，error 原样保留。
+    """
+    if isinstance(value, dict):
+        out: dict[str, Any] = {}
+        for k, v in value.items():
+            if k in ("series", "ic_series") and isinstance(v, list):
+                out["series_count"] = len(v)
+                continue
+            out[k] = _compact_factor_section(v)
+        return out
+    if isinstance(value, list):
+        return [_compact_factor_section(v) for v in value]
+    return value
+
+
 class AgentService:
     """Octop · 首席量化交易员。"""
 
@@ -296,6 +316,46 @@ class AgentService:
                 evidence={"source": "trader:orders_filled+position/advice:outcomes",
                           "days": days},
                 as_text=True)
+        elif name == "factor_report":
+            code = str(args.get("code") or "").strip()
+            market = str(args.get("market") or "USHA")
+            factor = str(args.get("factor") or "momentum")
+            cnt = int(args.get("count") or 250)
+            horizon = int(args.get("horizon") or 5)
+            layers = int(args.get("layers") or 5)
+            window = int(args.get("window") or 20)
+            text, call = await _summarize_call(
+                "factor_report",
+                lambda: self._factor_report(code, market, factor,
+                                            cnt, horizon, layers, window),
+                evidence={"source": "fqgate:klines+factor:report", "code": code,
+                          "market": market, "factor": factor, "count": cnt,
+                          "horizon": horizon, "layers": layers, "window": window},
+                as_text=True)
+        elif name == "factor_cross_section":
+            raw_codes = args.get("codes") or []
+            if isinstance(raw_codes, str):
+                raw_codes = re.split(r"[\s,，;；]+", raw_codes)
+            codes: list[str] = []
+            for item in raw_codes:
+                c = str(item).strip()
+                if c and c not in codes:
+                    codes.append(c)
+            market = str(args.get("market") or "USHA")
+            factor = str(args.get("factor") or "momentum")
+            cnt = int(args.get("count") or 250)
+            horizon = int(args.get("horizon") or 5)
+            layers = int(args.get("layers") or 5)
+            window = int(args.get("window") or 20)
+            text, call = await _summarize_call(
+                "factor_cross_section",
+                lambda: self._factor_cross_section(codes, market, factor,
+                                                   cnt, horizon, layers, window),
+                evidence={"source": "fqgate:klines+factor:cross_section",
+                          "codes": len(codes), "market": market, "factor": factor,
+                          "count": cnt, "horizon": horizon, "layers": layers,
+                          "window": window},
+                as_text=True)
         elif name == "trade_advice":
             resp = await self._skill_trade(str(args.get("message") or ""))
             advice_card = resp.advice_card
@@ -464,6 +524,73 @@ class AgentService:
             "code": code, "strategy_a": strategy_a, "strategy_b": strategy_b,
             "count": count, "comparison": comparison, "attribution": attribution,
             "note": "以上为回测客观统计，不代表未来收益；不构成投资建议。",
+        }
+
+    async def _factor_report(self, code: str, market: str, factor: str,
+                             count: int, horizon: int, layers: int,
+                             window: int) -> dict[str, Any]:
+        """factor_report：单标的因子一页式报告（只读纯计算，不撮合、不下单）。
+
+        取数走现有 ``klines`` I/O 端口（本进程/HTTP 模式共用）；样本不足、参数非法或
+        常数退化由纯函数在对应段落返回 ``error``——原样透传，不拿 0 顶替。
+        """
+        if not code:
+            raise ValueError("缺少股票代码 code")
+        _source, bars = await self._io(
+            "klines", {"market": market, "code": code, "count": int(count)})
+        if not bars:
+            raise ValueError("行情源未返回 K 线，因子检验判不了")
+        from ..factor import factor_report
+
+        report = factor_report(list(bars), factor, horizon=horizon, layers=layers,
+                               params={"window": window})
+        return _compact_factor_section(report)
+
+    async def _factor_cross_section(self, codes: list[str], market: str,
+                                    factor: str, count: int, horizon: int,
+                                    layers: int, window: int) -> dict[str, Any]:
+        """factor_cross_section：多标的横截面报告（逐只取数，失败标的记 failures）。
+
+        与 API 语义一致：至少 5 只标的；个别取数失败不静默丢弃，列入 ``failures``；
+        全部失败时显性报错（不编造截面结论）。
+        """
+        if len(codes) < 5:
+            raise ValueError(f"横截面至少需要 5 只标的，当前 {len(codes)} 只")
+        bars_by_code: dict[str, list[dict[str, Any]]] = {}
+        failures: list[dict[str, str]] = []
+        unavailable = 0
+        for c in codes:
+            try:
+                _source, rows = await self._io(
+                    "klines", {"market": market, "code": c, "count": int(count)})
+            except MarketUnavailable as exc:
+                unavailable += 1
+                failures.append({"code": c, "reason": str(exc)})
+                continue
+            except Exception as exc:  # noqa: BLE001 - 单只失败记录后继续，不拖垮整次截面
+                failures.append({"code": c, "reason": str(exc)})
+                continue
+            if not rows:
+                failures.append({"code": c, "reason": "行情源未返回 K 线"})
+            else:
+                bars_by_code[c] = list(rows)
+        if not bars_by_code:
+            if unavailable == len(codes):
+                raise MarketUnavailable("所有标的行情均不可用")
+            raise ValueError("所有标的取数失败，横截面判不了")
+        from ..factor import cross_section_report
+
+        report = cross_section_report(
+            bars_by_code, factor, horizon=horizon, layers=layers,
+            params={"window": window})
+        # 失败标的与覆盖数放前面：给模型的 tool 消息即使截断也能先看到失败信息
+        return {
+            "factor": report.get("factor", factor),
+            "requestedCodes": len(codes),
+            "availableCodes": len(bars_by_code),
+            "failures": failures,
+            "ic": _compact_factor_section(report.get("ic")),
+            "layered": _compact_factor_section(report.get("layered")),
         }
 
     async def _ledger_summary(self, days: int) -> dict[str, Any]:

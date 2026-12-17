@@ -15,7 +15,7 @@ MCP Server 是 **stdio 转发层**，不直连 FQGate / guling-trader：它用 `
 | 概念 | 数量 | 单一事实源 | 说明 |
 | --- | --- | --- | --- |
 | **MCP 工具**（本文） | **67** | `mcp_server.py` 的 `@mcp.tool()` | 经 stdio 暴露给 Octop / 其他 MCP 客户端，含下单、撤单、紧急处置等写操作 |
-| **agent 内部工具** | 14 | `agent/llm_client.py` 的 `AGENT_TOOL_SCHEMAS` / `AGENT_TOOL_NAMES` | 给模型 function-calling 的白名单：`desk_status`、`market_quote`、`market_klines`、`account_balance`、`account_position`、`orders_active`、`orders_filled`、`watchlist`、`backtest`、`draft_strategy`、`explain_backtest_diff`、`ledger_summary`、`risk_status`、`trade_advice`。高风险工具刻意不暴露，模型只出建议卡片 |
+| **agent 内部工具** | 16 | `agent/llm_client.py` 的 `AGENT_TOOL_SCHEMAS` / `AGENT_TOOL_NAMES` | 给模型 function-calling 的白名单：`desk_status`、`market_quote`、`market_klines`、`account_balance`、`account_position`、`orders_active`、`orders_filled`、`watchlist`、`backtest`、`draft_strategy`、`explain_backtest_diff`、`ledger_summary`、`factor_report`、`factor_cross_section`、`risk_status`、`trade_advice`。高风险工具刻意不暴露，模型只出建议卡片 |
 | `quant-desk/README.md` 第 4 节的工具列表 | 28 | README（旧清单） | 只列到 `trust_status`，**已落后于源码**；新增的策略广场、多账户、资金分配、紧急处置等工具未列入。以源码 / 本文为准 |
 
 工具性质图例：**只读**＝查询或纯计算，不落库、不改会话、不发单；**会话**＝改变行情网关登录态；**写**＝落库、改配置、发单或改变运行态。统计：**只读 43 / 会话 5 / 写 19**。
@@ -265,7 +265,7 @@ python scripts/install_mcp.py --uninstall
 ### 3.3 游客 / 只读边界
 
 - MCP 本身没有独立鉴权体系，安全边界来自**本机进程 + 回环监听**。任何能连到 `127.0.0.1:<port>` 的本地进程都能调用全部 67 个工具，包括下单——不要把端口转发或共享给不可信进程。
-- agent 内部工具白名单（14 个）刻意排除 `place_order` / `cancel_order` / `advice_decide` / `memory_delete` 等高风险工具；模型只能产出建议卡片，执行权在服务端闸门 + 用户手里。`agent/llm_client.py` 注释与 `SKILL.md` 的工具分级一致。
+- agent 内部工具白名单（16 个，含只读因子检验 `factor_report` / `factor_cross_section`）刻意排除 `place_order` / `cancel_order` / `advice_decide` / `memory_delete` 等高风险工具；模型只能产出建议卡片，执行权在服务端闸门 + 用户手里。`agent/llm_client.py` 注释与 `SKILL.md` 的工具分级一致。
 - 后端 `/api/trader/call` 只允许 `READONLY_METHODS`；`/api/local/chat` 的游客态只允许 `help`/`diagnose`，禁止 trade/review/scan/briefing/risk_check 且不返回建议卡片；GUEST 数据导入登录态必须显式确认（见 `docs/openapi.md`）。
 
 ## 4. 失败显性约定

@@ -9,8 +9,6 @@ from datetime import date
 from types import SimpleNamespace
 from typing import Any
 
-import pytest
-
 from quant_desk.agent.chat import AgentService
 from quant_desk.agent.llm_client import (
     AGENT_TOOL_NAMES,
@@ -128,9 +126,9 @@ def _tool_text(llm: ScriptedLlm, index: int = -1) -> str:
 
 
 def test_new_tools_in_whitelist_with_schemas():
-    assert NEW_TOOLS <= set(AGENT_TOOL_NAMES)
+    assert set(AGENT_TOOL_NAMES) >= NEW_TOOLS
     names = [item["function"]["name"] for item in AGENT_TOOL_SCHEMAS]
-    assert len(names) == len(set(names)) == 14
+    assert len(names) == len(set(names)) == 16
     # 高风险工具依旧不暴露
     assert "place_order" not in AGENT_TOOL_NAMES
     assert "cancel_order" not in AGENT_TOOL_NAMES
