@@ -284,6 +284,10 @@ pnpm build:tauri   # Windows: msi / nsis；macOS: dmg / app
 个人学习与非商业用途免费；商业使用需取得书面授权，请联系 qink3636@163.com。
 历史版本（≤ v2.0.1）仍为 MIT。
 
+**外围契约单独以 MIT 发布**：[`sdk/kkquant-contracts/`](sdk/kkquant-contracts/) 只定义数据能力 /
+Provider / 因子 / 工具审计的**接口形状**，不含撮合、风控与实盘逻辑，社区可据此编写适配器与
+插件而不触碰核心授权。核心引擎与客户端的 NC 授权不变；该分层的正式对外发布以权利人确认为准。
+
 如果这个项目对你有帮助，欢迎 Star 支持一下，这会让更多人看到它。
 
 ## 支持

@@ -15,6 +15,8 @@ vi.mock('@/api/modules/local', () => ({ localJson: mocks.localJson }))
 import {
   isFactorError,
   listFactors,
+  runCrossSectionIc,
+  runCrossSectionReport,
   runFactorIc,
   runFactorLayered,
   runFactorOos,
@@ -54,6 +56,31 @@ describe('因子研究端点', () => {
     const body = JSON.parse(init.body)
     expect(body).toMatchObject({ code: '600519', factor: 'momentum', horizon: 5 })
     expect(body.params).toEqual({ window: 20 })
+  })
+})
+
+describe('横截面因子端点（P3 深化）', () => {
+  it('两个横截面端点都走本机 POST', () => {
+    const q = { codes: ['600519', '600036', '601318', '600000', '000858'], factor: 'momentum' }
+    runCrossSectionIc(q)
+    runCrossSectionReport(q)
+    const paths = mocks.localJson.mock.calls.map((c: any[]) => c[0])
+    expect(paths).toEqual([
+      '/api/factor/cross-section/ic',
+      '/api/factor/cross-section/report',
+    ])
+    for (const call of mocks.localJson.mock.calls) {
+      expect(call[1]).toMatchObject({ method: 'POST' })
+    }
+  })
+
+  it('请求体带 codes 数组与分层参数', () => {
+    runCrossSectionReport({ codes: ['600519', '600036', '601318', '600000', '000858'], factor: 'momentum', layers: 5, horizon: 3 })
+    const init = mocks.localJson.mock.calls[0][1] as { body: string }
+    const body = JSON.parse(init.body)
+    expect(Array.isArray(body.codes)).toBe(true)
+    expect(body.codes).toHaveLength(5)
+    expect(body).toMatchObject({ factor: 'momentum', layers: 5, horizon: 3 })
   })
 })
 

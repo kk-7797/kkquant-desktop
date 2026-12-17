@@ -503,6 +503,226 @@ async def backtest(market: str, code: str, strategy: str = "sma_cross",
         return f"回测失败：{_hint(exc)}"
 
 
+# --- 因子研究（只读计算，不落库）---------------------------------------------
+
+@mcp.tool()
+async def factor_list() -> str:
+    """列出内置因子清单与参数说明（momentum/reversal/volatility/volume_ratio 等）。"""
+    try:
+        return _fmt(await _get("/api/factor/factors"))
+    except Exception as exc:
+        return f"查询因子清单失败：{_hint(exc)}"
+
+
+@mcp.tool()
+async def factor_ic(code: str, market: str = "USHA", factor: str = "momentum",
+                    count: int = 500, interval: str = "day",
+                    adjust: str = "forward", horizon: int = 5,
+                    params_json: str | None = None) -> str:
+    """单因子 IC / IR 分析（因子值与未来 horizon 根收益的秩相关）。
+
+    code: 6 位证券代码
+    market: 沪A=USHA，深A=USZA
+    factor: 内置因子名，先调 factor_list 查看清单
+    count: 取 K 线根数，默认 500
+    interval: day / 1m / 5m
+    adjust: ""=不复权，forward=前复权，backward=后复权
+    horizon: 预测未来收益的根数，默认 5
+    params_json: 因子自身参数 JSON，如 '{"window":20}'；留空用因子默认参数
+    只读纯计算，不落库。
+    """
+    params: dict[str, Any] = {}
+    if params_json:
+        try:
+            parsed = json.loads(params_json)
+            if isinstance(parsed, dict):
+                params = parsed
+        except ValueError:
+            return f"params_json 不是合法 JSON：{params_json}"
+    try:
+        return _fmt(await _post("/api/factor/ic", {
+            "market": market, "code": code, "factor": factor,
+            "count": count, "interval": interval, "adjust": adjust,
+            "horizon": horizon, "params": params}))
+    except Exception as exc:
+        return f"因子 IC 分析失败：{_hint(exc)}"
+
+
+@mcp.tool()
+async def factor_layered(code: str, market: str = "USHA", factor: str = "momentum",
+                         count: int = 500, interval: str = "day",
+                         adjust: str = "forward", horizon: int = 5,
+                         layers: int = 5,
+                         params_json: str | None = None) -> str:
+    """单因子分层回测：按因子值分 layers 组，看各组未来收益是否单调。
+
+    code: 6 位证券代码
+    market: 沪A=USHA，深A=USZA
+    factor: 内置因子名
+    horizon: 预测未来收益的根数，默认 5
+    layers: 分层组数，默认 5
+    params_json: 因子自身参数 JSON，如 '{"window":20}'；留空用因子默认参数
+    只读纯计算，不落库。
+    """
+    params: dict[str, Any] = {}
+    if params_json:
+        try:
+            parsed = json.loads(params_json)
+            if isinstance(parsed, dict):
+                params = parsed
+        except ValueError:
+            return f"params_json 不是合法 JSON：{params_json}"
+    try:
+        return _fmt(await _post("/api/factor/layered", {
+            "market": market, "code": code, "factor": factor,
+            "count": count, "interval": interval, "adjust": adjust,
+            "horizon": horizon, "layers": layers, "params": params}))
+    except Exception as exc:
+        return f"因子分层回测失败：{_hint(exc)}"
+
+
+@mcp.tool()
+async def factor_oos(code: str, market: str = "USHA", factor: str = "momentum",
+                     count: int = 500, interval: str = "day",
+                     adjust: str = "forward", horizon: int = 5,
+                     oos_window: int = 40, oos_step: int = 20,
+                     params_json: str | None = None) -> str:
+    """单因子滚动样本外检验（滚动窗口内算 IC，看因子是否稳定）。
+
+    code: 6 位证券代码
+    market: 沪A=USHA，深A=USZA
+    factor: 内置因子名
+    horizon: 预测未来收益的根数，默认 5
+    oos_window: 滚动窗口根数，默认 40
+    oos_step: 滚动步长根数，默认 20
+    params_json: 因子自身参数 JSON，如 '{"window":20}'；留空用因子默认参数
+    只读纯计算，不落库。
+    """
+    params: dict[str, Any] = {}
+    if params_json:
+        try:
+            parsed = json.loads(params_json)
+            if isinstance(parsed, dict):
+                params = parsed
+        except ValueError:
+            return f"params_json 不是合法 JSON：{params_json}"
+    try:
+        return _fmt(await _post("/api/factor/oos", {
+            "market": market, "code": code, "factor": factor,
+            "count": count, "interval": interval, "adjust": adjust,
+            "horizon": horizon, "oos_window": oos_window,
+            "oos_step": oos_step, "params": params}))
+    except Exception as exc:
+        return f"因子滚动样本外检验失败：{_hint(exc)}"
+
+
+@mcp.tool()
+async def factor_report(code: str, market: str = "USHA", factor: str = "momentum",
+                        count: int = 500, interval: str = "day",
+                        adjust: str = "forward", horizon: int = 5,
+                        layers: int = 5, oos_window: int = 40,
+                        oos_step: int = 20,
+                        params_json: str | None = None) -> str:
+    """单因子一页式报告：IC + 分层 + 滚动 OOS 合并。
+
+    任一项失败只在自己那项带 error 字段，不清空整份报告。
+    code: 6 位证券代码
+    market: 沪A=USHA，深A=USZA
+    factor: 内置因子名
+    horizon: 预测未来收益的根数，默认 5
+    layers: 分层组数，默认 5
+    oos_window: 滚动窗口根数，默认 40
+    oos_step: 滚动步长根数，默认 20
+    params_json: 因子自身参数 JSON，如 '{"window":20}'；留空用因子默认参数
+    只读纯计算，不落库。
+    """
+    params: dict[str, Any] = {}
+    if params_json:
+        try:
+            parsed = json.loads(params_json)
+            if isinstance(parsed, dict):
+                params = parsed
+        except ValueError:
+            return f"params_json 不是合法 JSON：{params_json}"
+    try:
+        return _fmt(await _post("/api/factor/report", {
+            "market": market, "code": code, "factor": factor,
+            "count": count, "interval": interval, "adjust": adjust,
+            "horizon": horizon, "layers": layers,
+            "oos_window": oos_window, "oos_step": oos_step, "params": params}))
+    except Exception as exc:
+        return f"因子报告生成失败：{_hint(exc)}"
+
+
+@mcp.tool()
+async def factor_cross_section_ic(codes: list[str], market: str = "USHA",
+                                  factor: str = "momentum", count: int = 500,
+                                  interval: str = "day", adjust: str = "forward",
+                                  horizon: int = 5,
+                                  params_json: str | None = None) -> str:
+    """多标的横截面 IC：每期按因子值排序，算与未来收益的截面秩相关。
+
+    codes: 证券代码列表（至少 5 只才有横截面意义），如 ["600000","600001",...]
+    market: 沪A=USHA，深A=USZA
+    factor: 内置因子名
+    horizon: 预测未来收益的根数，默认 5
+    params_json: 因子自身参数 JSON，如 '{"window":20}'；留空用因子默认参数
+    取数失败的标的会列在 failures 中，不静默丢弃。只读纯计算，不落库。
+    """
+    if not codes:
+        return "codes 不能为空：横截面检验需要至少 5 只标的的代码列表"
+    params: dict[str, Any] = {}
+    if params_json:
+        try:
+            parsed = json.loads(params_json)
+            if isinstance(parsed, dict):
+                params = parsed
+        except ValueError:
+            return f"params_json 不是合法 JSON：{params_json}"
+    try:
+        return _fmt(await _post("/api/factor/cross-section/ic", {
+            "market": market, "codes": codes, "factor": factor,
+            "count": count, "interval": interval, "adjust": adjust,
+            "horizon": horizon, "params": params}))
+    except Exception as exc:
+        return f"横截面 IC 分析失败：{_hint(exc)}"
+
+
+@mcp.tool()
+async def factor_cross_section_report(codes: list[str], market: str = "USHA",
+                                      factor: str = "momentum", count: int = 500,
+                                      interval: str = "day", adjust: str = "forward",
+                                      horizon: int = 5, layers: int = 5,
+                                      params_json: str | None = None) -> str:
+    """多标的横截面一页式报告：横截面 IC + 分层，各自独立带 error。
+
+    codes: 证券代码列表（至少 5 只才有横截面意义），如 ["600000","600001",...]
+    market: 沪A=USHA，深A=USZA
+    factor: 内置因子名
+    horizon: 预测未来收益的根数，默认 5
+    layers: 分层组数，默认 5
+    params_json: 因子自身参数 JSON，如 '{"window":20}'；留空用因子默认参数
+    取数失败的标的会列在 failures 中，不静默丢弃。只读纯计算，不落库。
+    """
+    if not codes:
+        return "codes 不能为空：横截面检验需要至少 5 只标的的代码列表"
+    params: dict[str, Any] = {}
+    if params_json:
+        try:
+            parsed = json.loads(params_json)
+            if isinstance(parsed, dict):
+                params = parsed
+        except ValueError:
+            return f"params_json 不是合法 JSON：{params_json}"
+    try:
+        return _fmt(await _post("/api/factor/cross-section/report", {
+            "market": market, "codes": codes, "factor": factor,
+            "count": count, "interval": interval, "adjust": adjust,
+            "horizon": horizon, "layers": layers, "params": params}))
+    except Exception as exc:
+        return f"横截面报告生成失败：{_hint(exc)}"
+
+
 # --- 建议台账（方案 4.2）---------------------------------------------------
 
 @mcp.tool()

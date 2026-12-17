@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "kkquant-contracts"
+version = "0.1.0"
+description = "KKQuant 稳定外围契约：数据能力 / Provider / 因子 / 工具审计（MIT，可独立用于插件开发）"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+authors = [{ name = "KKQuant" }]
+dependencies = []
+
+[project.optional-dependencies]
+test = ["pytest>=8"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

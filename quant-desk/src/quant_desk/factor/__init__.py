@@ -13,6 +13,11 @@ from .analysis import (
     rolling_oos,
     spearman,
 )
+from .cross_section import (
+    cross_section_report,
+    cross_sectional_ic,
+    cross_sectional_layered,
+)
 from .definitions import (
     FACTORS,
     FactorSpec,
@@ -30,4 +35,5 @@ __all__ = [
     "factor_momentum", "factor_reversal", "factor_volatility", "factor_volume_ratio",
     "future_returns", "spearman", "ic_analysis", "layered_backtest",
     "rolling_oos", "factor_report",
+    "cross_sectional_ic", "cross_sectional_layered", "cross_section_report",
 ]

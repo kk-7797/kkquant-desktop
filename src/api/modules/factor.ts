@@ -58,3 +58,24 @@ export function runFactorOos(q: FactorQuery): Promise<Record<string, unknown>> {
 export function runFactorReport(q: FactorQuery): Promise<Record<string, unknown>> {
   return localJson('/api/factor/report', { method: 'POST', body: JSON.stringify(q) })
 }
+
+/** 多标的横截面因子检验请求（P3 深化）：codes 至少 5 只。 */
+export interface CrossSectionQuery {
+  codes: string[]
+  market?: string
+  factor: string
+  count?: number
+  interval?: string
+  adjust?: string
+  horizon?: number
+  layers?: number
+  params?: Record<string, unknown>
+}
+
+export function runCrossSectionIc(q: CrossSectionQuery): Promise<Record<string, unknown>> {
+  return localJson('/api/factor/cross-section/ic', { method: 'POST', body: JSON.stringify(q) })
+}
+
+export function runCrossSectionReport(q: CrossSectionQuery): Promise<Record<string, unknown>> {
+  return localJson('/api/factor/cross-section/report', { method: 'POST', body: JSON.stringify(q) })
+}

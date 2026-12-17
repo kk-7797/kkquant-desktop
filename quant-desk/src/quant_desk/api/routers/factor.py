@@ -16,9 +16,10 @@ from fastapi import APIRouter, HTTPException, Request
 
 from ...clients import MarketUnavailable
 from ...factor import (
+    cross_section_report, cross_sectional_ic,
     factor_report, ic_analysis, layered_backtest, rolling_oos,
 )
-from ..schemas_factor import FactorRequest
+from ..schemas_factor import CrossSectionRequest, FactorRequest
 
 router = APIRouter()
 
@@ -34,6 +35,39 @@ async def _klines(app, req: FactorRequest) -> list[dict[str, Any]]:
         raise HTTPException(503, str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
+
+
+async def _universe_klines(app, req: CrossSectionRequest
+                           ) -> tuple[dict[str, list[dict[str, Any]]], list[dict[str, str]]]:
+    """逐标的取数；取不到的标的记录到 failures，**不静默丢弃**（失败显性）。
+
+    全部标的都取不到 → 503（行情不可用）；部分失败 → 返回成功部分 + failures，
+    由调用方决定是否继续（横截面本身也会因标的不足显性报 error）。
+    """
+    from ..app import _strict_backtest_klines
+
+    bars: dict[str, list[dict[str, Any]]] = {}
+    failures: list[dict[str, str]] = []
+    unavailable = 0
+    for code in req.codes:
+        try:
+            rows = await _strict_backtest_klines(
+                app, req.market, code, req.count,
+                interval=req.interval, adjust=req.adjust)
+        except MarketUnavailable as exc:
+            unavailable += 1
+            failures.append({"code": code, "reason": str(exc)})
+            continue
+        except ValueError as exc:
+            failures.append({"code": code, "reason": str(exc)})
+            continue
+        if not rows:
+            failures.append({"code": code, "reason": "行情源未返回 K 线"})
+        else:
+            bars[code] = rows
+    if unavailable == len(req.codes):
+        raise HTTPException(503, "所有标的行情均不可用")
+    return bars, failures
 
 
 @router.get("/api/factor/factors")
@@ -92,3 +126,28 @@ async def factor_full_report(request: Request, req: FactorRequest) -> dict[str, 
         factor_report, klines, req.factor, horizon=req.horizon, layers=req.layers,
         oos_window=req.oos_window, oos_step=req.oos_step, params=req.params)
 
+
+# --- 多标的横截面（P3 深化）-------------------------------------------------
+
+@router.post("/api/factor/cross-section/ic")
+async def factor_cross_section_ic(request: Request, req: CrossSectionRequest) -> dict[str, Any]:
+    bars, failures = await _universe_klines(request.app, req)
+    result = await asyncio.to_thread(
+        cross_sectional_ic, bars, req.factor, horizon=req.horizon, params=req.params)
+    result["requestedCodes"] = len(req.codes)
+    result["availableCodes"] = len(bars)
+    result["failures"] = failures  # 取数失败的标的显式列出，不静默
+    return result
+
+
+@router.post("/api/factor/cross-section/report")
+async def factor_cross_section_report(request: Request, req: CrossSectionRequest) -> dict[str, Any]:
+    """横截面一页式报告：IC + 分层；各自独立带 error。"""
+    bars, failures = await _universe_klines(request.app, req)
+    result = await asyncio.to_thread(
+        cross_section_report, bars, req.factor, horizon=req.horizon,
+        layers=req.layers, params=req.params)
+    result["requestedCodes"] = len(req.codes)
+    result["availableCodes"] = len(bars)
+    result["failures"] = failures
+    return result

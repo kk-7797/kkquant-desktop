@@ -24,3 +24,19 @@ class FactorRequest(BaseModel):
     oos_step: int = 20
     params: dict[str, object] = Field(default_factory=dict)
 
+
+class CrossSectionRequest(BaseModel):
+    """多标的横截面因子检验请求（P3 深化）。
+
+    ``codes`` 至少 5 只才有横截面意义；逐只走与单标的相同的取数语义。
+    """
+
+    market: str = "USHA"
+    codes: list[str]
+    factor: str = "momentum"
+    count: int = 500
+    interval: str = "day"
+    adjust: str = "forward"
+    horizon: int = 5
+    layers: int = 5
+    params: dict[str, object] = Field(default_factory=dict)

@@ -51,6 +51,9 @@ const quantFallbackRoutes: RouteRecordRaw[] = Object.keys(QUANT_VIEW_MODULES)
  */
 const DEV_DESIGN_ROUTE_NAME = import.meta.env.DEV ? 'DesignButtonGallery' : ''
 
+/** 只读演示路由名：纯展示页，任何时候都直达，不被首次模式选择或登录墙拦住 */
+const READONLY_DEMO_ROUTE_NAME = 'ReadonlyDemo'
+
 const devOnlyRoutes: RouteRecordRaw[] = import.meta.env.DEV
   ? [
       {
@@ -83,6 +86,14 @@ const routes: RouteRecordRaw[] = [
     name: 'OnboardingWizard',
     component: () => import('@/views/beginner/OnboardingWizard.vue'),
     meta: { title: '开始使用', noAuth: true, standaloneOk: true }
+  },
+  {
+    // 只读 Web 演示：纯展示样例回测与样例风控，放在 Layout 之外全屏降噪。
+    // noAuth + standaloneOk：不接任何真实数据，也不引入任何写入口，两种模式都能直接看。
+    path: '/demo',
+    name: 'ReadonlyDemo',
+    component: () => import('@/views/demo/index.vue'),
+    meta: { title: '只读演示', noAuth: true, standaloneOk: true }
   },
   {
     // 单机模式首页：不绑定账号，本地引擎 + 本机库，零出网。
@@ -429,6 +440,11 @@ router.beforeEach(async (to, _from, next) => {
   // 设计画廊是开发态工具页，不应被首次启动的模式选择挡住；
   // 下面的原始判断字符串被源码守卫用例盯着，所以这里单独提前放行。
   if (DEV_DESIGN_ROUTE_NAME && to.name === DEV_DESIGN_ROUTE_NAME) {
+    next()
+    return
+  }
+  // 只读演示与模式归属无关（页面上没有任何账号/引擎数据），提前放行。
+  if (to.name === READONLY_DEMO_ROUTE_NAME) {
     next()
     return
   }
