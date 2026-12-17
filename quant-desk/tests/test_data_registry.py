@@ -5,11 +5,16 @@ from pathlib import Path
 
 from quant_desk.data.probe import ProbeResult
 from quant_desk.data.registry import (
+    STATUS_DISABLED,
     STATUS_OK,
     STATUS_UNCONFIGURED,
     STATUS_UNKNOWN,
+    PROVIDER_BY_ID,
     DataRegistry,
+    Provider,
+    effective_sources,
     runtime_modes,
+    validate_providers,
 )
 from quant_desk.data.store import DataStore
 
@@ -202,3 +207,49 @@ def test_runtime_modes_split_by_execution_mode() -> None:
     assert runtime_modes("sector.member") == ["sim", "live"]
     assert runtime_modes("fundamental.report") == []
     assert runtime_modes("") == []
+
+
+def test_trader_fallback_is_marked_disabled() -> None:
+    """trader_fallback 自 2.0.1 起停用：必须显式标记，且能透给界面。"""
+    provider = PROVIDER_BY_ID["trader_fallback"]
+    assert provider.enabled is False
+    assert provider.to_dict()["enabled"] is False
+    assert all(PROVIDER_BY_ID[p].enabled for p in ("fqgate", "local_store"))
+
+
+def test_disabled_source_is_not_effective_and_shown_as_disabled(
+        tmp_path: Path) -> None:
+    """戳破 quote.snapshot 的假多源：停用来源不算数，但仍以「已停用」露出。"""
+    reg = _registry(tmp_path)
+    try:
+        matrix = {item["id"]: item for item in reg.matrix()}
+        snapshot = matrix["quote.snapshot"]
+        # 名义双源 fqgate + trader_fallback，实际只有 fqgate 一个有效来源
+        assert snapshot["effectiveSources"] == ["fqgate"]
+        assert snapshot["effectiveSourceCount"] == 1
+        fallback = [p for p in snapshot["providers"]
+                    if p["id"] == "trader_fallback"][0]
+        assert fallback["status"] == STATUS_DISABLED
+        assert fallback["statusLabel"] == "已停用"
+        assert "已停用" in fallback["detail"]
+        # 停用来源既不点亮能力，也不把「未探测」伪装成可用
+        assert snapshot["status"] == STATUS_UNKNOWN
+        # bar.daily 才是真双源：fqgate + local_store
+        assert matrix["bar.daily"]["effectiveSources"] == ["fqgate", "local_store"]
+        assert matrix["bar.daily"]["effectiveSourceCount"] == 2
+    finally:
+        reg.close()
+
+
+def test_provider_contract_rejects_unknown_capability_and_disabled_source() -> None:
+    """契约校验用真实接口：能力 ID 在词表内，停用来源不参与实际选源。"""
+    assert validate_providers() == []
+    assert [p.id for p in effective_sources("quote.snapshot")] == ["fqgate"]
+    assert "trader_fallback" not in [p.id for p in effective_sources("bar.daily")]
+
+    bad = (
+        Provider(id="bad", label="坏来源", kind="gateway", description="",
+                 capabilities=("capability.not_in_catalog",)),
+    )
+    problems = validate_providers(bad)
+    assert any("不在词表中" in msg for msg in problems)

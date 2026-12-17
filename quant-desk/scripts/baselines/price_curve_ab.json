@@ -1,0 +1,9 @@
+{
+  "path": "price_curve_A_vs_B",
+  "repeat": 20,
+  "bars": 365,
+  "iterrows_sec": 0.3941,
+  "vectorized_sec": 0.0644,
+  "speedup_pct": 83.7,
+  "result_identical": true
+}

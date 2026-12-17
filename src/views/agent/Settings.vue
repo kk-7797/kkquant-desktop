@@ -27,6 +27,7 @@ import { advancedSectionHint, describeCloudLoadError, mcpFailureHint, mcpSuccess
 import { getBaseURL } from '@/api/base'
 import { getLocalHealth, getLocalTrust, getPythonChoice, purgeAllLocalData, type LocalHealth, type PythonChoiceInfo } from '@/api/modules/local'
 import { startMarketApp } from '@/api/modules/market-app'
+import { requestWizardOpen } from '@/composables/useFirstRunWizard'
 import {
   checkForwardAdjust,
   getDataCalendar,
@@ -132,6 +133,10 @@ function onAdoptDismissed() {
 const envSetupOpen = ref(false)
 function openEnvSetup() {
   envSetupOpen.value = true
+}
+/** 主动重开首次启动向导：触发 App 里的向导组件重新弹出（不改完成记录，避免下次启动又强制弹） */
+function reopenWizard() {
+  requestWizardOpen()
 }
 function onEnvOpenChange(open: boolean) {
   envSetupOpen.value = open
@@ -1150,6 +1155,7 @@ onMounted(() => {
         </div>
         <div class="row-action">
           <el-button size="small" plain :icon="Tools" @click="openEnvSetup">环境设置</el-button>
+          <el-button size="small" plain @click="reopenWizard">启动向导</el-button>
         </div>
       </div>
       <div class="st-row">

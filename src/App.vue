@@ -19,6 +19,7 @@
       </div>
     </template>
     <router-view v-else :key="retryKey" />
+    <FirstRunWizard />
     <UpdatePrompt
       v-model="updatePromptVisible"
       :info="updatePromptInfo"
@@ -38,6 +39,7 @@ import { startPresenceHeartbeat, stopPresenceHeartbeat } from '@/api/modules/pre
 import DisclaimerGate from '@/components/legal/DisclaimerGate.vue'
 import BootOverlay from '@/components/common/BootOverlay.vue'
 import UpdatePrompt from '@/components/layout/UpdatePrompt.vue'
+import FirstRunWizard from '@/components/guide/FirstRunWizard.vue'
 import { isDisclaimerAccepted } from '@/config/legal'
 import { isTauri } from '@/composables/useTauri'
 import { useUpdate, type UpdateInfo } from '@/composables/useUpdate'

@@ -45,7 +45,8 @@ def runtime_modes(capability: str) -> list[str]:
 __all__ = [
     "Provider", "PROVIDERS", "PROVIDER_BY_ID", "DataRegistry",
     "STATUS_OK", "STATUS_UNKNOWN", "STATUS_PLANNED", "STATUS_UNCONFIGURED",
-    "STATUS_LABELS", "PROBE_REUSE_SECS",
+    "STATUS_DISABLED", "STATUS_LABELS", "PROBE_REUSE_SECS",
+    "effective_sources", "validate_providers",
 ]
 
 STATUS_OK = "ok"
@@ -57,9 +58,10 @@ STATUS_TIMEOUT = "timeout"
 STATUS_EMPTY = "empty"
 STATUS_ERROR = "error"
 STATUS_UNKNOWN = "unknown"
-# 以下两个不是探测结果，是矩阵渲染用的派生状态
+# 以下三个不是探测结果，是矩阵渲染用的派生状态
 STATUS_PLANNED = "planned"
 STATUS_UNCONFIGURED = "unconfigured"
+STATUS_DISABLED = "disabled"
 
 STATUS_LABELS: dict[str, str] = {
     STATUS_OK: "可用",
@@ -73,6 +75,7 @@ STATUS_LABELS: dict[str, str] = {
     STATUS_UNKNOWN: "未探测",
     STATUS_PLANNED: "规划中",
     STATUS_UNCONFIGURED: "无来源",
+    STATUS_DISABLED: "已停用",
 }
 
 # 同一 Provider 的探测结果 10 秒内复用：两个页面同时打开不让网关吃两遍请求
@@ -96,7 +99,11 @@ _STATUS_RANK = {
     STATUS_ERROR: 8,
     STATUS_PLANNED: 9,
     STATUS_UNCONFIGURED: 10,
+    STATUS_DISABLED: 11,
 }
+
+# 规划中与已停用都不算「有效来源」，不参与能力整体状态的汇总
+_NON_EFFECTIVE_STATUSES = frozenset({STATUS_PLANNED, STATUS_DISABLED})
 
 
 @dataclass(frozen=True)
@@ -112,6 +119,8 @@ class Provider:
     requires: str = ""
     # 公共网页源才需要：来源条款/再分发限制。为空表示无额外合规说明。
     compliance: str = ""
+    # 停用的来源仍留在注册表供展示，但不参与选源与汇总，避免「假多源」。
+    enabled: bool = True
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -125,6 +134,7 @@ class Provider:
             "priority": dict(self.priority),
             "requires": self.requires,
             "compliance": self.compliance,
+            "enabled": self.enabled,
         }
 
 
@@ -146,6 +156,7 @@ PROVIDERS: tuple[Provider, ...] = (
         markets=("USHA", "USZA"),
         priority={"live": 999, "backtest": 999, "research": 999},
         requires="已停用",
+        enabled=False,
     ),
     Provider(
         id="local_store", label="本地数据仓", kind="local",
@@ -181,6 +192,38 @@ PROVIDERS: tuple[Provider, ...] = (
 )
 
 PROVIDER_BY_ID: dict[str, Provider] = {p.id: p for p in PROVIDERS}
+
+
+def effective_sources(capability_id: str) -> tuple[Provider, ...]:
+    """实际可参与选源的 Provider：必须启用，且在 capabilities 里真声明了该能力。
+
+    停用的来源（如 trader_fallback）即使还挂在 capabilities 上也不算数——
+    这是把「名义多源」戳破的唯一口径，矩阵与契约校验共用它。
+    """
+    return tuple(p for p in PROVIDERS
+                 if p.enabled and capability_id in p.capabilities)
+
+
+def validate_providers(providers: Iterable[Provider] = PROVIDERS) -> list[str]:
+    """最小 Provider 契约校验，返回问题描述（空列表＝全部合规）。
+
+    只查两件会骗人的事：声明的能力 ID 必须在 ``CAPABILITIES`` 词表中；
+    已停用的来源不得出现在任何能力的实际选源结果里。不引入注册表之外的抽象。
+    """
+    known = set(CAPABILITY_BY_ID)
+    problems: list[str] = []
+    valid = tuple(providers)
+    for p in valid:
+        for cap_id in (*p.capabilities, *p.planned):
+            if cap_id not in known:
+                problems.append(f"{p.id}: 能力 ID {cap_id} 不在词表中")
+    for p in valid:
+        if p.enabled:
+            continue
+        for cap_id in p.capabilities:
+            if p in effective_sources(cap_id):
+                problems.append(f"停用来源 {p.id} 仍参与 {cap_id} 选源")
+    return problems
 
 
 def _now() -> str:
@@ -318,6 +361,19 @@ class DataRegistry:
                          if cap.id in p.capabilities or cap.id in p.planned]
             cells: list[dict[str, Any]] = []
             for p in providers:
+                if not p.enabled:
+                    # 停用来源仍要露出，但标「已停用」而非「未探测/可用」：
+                    # 失败必须显性，用户不能误以为还能切过去。
+                    cells.append({
+                        "id": p.id, "label": p.label,
+                        "status": STATUS_DISABLED,
+                        "statusLabel": STATUS_LABELS[STATUS_DISABLED],
+                        "stale": False, "lastProbeAt": None, "lastOkAt": None,
+                        "latencyMs": None, "errorClass": "", "errorMessage": "",
+                        "detail": (f"该来源已停用：{p.requires or '不再支持'}；"
+                                   "不作为可用来源，也不会被选源"),
+                    })
+                    continue
                 declared = cap.id in p.capabilities
                 row = rows.get((cap.id, p.id))
                 if declared and p.id == "public_research" and not self.public_sources:
@@ -474,20 +530,28 @@ class DataRegistry:
                     **({"compliance": p.compliance} if p.compliance else {}),
                 })
 
-            if not cells:
-                overall = STATUS_UNCONFIGURED
-            elif any(c["status"] != STATUS_PLANNED for c in cells):
-                overall = min((c["status"] for c in cells
-                               if c["status"] != STATUS_PLANNED),
-                              key=lambda s: _STATUS_RANK.get(s, 99))
-            else:
+            # 停用/规划中的单元格不是「可用来源」，不参与整体状态汇总：
+            # 既不能拖累整体，也不能把未探测伪装成可用。
+            scoring = [c["status"] for c in cells
+                       if c["status"] not in _NON_EFFECTIVE_STATUSES]
+            if scoring:
+                overall = min(scoring, key=lambda s: _STATUS_RANK.get(s, 99))
+            elif any(c["status"] == STATUS_DISABLED for c in cells):
+                overall = STATUS_DISABLED
+            elif cells:
                 overall = STATUS_PLANNED
+            else:
+                overall = STATUS_UNCONFIGURED
+            effective = effective_sources(cap.id)
             item = cap.to_dict()
             modes = runtime_modes(cap.id)
             item.update({
                 "status": overall,
                 "statusLabel": STATUS_LABELS.get(overall, overall),
                 "providers": cells,
+                # 实际可参与选源的来源：停用来源不算数，戳破「名义多源」。
+                "effectiveSources": [p.id for p in effective],
+                "effectiveSourceCount": len(effective),
                 # 「能取数」和「策略能用」是两件事：后者只由运行时投递白名单决定。
                 # 放在这里是为了让面板能直接标出来，而不是让用户点开策略才发现
                 # 被 gate 拦下。三种模式分开给：板块成分只进模拟/实盘（回测拿它

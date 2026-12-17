@@ -291,15 +291,19 @@ def _price_curve(df: Any) -> list[dict[str, Any]]:
     """回测行情价格序列：给前端画「行情折线」，不是账户净值。
 
     分钟线保留到分钟（同一交易日会有多根 bar），日线只到日期。
+
+    性能：原实现用 ``iterrows``，每格构造 365 个 Series（15 格共 5475 个），
+    是 pandas 最慢的逐行遍历。改为直接遍历 index + close 列数组，结果逐位一致。
     """
+    closes = df["close"].to_numpy()
     rows: list[dict[str, Any]] = []
-    for idx, row in df.iterrows():
+    for idx, close in zip(df.index, closes):
         stamp = str(idx)
         if " " in stamp:
             label = stamp[:10] if stamp.split(" ", 1)[1].startswith("00:00:00") else stamp[:16]
         else:
             label = stamp[:10]
-        rows.append({"date": label, "close": round(float(row["close"]), 4)})
+        rows.append({"date": label, "close": round(float(close), 4)})
     return rows
 
 
@@ -319,22 +323,26 @@ def run_backtest(
     strategy: str = "sma_cross",
     cash: float = 1_000_000.0,
     commission: float = 0.0003,
+    _prepared_df: Any | None = None,
     **strategy_params: Any,
 ) -> dict[str, Any]:
     """在 FQGate K 线上跑一次回测，返回绩效摘要 + 净值曲线 + 成交明细。
 
     ``klines`` 直接接受 :meth:`FQGateClient.klines` 的返回（list[dict]），
     也接受 :class:`quant_desk.data.bundle.DataBundle`（取其中的 bars）。
+
+    ``_prepared_df`` 为内部入口：参数扫描复用预规范化行情时用；普通调用不传。
     """
     bars = _bars_of(klines)
     bt, pd = _load_bt()
-    if not bars:
+    if not bars and _prepared_df is None:
         raise ValueError("K 线数据为空，无法回测")
 
     factory = _strategy_factory(strategy)
     return _run_backtest_with_factory(
         bt, pd, bars, factory, cash=cash,
-        commission=commission, strategy_name=strategy, **strategy_params)
+        commission=commission, strategy_name=strategy,
+        _prepared_df=_prepared_df, **strategy_params)
 
 
 def run_backtest_with_factory(
@@ -364,10 +372,15 @@ def _run_backtest_with_factory(
     bt: Any, pd: Any, klines: list[dict[str, Any]],
     factory: Callable[..., Any], *,
     strategy_name: str, cash: float, commission: float,
+    _prepared_df: Any | None = None,
     **strategy_params: Any,
 ) -> dict[str, Any]:
-    """回测核心逻辑：工厂函数 → cerebro → 绩效计算。"""
-    df = _normalize_frame(pd, klines)
+    """回测核心逻辑：工厂函数 → cerebro → 绩效计算。
+
+    ``_prepared_df`` 是内部优化入口：参数扫描时 klines 相同、只有策略参数不同，
+    可由调用方预规范化一次后复用，省掉逐格重复整理。单次回测不传时行为完全不变。
+    """
+    df = _prepared_df if _prepared_df is not None else _normalize_frame(pd, klines)
 
     cerebro = bt.Cerebro(stdstats=False)
     # 自定义策略不写 notify_order 也要有成交明细（费用结构靠它分项）
@@ -899,11 +912,15 @@ def run_param_sweep(klines: list[dict[str, Any]], *,
                     cash: float = 1_000_000.0,
                     commission: float = 0.0003,
                     param_grid: dict[str, list] | None = None,
+                    share_panel: bool = True,
                     ) -> dict[str, Any]:
     """参数扫描：把整张网格跑一遍，看结论稳不稳（方案 4.5.4）。
 
     返回的是**整张网格**加几个分布性概括，不是排名。调用方若要排序，那是调用方的选择；
     引擎这一层不给「最优」这种口径。
+
+    ``share_panel``（默认 True）：整张网格复用同一份预规范化行情。两条路径结果逐位一致，
+    保留 False 供基准 A/B 对比与回退。
     """
     # 显式传了网格就按传的来：空的网格要报错，不能悄悄换成默认网格再跑一遍
     grid = (DEFAULT_GRIDS.get(strategy) or DEFAULT_GRIDS["sma_cross"]
@@ -916,6 +933,18 @@ def run_param_sweep(klines: list[dict[str, Any]], *,
         if not isinstance(values, (list, tuple)) or not values:
             raise ValueError(f"参数 {key} 的取值必须是非空数组")
 
+    # 共享行情面板：整张网格的 klines 相同，只有策略参数不同。预先规范化一次，
+    # 每格复用同一份 DataFrame，省掉逐格重复的 DataFrame 构造/日期解析/列规整。
+    # 结果必须与逐格独立准备逐位一致（由 scripts/bench_param_sweep.py 的指纹校验）。
+    # share_panel=False 走逐格独立准备，供基准 A/B 对比与回退。
+    shared_df: Any | None = None
+    if share_panel:
+        bars = _bars_of(klines)
+        _bt, pd = _load_bt()
+        if not bars:
+            raise ValueError("K 线数据为空，无法回测")
+        shared_df = _normalize_frame(pd, bars)
+
     cells: list[dict[str, Any]] = []
     for combo in itertools.product(*[list(grid[k]) for k in keys]):
         params = dict(zip(keys, combo, strict=False))
@@ -925,7 +954,7 @@ def run_param_sweep(klines: list[dict[str, Any]], *,
             continue
         try:
             r = run_backtest(klines, strategy=strategy, cash=cash,
-                             commission=commission, **params)
+                             commission=commission, _prepared_df=shared_df, **params)
         except (TypeError, ValueError) as exc:
             # 参数名/取值不被这一策略接受：这一格不成立，不是引擎坏了
             cells.append({"params": params, "status": "invalid",
