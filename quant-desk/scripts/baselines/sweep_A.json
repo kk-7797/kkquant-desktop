@@ -1,0 +1,37 @@
+{
+  "path": "A_independent_prepare",
+  "repeat": 3,
+  "bars": 365,
+  "grid": {
+    "fast": [
+      3,
+      5,
+      8
+    ],
+    "slow": [
+      13,
+      18,
+      21,
+      26,
+      34
+    ]
+  },
+  "timings_sec": [
+    7.3312,
+    1.9088,
+    2.3643
+  ],
+  "median_sec": 2.3643,
+  "cell_count": 15,
+  "summary": {
+    "cells": 15,
+    "ok": 15,
+    "invalid": 0,
+    "error": 0,
+    "positive_share": 0.9333,
+    "return_min": -6.4109,
+    "return_max": 18.6162,
+    "complete": true
+  },
+  "result_fp": "7704ebd5f087398f6e35f5352a9d04bdcb58aae0a2abcf11f52f2274dbd76732"
+}

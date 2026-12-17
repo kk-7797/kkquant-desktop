@@ -1,0 +1,346 @@
+{
+  "total": 22,
+  "tier_counts": {
+    "multi_source": 3,
+    "single_source": 16,
+    "gap": 3
+  },
+  "rows": [
+    {
+      "id": "bar.daily",
+      "label": "日线 OHLCV",
+      "phase": "P0",
+      "frequency": "1d",
+      "adjust_supported": [
+        "none",
+        "forward",
+        "backward"
+      ],
+      "actual_sources": [
+        "fqgate",
+        "trader_fallback",
+        "local_store"
+      ],
+      "planned_sources": [],
+      "tier": "multi_source"
+    },
+    {
+      "id": "quote.snapshot",
+      "label": "实时快照",
+      "phase": "P0",
+      "frequency": "realtime",
+      "adjust_supported": [
+        "none"
+      ],
+      "actual_sources": [
+        "fqgate",
+        "trader_fallback"
+      ],
+      "planned_sources": [],
+      "tier": "multi_source"
+    },
+    {
+      "id": "bar.minute",
+      "label": "分钟线",
+      "phase": "P2",
+      "frequency": "1m-60m",
+      "adjust_supported": [
+        "none",
+        "forward",
+        "backward"
+      ],
+      "actual_sources": [
+        "fqgate"
+      ],
+      "planned_sources": [
+        "local_store"
+      ],
+      "tier": "single_source"
+    },
+    {
+      "id": "depth.l5",
+      "label": "五档盘口",
+      "phase": "P1",
+      "frequency": "realtime",
+      "adjust_supported": [
+        "none"
+      ],
+      "actual_sources": [
+        "fqgate"
+      ],
+      "planned_sources": [],
+      "tier": "single_source"
+    },
+    {
+      "id": "tick.trade",
+      "label": "逐笔成交",
+      "phase": "P2",
+      "frequency": "tick",
+      "adjust_supported": [
+        "none"
+      ],
+      "actual_sources": [
+        "fqgate"
+      ],
+      "planned_sources": [],
+      "tier": "single_source"
+    },
+    {
+      "id": "intraday.1m",
+      "label": "当日分时",
+      "phase": "P2",
+      "frequency": "1m",
+      "adjust_supported": [
+        "none"
+      ],
+      "actual_sources": [
+        "fqgate"
+      ],
+      "planned_sources": [],
+      "tier": "single_source"
+    },
+    {
+      "id": "adj.factor",
+      "label": "复权因子",
+      "phase": "P2",
+      "frequency": "1d",
+      "adjust_supported": [
+        "none",
+        "forward",
+        "backward"
+      ],
+      "actual_sources": [
+        "local_store"
+      ],
+      "planned_sources": [],
+      "tier": "single_source"
+    },
+    {
+      "id": "corporate.action",
+      "label": "除权除息",
+      "phase": "P1",
+      "frequency": "event",
+      "adjust_supported": [
+        "none"
+      ],
+      "actual_sources": [
+        "fqgate"
+      ],
+      "planned_sources": [],
+      "tier": "single_source"
+    },
+    {
+      "id": "calendar.trading",
+      "label": "交易日历",
+      "phase": "P1",
+      "frequency": "1d",
+      "adjust_supported": [
+        "none"
+      ],
+      "actual_sources": [
+        "fqgate"
+      ],
+      "planned_sources": [],
+      "tier": "single_source"
+    },
+    {
+      "id": "universe.cn",
+      "label": "A 股证券目录",
+      "phase": "P1",
+      "frequency": "1d",
+      "adjust_supported": [
+        "none"
+      ],
+      "actual_sources": [
+        "fqgate",
+        "local_store"
+      ],
+      "planned_sources": [],
+      "tier": "multi_source"
+    },
+    {
+      "id": "profile.security",
+      "label": "证券画像",
+      "phase": "P2",
+      "frequency": "1d",
+      "adjust_supported": [
+        "none"
+      ],
+      "actual_sources": [
+        "local_store"
+      ],
+      "planned_sources": [],
+      "tier": "single_source"
+    },
+    {
+      "id": "limit.pool",
+      "label": "涨停/跌停池",
+      "phase": "P3",
+      "frequency": "1d",
+      "adjust_supported": [
+        "none"
+      ],
+      "actual_sources": [
+        "local_store"
+      ],
+      "planned_sources": [],
+      "tier": "single_source"
+    },
+    {
+      "id": "fundamental.report",
+      "label": "财务报表",
+      "phase": "P2",
+      "frequency": "quarterly",
+      "adjust_supported": [
+        "none"
+      ],
+      "actual_sources": [
+        "public_research"
+      ],
+      "planned_sources": [
+        "file_import"
+      ],
+      "tier": "single_source"
+    },
+    {
+      "id": "estimate.consensus",
+      "label": "一致预期",
+      "phase": "P2",
+      "frequency": "monthly",
+      "adjust_supported": [
+        "none"
+      ],
+      "actual_sources": [
+        "public_research"
+      ],
+      "planned_sources": [],
+      "tier": "single_source"
+    },
+    {
+      "id": "valuation.history",
+      "label": "估值历史",
+      "phase": "P2",
+      "frequency": "1d",
+      "adjust_supported": [
+        "none"
+      ],
+      "actual_sources": [
+        "public_research"
+      ],
+      "planned_sources": [],
+      "tier": "single_source"
+    },
+    {
+      "id": "sector.member",
+      "label": "板块/概念成分",
+      "phase": "P2",
+      "frequency": "1d",
+      "adjust_supported": [
+        "none"
+      ],
+      "actual_sources": [
+        "public_research"
+      ],
+      "planned_sources": [
+        "file_import"
+      ],
+      "tier": "single_source"
+    },
+    {
+      "id": "market.breadth",
+      "label": "涨跌分布",
+      "phase": "P2",
+      "frequency": "realtime",
+      "adjust_supported": [
+        "none"
+      ],
+      "actual_sources": [
+        "public_research"
+      ],
+      "planned_sources": [],
+      "tier": "single_source"
+    },
+    {
+      "id": "market.turnover",
+      "label": "成交额榜",
+      "phase": "P2",
+      "frequency": "realtime",
+      "adjust_supported": [
+        "none"
+      ],
+      "actual_sources": [
+        "public_research"
+      ],
+      "planned_sources": [],
+      "tier": "single_source"
+    },
+    {
+      "id": "lhb.detail",
+      "label": "龙虎榜",
+      "phase": "后续",
+      "frequency": "1d",
+      "adjust_supported": [
+        "none"
+      ],
+      "actual_sources": [],
+      "planned_sources": [],
+      "tier": "gap"
+    },
+    {
+      "id": "flow.northbound",
+      "label": "北向资金",
+      "phase": "后续",
+      "frequency": "1d",
+      "adjust_supported": [
+        "none"
+      ],
+      "actual_sources": [],
+      "planned_sources": [],
+      "tier": "gap"
+    },
+    {
+      "id": "l2.order",
+      "label": "L2 逐笔委托",
+      "phase": "后续",
+      "frequency": "tick",
+      "adjust_supported": [
+        "none"
+      ],
+      "actual_sources": [],
+      "planned_sources": [],
+      "tier": "gap"
+    },
+    {
+      "id": "news.announcement",
+      "label": "公告/新闻",
+      "phase": "P2",
+      "frequency": "event",
+      "adjust_supported": [
+        "none"
+      ],
+      "actual_sources": [
+        "public_research"
+      ],
+      "planned_sources": [],
+      "tier": "single_source"
+    }
+  ],
+  "phase1_focus": [
+    "bar.minute",
+    "depth.l5",
+    "tick.trade",
+    "intraday.1m",
+    "adj.factor",
+    "corporate.action",
+    "calendar.trading",
+    "profile.security",
+    "limit.pool",
+    "fundamental.report",
+    "estimate.consensus",
+    "valuation.history",
+    "sector.member",
+    "market.breadth",
+    "market.turnover",
+    "news.announcement"
+  ]
+}

@@ -55,6 +55,10 @@ quant-desk-mcp = "quant_desk.mcp_server:main"
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 asyncio_mode = "auto"
+# 相位 0 内核护栏套件：任何优化前后都用 `pytest -m kernel_guard` 一键回归五类不变量
+markers = [
+    "kernel_guard: 确定性内核不变量的快速冒烟（状态机/fail-closed/回环/双门槛/回测台账）",
+]
 # src 布局：不设 pythonpath 时 pytest 会 import 到 site-packages 里的旧安装包，
 # 本地源码改动看着“测试挂了”，实际测的是随包旧版本。
 pythonpath = ["src"]
