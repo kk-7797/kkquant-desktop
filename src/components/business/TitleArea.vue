@@ -2,7 +2,7 @@
   <div class="title-area" role="region" :aria-label="title">
     <div class="title-area__main">
       <h2 :id="`title-${title.replace(/\s+/g, '-')}`" class="title-area__text">{{ title }}</h2>
-      <p v-if="description" class="title-area__desc">{{ description }}</p>
+      <p v-if="resolvedDescription" class="title-area__desc">{{ resolvedDescription }}</p>
     </div>
     <div v-if="$slots.actions || showRefresh" class="title-area__actions">
       <el-button
@@ -19,17 +19,25 @@
 </template>
 
 <script lang="ts" setup>
+import { computed } from 'vue'
 import { Refresh } from '@element-plus/icons-vue'
 
-withDefaults(defineProps<{
+// `subtitle` 为 `description` 的兼容别名：历史页面两种写法并存，统一在组件内收口到同一描述槽
+const props = withDefaults(defineProps<{
   title: string
   description?: string
+  /** 兼容别名，等价于 description */
+  subtitle?: string
   showRefresh?: boolean
   loading?: boolean
 }>(), {
+  description: undefined,
+  subtitle: undefined,
   showRefresh: false,
   loading: false
 })
+
+const resolvedDescription = computed(() => props.subtitle ?? props.description)
 
 defineEmits<{
   refresh: []

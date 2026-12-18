@@ -1,11 +1,10 @@
 <template>
   <div class="report-approval-page">
-    <TitleArea title="研报审批" subtitle="待审批与已审批的研究报告" />
+    <PageHeader title="研报审批" description="待审批与已审批的研究报告；通过/驳回审批意见接口待后端契约。" />
 
-    <el-card shadow="never">
-      <template #header>
-        <div class="card-head">
-          <span>报告列表</span>
+    <PageCard>
+      <FilterBar :model="{ statusFilter }">
+        <el-form-item label="状态">
           <el-select v-model="statusFilter" placeholder="全部状态" clearable style="width: 160px" @change="load">
             <el-option label="草稿" value="DRAFT" />
             <el-option label="审批中" value="PENDING" />
@@ -13,8 +12,9 @@
             <el-option label="已驳回" value="REJECTED" />
             <el-option label="已归档" value="ARCHIVED" />
           </el-select>
-        </div>
-      </template>
+        </el-form-item>
+      </FilterBar>
+
       <DataTable :data="list" :loading="loading" stripe @refresh="load">
         <el-table-column prop="reportId" label="ID" width="90" />
         <el-table-column prop="title" label="标题" min-width="220" show-overflow-tooltip />
@@ -22,35 +22,27 @@
         <el-table-column prop="relatedTickers" label="关联标的" min-width="160" show-overflow-tooltip />
         <el-table-column label="状态" width="110" align="center">
           <template #default="{ row }">
-            <el-tag :type="statusType(row.status)" size="small">{{ row.status || '—' }}</el-tag>
+            <StatusTag :status="row.status" :map="APPROVAL_STATUS_MAP" />
           </template>
         </el-table-column>
         <el-table-column prop="publishedAt" label="发布时间" width="170" />
         <el-table-column label="操作" width="160" align="center" fixed="right">
           <template #default="{ row }">
             <el-button link type="primary" size="small" @click="openDetail(row)">查看</el-button>
-            <el-button
-              v-if="row.status === 'PENDING'"
-              link type="success" size="small"
-              @click="approve(row)"
-            >通过</el-button>
-            <el-button
-              v-if="row.status === 'PENDING'"
-              link type="danger" size="small"
-              @click="reject(row)"
-            >驳回</el-button>
+            <el-button v-if="row.status === 'PENDING'" link type="success" size="small" @click="approve(row)">通过</el-button>
+            <el-button v-if="row.status === 'PENDING'" link type="danger" size="small" @click="reject(row)">驳回</el-button>
           </template>
         </el-table-column>
       </DataTable>
-      <pagination-bar v-model:current-page="query.pageNum" v-model:page-size="query.pageSize" :total="total" @change="load" />
-    </el-card>
+      <PaginationBar v-model:current-page="query.pageNum" v-model:page-size="query.pageSize" :total="total" @change="load" />
+    </PageCard>
 
     <el-drawer v-model="detailVisible" :title="current?.title || '报告详情'" size="520px">
       <div v-loading="detailLoading">
         <div v-if="current" class="detail-meta">
-          <el-tag :type="statusType(current.status)" size="small">{{ current.status }}</el-tag>
-          <span class="meta-author">作者ID: {{ current.authorUserId }}</span>
-          <span class="meta-time">{{ current.publishedAt }}</span>
+          <StatusTag :status="current.status" :map="APPROVAL_STATUS_MAP" />
+          <span class="meta-author">作者ID: {{ current.authorUserId ?? '—' }}</span>
+          <span class="meta-time">{{ current.publishedAt || '—' }}</span>
         </div>
         <pre class="detail-body">{{ current ? '研报正文请在编辑器中查看（关联标的：' + (current.relatedTickers || '—') + '）' : '' }}</pre>
       </div>
@@ -62,11 +54,29 @@
 import { ref, reactive, onMounted } from 'vue'
 import ElMessage from 'element-plus/es/components/message/index'
 import { listReports, getReport, archiveReport, type ResearchReport } from '@/api/modules/quant-report'
-import TitleArea from '@/components/business/TitleArea.vue'
+import PageHeader from '@/components/business/PageHeader.vue'
+import FilterBar from '@/components/business/FilterBar.vue'
+import PageCard from '@/components/business/PageCard.vue'
 import DataTable from '@/components/business/DataTable.vue'
 import PaginationBar from '@/components/business/PaginationBar.vue'
+import StatusTag from '@/components/business/StatusTag.vue'
+import { unwrapApi } from '@/utils/api-response'
 
 defineOptions({ name: 'QuantReportApproval' })
+
+interface ReportPage {
+  records?: ResearchReport[]
+  list?: ResearchReport[]
+  total?: number
+}
+
+const APPROVAL_STATUS_MAP: Record<string, { text: string; tone: 'ok' | 'warn' | 'error' | 'muted' }> = {
+  DRAFT: { text: '草稿', tone: 'muted' },
+  PENDING: { text: '审批中', tone: 'warn' },
+  APPROVED: { text: '已通过', tone: 'ok' },
+  REJECTED: { text: '已驳回', tone: 'error' },
+  ARCHIVED: { text: '已归档', tone: 'muted' },
+}
 
 const loading = ref(false)
 const list = ref<ResearchReport[]>([])
@@ -78,48 +88,66 @@ const detailVisible = ref(false)
 const detailLoading = ref(false)
 const current = ref<ResearchReport | null>(null)
 
-function statusType(status?: string): 'success' | 'info' | 'warning' | 'danger' | 'primary' {
-  const map: Record<string, any> = {
-    DRAFT: 'info', PENDING: 'warning', APPROVED: 'success', REJECTED: 'danger', ARCHIVED: 'primary'
-  }
-  return map[status || ''] || 'info'
+function errTextOf(e: unknown, fallback: string): string {
+  if (e instanceof Error && e.message) return e.message
+  if (typeof e === 'string' && e) return e
+  return fallback
 }
 
 async function load() {
   loading.value = true
   try {
     const res = await listReports({ status: statusFilter.value || undefined, pageNum: query.pageNum, pageSize: query.pageSize })
-    const data = (res as any)?.data?.data
+    const data = unwrapApi<ReportPage>(res)
     list.value = data?.records || data?.list || []
     total.value = data?.total ?? list.value.length
-  } finally { loading.value = false }
+  } catch (e) {
+    list.value = []
+    total.value = 0
+    ElMessage.error('审批列表加载失败：' + errTextOf(e, '未知错误'))
+  } finally {
+    loading.value = false
+  }
 }
 
-async function openDetail(row: any) {
-  if (row.reportId == null) return
-  current.value = row
+async function openDetail(row: unknown) {
+  const r = row as ResearchReport
+  if (r.reportId == null) return
+  current.value = r
   detailVisible.value = true
   detailLoading.value = true
   try {
-    const res = await getReport(row.reportId)
-    current.value = (res as any)?.data?.data ?? row
-  } finally { detailLoading.value = false }
+    const res = await getReport(r.reportId)
+    current.value = unwrapApi<ResearchReport>(res) ?? r
+  } catch (e) {
+    ElMessage.error('详情加载失败：' + errTextOf(e, '未知错误'))
+  } finally {
+    detailLoading.value = false
+  }
 }
-async function approve(row: any) {
-  if (row.reportId == null) return
+
+async function approve(row: unknown) {
+  const r = row as ResearchReport
+  if (r.reportId == null) return
   try {
-    await archiveReport(row.reportId)
+    await archiveReport(r.reportId)
     ElMessage.success('已通过并归档')
     await load()
-  } catch { /* ignore */ }
+  } catch (e) {
+    ElMessage.error('操作失败：' + errTextOf(e, '未知错误'))
+  }
 }
-async function reject(row: any) {
-  if (row.reportId == null) return
+
+async function reject(row: unknown) {
+  const r = row as ResearchReport
+  if (r.reportId == null) return
   try {
-    await archiveReport(row.reportId)
+    await archiveReport(r.reportId)
     ElMessage.info('已驳回')
     await load()
-  } catch { /* ignore */ }
+  } catch (e) {
+    ElMessage.error('操作失败：' + errTextOf(e, '未知错误'))
+  }
 }
 
 onMounted(load)
@@ -127,7 +155,6 @@ onMounted(load)
 
 <style scoped>
 .report-approval-page { padding: 20px; }
-.card-head { display: flex; justify-content: space-between; align-items: center; }
 .detail-meta { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; }
 .meta-author { font-size: var(--kk-font-size-body); color: var(--el-text-color-secondary); }
 .meta-time { font-size: var(--kk-font-size-body); color: var(--el-text-color-secondary); }

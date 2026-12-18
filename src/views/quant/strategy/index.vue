@@ -1,13 +1,13 @@
 <template>
   <div class="page-container">
-    <BreadcrumbNav />
-    <TitleArea title="策略管理">
-      <template #extra>
-        <el-tag type="info" effect="plain" size="small">
-          策略开发请前往「量化开发工作台」，本页用于发布/下线/删除
-        </el-tag>
+    <PageHeader title="策略管理" description="策略发布 / 下线 / 删除；策略开发请前往「量化开发工作台」">
+      <template #actions>
+        <el-button type="primary" :icon="EditPen" @click="goDevStudio()">
+          前往开发工作台
+        </el-button>
+        <el-button :icon="Refresh" @click="loadData">刷新</el-button>
       </template>
-    </TitleArea>
+    </PageHeader>
 
     <SearchArea :model="queryParams" @search="handleQuery" @reset="resetQuery">
       <el-form-item label="策略名称">
@@ -23,20 +23,13 @@
     </SearchArea>
 
     <DataTable :data="tableData" :loading="loading" stripe @refresh="loadData">
-      <template #toolbar>
-        <el-button type="primary" :icon="EditPen" @click="goDevStudio()">
-          前往开发工作台
-        </el-button>
-        <el-button :icon="Refresh" @click="loadData">刷新</el-button>
-      </template>
-
       <el-table-column label="ID" prop="strategyId" width="80" align="center" />
       <el-table-column label="策略名称" prop="strategyName" min-width="160" show-overflow-tooltip />
       <el-table-column label="编码" prop="strategyCode" width="140" show-overflow-tooltip />
       <el-table-column label="类型" width="100" align="center">
         <template #default="{ row }">
           <span v-if="row.strategyType">{{ row.strategyType }}</span>
-          <span v-else class="text-muted">-</span>
+          <span v-else class="text-muted">—</span>
         </template>
       </el-table-column>
       <el-table-column label="来源" width="90" align="center">
@@ -47,12 +40,12 @@
       </el-table-column>
       <el-table-column label="版本" width="90" align="center">
         <template #default="{ row }">
-          <span class="version-badge">v{{ row.currentVersion || '-' }}</span>
+          <span class="version-badge">v{{ row.currentVersion || '—' }}</span>
         </template>
       </el-table-column>
       <el-table-column label="状态" width="100" align="center">
         <template #default="{ row }">
-          <el-tag :type="statusTagType(row.status)" size="small">{{ statusLabel(row.status) }}</el-tag>
+          <StatusTag :status="row.status" :map="STATUS_MAP" />
         </template>
       </el-table-column>
       <el-table-column label="创建时间" prop="createTime" width="160" />
@@ -75,25 +68,33 @@
       @change="loadData"
     />
 
-    <el-dialog v-model="detailVisible" title="策略详情" width="900px" @closed="activeDetailTab = 'info'">
+    <el-drawer
+      v-model="detailVisible"
+      :title="`策略详情 — ${detail.strategyName || detail.strategyId || ''}`"
+      direction="rtl"
+      size="60%"
+      :append-to-body="true"
+      @closed="activeDetailTab = 'info'"
+    >
       <el-tabs v-model="activeDetailTab">
         <el-tab-pane label="基本信息" name="info">
           <div class="strategy-info-row">
             <div class="strategy-name-tag">
               <span class="strategy-name-text">{{ detail.strategyName }}</span>
-              <el-tag :type="statusTagType(detail.status)" size="small">{{ statusLabel(detail.status) }}</el-tag>
+              <StatusTag :status="detail.status" :map="STATUS_MAP" />
             </div>
             <div class="strategy-meta-row">
               <div class="meta-item"><span class="m-label">ID</span><span class="m-val">{{ detail.strategyId }}</span></div>
-              <div class="meta-item"><span class="m-label">编码</span><span class="m-val mono">{{ detail.strategyCode || '-' }}</span></div>
-              <div class="meta-item"><span class="m-label">版本</span><span class="m-val version-badge">v{{ detail.currentVersion || '-' }}</span></div>
-              <div class="meta-item"><span class="m-label">类型</span><span class="m-val">{{ detail.strategyType || '-' }}</span></div>
-              <div class="meta-item"><span class="m-label">市场</span><span class="m-val">{{ detail.market || '-' }}</span></div>
-              <div class="meta-item"><span class="m-label">频率</span><span class="m-val">{{ detail.frequency || '-' }}</span></div>
-              <div class="meta-item"><span class="m-label">Python类</span><span class="m-val mono">{{ detail.pythonClass || '-' }}</span></div>
-              <div class="meta-item"><span class="m-label">创建时间</span><span class="m-val">{{ detail.createTime }}</span></div>
-              <div class="meta-item"><span class="m-label">更新时间</span><span class="m-val">{{ detail.updateTime }}</span></div>
+              <div class="meta-item"><span class="m-label">编码</span><span class="m-val mono">{{ detail.strategyCode || '—' }}</span></div>
+              <div class="meta-item"><span class="m-label">版本</span><span class="m-val version-badge">v{{ detail.currentVersion || '—' }}</span></div>
+              <div class="meta-item"><span class="m-label">类型</span><span class="m-val">{{ detail.strategyType || '—' }}</span></div>
+              <div class="meta-item"><span class="m-label">市场</span><span class="m-val">{{ detail.market || '—' }}</span></div>
+              <div class="meta-item"><span class="m-label">频率</span><span class="m-val">{{ detail.frequency || '—' }}</span></div>
+              <div class="meta-item"><span class="m-label">Python类</span><span class="m-val mono">{{ detail.pythonClass || '—' }}</span></div>
+              <div class="meta-item"><span class="m-label">创建时间</span><span class="m-val">{{ detail.createTime || '—' }}</span></div>
+              <div class="meta-item"><span class="m-label">更新时间</span><span class="m-val">{{ detail.updateTime || '—' }}</span></div>
             </div>
+            <p class="version-timeline-note">版本历史：后端暂未提供版本记录接口，当前仅展示当前版本；复制策略入口待后端克隆接口就绪后补充。</p>
           </div>
           <div v-if="detail.strategySource" class="source-section">
             <div class="section-title">策略源码</div>
@@ -174,7 +175,7 @@
               </el-table-column>
               <el-table-column label="状态" width="90" align="center">
                 <template #default="{ row }">
-                  <el-tag :type="backtestStatusTag(row.status)" size="small">{{ backtestStatusLabel(row.status) }}</el-tag>
+                  <StatusTag :status="row.status" :map="BACKTEST_STATUS_MAP" />
                 </template>
               </el-table-column>
               <el-table-column label="完成时间" prop="finishAt" width="170" />
@@ -194,7 +195,7 @@
         <el-button @click="detailVisible = false">关闭</el-button>
         <el-button v-permission="['quant:devstudio:save']" type="primary" @click="goDevStudio(detail)">前往工作台编辑</el-button>
       </template>
-    </el-dialog>
+    </el-drawer>
   </div>
 </template>
 
@@ -209,7 +210,9 @@ import {
 } from '@/api/modules/quant'
 import { getJobPage, addJob, updateJob, deleteJob, triggerJob, type SysJob } from '@/api/modules/scheduler'
 import StateBlock from '@/components/common/StateBlock.vue'
-import BreadcrumbNav from '@/components/business/BreadcrumbNav.vue'
+import PageHeader from '@/components/business/PageHeader.vue'
+import StatusTag from '@/components/business/StatusTag.vue'
+import type { Tone } from '@/utils/personal-workbench'
 import StrategyPerfChart from './components/StrategyPerfChart.vue'
 
 const router = useRouter()
@@ -219,13 +222,19 @@ const total = ref(0)
 
 const queryParams = reactive({ pageNum: 1, pageSize: 10, name: '', status: '' })
 
-const statusTagType = (s?: string): 'info' | 'success' | 'warning' => {
-  const m: Record<string, 'info' | 'success' | 'warning'> = { DRAFT: 'info', PUBLISHED: 'success', DEPRECATED: 'warning' }
-  return m[s || ''] || 'info'
+/** 共享策略状态映射：文案与色阶统一走 StatusTag，未知状态回退原始状态词 */
+const STATUS_MAP: Record<string, { text: string; tone: Tone }> = {
+  DRAFT: { text: '草稿', tone: 'muted' },
+  PUBLISHED: { text: '已发布', tone: 'ok' },
+  DEPRECATED: { text: '已下线', tone: 'warn' },
 }
-const statusLabel = (s?: string) => {
-  const m: Record<string, string> = { DRAFT: '草稿', PUBLISHED: '已发布', DEPRECATED: '已下线' }
-  return m[s || ''] || s || '-'
+
+/** 回测任务状态映射 */
+const BACKTEST_STATUS_MAP: Record<string, { text: string; tone: Tone }> = {
+  QUEUED: { text: '排队中', tone: 'muted' },
+  RUNNING: { text: '运行中', tone: 'warn' },
+  DONE: { text: '完成', tone: 'ok' },
+  FAILED: { text: '失败', tone: 'error' },
 }
 
 async function loadData() {
@@ -362,14 +371,6 @@ async function handleRemoveSchedule() {
 }
 function getDefaultStartDate(): string { const d = new Date(); d.setMonth(d.getMonth() - 1); return d.toISOString().slice(0, 10) }
 function getDefaultEndDate(): string { return new Date().toISOString().slice(0, 10) }
-function backtestStatusTag(s?: string): 'info' | 'success' | 'warning' | 'primary' | 'danger' {
-  const m: Record<string, any> = { QUEUED: 'info', RUNNING: 'primary', DONE: 'success', FAILED: 'danger' }
-  return m[s || ''] || 'info'
-}
-function backtestStatusLabel(s?: string) {
-  const m: Record<string, string> = { QUEUED: '排队中', RUNNING: '运行中', DONE: '完成', FAILED: '失败' }
-  return m[s || ''] || s || '-'
-}
 const parsedParams = computed(() => {
   if (!detail.value.paramsSchema) return null
   try { return typeof detail.value.paramsSchema === 'string' ? JSON.parse(detail.value.paramsSchema) : detail.value.paramsSchema }
@@ -420,4 +421,5 @@ onMounted(() => { loadData() })
 .cron-hint { font-size: var(--kk-font-size-sm); color: var(--el-text-color-secondary); font-style: italic; }
 .schedule-actions { display: flex; gap: 10px; flex-wrap: wrap; padding-top: 4px; }
 .recent-backtest { margin-top: 4px; }
+.version-timeline-note { margin: 12px 0 0; font-size: var(--kk-font-size-sm); color: var(--kk-text-secondary); }
 </style>

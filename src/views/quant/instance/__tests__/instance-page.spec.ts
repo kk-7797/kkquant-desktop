@@ -102,9 +102,9 @@ import InstancePage from '../index.vue'
 
 const stubs = {
   BreadcrumbNav: true,
-  TitleArea: {
+  PageHeader: {
     props: ['title'],
-    template: '<div class="title-area">{{ title }}<slot name="extra" /></div>',
+    template: '<div class="title-area">{{ title }}<slot name="actions" /></div>',
   },
   InstanceOverviewCharts: true,
   StateBlock: {

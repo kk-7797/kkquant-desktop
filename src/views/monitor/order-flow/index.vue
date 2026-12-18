@@ -1,19 +1,20 @@
 <template>
   <div class="page-container">
-    <TitleArea title="订单流监控" description="委托流水与成交回报审计视图" :loading="loading" show-refresh @refresh="load" />
+    <PageHeader title="订单流监控" description="委托流水与成交回报审计视图" />
 
-    <el-card shadow="never" class="section-card">
+    <PageCard>
       <el-tabs v-model="activeTab" @tab-change="onTabChange">
         <el-tab-pane label="委托流水" name="order" />
         <el-tab-pane label="成交回报" name="fill" />
       </el-tabs>
 
-      <div class="filters">
-        <el-input v-model="keyword" placeholder="代码 / 实例ID / 信号ID" clearable style="width: 260px" @keyup.enter="reload" @clear="reload" />
-        <el-button type="primary" @click="reload">查询</el-button>
-      </div>
+      <FilterBar :model="{ keyword }" @search="reload" @reset="reload">
+        <el-form-item label="关键字">
+          <el-input v-model="keyword" placeholder="代码 / 实例ID / 信号ID" clearable style="width: 260px" />
+        </el-form-item>
+      </FilterBar>
 
-      <el-table :data="list" v-loading="loading" stripe>
+      <DataTable :data="list" :loading="loading" stripe @refresh="load">
         <template v-if="activeTab === 'order'">
           <el-table-column label="委托ID" prop="orderLogId" min-width="200" show-overflow-tooltip />
           <el-table-column label="信号ID" prop="signalId" min-width="180" show-overflow-tooltip />
@@ -24,10 +25,12 @@
           <el-table-column label="成交价" prop="filledPrice" width="110" />
           <el-table-column label="成交数量" prop="filledQuantity" width="110" />
           <el-table-column label="状态" width="110">
-            <template #default="{ row }"><el-tag size="small" :type="statusType(row.status)">{{ row.status || '-' }}</el-tag></template>
+            <template #default="{ row }">
+              <StatusTag :status="String(row.status)" :tone="statusTone(row.status)" :text="row.status || '—'" />
+            </template>
           </el-table-column>
           <el-table-column label="时间" min-width="170">
-            <template #default="{ row }">{{ formatTime(row.createTime) }}</template>
+            <template #default="{ row }">{{ formatTime(row.createTime) || '—' }}</template>
           </el-table-column>
         </template>
         <template v-else>
@@ -39,48 +42,74 @@
           <el-table-column label="成交数量" prop="fillQuantity" width="110" />
           <el-table-column label="手续费" prop="commission" width="110" />
           <el-table-column label="成交时间" min-width="170">
-            <template #default="{ row }">{{ formatTime(row.fillTime) }}</template>
+            <template #default="{ row }">{{ formatTime(row.fillTime) || '—' }}</template>
           </el-table-column>
         </template>
-        <template #empty>
-          <el-empty description="暂无数据" />
-        </template>
-      </el-table>
+      </DataTable>
 
-      <el-pagination
-        class="pager"
-        layout="total, sizes, prev, pager, next"
-        :total="total"
-        :page-size="pageSize"
-        :current-page="pageNum"
-        :page-sizes="[10, 20, 50]"
-        @size-change="(s: number) => { pageSize = s; pageNum = 1; load() }"
-        @current-change="(p: number) => { pageNum = p; load() }"
-      />
-    </el-card>
+      <PaginationBar v-model:current-page="pageNum" v-model:page-size="pageSize" :total="total" @change="load" />
+    </PageCard>
   </div>
 </template>
 
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
-import TitleArea from '@/components/business/TitleArea.vue'
+import PageHeader from '@/components/business/PageHeader.vue'
+import PageCard from '@/components/business/PageCard.vue'
+import FilterBar from '@/components/business/FilterBar.vue'
+import DataTable from '@/components/business/DataTable.vue'
+import PaginationBar from '@/components/business/PaginationBar.vue'
+import StatusTag from '@/components/business/StatusTag.vue'
 import { formatTime } from '@/utils/relay-ui'
 import { listOrderLogs, listFillLogs } from '@/api/modules/quant-trade-flow'
+import { unwrapApi } from '@/utils/api-response'
+import type { Tone } from '@/utils/personal-workbench'
+
+interface FlowRow {
+  orderLogId?: string
+  signalId?: string
+  symbol?: string
+  action?: string
+  price?: number
+  quantity?: number
+  filledPrice?: number
+  filledQuantity?: number
+  status?: string
+  createTime?: string
+  fillId?: string
+  fillPrice?: number
+  fillQuantity?: number
+  commission?: number
+  fillTime?: string
+}
+interface FlowPage {
+  records?: FlowRow[]
+  list?: FlowRow[]
+  total?: number
+}
 
 const loading = ref(false)
 const activeTab = ref<'order' | 'fill'>('order')
-const list = ref<any[]>([])
+const list = ref<FlowRow[]>([])
 const total = ref(0)
 const pageNum = ref(1)
 const pageSize = ref(20)
 const keyword = ref('')
 
-function statusType(s?: string) {
-  if (!s) return 'info'
-  if (/fail|reject|cancel/i.test(s)) return 'danger'
-  if (/success|filled|done/i.test(s)) return 'success'
-  return 'warning'
+function statusTone(s?: string): Tone {
+  if (!s) return 'muted'
+  if (/fail|reject|cancel/i.test(s)) return 'error'
+  if (/success|filled|done/i.test(s)) return 'ok'
+  return 'warn'
+}
+
+function errTextOf(e: unknown, fallback: string): string {
+  if (e instanceof Error && e.message) return e.message
+  const resp = (e as { response?: { data?: { msg?: string } } })?.response?.data
+  if (resp?.msg) return resp.msg
+  if (typeof e === 'string' && e) return e
+  return fallback
 }
 
 async function load() {
@@ -92,13 +121,14 @@ async function load() {
       params.instanceId = keyword.value
       params.signalId = keyword.value
     }
-    const res: any =
-      activeTab.value === 'order' ? await listOrderLogs(params) : await listFillLogs(params)
-    const body = res?.data?.data ?? {}
-    list.value = body?.records ?? []
+    const res = activeTab.value === 'order' ? await listOrderLogs(params) : await listFillLogs(params)
+    const body = unwrapApi<FlowPage>(res)
+    list.value = body?.records || body?.list || []
     total.value = body?.total ?? list.value.length
-  } catch (e: any) {
-    ElMessage.error(e?.response?.data?.msg || e?.message || '订单流加载失败')
+  } catch (e) {
+    list.value = []
+    total.value = 0
+    ElMessage.error('订单流加载失败：' + errTextOf(e, '未知错误'))
   } finally {
     loading.value = false
   }
@@ -117,16 +147,4 @@ onMounted(load)
 </script>
 
 <style scoped lang="scss">
-.section-card {
-  border-radius: var(--kk-radius-sm);
-}
-.filters {
-  display: flex;
-  gap: 12px;
-  margin-bottom: 12px;
-}
-.pager {
-  margin-top: 16px;
-  justify-content: flex-end;
-}
 </style>

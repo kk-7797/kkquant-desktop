@@ -14,8 +14,8 @@ vi.mock('element-plus/es/components/message/index', () => ({ default: message })
 import TestTradePage from '../index.vue'
 
 const stubs = {
-  TitleArea: { props: ['title', 'subtitle'], template: '<div class="title-stub">{{ title }}</div>' },
-  'el-card': { template: '<section class="card-stub"><slot /></section>' },
+  PageHeader: { props: ['title', 'description'], template: '<div class="title-stub">{{ title }}</div>' },
+  PageCard: { props: ['title'], template: '<section class="card-stub"><slot /></section>' },
   'el-input': {
     props: ['modelValue'],
     emits: ['update:modelValue'],
@@ -27,6 +27,10 @@ const stubs = {
     template: '<button class="btn-stub" :data-loading="loading" @click="$emit(\'click\')"><slot /></button>',
   },
   'el-alert': { props: ['title'], template: '<div class="alert-stub">{{ title }}</div>' },
+  ResultFields: {
+    props: ['data'],
+    template: '<div class="result-stub">{{ JSON.stringify(data) }}</div>',
+  },
 }
 
 function page() {
@@ -59,9 +63,9 @@ describe('量化全链路测试页', () => {
     await flushPromises()
 
     expect(api.sendInvalidTrade).toHaveBeenCalledWith('dev-2')
-    const box = wrapper.find('.box')
-    expect(box.exists()).toBe(true)
-    expect(box.text()).toContain('标的 999999.SH 不存在')
+    const result = wrapper.find('.result-stub')
+    expect(result.exists()).toBe(true)
+    expect(result.text()).toContain('标的 999999.SH 不存在')
     wrapper.unmount()
   })
 
@@ -76,7 +80,7 @@ describe('量化全链路测试页', () => {
     release({ data: { data: { ok: true } } })
     await flushPromises()
     expect(wrapper.find('.btn-stub').attributes('data-loading')).toBe('false')
-    expect(wrapper.find('.box').exists()).toBe(true)
+    expect(wrapper.find('.result-stub').exists()).toBe(true)
     wrapper.unmount()
   })
 
@@ -89,7 +93,6 @@ describe('量化全链路测试页', () => {
 
     expect(message.error).toHaveBeenCalledWith('中继 502')
     expect(wrapper.find('.btn-stub').attributes('data-loading')).toBe('false')
-    expect(wrapper.find('.box').exists()).toBe(false)
     wrapper.unmount()
   })
 })

@@ -1,75 +1,63 @@
 <template>
   <div class="trade-flow-container">
-    <el-card shadow="never">
-      <template #header>
-        <div class="card-header-flex">
-          <span>交易流水</span>
-          <div class="header-actions">
-            <el-button size="small" :icon="Refresh" @click="reload">刷新</el-button>
-          </div>
-        </div>
+    <PageHeader
+      title="交易流水"
+      description="只读审计视图：委托与成交按当前用户/租户隔离；账户性质（模拟 SIM / 实盘 LIVE / 未分类）由补传回执冗余在流水上，未知通道不再默认算实盘。"
+    >
+      <template #actions>
+        <el-button size="small" :icon="Refresh" @click="reload">刷新</el-button>
       </template>
+    </PageHeader>
 
-      <el-alert
-        type="info"
-        :closable="false"
-        show-icon
-        title="只读审计视图：委托与成交都按当前用户/租户隔离。账户性质（模拟 SIM / 实盘 LIVE / 未分类）由补传回执携带并冗余在流水上，未知通道不再默认算实盘。"
-        style="margin-bottom: 12px"
-      />
+    <FilterBar :model="filter" @search="reload" @reset="resetFilter">
+      <el-form-item label="市场">
+        <el-select v-model="filter.market" placeholder="全部" clearable style="width: 110px" @change="reload" aria-label="市场口径">
+          <el-option label="全部（含未分类）" value="" />
+          <el-option label="模拟 SIM" value="SIM" />
+          <el-option label="实盘 LIVE" value="LIVE" />
+          <el-option label="未分类" value="UNCLASSIFIED" />
+        </el-select>
+      </el-form-item>
+      <el-form-item label="账户ID">
+        <el-input v-model="filter.accountId" placeholder="quant_account.id" clearable style="width: 130px" @keyup.enter="reload" aria-label="账户ID" />
+      </el-form-item>
+      <el-form-item label="实例ID">
+        <el-input v-model="filter.instanceId" placeholder="instanceId" clearable style="width: 160px" @keyup.enter="reload" aria-label="实例ID" />
+      </el-form-item>
+      <el-form-item label="标的">
+        <el-input v-model="filter.symbol" placeholder="如 600000" clearable style="width: 120px" @keyup.enter="reload" aria-label="如 600000" />
+      </el-form-item>
+      <el-form-item label="动作">
+        <el-select v-model="filter.action" placeholder="全部" clearable style="width: 110px" @change="reload" aria-label="全部">
+          <el-option label="买入 BUY" value="BUY" />
+          <el-option label="卖出 SELL" value="SELL" />
+          <el-option label="撤单 CANCEL" value="CANCEL" />
+        </el-select>
+      </el-form-item>
+      <el-form-item label="时间范围">
+        <el-date-picker
+          v-model="timeRange"
+          type="datetimerange"
+          range-separator="至"
+          start-placeholder="开始"
+          end-placeholder="结束"
+          value-format="YYYY-MM-DD HH:mm:ss"
+          style="width: 340px"
+        />
+      </el-form-item>
+    </FilterBar>
 
-      <!-- 筛选区 -->
-      <el-form :inline="true" size="small" class="filter-form" @submit.prevent>
-        <el-form-item label="市场">
-          <el-select v-model="filter.market" placeholder="全部" clearable style="width: 110px" @change="reload" aria-label="市场口径">
-            <el-option label="全部（含未分类）" value="" />
-            <el-option label="模拟 SIM" value="SIM" />
-            <el-option label="实盘 LIVE" value="LIVE" />
-            <el-option label="未分类" value="UNCLASSIFIED" />
-          </el-select>
-        </el-form-item>
-        <el-form-item label="账户ID">
-          <el-input v-model="filter.accountId" placeholder="quant_account.id" clearable style="width: 130px" @keyup.enter="reload" aria-label="账户ID" />
-        </el-form-item>
-        <el-form-item label="实例ID">
-          <el-input v-model="filter.instanceId" placeholder="instanceId" clearable style="width: 160px" @keyup.enter="reload" aria-label="实例ID" />
-        </el-form-item>
-        <el-form-item label="标的">
-          <el-input v-model="filter.symbol" placeholder="如 600000" clearable style="width: 120px" @keyup.enter="reload" aria-label="如 600000" />
-        </el-form-item>
-        <el-form-item label="动作">
-          <el-select v-model="filter.action" placeholder="全部" clearable style="width: 110px" @change="reload" aria-label="全部">
-            <el-option label="买入 BUY" value="BUY" />
-            <el-option label="卖出 SELL" value="SELL" />
-            <el-option label="撤单 CANCEL" value="CANCEL" />
-          </el-select>
-        </el-form-item>
-        <el-form-item label="时间范围">
-          <el-date-picker
-            v-model="timeRange"
-            type="datetimerange"
-            range-separator="至"
-            start-placeholder="开始"
-            end-placeholder="结束"
-            value-format="YYYY-MM-DD HH:mm:ss"
-            style="width: 340px"
-          />
-        </el-form-item>
-        <el-form-item>
-          <el-button type="primary" size="small" :icon="Search" @click="reload">查询</el-button>
-          <el-button size="small" @click="resetFilter">重置</el-button>
-        </el-form-item>
-      </el-form>
+    <PageCard>
 
       <!-- 双 Tab：委托流水 / 成交记录 -->
       <el-tabs v-model="activeTab" @tab-change="reload">
         <el-tab-pane label="委托流水" name="order">
-          <el-table v-loading="loading" :data="orderRows" border stripe size="small">
+          <DataTable :data="orderRows" :loading="loading" stripe border>
             <el-table-column prop="orderLogId" label="委托流水号" min-width="160" show-overflow-tooltip />
             <el-table-column prop="symbol" label="标的" width="100" />
             <el-table-column label="动作" width="90">
               <template #default="{ row }">
-                <el-tag :type="actionTagType(row.action)" size="small">{{ actionText(row.action) }}</el-tag>
+                <StatusTag :status="row.action" :map="ACTION_MAP" />
               </template>
             </el-table-column>
             <el-table-column prop="orderType" label="类型" width="90" />
@@ -86,7 +74,10 @@
               <template #default="{ row }">{{ row.filledQuantity ?? '--' }}</template>
             </el-table-column>
             <el-table-column prop="status" label="状态" width="110">
-              <template #default="{ row }">{{ row.status || '--' }}</template>
+              <template #default="{ row }">
+                <StatusTag v-if="row.status" :status="row.status" :map="ORDER_STATUS_MAP" />
+                <span v-else>--</span>
+              </template>
             </el-table-column>
             <el-table-column label="券商通道" width="110">
               <template #default="{ row }">
@@ -95,7 +86,7 @@
             </el-table-column>
             <el-table-column label="账户 / 模式" width="140">
               <template #default="{ row }">
-                <el-tag size="small" :type="accountTagType(row.accountType)">{{ accountLabel(row.accountType) }}</el-tag>
+                <StatusTag :status="row.accountType || 'UNCLASSIFIED'" :map="ACCOUNT_TYPE_MAP" />
                 <span class="account-id">{{ row.accountId == null ? '—' : '#' + row.accountId }}</span>
               </template>
             </el-table-column>
@@ -106,7 +97,7 @@
                 <el-button size="small" type="primary" link @click="viewFills(row as OrderLogRecord)">成交</el-button>
               </template>
             </el-table-column>
-          </el-table>
+          </DataTable>
         </el-tab-pane>
 
         <el-tab-pane :label="fillTabLabel" name="fill">
@@ -119,12 +110,12 @@
             :title="`已按委托流水号 ${fillFilter.orderLogId} 收敛，清除后显示租户内全部成交`"
             @close="clearOrderLogScope"
           />
-          <el-table v-loading="loading" :data="fillRows" border stripe size="small">
+          <DataTable :data="fillRows" :loading="loading" stripe border>
             <el-table-column prop="fillId" label="成交回报ID" min-width="160" show-overflow-tooltip />
             <el-table-column prop="symbol" label="标的" width="100" />
             <el-table-column label="动作" width="90">
               <template #default="{ row }">
-                <el-tag :type="actionTagType(row.action)" size="small">{{ actionText(row.action) }}</el-tag>
+                <StatusTag :status="row.action" :map="ACTION_MAP" />
               </template>
             </el-table-column>
             <el-table-column prop="fillPrice" label="成交价" width="110" align="right">
@@ -139,34 +130,37 @@
             <el-table-column prop="orderLogId" label="关联委托" min-width="150" show-overflow-tooltip />
             <el-table-column label="账户 / 模式" width="140">
               <template #default="{ row }">
-                <el-tag size="small" :type="accountTagType(row.accountType)">{{ accountLabel(row.accountType) }}</el-tag>
+                <StatusTag :status="row.accountType || 'UNCLASSIFIED'" :map="ACCOUNT_TYPE_MAP" />
                 <span class="account-id">{{ row.accountId == null ? '—' : '#' + row.accountId }}</span>
               </template>
             </el-table-column>
             <el-table-column prop="instanceId" label="实例" min-width="130" show-overflow-tooltip />
             <el-table-column prop="fillTime" label="成交时间" width="170" />
-          </el-table>
+          </DataTable>
         </el-tab-pane>
       </el-tabs>
 
-      <el-pagination
-        v-model:current-page="pageNum"
-        v-model:page-size="pageSize"
+      <PaginationBar
+        :current-page="pageNum"
+        :page-size="pageSize"
         :total="total"
         :page-sizes="[10, 20, 50]"
-        layout="total, sizes, prev, pager, next, jumper"
-        style="margin-top: 12px; justify-content: flex-end"
-        @current-change="loadCurrent"
-        @size-change="reload"
+        @change="onPageChange"
       />
-    </el-card>
+    </PageCard>
   </div>
 </template>
 
 <script setup lang="ts">
 import { ref, reactive, computed, onMounted } from 'vue'
-import { Refresh, Search } from '@element-plus/icons-vue'
+import { Refresh } from '@element-plus/icons-vue'
 import PlaceholderText from '@/components/common/PlaceholderText.vue'
+import PageHeader from '@/components/business/PageHeader.vue'
+import FilterBar from '@/components/business/FilterBar.vue'
+import PageCard from '@/components/business/PageCard.vue'
+import DataTable from '@/components/business/DataTable.vue'
+import StatusTag from '@/components/business/StatusTag.vue'
+import PaginationBar from '@/components/business/PaginationBar.vue'
 import { ElMessage } from 'element-plus'
 import {
   listOrderLogs,
@@ -188,16 +182,27 @@ const filter = reactive({ instanceId: '', symbol: '', action: '', market: '', ac
 const fillFilter = reactive({ orderLogId: '' })
 const timeRange = ref<[string, string] | null>(null)
 
-/** 账户性质展示：三态显式呈现，"未分类"不冒充实盘 */
-function accountLabel(t?: string): string {
-  if (t === 'LIVE') return '实盘'
-  if (t === 'SIM') return '模拟'
-  return '未分类'
+type Tone = 'ok' | 'warn' | 'error' | 'muted'
+/** 动作字典：买入红、卖出绿、撤单中性 */
+const ACTION_MAP: Record<string, { text: string; tone: Tone }> = {
+  BUY: { text: '买入', tone: 'error' },
+  SELL: { text: '卖出', tone: 'ok' },
+  CANCEL: { text: '撤单', tone: 'muted' },
 }
-function accountTagType(t?: string): 'danger' | 'success' | 'warning' {
-  if (t === 'LIVE') return 'danger'
-  if (t === 'SIM') return 'success'
-  return 'warning'
+/** 账户性质字典：实盘 / 模拟 / 未分类三态显式呈现，未分类不冒充实盘 */
+const ACCOUNT_TYPE_MAP: Record<string, { text: string; tone: Tone }> = {
+  LIVE: { text: '实盘', tone: 'error' },
+  SIM: { text: '模拟', tone: 'ok' },
+  UNCLASSIFIED: { text: '未分类', tone: 'warn' },
+}
+/** 委托状态字典：未知状态由 StatusTag 回退原文 + muted，不伪装成功 */
+const ORDER_STATUS_MAP: Record<string, { text: string; tone: Tone }> = {
+  PENDING: { text: '待成交', tone: 'warn' },
+  PARTIAL: { text: '部分成交', tone: 'warn' },
+  FILLED: { text: '已成交', tone: 'ok' },
+  CANCELED: { text: '已撤单', tone: 'muted' },
+  REJECTED: { text: '已拒绝', tone: 'error' },
+  UNKNOWN: { text: '未知', tone: 'muted' },
 }
 
 function marketParams() {
@@ -295,17 +300,10 @@ function resetFilter() {
   reload()
 }
 
-function actionText(a: string): string {
-  if (a === 'BUY') return '买入'
-  if (a === 'SELL') return '卖出'
-  if (a === 'CANCEL') return '撤单'
-  return a
-}
-
-function actionTagType(a: string): 'success' | 'danger' | 'info' {
-  if (a === 'BUY') return 'danger'
-  if (a === 'SELL') return 'success'
-  return 'info'
+function onPageChange(page: number, size: number) {
+  pageNum.value = page
+  pageSize.value = size
+  loadCurrent()
 }
 
 onMounted(() => {
@@ -315,8 +313,5 @@ onMounted(() => {
 
 <style scoped>
 .trade-flow-container { padding: 16px; }
-.card-header-flex { display: flex; justify-content: space-between; align-items: center; }
-.header-actions { display: flex; align-items: center; gap: 8px; }
-.filter-form { margin-bottom: 8px; }
 .account-id { margin-left: 6px; color: var(--el-text-color-secondary); font-size: var(--kk-font-size-sm); }
 </style>

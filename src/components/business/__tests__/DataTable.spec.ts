@@ -13,6 +13,7 @@ const stubs = {
   },
   'el-table-column': { props: ['prop', 'align', 'className'], template: '<col class="col-stub" />' },
   DataTableSkeleton: { template: '<div class="skeleton-stub" />' },
+  StateBlock: { props: ['type', 'title'], template: '<div class="state-stub">{{ title }}</div>' },
 }
 
 function mountTable(props: Record<string, unknown> = {}, slots?: Record<string, string>) {
@@ -77,9 +78,41 @@ describe('DataTable 通用表格', () => {
     wrapper.unmount()
   })
 
-  it('numericColumns 注入右对齐数值列', () => {
+  it('numericColumns 为逐页接入口径：基座不追加同名字段列', () => {
     const wrapper = mountTable({ data: [{ price: 1, qty: 2 }], numericColumns: ['price', 'qty'] })
-    expect(wrapper.findAll('.col-stub')).toHaveLength(2)
+    // 不再自动注入重复列：除页面默认槽外没有额外 col-stub
+    expect(wrapper.findAll('.col-stub')).toHaveLength(0)
+    wrapper.unmount()
+  })
+
+  it('compact 密度下行高取 36px', () => {
+    const wrapper = mountTable({ data: [{ id: 1 }], density: 'compact' })
+    expect(wrapper.findComponent({ name: 'ElTable' }).props('rowHeight')).toBe(36)
+    expect(wrapper.classes()).toContain('data-table--compact')
+    wrapper.unmount()
+  })
+
+  it('error 状态优先展示错误块', () => {
+    const wrapper = mountTable({ data: [], error: '服务不可用' })
+    expect(wrapper.find('.state-stub').text()).toBe('服务不可用')
+    expect(wrapper.find('.table-stub').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('empty / batch-actions / summary / export 槽透传', () => {
+    const wrapper = mountTable(
+      { data: [] },
+      {
+        empty: '<div class="empty-slot">自定义空态</div>',
+        'batch-actions': '<span class="batch">批量删除</span>',
+        summary: '<span class="summary">合计 2 行</span>',
+        export: '<span class="export">导出</span>',
+      }
+    )
+    expect(wrapper.find('.empty-slot').text()).toBe('自定义空态')
+    expect(wrapper.find('.batch').text()).toBe('批量删除')
+    expect(wrapper.find('.summary').text()).toBe('合计 2 行')
+    expect(wrapper.find('.export').text()).toBe('导出')
     wrapper.unmount()
   })
 })

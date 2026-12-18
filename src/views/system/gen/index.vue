@@ -46,7 +46,7 @@
       />
       </el-tab-pane>
       <el-tab-pane label="数据库表" name="db">
-      <el-table v-loading="dbLoading" :data="dbTableData" stripe border>
+      <DataTable :data="dbTableData" :loading="dbLoading" stripe border>
             <el-table-column label="表名" prop="tableName" min-width="200" show-overflow-tooltip />
             <el-table-column label="表描述" prop="tableComment" min-width="200" show-overflow-tooltip />
             <el-table-column label="操作" min-width="120" align="center">
@@ -55,7 +55,7 @@
                   @click="handleImportTable(row)">导入</el-button>
               </template>
             </el-table-column>
-          </el-table>
+          </DataTable>
       </el-tab-pane>
     </el-tabs>
     <el-dialog v-model="previewVisible" title="代码预览" width="80%" top="5vh" append-to-body>

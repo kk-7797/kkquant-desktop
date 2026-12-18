@@ -71,7 +71,7 @@ const getStrategyListMock = vi.mocked(getStrategyList)
 
 const stubs = {
   BreadcrumbNav: true,
-  TitleArea: {
+  PageHeader: {
     props: ['title', 'description'],
     template: '<div class="title-area">{{ title }}|{{ description }}<slot name="actions" /></div>',
   },

@@ -26,6 +26,24 @@ describe('TitleArea 标题区', () => {
     wrapper.unmount()
   })
 
+  it('传入 subtitle（兼容别名）时渲染描述段', () => {
+    const wrapper = mount(TitleArea, {
+      props: { title: '策略工作台', subtitle: '管理你的策略与回测' },
+      global: { stubs },
+    })
+    expect(wrapper.find('.title-area__desc').text()).toBe('管理你的策略与回测')
+    wrapper.unmount()
+  })
+
+  it('subtitle 与 description 同时传入时 subtitle 优先', () => {
+    const wrapper = mount(TitleArea, {
+      props: { title: '策略工作台', description: '主描述', subtitle: '别名描述' },
+      global: { stubs },
+    })
+    expect(wrapper.find('.title-area__desc').text()).toBe('别名描述')
+    wrapper.unmount()
+  })
+
   it('showRefresh 关闭时不出现刷新按钮', () => {
     const wrapper = mount(TitleArea, { props: { title: '持仓' }, global: { stubs } })
     expect(wrapper.find('[aria-label="刷新页面数据"]').exists()).toBe(false)

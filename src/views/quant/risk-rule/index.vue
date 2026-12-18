@@ -1,18 +1,16 @@
 <template>
   <div class="risk-rule-page">
-    <TitleArea title="风控规则" subtitle="量化交易风控规则配置与预置初始化" />
-
-    <el-card shadow="never">
-      <template #header>
-        <div class="card-head">
-          <span>规则列表</span>
-          <div class="head-actions">
-            <el-button size="small" :icon="MagicStick" @click="initPreset" :loading="initLoading">预置规则初始化</el-button>
-            <el-button type="primary" size="small" :icon="Plus" @click="openCreate">新建规则</el-button>
-          </div>
-        </div>
+    <PageHeader
+      title="风控规则"
+      description="量化交易风控规则配置与预置初始化；预置规则由系统初始化，不建议删除。"
+    >
+      <template #actions>
+        <el-button size="small" :icon="MagicStick" @click="initPreset" :loading="initLoading">预置规则初始化</el-button>
+        <el-button type="primary" size="small" :icon="Plus" @click="openCreate">新建规则</el-button>
       </template>
+    </PageHeader>
 
+    <PageCard title="规则列表">
       <div class="filters">
         <el-select v-model="query.ruleType" placeholder="规则类型" clearable style="width: 160px" @change="load">
           <el-option v-for="t in ruleTypes" :key="t.code" :label="t.name" :value="t.code" />
@@ -26,21 +24,30 @@
       <DataTable :data="list" :loading="loading" stripe @refresh="load">
         <el-table-column prop="ruleCode" label="规则编码" width="160" />
         <el-table-column prop="ruleName" label="规则名称" min-width="180" show-overflow-tooltip />
-        <el-table-column prop="ruleType" label="类型" width="120" />
-        <el-table-column prop="layer" label="层级" width="100" />
-        <el-table-column prop="scope" label="作用域" width="120" />
+        <el-table-column label="类型" width="120">
+          <template #default="{ row }">{{ typeLabel(row.ruleType) }}</template>
+        </el-table-column>
+        <el-table-column label="层级" width="110">
+          <template #default="{ row }">{{ layerLabel(row.layer) }}</template>
+        </el-table-column>
+        <el-table-column label="作用域" width="140">
+          <template #default="{ row }">
+            {{ scopeLabel(row.scope) }}
+            <span v-if="row.scope === 'STRATEGY' && row.strategyId != null" class="scope-strategy">#{{ row.strategyId }}</span>
+          </template>
+        </el-table-column>
         <el-table-column prop="priority" label="优先级" width="90" align="center" />
         <el-table-column label="状态" width="90" align="center">
           <template #default="{ row }">
             <el-switch
               :model-value="row.enabled === 1"
-              @change="(v: any) => toggle(row, v)"
+              @change="(v) => toggle(row, v)"
             />
           </template>
         </el-table-column>
         <el-table-column label="预置" width="80" align="center">
           <template #default="{ row }">
-            <el-tag v-if="row.isPreset === 1" size="small" type="warning">预置</el-tag>
+            <StatusTag v-if="row.isPreset === 1" status="preset" :map="PRESET_MAP" />
             <span v-else>—</span>
           </template>
         </el-table-column>
@@ -55,8 +62,8 @@
           </template>
         </el-table-column>
       </DataTable>
-      <pagination-bar v-model:current-page="query.pageNum" v-model:page-size="query.pageSize" :total="total" @change="load" />
-    </el-card>
+      <PaginationBar v-model:current-page="query.pageNum" v-model:page-size="query.pageSize" :total="total" @change="load" />
+    </PageCard>
 
     <el-dialog v-model="dialogVisible" :title="editing ? '编辑规则' : '新建规则'" width="620px" append-to-body>
       <el-form ref="formRef" :model="form" :rules="rules" label-width="100px">
@@ -106,13 +113,32 @@ import ElMessage from 'element-plus/es/components/message/index'
 import type { FormInstance, FormRules } from 'element-plus'
 import {
   listRiskRules, createRiskRule, updateRiskRule, toggleRiskRule, deleteRiskRule,
-  listRuleTypes, initPresetRules, type RiskRuleVO, type RiskRuleTypeVO
+  listRuleTypes, initPresetRules, type RiskRuleVO, type RiskRuleTypeVO, type RiskRuleInitResultVO
 } from '@/api/modules/quant-risk-rule'
-import TitleArea from '@/components/business/TitleArea.vue'
+import PageHeader from '@/components/business/PageHeader.vue'
+import PageCard from '@/components/business/PageCard.vue'
 import DataTable from '@/components/business/DataTable.vue'
 import PaginationBar from '@/components/business/PaginationBar.vue'
+import StatusTag from '@/components/business/StatusTag.vue'
+import { unwrapApi } from '@/utils/api-response'
 
 defineOptions({ name: 'QuantRiskRule' })
+
+const LAYER_MAP: Record<string, string> = {
+  L1: 'L1-输入层', L3: 'L3-规则层', L4: 'L4-账户层',
+  L5: 'L5-组合层', L6: 'L6-通道层', L7: 'L7-冻结层',
+}
+const SCOPE_MAP: Record<string, string> = { GLOBAL: '全局', STRATEGY: '策略级' }
+const PRESET_MAP: Record<string, { text: string; tone: 'ok' | 'warn' | 'error' | 'muted' }> = {
+  preset: { text: '预置', tone: 'warn' },
+}
+
+function typeLabel(code?: string): string {
+  const hit = ruleTypes.value.find((t) => t.code === code)
+  return hit?.name || code || '—'
+}
+function layerLabel(v?: string): string { return v ? LAYER_MAP[v] ?? v : '—' }
+function scopeLabel(v?: string): string { return v ? SCOPE_MAP[v] ?? v : '—' }
 
 const layerOptions = [
   { label: 'L1-输入层', value: 'L1' },
@@ -156,22 +182,22 @@ async function load() {
       pageNum: query.pageNum, pageSize: query.pageSize,
       ruleType: query.ruleType || undefined, enabled: query.enabled
     })
-    const data = (res as any)?.data?.data
-    list.value = data?.records || data?.list || []
-    total.value = data?.total ?? list.value.length
+    const data = unwrapApi<{ records?: RiskRuleVO[]; list?: RiskRuleVO[]; total?: number }>(res)
+    list.value = data.records ?? data.list ?? []
+    total.value = data.total ?? list.value.length
   } finally { loading.value = false }
 }
 async function loadRuleTypes() {
   try {
     const res = await listRuleTypes()
-    ruleTypes.value = (res as any)?.data?.data || []
+    ruleTypes.value = unwrapApi<RiskRuleTypeVO[]>(res) || []
   } catch { /* ignore */ }
 }
 async function initPreset() {
   initLoading.value = true
   try {
     const res = await initPresetRules()
-    const d = (res as any)?.data?.data
+    const d = unwrapApi<RiskRuleInitResultVO>(res)
     ElMessage.success(`预置初始化完成：成功 ${d?.successCount ?? 0} / 跳过 ${d?.skippedCount ?? 0} / 失败 ${d?.failedCount ?? 0}`)
     await load()
   } catch { ElMessage.error('预置初始化失败') }
@@ -182,7 +208,7 @@ function openCreate() {
   Object.assign(form, { ruleCode: '', ruleName: '', ruleType: '', layer: '', scope: '', priority: 50, params: '{}', description: '' })
   dialogVisible.value = true
 }
-function openEdit(row: any) {
+function openEdit(row: RiskRuleVO) {
   editing.value = true
   Object.assign(form, {
     ruleCode: row.ruleCode, ruleName: row.ruleName, ruleType: row.ruleType, layer: row.layer,
@@ -220,14 +246,17 @@ function rowId(code: string): number {
   const found = list.value.find((r) => r.ruleCode === code)
   return found?.id ?? 0
 }
-async function toggle(row: any, val: boolean) {
+async function toggle(row: RiskRuleVO, val: boolean | string | number) {
+  if (row.id == null) return
+  const on = val === true || val === 1 || val === '1'
   try {
-    await toggleRiskRule(row.id, val ? 1 : 0)
-    row.enabled = val ? 1 : 0
+    await toggleRiskRule(row.id, on ? 1 : 0)
+    row.enabled = on ? 1 : 0
     ElMessage.success('状态已更新')
   } catch { /* ignore */ }
 }
-async function remove(row: any) {
+async function remove(row: RiskRuleVO) {
+  if (row.id == null) return
   try {
     await deleteRiskRule(row.id)
     ElMessage.success('已删除')
@@ -240,7 +269,6 @@ onMounted(() => { loadRuleTypes(); load() })
 
 <style scoped>
 .risk-rule-page { padding: 20px; }
-.card-head { display: flex; justify-content: space-between; align-items: center; }
-.head-actions { display: flex; gap: 8px; }
 .filters { display: flex; gap: 12px; margin-bottom: 16px; flex-wrap: wrap; }
+.scope-strategy { margin-left: 6px; color: var(--el-text-color-secondary); font-size: var(--kk-font-size-sm); }
 </style>

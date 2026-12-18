@@ -1,9 +1,31 @@
 ﻿<template>
   <div class="sim-trade-record-page">
-    <TitleArea title="模拟成交记录" subtitle="查询模拟交易策略的买卖成交明细" />
+    <PageHeader title="模拟成交记录" description="查询模拟交易策略的买卖成交明细；盈亏与收益率按红涨绿跌口径展示。" />
 
-    <el-card shadow="never">
-      <template #header><span>成交记录</span></template>
+    <FilterBar :model="query" @search="load" @reset="reset">
+      <el-form-item label="标的">
+        <el-input v-model="query.symbol" placeholder="标的代码" clearable style="width: 140px" />
+      </el-form-item>
+      <el-form-item label="实例">
+        <InstanceSelect v-model="query.instanceId" placeholder="全部实例" />
+      </el-form-item>
+      <el-form-item label="策略ID">
+        <el-input v-model="query.strategyId" placeholder="策略ID" clearable style="width: 120px" />
+      </el-form-item>
+      <el-form-item label="区间">
+        <el-date-picker
+          v-model="dateRange"
+          type="daterange"
+          value-format="YYYY-MM-DD"
+          range-separator="~"
+          start-placeholder="开始"
+          end-placeholder="结束"
+          style="width: 260px"
+        />
+      </el-form-item>
+    </FilterBar>
+
+    <PageCard title="成交记录">
       <el-alert
         v-if="loadError"
         class="sim-load-error"
@@ -14,54 +36,73 @@
       >
         <el-button link type="primary" @click="load">重试</el-button>
       </el-alert>
-      <div class="filters">
-        <el-input v-model="query.symbol" placeholder="标的代码" clearable style="width: 140px" @keyup.enter="load" />
-        <el-input v-model="query.instanceId" placeholder="实例ID" clearable style="width: 200px" @keyup.enter="load" />
-        <el-input v-model="query.strategyId" placeholder="策略ID" clearable style="width: 120px" @keyup.enter="load" />
-        <el-date-picker v-model="dateRange" type="daterange" value-format="YYYY-MM-DD" range-separator="~" start-placeholder="开始" end-placeholder="结束" style="width: 260px" />
-        <el-button type="primary" :icon="Search" @click="load">查询</el-button>
-        <el-button :icon="Refresh" @click="reset">重置</el-button>
-      </div>
+
       <DataTable :data="list" :loading="loading" stripe @refresh="load">
         <el-table-column prop="id" label="ID" width="80" />
         <el-table-column prop="instanceId" label="实例ID" width="200" show-overflow-tooltip />
         <el-table-column prop="strategyId" label="策略ID" width="90" align="center" />
         <el-table-column prop="symbol" label="标的" width="110" />
-        <el-table-column prop="buyPrice" label="买入价" width="100" align="right" />
+        <el-table-column prop="buyPrice" label="买入价" width="100" align="right">
+          <template #default="{ row }"><NumberCell :value="row.buyPrice" /></template>
+        </el-table-column>
         <el-table-column prop="buyTime" label="买入时间" width="180" />
-        <el-table-column prop="sellPrice" label="卖出价" width="100" align="right" />
+        <el-table-column prop="sellPrice" label="卖出价" width="100" align="right">
+          <template #default="{ row }"><NumberCell :value="row.sellPrice" /></template>
+        </el-table-column>
         <el-table-column prop="sellTime" label="卖出时间" width="180" />
-        <el-table-column prop="quantity" label="数量" width="90" align="right" />
+        <el-table-column prop="quantity" label="数量" width="90" align="right">
+          <template #default="{ row }"><NumberCell :value="row.quantity" /></template>
+        </el-table-column>
+        <el-table-column prop="holdingDuration" label="持有时长" width="110" align="right">
+          <template #default="{ row }"><NumberCell :value="row.holdingDuration" /></template>
+        </el-table-column>
         <el-table-column prop="returnRate" label="收益率" width="100" align="right">
           <template #default="{ row }">
-            <span :style="{ color: (row.returnRate ?? 0) >= 0 ? 'var(--finance-up)' : 'var(--finance-down)' }">
-              {{ row.returnRate != null ? (row.returnRate * 100).toFixed(2) + '%' : '—' }}
-            </span>
+            <PnlText :value="row.returnRate == null ? null : row.returnRate * 100" mode="rate" />
           </template>
         </el-table-column>
-        <el-table-column prop="pnlAmount" label="盈亏额" width="120" align="right" />
+        <el-table-column prop="pnlAmount" label="盈亏额" width="120" align="right">
+          <template #default="{ row }"><PnlText :value="row.pnlAmount" mode="amount" /></template>
+        </el-table-column>
       </DataTable>
-      <pagination-bar v-model:current-page="query.pageNum" v-model:page-size="query.pageSize" :total="total" @change="load" />
-    </el-card>
+      <PaginationBar v-model:current-page="query.pageNum" v-model:page-size="query.pageSize" :total="total" @change="load" />
+    </PageCard>
   </div>
 </template>
 
 <script setup lang="ts">
 import { ref, reactive, onMounted } from 'vue'
-import { Search, Refresh } from '@element-plus/icons-vue'
-import { queryTradeRecords } from '@/api/modules/quant-sim-trading'
-import TitleArea from '@/components/business/TitleArea.vue'
+import { queryTradeRecords, type SimTradeRecordVO } from '@/api/modules/quant-sim-trading'
+import PageHeader from '@/components/business/PageHeader.vue'
+import FilterBar from '@/components/business/FilterBar.vue'
+import PageCard from '@/components/business/PageCard.vue'
 import DataTable from '@/components/business/DataTable.vue'
 import PaginationBar from '@/components/business/PaginationBar.vue'
+import InstanceSelect from '@/components/business/InstanceSelect.vue'
+import PnlText from '@/components/business/PnlText.vue'
+import NumberCell from '@/components/business/NumberCell.vue'
+import { unwrapApi } from '@/utils/api-response'
 
 defineOptions({ name: 'QuantSimTradeRecord' })
 
+interface RecordPage {
+  records?: SimTradeRecordVO[]
+  list?: SimTradeRecordVO[]
+  total?: number
+}
+
 const loading = ref(false)
 const loadError = ref('')
-const list = ref<any[]>([])
+const list = ref<SimTradeRecordVO[]>([])
 const total = ref(0)
 const dateRange = ref<[string, string] | null>(null)
-const query = reactive({ pageNum: 1, pageSize: 15, symbol: '', instanceId: '', strategyId: '' })
+const query = reactive({
+  pageNum: 1,
+  pageSize: 15,
+  symbol: '',
+  instanceId: '' as string | undefined,
+  strategyId: '',
+})
 
 async function load() {
   loading.value = true
@@ -73,19 +114,27 @@ async function load() {
       strategyId: query.strategyId ? Number(query.strategyId) : undefined,
       startTime: dateRange.value?.[0],
       endTime: dateRange.value?.[1],
-      pageNum: query.pageNum, pageSize: query.pageSize
+      pageNum: query.pageNum,
+      pageSize: query.pageSize,
     })
-    const data = (res as any)?.data?.data
+    const data = unwrapApi<RecordPage>(res)
     list.value = data?.records || data?.list || []
     total.value = data?.total ?? list.value.length
   } catch (e) {
     list.value = []
     total.value = 0
-    loadError.value = (e as Error).message || '未知错误'
-  } finally { loading.value = false }
+    loadError.value = e instanceof Error ? e.message || '未知错误' : '未知错误'
+  } finally {
+    loading.value = false
+  }
 }
+
 function reset() {
-  query.symbol = ''; query.instanceId = ''; query.strategyId = ''; dateRange.value = null
+  query.symbol = ''
+  query.instanceId = undefined
+  query.strategyId = ''
+  query.pageNum = 1
+  dateRange.value = null
   load()
 }
 
@@ -95,5 +144,4 @@ onMounted(load)
 <style scoped>
 .sim-trade-record-page { padding: 20px; }
 .sim-load-error { margin-bottom: 12px; }
-.filters { display: flex; gap: 12px; margin-bottom: 16px; flex-wrap: wrap; align-items: center; }
 </style>

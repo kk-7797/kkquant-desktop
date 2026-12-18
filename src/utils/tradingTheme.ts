@@ -37,3 +37,16 @@ export const FINANCE_COLORS = {
   up: '#E5484D',
   down: '#2E9E6B'
 } as const
+
+/**
+ * 把 6 位 hex 转成带透明度的 rgba 字符串。
+ * ECharts series 填充需要半透明时统一从这里派生，避免在 option 里再抄一份
+ * rgba(229,72,77,0.8) 这类与色板脱节的字面量。
+ */
+export function hexToRgba(hex: string, alpha = 1): string {
+  const v = hex.replace('#', '')
+  const r = parseInt(v.slice(0, 2), 16)
+  const g = parseInt(v.slice(2, 4), 16)
+  const b = parseInt(v.slice(4, 6), 16)
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`
+}

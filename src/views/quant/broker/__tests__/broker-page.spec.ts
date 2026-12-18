@@ -17,6 +17,14 @@ vi.mock('element-plus', () => ({ ElMessage: msg, ElMessageBox: { confirm: vi.fn(
 import BrokerPage from '../index.vue'
 
 const stubs = {
+  PageHeader: { props: ['title', 'description'], template: '<header class="header-stub"><slot name="actions" /></header>' },
+  PageCard: { props: ['title'], template: '<section class="card-stub"><slot /></section>' },
+  DataTable: {
+    name: 'DataTable',
+    props: ['data', 'loading'],
+    template: '<div class="table-stub" :data-count="(data || []).length"><slot /></div>',
+  },
+  StatusTag: { props: ['status', 'map'], template: '<span class="tag-stub"><slot /></span>' },
   'el-card': { template: '<section class="card-stub"><header><slot name="header" /></header><slot /></section>' },
   'el-tag': { template: '<span class="tag-stub"><slot /></span>' },
   'el-table': {

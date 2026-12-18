@@ -1,7 +1,7 @@
 <template>
   <div class="page-container">
     <BreadcrumbNav />
-    <TitleArea
+    <PageHeader
       title="策略市场"
       :description="`浏览已上架策略。${MARKET_CLIENT_SCOPE_HINT}。策略市场依赖账号身份与授权，仅在在线登录状态下可用。`"
     >
@@ -9,7 +9,7 @@
         <el-tag v-if="canUseMarket" type="success" effect="plain" size="small">在线登录</el-tag>
         <el-tag v-else type="warning" effect="plain" size="small">暂不可用</el-tag>
       </template>
-    </TitleArea>
+    </PageHeader>
 
     <!-- 在线登录硬门禁：单机 / 未登录 / 网关不可达时，不发任何市场请求 -->
     <StateBlock
@@ -260,7 +260,7 @@ import {
 } from '@/api/modules/strategy-market'
 import { getStrategy, getStrategyList, type QuantStrategy } from '@/api/modules/quant'
 import BreadcrumbNav from '@/components/business/BreadcrumbNav.vue'
-import TitleArea from '@/components/business/TitleArea.vue'
+import PageHeader from '@/components/business/PageHeader.vue'
 import SearchArea from '@/components/business/SearchArea.vue'
 import DataTable from '@/components/business/DataTable.vue'
 import PaginationBar from '@/components/business/PaginationBar.vue'

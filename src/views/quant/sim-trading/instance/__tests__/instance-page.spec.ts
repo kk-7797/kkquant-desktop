@@ -18,10 +18,13 @@ vi.mock('element-plus/es/components/message/index', () => ({ default: msg }))
 import SimInstancePage from '../index.vue'
 
 const stubs = {
-  TitleArea: {
-    props: ['title', 'subtitle'],
-    template: '<div class="title-stub">{{ title }}|{{ subtitle }}</div>',
+  PageHeader: {
+    props: ['title', 'description'],
+    template: '<header class="title-stub"><slot name="actions" /></header>',
   },
+  PageCard: { props: ['title'], template: '<section class="card-stub"><slot /></section>' },
+  StatusTag: { props: ['status', 'map'], template: '<span class="tag-stub"><slot /></span>' },
+  NumberCell: { props: ['value'], template: '<span class="number-cell-stub" />' },
   'el-card': { template: '<section class="card-stub"><header><slot name="header" /></header><slot /></section>' },
   'el-alert': {
     props: ['title'],
@@ -136,7 +139,8 @@ describe('模拟交易实例页：列表、创建与动作异常', () => {
     await nextTick()
 
     expect(wrapper.find('.dialog-stub').attributes('data-title')).toBe('新建模拟实例')
-    expect(wrapper.findAll('.number-stub')[0].text()).toBe('1')
+    // 策略ID 不再写死默认 1，留空待用户填写并由表单校验拦截
+    expect(wrapper.findAll('.number-stub')[0].text()).toBe('')
     expect(wrapper.findAll('.number-stub')[1].text()).toBe('1000000')
     wrapper.unmount()
   })
@@ -146,16 +150,19 @@ describe('模拟交易实例页：列表、创建与动作异常', () => {
     await flushPromises()
     vmOf(wrapper).openCreate()
     await nextTick()
+    ;(wrapper.vm as any).form.strategyId = 7
 
     await vmOf(wrapper).handleSave()
     await flushPromises()
     expect(api.createInstance).toHaveBeenCalledTimes(1)
+    expect(api.createInstance).toHaveBeenCalledWith(expect.objectContaining({ strategyId: 7 }))
     expect(msg.success).toHaveBeenCalledWith('实例已创建')
     expect(wrapper.find('.dialog-stub').exists()).toBe(false)
     expect(api.listInstances).toHaveBeenCalledTimes(2)
 
     vmOf(wrapper).openCreate()
     await nextTick()
+    ;(wrapper.vm as any).form.strategyId = 7
     api.createInstance.mockRejectedValueOnce(new Error('余额不足'))
     await vmOf(wrapper).handleSave()
     await flushPromises()

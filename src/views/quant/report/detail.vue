@@ -1,25 +1,26 @@
 <template>
   <div class="report-detail-container">
-    <el-card v-if="!accessDenied" shadow="never">
-      <template #header>
-        <div class="card-header">
-          <span>{{ report.title || '研报详情' }}</span>
-          <div>
-            <el-button v-if="report.status === 'PUBLISHED'" type="success" size="small" @click="handleExport">导出PDF</el-button>
-          </div>
-        </div>
+    <PageCard v-if="!accessDenied" :title="report.title || '研报详情'">
+      <template #actions>
+        <el-button v-if="report.status === 'PUBLISHED'" type="success" size="small" @click="handleExport">导出PDF</el-button>
       </template>
 
       <el-descriptions :column="2" border>
         <el-descriptions-item label="标题">{{ report.title }}</el-descriptions-item>
-        <el-descriptions-item label="类型">{{ report.reportType }}</el-descriptions-item>
+        <el-descriptions-item label="类型">{{ report.reportType || '—' }}</el-descriptions-item>
         <el-descriptions-item label="状态">
-          <el-tag>{{ report.status }}</el-tag>
+          <StatusTag :status="report.status" :map="DETAIL_STATUS_MAP" />
         </el-descriptions-item>
-        <el-descriptions-item label="版本号">{{ report.currentVersionNo }}</el-descriptions-item>
-        <el-descriptions-item label="关联标的">{{ report.relatedTickers }}</el-descriptions-item>
-        <el-descriptions-item label="发布时间">{{ report.publishedAt }}</el-descriptions-item>
+        <el-descriptions-item label="版本号">{{ report.currentVersionNo ?? '—' }}</el-descriptions-item>
+        <el-descriptions-item label="关联标的">{{ report.relatedTickers || '—' }}</el-descriptions-item>
+        <el-descriptions-item label="发布时间">{{ report.publishedAt || '—' }}</el-descriptions-item>
       </el-descriptions>
+
+      <el-divider content-position="left">研报正文</el-divider>
+      <!-- 富文本记录走 sanitizeRichText 后 v-html；历史纯文本记录仍按插值转义，不套 v-html -->
+      <div v-if="isHtmlBody" class="report-body report-body--html" v-html="safeBodyHtml" />
+      <div v-else-if="report.contentJson" class="report-body">{{ report.contentJson }}</div>
+      <StateBlock v-else type="empty" title="暂无正文" />
 
       <el-divider content-position="left">版本对比</el-divider>
       <el-form inline>
@@ -35,9 +36,7 @@
         </el-form-item>
         <el-button @click="handleCompareVersions">对比</el-button>
       </el-form>
-      <div v-if="versionDiff" class="version-diff">
-        <pre>{{ versionDiff }}</pre>
-      </div>
+      <ResultFields v-if="versionData" :data="versionData" empty-text="暂无版本对比结果" />
 
       <el-divider content-position="left">审批进度</el-divider>
       <el-steps :active="approvalActive" finish-status="success">
@@ -45,7 +44,7 @@
         <el-step title="审批中" />
         <el-step title="发布" />
       </el-steps>
-    </el-card>
+    </PageCard>
 
     <el-result v-else icon="warning" title="无权限" sub-title="您无权查看此研报">
       <template #extra>
@@ -56,12 +55,18 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import { useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { getReport, listReportVersions } from '@/api/modules/quant-report'
 import request from '@/api/base'
+import { sanitizeRichText } from '@/utils/sanitize'
 import type { ResearchReport, ReportVersion } from '@/api/modules/quant-report'
+import PageCard from '@/components/business/PageCard.vue'
+import StatusTag from '@/components/business/StatusTag.vue'
+import ResultFields from '@/components/business/ResultFields.vue'
+import StateBlock from '@/components/common/StateBlock.vue'
+import { unwrapApi } from '@/utils/api-response'
 
 const route = useRoute()
 const reportId = Number(route.params.reportId) || 0
@@ -69,9 +74,28 @@ const report = ref<ResearchReport>({})
 const versions = ref<ReportVersion[]>([])
 const versionA = ref<number | undefined>(undefined)
 const versionB = ref<number | undefined>(undefined)
-const versionDiff = ref('')
+const versionData = ref<Record<string, unknown> | null>(null)
 const accessDenied = ref(false)
 const approvalActive = ref(0)
+
+const DETAIL_STATUS_MAP: Record<string, { text: string; tone: 'ok' | 'warn' | 'error' | 'muted' }> = {
+  DRAFT: { text: '草稿', tone: 'muted' },
+  PENDING: { text: '待审', tone: 'warn' },
+  APPROVING: { text: '审批中', tone: 'warn' },
+  PUBLISHED: { text: '已发布', tone: 'ok' },
+  REJECTED: { text: '已驳回', tone: 'error' },
+  ARCHIVED: { text: '已归档', tone: 'muted' },
+}
+
+const rawBody = computed(() => report.value.contentJson ?? '')
+const isHtmlBody = computed(() => /<[a-z][\s\S]*>/i.test(rawBody.value))
+const safeBodyHtml = computed(() => sanitizeRichText(rawBody.value))
+
+function errTextOf(e: unknown, fallback: string): string {
+  if (e instanceof Error && e.message) return e.message
+  if (typeof e === 'string' && e) return e
+  return fallback
+}
 
 const handleExport = async () => {
   if (!reportId) return
@@ -83,35 +107,45 @@ const handleExport = async () => {
     a.download = `${report.value.title || 'report'}.pdf`
     a.click()
     URL.revokeObjectURL(url)
-  } catch { ElMessage.error('导出失败') }
+  } catch (e) {
+    ElMessage.error('导出失败：' + errTextOf(e, '未知错误'))
+  }
 }
 
 const handleCompareVersions = async () => {
   if (!reportId || !versionA.value || !versionB.value) return
   try {
     const res = await request.post(`/quant/report/${reportId}/compare-versions`, null, { params: { v1: versionA.value, v2: versionB.value } })
-    versionDiff.value = JSON.stringify(res.data?.data ?? res.data, null, 2)
-  } catch { ElMessage.error('版本对比失败') }
+    versionData.value = unwrapApi<Record<string, unknown>>(res) ?? null
+  } catch (e) {
+    versionData.value = null
+    ElMessage.error('版本对比失败：' + errTextOf(e, '未知错误'))
+  }
 }
 
 onMounted(async () => {
   if (!reportId) return
   try {
     const res = await getReport(reportId)
-    report.value = res.data?.data || res.data || {}
+    report.value = unwrapApi<ResearchReport>(res) ?? {}
     const vRes = await listReportVersions(reportId)
-    versions.value = vRes.data?.data || vRes.data || []
+    versions.value = unwrapApi<ReportVersion[]>(vRes) || []
     if (report.value.status === 'PUBLISHED') approvalActive.value = 3
     else if (report.value.status === 'APPROVING') approvalActive.value = 1
     else if (report.value.status === 'PENDING') approvalActive.value = 1
-  } catch (e: unknown) {
-    if ((e as any)?.response?.status === 403) accessDenied.value = true
+  } catch (e) {
+    const status = (e as { response?: { status?: number } })?.response?.status
+    if (status === 403) accessDenied.value = true
+    else ElMessage.error('研报详情加载失败：' + errTextOf(e, '未知错误'))
   }
 })
 </script>
 
 <style scoped>
 .report-detail-container { padding: 16px; }
-.card-header { display: flex; justify-content: space-between; align-items: center; }
-.version-diff { background: var(--kk-bg-content); padding: 12px; border-radius: var(--kk-radius-xs); margin-top: 8px; }
+.report-body { white-space: pre-wrap; word-break: break-all; line-height: 1.7; font-size: var(--kk-font-size-body); }
+.report-body--html { white-space: normal; }
+.report-body--html :deep(table) { border-collapse: collapse; }
+.report-body--html :deep(td),
+.report-body--html :deep(th) { border: 1px solid var(--kk-border-divider); padding: 4px 8px; }
 </style>

@@ -17,6 +17,8 @@ export interface ResearchReport {
   authorUserId?: number
   publishedAt?: string
   archivedAt?: string
+  /** 研报正文（过渡形态：纯文本 / JSON 字符串，B2 迁移富文本） */
+  contentJson?: string
 }
 
 export interface ReportVersion {

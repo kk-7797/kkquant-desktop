@@ -45,9 +45,7 @@
       </el-table-column>
       <el-table-column label="状态" width="80" align="center">
         <template #default="{ row }">
-          <el-tag :type="row.status === '0' ? 'success' : 'danger'" size="small">
-            {{ row.status === '0' ? '正常' : '停用' }}
-          </el-tag>
+          <StatusTag :status="row.status" :map="DICT_STATUS_MAP" />
         </template>
       </el-table-column>
       <el-table-column label="备注" prop="remark" min-width="200" show-overflow-tooltip />
@@ -107,7 +105,7 @@
         </div>
       </div>
       <!-- 数据表格 -->
-      <el-table v-loading="dataLoading" :data="dataTable" stripe border size="small" @selection-change="handleDataSelectionChange">
+      <DataTable :data="dataTable" :loading="dataLoading" stripe border size="small" @selection-change="handleDataSelectionChange">
         <el-table-column type="selection" width="45" align="center" />
         <el-table-column label="字典编码" prop="dictCode" width="100" align="center" />
         <el-table-column label="字典标签" prop="dictLabel" min-width="140" />
@@ -115,9 +113,7 @@
         <el-table-column label="排序" prop="dictSort" width="70" align="center" />
         <el-table-column label="状态" width="80" align="center">
           <template #default="{ row }">
-            <el-tag :type="row.status === '0' ? 'success' : 'danger'" size="small">
-              {{ row.status === '0' ? '正常' : '停用' }}
-            </el-tag>
+            <StatusTag :status="row.status" :map="DICT_STATUS_MAP" />
           </template>
         </el-table-column>
         <el-table-column label="默认值" prop="isDefault" width="80" align="center">
@@ -131,7 +127,7 @@
             <el-button v-permission="['system:dict:delete']" link type="danger" size="small" @click="handleDeleteData(row)">删除</el-button>
           </template>
         </el-table-column>
-      </el-table>
+      </DataTable>
       <pagination-bar
         v-model:current-page="dataParams.pageNum"
         v-model:page-size="dataParams.pageSize"
@@ -192,6 +188,11 @@ import { downloadBlob } from '@/utils/download'
 
 const permStore = usePermissionStore()
 const hasPermission = (perm: string) => permStore.hasPermission(perm)
+
+const DICT_STATUS_MAP: Record<string, { text: string; tone: 'ok' | 'warn' | 'error' | 'muted' }> = {
+  '0': { text: '正常', tone: 'ok' },
+  '1': { text: '停用', tone: 'muted' },
+}
 
 // ========== 字典类型 ==========
 const loading = ref(false)

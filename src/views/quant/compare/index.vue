@@ -1,23 +1,28 @@
 <template>
   <div class="compare-page">
-    <TitleArea title="回测对比" subtitle="选择 2~10 个回测结果进行归一化对比与排名" />
-
-    <el-card shadow="never">
-      <template #header>
-        <div class="card-head">
-          <span>对比任务</span>
-          <el-button size="small" type="primary" @click="openSubmit">提交对比</el-button>
-        </div>
+    <PageHeader title="回测对比" description="选择 2~10 个回测结果进行归一化对比与排名">
+      <template #actions>
+        <el-button size="small" type="primary" @click="openSubmit">提交对比</el-button>
       </template>
-      <DataTable :data="list" :loading="loading" stripe @refresh="load">
-        <el-table-column v-for="col in cols" :key="col" :prop="col" :label="col" min-width="140" show-overflow-tooltip />
-        <el-table-column label="操作" width="100" align="center" fixed="right">
-          <template #default="{ row }">
-            <el-button link type="primary" size="small" @click="viewDetail(row)">详情</el-button>
-          </template>
-        </el-table-column>
-      </DataTable>
-    </el-card>
+    </PageHeader>
+
+    <DataTable :data="list" :loading="loading" stripe @refresh="load">
+      <el-table-column prop="compareName" label="名称" min-width="180" show-overflow-tooltip />
+      <el-table-column label="类型" width="130" align="center">
+        <template #default="{ row }">
+          <StatusTag :status="row.compareType" :map="TYPE_MAP" />
+        </template>
+      </el-table-column>
+      <el-table-column prop="taskIds" label="对比任务" min-width="160" show-overflow-tooltip />
+      <el-table-column prop="resultSummary" label="摘要" min-width="200" show-overflow-tooltip />
+      <el-table-column prop="createBy" label="创建人" width="110" />
+      <el-table-column prop="createTime" label="创建时间" width="170" />
+      <el-table-column label="操作" width="100" align="center" fixed="right">
+        <template #default="{ row }">
+          <el-button link type="primary" size="small" @click="viewDetail(row)">详情</el-button>
+        </template>
+      </el-table-column>
+    </DataTable>
 
     <el-dialog v-model="dialogVisible" title="提交回测对比" width="540px">
       <el-form label-width="100px">
@@ -28,8 +33,21 @@
             <el-option label="跨策略(CROSS_STRATEGY)" value="CROSS_STRATEGY" />
           </el-select>
         </el-form-item>
-        <el-form-item label="回测任务ID">
-          <el-input v-model="taskIdsText" type="textarea" :rows="3" placeholder="每行一个 backtest_task ID（2~10 个）" />
+        <el-form-item label="回测任务">
+          <el-select
+            v-model="selectedTaskIds"
+            multiple
+            filterable
+            collapse-tags
+            collapse-tags-tooltip
+            :placeholder="history.length ? '选择已有回测任务（2~10 个）' : '暂无可用回测任务'"
+            style="width: 100%"
+          >
+            <el-option v-for="t in history" :key="t.taskId ?? t.id" :label="historyLabel(t)" :value="Number(t.taskId ?? t.id)" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="手动补 ID">
+          <el-input v-model="taskIdsText" type="textarea" :rows="2" placeholder="备选：每行一个回测任务 ID，与上方多选合并去重" />
         </el-form-item>
       </el-form>
       <template #footer>
@@ -39,7 +57,7 @@
     </el-dialog>
 
     <el-dialog v-model="detailVisible" title="对比结果详情" width="720px">
-      <pre class="detail">{{ detailText || '无数据' }}</pre>
+      <ResultFields :data="detailData" empty-text="暂无对比结果" />
     </el-dialog>
   </div>
 </template>
@@ -47,40 +65,107 @@
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
 import ElMessage from 'element-plus/es/components/message/index'
-import { listCompare, submitCompare, getCompare } from '@/api/modules/quant-tools'
-import TitleArea from '@/components/business/TitleArea.vue'
+import { listCompare, submitCompare, getCompare, backtestHistory } from '@/api/modules/quant-tools'
+import PageHeader from '@/components/business/PageHeader.vue'
 import DataTable from '@/components/business/DataTable.vue'
+import StatusTag from '@/components/business/StatusTag.vue'
+import ResultFields from '@/components/business/ResultFields.vue'
+import type { Tone } from '@/utils/personal-workbench'
 
 defineOptions({ name: 'QuantCompare' })
 
+interface CompareRow {
+  compareId?: number
+  compareName?: string
+  taskIds?: string
+  compareType?: string
+  resultSummary?: string
+  createBy?: string
+  createTime?: string
+  [key: string]: unknown
+}
+
+const TYPE_MAP: Record<string, { text: string; tone: Tone }> = {
+  SAME_STRATEGY: { text: '同策略', tone: 'ok' },
+  CROSS_STRATEGY: { text: '跨策略', tone: 'warn' },
+}
+
 const loading = ref(false)
-const list = ref<any[]>([])
-const cols = ref<string[]>([])
+const list = ref<CompareRow[]>([])
 const dialogVisible = ref(false)
 const saving = ref(false)
 const form = ref({ name: '', compareType: 'SAME_STRATEGY' })
+const selectedTaskIds = ref<number[]>([])
 const taskIdsText = ref('')
+const history = ref<Array<Record<string, any>>>([])
 
 const detailVisible = ref(false)
-const detailText = ref('')
+const detailData = ref<Record<string, any> | null>(null)
 
-function colKeys(rows: any[]) { return rows.length ? Object.keys(rows[0]) : [] }
-async function load() { loading.value = true; try { const r = await listCompare(); list.value = (r as any)?.data?.data || []; cols.value = colKeys(list.value) } finally { loading.value = false } }
-function openSubmit() { dialogVisible.value = true }
+async function load() {
+  loading.value = true
+  try {
+    const r = await listCompare()
+    list.value = ((r as any)?.data?.data ?? []) as CompareRow[]
+  } finally {
+    loading.value = false
+  }
+}
+
+async function loadHistory() {
+  try {
+    const r = await backtestHistory()
+    history.value = ((r as any)?.data?.data?.records ?? []) as Array<Record<string, any>>
+  } catch {
+    history.value = []
+  }
+}
+
+function historyLabel(t: Record<string, any>): string {
+  const id = t.taskId ?? t.id
+  const strategy = t.strategyId ? ` · 策略 ${t.strategyId}` : ''
+  return `#${id}${strategy}`
+}
+
+function openSubmit() {
+  dialogVisible.value = true
+  loadHistory()
+}
+
+function mergedTaskIds(): number[] {
+  const fromText = taskIdsText.value.split(/[\s,]+/).map((s) => Number(s.trim())).filter((n) => !Number.isNaN(n))
+  return Array.from(new Set([...selectedTaskIds.value, ...fromText]))
+}
+
 async function submit() {
-  const taskIds = taskIdsText.value.split(/[\s,]+/).map(s => Number(s.trim())).filter(n => !Number.isNaN(n))
-  if (taskIds.length < 2) { ElMessage.warning('请至少输入 2 个回测任务 ID'); return }
+  const taskIds = mergedTaskIds()
+  if (taskIds.length < 2) { ElMessage.warning('请至少选择 2 个回测任务'); return }
   saving.value = true
-  try { await submitCompare({ taskIds, compareType: form.value.compareType, name: form.value.name }); ElMessage.success('已提交'); dialogVisible.value = false; await load() } finally { saving.value = false }
+  try {
+    await submitCompare({ taskIds, compareType: form.value.compareType, name: form.value.name })
+    ElMessage.success('已提交')
+    dialogVisible.value = false
+    selectedTaskIds.value = []
+    taskIdsText.value = ''
+    await load()
+  } finally {
+    saving.value = false
+  }
 }
-async function viewDetail(row: any) {
-  try { const r = await getCompare(row.compareId ?? row.id); detailText.value = JSON.stringify((r as any)?.data?.data || row, null, 2); detailVisible.value = true } catch { detailText.value = JSON.stringify(row, null, 2); detailVisible.value = true }
+
+async function viewDetail(row: CompareRow) {
+  try {
+    const r = await getCompare(row.compareId ?? (row.id as number))
+    detailData.value = ((r as any)?.data?.data ?? row) as Record<string, any>
+  } catch {
+    detailData.value = row as Record<string, any>
+  }
+  detailVisible.value = true
 }
+
 onMounted(load)
 </script>
 
 <style scoped>
 .compare-page { padding: 20px; }
-.card-head { display: flex; justify-content: space-between; align-items: center; }
-.detail { max-height: 480px; overflow: auto; background: var(--el-fill-color-light); padding: 12px; border-radius: var(--kk-radius-xs); font-size: var(--kk-font-size-sm); white-space: pre-wrap; }
 </style>

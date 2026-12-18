@@ -23,16 +23,23 @@ vi.mock('element-plus', () => ({ ElMessage: message }))
 import PortfolioPage from '../index.vue'
 
 const stubs = {
-  'el-card': { template: '<section class="card-stub"><header><slot name="header" /></header><slot /></section>' },
-  'el-button': {
-    props: ['disabled'],
-    template: '<button class="btn-stub" :disabled="disabled" @click="$emit(\'click\')"><slot /></button>',
+  PageHeader: { props: ['title'], template: '<header class="title-stub"><slot name="actions" /></header>' },
+  PageCard: { props: ['title'], template: '<section class="card-stub"><slot /></section>' },
+  ChartCard: {
+    name: 'ChartCard',
+    props: ['title'],
+    template: '<section class="chart-stub"><slot name="actions" /><slot /></section>',
   },
-  'el-table': {
-    name: 'ElTable',
+  DataTable: {
+    name: 'DataTable',
     props: ['data'],
     emits: ['current-change'],
     template: '<div class="table-stub" :data-count="(data || []).length"><slot /></div>',
+  },
+  NumberCell: { props: ['value'], template: '<span class="number-cell-stub" />' },
+  'el-button': {
+    props: ['disabled'],
+    template: '<button class="btn-stub" :disabled="disabled" @click="$emit(\'click\')"><slot /></button>',
   },
   'el-table-column': true,
   'el-tag': { template: '<span class="tag-stub"><slot /></span>' },
@@ -81,7 +88,7 @@ describe('投资组合页', () => {
     const wrapper = page()
     await flushPromises()
 
-    const table = wrapper.findComponent({ name: 'ElTable' })
+    const table = wrapper.findComponent({ name: 'DataTable' })
     // findComponent 的返回类型是 WrapperLike，运行时确有 vm；断言里显式收窄，避免 vue-tsc 报 TS2339。
     ;(table as unknown as { vm: { $emit: (event: string, payload: unknown) => void } }).vm.$emit(
       'current-change',

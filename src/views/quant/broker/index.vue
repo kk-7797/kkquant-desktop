@@ -1,33 +1,27 @@
 <template>
   <div class="broker-manage">
-    <el-card shadow="never" class="header-card">
-      <div class="header-row">
-        <div>
-          <h2 class="page-title">交易渠道管理</h2>
-          <p class="page-desc">
-            管理您的多券商（交易渠道）接入凭证。当前支持的券商由后端 BrokerAdapterRegistry 注册，
-            新增券商渠道需在后端扩展一个 BrokerAdapter 实现并注册，前端无需改动即可出现在此目录。
-          </p>
-        </div>
+    <PageHeader
+      title="交易渠道管理"
+      description="管理您的多券商（交易渠道）接入凭证；当前支持的券商由后端 BrokerAdapterRegistry 注册，新增券商渠道需在后端扩展 BrokerAdapter 实现并注册。"
+    >
+      <template #actions>
         <el-button type="primary" :icon="Plus" :loading="creating" @click="openCreate">
           绑定券商凭证
         </el-button>
-      </div>
-    </el-card>
+      </template>
+    </PageHeader>
 
-    <el-card shadow="never" class="mt-16" header="已支持的券商渠道">
+    <PageCard title="已支持的券商渠道" class="mt-16">
       <el-tag v-for="b in supported" :key="b" class="broker-tag" type="info" effect="light">{{ brokerLabel(b) }}</el-tag>
       <span v-if="!supported.length" class="empty-tip">暂无已注册券商</span>
-    </el-card>
+    </PageCard>
 
-    <el-card shadow="never" class="mt-16" header="通道健康状态">
+    <PageCard title="通道健康状态" class="mt-16">
       <div v-loading="channelsLoading" class="channel-list">
         <div v-for="c in channels" :key="c.name" class="channel-item">
           <div class="channel-head">
             <span class="channel-name">{{ brokerLabel(c.name) }}</span>
-            <el-tag :type="c.available ? 'success' : 'danger'" size="small" effect="light">
-              {{ c.available ? '可用' : '不可用' }}
-            </el-tag>
+            <StatusTag :status="c.available ? 'ok' : 'off'" :map="CHANNEL_HEALTH_MAP" />
           </div>
           <!-- 不可用原因：来自 quant-desk enablement 透传，避免界面只报"不可用"不给修法 -->
           <div v-if="channelBlockers(c.name).length" class="channel-blockers">
@@ -37,10 +31,10 @@
         <div v-if="!channelsLoading && !channels.length" class="empty-tip">暂无通道</div>
         <div v-if="tradeChannelsError" class="channel-blockers">· {{ tradeChannelsError }}</div>
       </div>
-    </el-card>
+    </PageCard>
 
-    <el-card shadow="never" class="mt-16" header="我的交易渠道凭证">
-      <el-table :data="credentials" v-loading="loading" empty-text="尚未绑定任何券商凭证">
+    <PageCard title="我的交易渠道凭证" class="mt-16">
+      <DataTable :data="credentials" :loading="loading" empty-text="尚未绑定任何券商凭证">
         <el-table-column label="券商渠道" min-width="140">
           <template #default="{ row }">{{ brokerLabel(row.brokerName) }}</template>
         </el-table-column>
@@ -48,9 +42,7 @@
         <el-table-column prop="credentialRef" label="凭证引用" min-width="180" show-overflow-tooltip />
         <el-table-column label="状态" width="100">
           <template #default="{ row }">
-            <el-tag :type="row.isActive ? 'success' : 'info'" size="small">
-              {{ row.isActive ? '启用' : '已停用' }}
-            </el-tag>
+            <StatusTag :status="row.isActive ? 'active' : 'inactive'" :map="CREDENTIAL_STATUS_MAP" />
           </template>
         </el-table-column>
         <el-table-column prop="createTime" label="绑定时间" min-width="170" />
@@ -86,8 +78,8 @@
             <span v-else class="muted">已停用</span>
           </template>
         </el-table-column>
-      </el-table>
-    </el-card>
+      </DataTable>
+    </PageCard>
 
     <el-dialog v-model="showCreate" title="绑定券商凭证" width="520px" @opened="focusFirst">
       <el-form ref="formRef" :model="form" :rules="rules" label-width="96px">
@@ -119,7 +111,8 @@
 
     <el-dialog v-model="detailVisible" :title="detailTitle" width="560px">
       <div v-loading="detailLoading" class="detail-box">
-        <pre v-if="!detailLoading" class="detail-json">{{ detailText }}</pre>
+        <el-alert v-if="detailError" type="warning" :closable="false" :title="detailError" />
+        <ResultFields v-else :data="detailData" empty-text="暂无资金 / 持仓数据" />
       </div>
     </el-dialog>
   </div>
@@ -136,8 +129,28 @@ import {
   type ChannelEnablement,
   type TradeChannelItem,
 } from '@/api/modules/broker'
+import ResultFields from '@/components/business/ResultFields.vue'
+import PageHeader from '@/components/business/PageHeader.vue'
+import PageCard from '@/components/business/PageCard.vue'
+import DataTable from '@/components/business/DataTable.vue'
+import StatusTag from '@/components/business/StatusTag.vue'
 
 type CredentialRow = BrokerCredential & { _deactivating?: boolean; _loadingBalance?: boolean; _loadingPositions?: boolean }
+
+const CHANNEL_HEALTH_MAP: Record<string, { text: string; tone: 'ok' | 'warn' | 'error' | 'muted' }> = {
+  ok: { text: '可用', tone: 'ok' },
+  off: { text: '不可用', tone: 'error' },
+}
+const CREDENTIAL_STATUS_MAP: Record<string, { text: string; tone: 'ok' | 'warn' | 'error' | 'muted' }> = {
+  active: { text: '启用', tone: 'ok' },
+  inactive: { text: '已停用', tone: 'muted' },
+}
+
+function errTextOf(e: unknown, fallback: string): string {
+  if (e instanceof Error && e.message) return e.message
+  if (typeof e === 'string' && e) return e
+  return fallback
+}
 
 /** 券商通道中文展示名（注册名 -> 中文）；未知通道回退原值。 */
 const BROKER_LABELS: Record<string, string> = {
@@ -173,20 +186,21 @@ const formRef = ref<FormInstance>()
 const detailVisible = ref(false)
 const detailLoading = ref(false)
 const detailTitle = ref('')
-const detailText = ref('')
+const detailData = ref<Record<string, unknown> | null>(null)
+const detailError = ref('')
 
 async function openDetail(row: CredentialRow, kind: 'balance' | 'positions') {
   detailTitle.value = `${row.brokerName} · ${kind === 'balance' ? '资金' : '持仓'}`
   detailVisible.value = true
   detailLoading.value = true
-  detailText.value = ''
+  detailError.value = ''
   try {
-    const data = kind === 'balance'
+    detailData.value = kind === 'balance'
       ? await brokerApi.getCredentialBalance(row.credentialId!)
       : await brokerApi.getCredentialPositions(row.credentialId!)
-    detailText.value = JSON.stringify(data, null, 2)
-  } catch (e: any) {
-    detailText.value = '查询失败：' + (e?.message || e)
+  } catch (e: unknown) {
+    detailError.value = '查询失败：' + errTextOf(e, '未知错误')
+    detailData.value = null
   } finally {
     detailLoading.value = false
   }
@@ -322,23 +336,6 @@ onMounted(() => {
 .mt-16 {
   margin-top: 16px;
 }
-.header-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-}
-.page-title {
-  margin: 0 0 4px;
-  font-size: var(--kk-font-size-xl);
-}
-.page-desc {
-  margin: 0;
-  color: var(--el-text-color-secondary);
-  font-size: var(--kk-font-size-body);
-  max-width: 720px;
-  line-height: 1.6;
-}
 .broker-tag {
   margin: 0 8px 8px 0;
 }
@@ -387,18 +384,6 @@ onMounted(() => {
 }
 .detail-box {
   min-height: 120px;
-}
-.detail-json {
-  margin: 0;
-  padding: 12px;
-  background: var(--el-fill-color-light);
-  border-radius: var(--kk-radius-sm);
-  font-size: var(--kk-font-size-body);
-  line-height: 1.6;
-  white-space: pre-wrap;
-  word-break: break-all;
-  max-height: 420px;
-  overflow: auto;
 }
 </style>
 

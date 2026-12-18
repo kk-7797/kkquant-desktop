@@ -43,7 +43,7 @@
       <!-- 状态列：RUNNING 时显示实时进度条 -->
       <el-table-column label="状态" width="140" align="center">
         <template #default="{ row }">
-          <el-tag :type="statusTagType(row.status)" size="small">{{ statusLabel(row.status) }}</el-tag>
+          <StatusTag :status="row.status" :map="BACKTEST_STATUS_MAP" />
           <div v-if="row.status === 'RUNNING' && liveProgress[row.taskId!]" class="inline-progress">
             <el-progress
               :percentage="liveProgress[row.taskId!].progress"
@@ -185,80 +185,7 @@
         <!-- 右栏：指标 + 曲线 + 图表 + 信号 -->
         <div class="bt-right">
           <!-- 指标卡 -->
-          <div v-if="parsedMetrics" class="metrics-grid">
-            <div class="metric-card">
-              <div class="metric-label">累计收益率</div>
-              <div class="metric-value" :style="{ color: pnlColor(canonicalMetrics?.totalReturnPct) }">
-                <PlaceholderText :value="pctText(canonicalMetrics?.totalReturnPct)" kind="metric" reason="净值区间不足或缺少行情时算不出来" />
-              </div>
-            </div>
-            <div class="metric-card">
-              <div class="metric-label">年化收益率</div>
-              <div class="metric-value" :style="{ color: pnlColor(canonicalMetrics?.annualReturnPct) }">
-                <PlaceholderText :value="pctText(canonicalMetrics?.annualReturnPct)" kind="metric" reason="区间太短时无法折算成年化" />
-              </div>
-            </div>
-            <div class="metric-card">
-              <div class="metric-label">夏普比率</div>
-              <div class="metric-value"><PlaceholderText :value="numText(canonicalMetrics?.sharpeRatio)" kind="metric" reason="净值无波动时夏普无定义" /></div>
-            </div>
-            <div class="metric-card">
-              <div class="metric-label">最大回撤</div>
-              <div class="metric-value" style="color:var(--finance-down)">
-                <PlaceholderText :value="pctText(canonicalMetrics?.maxDrawdownPct)" kind="metric" />
-              </div>
-            </div>
-            <div class="metric-card">
-              <div class="metric-label">胜率</div>
-              <div class="metric-value"><PlaceholderText :value="pctText(canonicalMetrics?.winRatePct, 1)" kind="metric" /></div>
-            </div>
-            <div class="metric-card">
-              <div class="metric-label">总交易次数</div>
-              <div class="metric-value"><PlaceholderText :value="parsedMetrics.totalTrades ?? null" kind="metric" /></div>
-            </div>
-            <div class="metric-card">
-              <div class="metric-label">盈亏比</div>
-              <div class="metric-value"><PlaceholderText :value="numText(parsedMetrics.profitFactor)" kind="metric" /></div>
-            </div>
-            <div class="metric-card">
-              <div class="metric-label">卡尔马比率</div>
-              <div class="metric-value"><PlaceholderText :value="numText(parsedMetrics.calmarRatio)" kind="metric" /></div>
-            </div>
-            <div class="metric-card">
-              <div class="metric-label">索提诺比率</div>
-              <div class="metric-value"><PlaceholderText :value="numText(parsedMetrics.sortinoRatio ?? parsedMetrics.sortino)" kind="metric" /></div>
-            </div>
-            <div class="metric-card">
-              <div class="metric-label">信息比率</div>
-              <div class="metric-value"><PlaceholderText :value="numText(parsedMetrics.informationRatio)" kind="metric" /></div>
-            </div>
-            <div class="metric-card">
-              <div class="metric-label">年化波动率</div>
-              <div class="metric-value"><PlaceholderText :value="pctText(canonicalMetrics?.annualVolatilityPct)" kind="metric" /></div>
-            </div>
-            <div class="metric-card">
-              <div class="metric-label">盈亏比</div>
-              <div class="metric-value"><PlaceholderText :value="numText(parsedMetrics.payoffRatio)" kind="metric" /></div>
-            </div>
-            <div class="metric-card">
-              <div class="metric-label">月度胜率</div>
-              <div class="metric-value"><PlaceholderText :value="pctText(canonicalMetrics?.monthlyWinRatePct, 1)" kind="metric" /></div>
-            </div>
-            <div class="metric-card">
-              <div class="metric-label">平均持仓天数</div>
-              <div class="metric-value"><PlaceholderText :value="numText(parsedMetrics.avgHoldingDays, 1)" kind="metric" /></div>
-            </div>
-            <div class="metric-card">
-              <div class="metric-label">稳定性</div>
-              <div class="metric-value"><PlaceholderText :value="numText(parsedMetrics.stabilityRatio)" kind="metric" /></div>
-            </div>
-            <div class="metric-card">
-              <div class="metric-label">最大回撤区间</div>
-              <div class="metric-value metric-value--compact">
-                {{ formatTs(parsedMetrics.maxDrawdownStartTs) }} ~ {{ formatTs(parsedMetrics.maxDrawdownEndTs) }}
-              </div>
-            </div>
-          </div>
+          <BacktestMetricsGrid v-if="parsedMetrics" :canonical="canonicalMetrics" :raw="parsedMetrics" />
 
           <!-- 净值曲线 -->
           <div v-if="currentTaskId && liveEquityMap[currentTaskId]" class="chart-wrapper">
@@ -282,24 +209,7 @@
 
           <!-- 信号表 -->
           <div v-if="displaySignalRows.length" class="signal-table">
-            <el-table :data="displaySignalRows.slice(-50).reverse()" stripe size="small" max-height="300">
-              <el-table-column prop="date" label="日期" width="110" />
-              <el-table-column prop="symbol" label="标的" width="100" />
-              <el-table-column prop="action" label="信号" width="80">
-                <template #default="{ row }">
-                  <el-tag size="small" :type="row.action === 'BUY' ? 'success' : row.action === 'SELL' ? 'danger' : 'info'">
-                    {{ row.action === 'BUY' ? '买入' : row.action === 'SELL' ? '卖出' : row.action }}
-                  </el-tag>
-                </template>
-              </el-table-column>
-              <el-table-column prop="price" label="价格" width="110" align="right">
-                <template #default="{ row }">{{ row.price?.toFixed(4) ?? '-' }}</template>
-              </el-table-column>
-              <el-table-column prop="quantity" label="数量" width="90" align="right">
-                <template #default="{ row }">{{ row.quantity ?? '-' }}</template>
-              </el-table-column>
-              <el-table-column prop="reason" label="原因" min-width="120" show-overflow-tooltip />
-            </el-table>
+            <SignalTable :rows="displaySignalRows.slice(-50).reverse()" />
           </div>
         </div>
       </div>
@@ -315,7 +225,7 @@
             <el-descriptions-item label="策略ID">{{ detail.strategyId }}</el-descriptions-item>
             <el-descriptions-item label="策略版本">{{ detail.strategyVersion }}</el-descriptions-item>
             <el-descriptions-item label="状态">
-              <el-tag :type="statusTagType(detail.status)" size="small">{{ statusLabel(detail.status) }}</el-tag>
+              <StatusTag :status="detail.status" :map="BACKTEST_STATUS_MAP" />
             </el-descriptions-item>
             <el-descriptions-item label="开始日期">{{ detail.startDate }}</el-descriptions-item>
             <el-descriptions-item label="结束日期">{{ detail.endDate }}</el-descriptions-item>
@@ -327,83 +237,8 @@
           </el-descriptions>
 
           <!-- KPI 指标卡（解析 resultMetrics JSON） -->
-          <div v-if="parsedMetrics" class="metrics-grid">
-            <div class="metric-card">
-              <div class="metric-label">累计收益率</div>
-              <div class="metric-value" :style="{ color: pnlColor(canonicalMetrics?.totalReturnPct) }">
-                <PlaceholderText :value="pctText(canonicalMetrics?.totalReturnPct)" kind="metric" reason="净值区间不足或缺少行情时算不出来" />
-              </div>
-            </div>
-            <div class="metric-card">
-              <div class="metric-label">年化收益率</div>
-              <div class="metric-value" :style="{ color: pnlColor(canonicalMetrics?.annualReturnPct) }">
-                <PlaceholderText :value="pctText(canonicalMetrics?.annualReturnPct)" kind="metric" reason="区间太短时无法折算成年化" />
-              </div>
-            </div>
-            <div class="metric-card">
-              <div class="metric-label">夏普比率</div>
-              <div class="metric-value"><PlaceholderText :value="numText(canonicalMetrics?.sharpeRatio)" kind="metric" reason="净值无波动时夏普无定义" /></div>
-            </div>
-            <div class="metric-card">
-              <div class="metric-label">最大回撤</div>
-              <div class="metric-value" style="color:var(--finance-down)">
-                <PlaceholderText :value="pctText(canonicalMetrics?.maxDrawdownPct)" kind="metric" />
-              </div>
-            </div>
-            <div class="metric-card">
-              <div class="metric-label">胜率</div>
-              <div class="metric-value"><PlaceholderText :value="pctText(canonicalMetrics?.winRatePct, 1)" kind="metric" /></div>
-            </div>
-            <div class="metric-card">
-              <div class="metric-label">总交易次数</div>
-              <div class="metric-value"><PlaceholderText :value="parsedMetrics.totalTrades ?? null" kind="metric" /></div>
-            </div>
-            <div class="metric-card">
-              <div class="metric-label">盈亏比</div>
-              <div class="metric-value"><PlaceholderText :value="numText(parsedMetrics.profitFactor)" kind="metric" /></div>
-            </div>
-            <div class="metric-card">
-              <div class="metric-label">卡尔马比率</div>
-              <div class="metric-value"><PlaceholderText :value="numText(parsedMetrics.calmarRatio)" kind="metric" /></div>
-            </div>
-            <div class="metric-card">
-              <div class="metric-label">索提诺比率</div>
-              <div class="metric-value"><PlaceholderText :value="numText(parsedMetrics.sortinoRatio ?? parsedMetrics.sortino)" kind="metric" /></div>
-            </div>
-            <div class="metric-card">
-              <div class="metric-label">信息比率</div>
-              <div class="metric-value"><PlaceholderText :value="numText(parsedMetrics.informationRatio)" kind="metric" /></div>
-            </div>
-            <div class="metric-card">
-              <div class="metric-label">年化波动率</div>
-              <div class="metric-value"><PlaceholderText :value="pctText(canonicalMetrics?.annualVolatilityPct)" kind="metric" /></div>
-            </div>
-            <div class="metric-card">
-              <div class="metric-label">盈亏比</div>
-              <div class="metric-value"><PlaceholderText :value="numText(parsedMetrics.payoffRatio)" kind="metric" /></div>
-            </div>
-            <div class="metric-card">
-              <div class="metric-label">月度胜率</div>
-              <div class="metric-value"><PlaceholderText :value="pctText(canonicalMetrics?.monthlyWinRatePct, 1)" kind="metric" /></div>
-            </div>
-            <div class="metric-card">
-              <div class="metric-label">平均持仓天数</div>
-              <div class="metric-value"><PlaceholderText :value="numText(parsedMetrics.avgHoldingDays, 1)" kind="metric" /></div>
-            </div>
-            <div class="metric-card">
-              <div class="metric-label">稳定性</div>
-              <div class="metric-value"><PlaceholderText :value="numText(parsedMetrics.stabilityRatio)" kind="metric" /></div>
-            </div>
-            <div class="metric-card">
-              <div class="metric-label">最大回撤区间</div>
-              <div class="metric-value metric-value--compact">
-                {{ formatTs(parsedMetrics.maxDrawdownStartTs) }} ~ {{ formatTs(parsedMetrics.maxDrawdownEndTs) }}
-              </div>
-            </div>
-          </div>
-          <div v-else-if="detail.resultMetrics" class="json-preview" style="margin-top:12px">
-            <pre>{{ detail.resultMetrics }}</pre>
-          </div>
+          <BacktestMetricsGrid v-if="parsedMetrics" :canonical="canonicalMetrics" :raw="parsedMetrics" />
+          <ResultFields v-else-if="detail.resultMetrics" :data="parsedMetrics" empty-text="绩效指标暂不可用" />
           <StateBlock v-else type="empty" title="暂无绩效数据" />
         </el-tab-pane>
 
@@ -455,24 +290,7 @@
             <el-button link type="primary" size="small" @click="scrollToSignalBottom">跳转最新</el-button>
           </div>
           <div v-if="signalRows.length" class="signal-table" :ref="el => signalTableRef = el as any">
-            <el-table :data="displaySignalRows" stripe size="small" max-height="400">
-              <el-table-column prop="date" label="日期" width="110" />
-              <el-table-column prop="symbol" label="标的" width="100" />
-              <el-table-column prop="action" label="信号" width="80">
-                <template #default="{ row }">
-                  <el-tag size="small" :type="row.action === 'BUY' ? 'success' : row.action === 'SELL' ? 'danger' : 'info'">
-                    {{ row.action === 'BUY' ? '买入' : row.action === 'SELL' ? '卖出' : row.action }}
-                  </el-tag>
-                </template>
-              </el-table-column>
-              <el-table-column prop="price" label="价格" width="110" align="right">
-                <template #default="{ row }">{{ row.price?.toFixed(4) ?? '-' }}</template>
-              </el-table-column>
-              <el-table-column prop="quantity" label="数量" width="90" align="right">
-                <template #default="{ row }">{{ row.quantity ?? '-' }}</template>
-              </el-table-column>
-              <el-table-column prop="reason" label="原因" min-width="120" show-overflow-tooltip />
-            </el-table>
+            <SignalTable :rows="displaySignalRows" :max-height="400" />
           </div>
           <StateBlock v-else-if="!signalLoading" type="empty" title="暂无信号数据" />
           <div v-else class="chart-loading">
@@ -482,14 +300,14 @@
 
         <!-- 原始数据 -->
         <el-tab-pane label="原始数据" name="raw">
-          <pre class="json-preview">{{ detail.resultMetrics }}</pre>
+          <ResultFields :data="parsedMetrics" empty-text="暂无原始绩效数据" />
         </el-tab-pane>
       </el-tabs>
     </el-dialog>
 
     <!-- 信号/净值 JSON 旧入口 -->
     <el-dialog v-model="jsonVisible" :title="jsonTitle" width="700px">
-      <pre class="json-preview">{{ jsonContent }}</pre>
+      <ResultFields :data="jsonData" empty-text="暂无记录" />
     </el-dialog>
   </div>
 </template>
@@ -512,10 +330,14 @@ import {
 import { useQuantStream } from '@/composables/useQuantStream'
 import type { BacktestProgressPayload, BacktestSignalPayload } from '@/types/quant-stream'
 import StateBlock from '@/components/common/StateBlock.vue'
-import PlaceholderText from '@/components/common/PlaceholderText.vue'
 import BreadcrumbNav from '@/components/business/BreadcrumbNav.vue'
+import ResultFields from '@/components/business/ResultFields.vue'
+import StatusTag from '@/components/business/StatusTag.vue'
+import type { Tone } from '@/utils/personal-workbench'
 import { fromCloudBacktestMetrics } from '@/utils/backtestMetrics'
 import BacktestCharts from './BacktestCharts.vue'
+import BacktestMetricsGrid from './components/BacktestMetricsGrid.vue'
+import SignalTable from './components/SignalTable.vue'
 import BacktestAnalytics from '@/components/quant/BacktestAnalytics.vue'
 import { useTray } from '@/composables/useTray'
 
@@ -690,14 +512,12 @@ const queryParams = reactive({
   status: ''
 })
 
-const statusTagType = (s?: string): 'info' | 'success' | 'warning' | 'primary' | 'danger' => {
-  const map: Record<string, 'info' | 'success' | 'warning' | 'primary' | 'danger'> = { QUEUED: 'info', RUNNING: 'warning', DONE: 'success', FAILED: 'danger' }
-  return map[s || ''] || 'info'
-}
-
-const statusLabel = (s?: string) => {
-  const map: Record<string, string> = { QUEUED: '排队中', RUNNING: '运行中', DONE: '成功', FAILED: '失败' }
-  return map[s || ''] || s || '-'
+/** 回测任务状态映射：文案/色阶统一走 StatusTag */
+const BACKTEST_STATUS_MAP: Record<string, { text: string; tone: Tone }> = {
+  QUEUED: { text: '排队中', tone: 'muted' },
+  RUNNING: { text: '运行中', tone: 'warn' },
+  DONE: { text: '成功', tone: 'ok' },
+  FAILED: { text: '失败', tone: 'error' },
 }
 
 function formatNumber(n?: number) {
@@ -910,34 +730,6 @@ const detailCommissionRate = computed<number | null>(() => {
  */
 const canonicalMetrics = computed(() => fromCloudBacktestMetrics(detail.value.resultMetrics))
 
-/**
- * 指标展示：算不出来就交给 PlaceholderText 显示「判不了」，不再用 0 兜底。
- * 颜色统一走全局 token（红涨绿跌），不在页面里写死色值。
- */
-function pctText(v: number | null | undefined, digits = 2): string | null {
-  return typeof v === 'number' && Number.isFinite(v) ? `${v.toFixed(digits)}%` : null
-}
-
-function numText(v: number | null | undefined, digits = 2): string | null {
-  return typeof v === 'number' && Number.isFinite(v) ? v.toFixed(digits) : null
-}
-
-function pnlColor(v: number | null | undefined): string | undefined {
-  if (typeof v !== 'number' || !Number.isFinite(v)) return undefined
-  return v >= 0 ? 'var(--finance-up)' : 'var(--finance-down)'
-}
-
-// 毫秒时间戳 -> YYYY-MM-DD（最大回撤区间展示）
-function formatTs(ts: number | null | undefined): string {
-  if (!ts) return '-'
-  const sec = ts > 10_000_000_000 ? Math.floor(ts / 1000) : Math.floor(ts)
-  const d = new Date(sec * 1000)
-  if (isNaN(d.getTime())) return '-'
-  const mm = String(d.getMonth() + 1).padStart(2, '0')
-  const dd = String(d.getDate()).padStart(2, '0')
-  return `${d.getFullYear()}-${mm}-${dd}`
-}
-
 /** 静态净值曲线数据 */
 const equityChartData = ref<{ date: string; equity: number; nav?: number; benchmark?: number | null }[]>([])
 const equityLoading = ref(false)
@@ -1132,13 +924,17 @@ async function handleView(row: QuantBacktestTask) {
 // 信号/净值旧入口
 const jsonVisible = ref(false)
 const jsonTitle = ref('')
-const jsonContent = ref('')
+const jsonData = ref<Record<string, any> | null>(null)
+
+function toRecord(data: unknown): Record<string, any> {
+  return Array.isArray(data) ? { 记录数: data.length, 明细: data } : (data as Record<string, any>)
+}
 
 async function handleSignals(row: QuantBacktestTask) {
   try {
     const res = await getBacktestSignals(row.taskId!)
     jsonTitle.value = '信号日志'
-    jsonContent.value = JSON.stringify(res.data?.data ?? res.data ?? [], null, 2)
+    jsonData.value = toRecord(res.data?.data ?? res.data ?? [])
     jsonVisible.value = true
   } catch (e: unknown) { ElMessage.error(e instanceof Error ? e.message : '获取信号失败') }
 }
@@ -1147,7 +943,7 @@ async function handleEquity(row: QuantBacktestTask) {
   try {
     const res = await getBacktestEquity(row.taskId!)
     jsonTitle.value = '净值曲线'
-    jsonContent.value = JSON.stringify(res.data?.data ?? res.data ?? [], null, 2)
+    jsonData.value = toRecord(res.data?.data ?? res.data ?? [])
     jsonVisible.value = true
   } catch (e: unknown) { ElMessage.error(e instanceof Error ? e.message : '获取净值失败') }
 }
@@ -1281,36 +1077,6 @@ onMounted(async () => {
 }
 
 /* ── 通用样式 ────────────────────────────────── */
-.json-preview {
-  max-height: 400px;
-  overflow: auto;
-  background: var(--el-fill-color-light);
-  padding: 12px;
-  border-radius: var(--kk-radius-xs);
-  font-size: var(--kk-font-size-body);
-  white-space: pre-wrap;
-  word-break: break-all;
-}
-
-.metrics-grid {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 12px;
-  margin-bottom: 16px;
-}
-
-.metric-card {
-  background: linear-gradient(135deg, var(--kk-bg-content) 0%, var(--kk-brand-bg) 100%);
-  border: 1px solid var(--el-border-color-light);
-  border-radius: var(--kk-radius-sm);
-  padding: 14px 16px 12px;
-  transition: box-shadow 0.2s;
-}
-
-.metric-card:hover { box-shadow: 0 2px 12px var(--kk-a-x4d6bfe-120); }
-
-.metric-label { font-size: var(--kk-font-size-sm); color: var(--el-text-color-secondary); margin-bottom: 6px; font-weight: 400; }
-.metric-value { font-size: var(--kk-font-size-2xl); font-weight: 700; color: var(--el-text-color-primary); line-height: 1; font-variant-numeric: tabular-nums; }
 
 .chart-wrapper { background: var(--kk-bg-card); border: 1px solid var(--kk-bg-content); border-radius: var(--kk-radius-sm); padding: 12px 8px 4px; }
 .chart-loading { text-align: center; color: var(--el-text-color-secondary); padding: 60px 0; font-size: var(--kk-font-size-base); }
@@ -1362,6 +1128,5 @@ onMounted(async () => {
 .bt-log-line.log-done .log-step { color: var(--el-color-success); }
 .bt-log-line.log-fail .log-step { color: var(--el-color-danger); }
 .bt-log-empty { color: var(--kk-text-secondary); text-align: center; padding: 40px 0; }
-.metric-value--compact { font-size: var(--kk-font-size-body); }
 .text-danger { color: var(--kk-danger); }
 </style>

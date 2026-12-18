@@ -14,6 +14,15 @@ vi.mock('@/api/modules/quant-risk', () => api)
 import RiskPage from '../index.vue'
 
 const stubs = {
+  PageHeader: { props: ['title', 'description'], template: '<header class="header-stub"><slot name="actions" /></header>' },
+  PageCard: { template: '<section class="card-stub"><slot /></section>' },
+  DataTable: {
+    name: 'DataTable',
+    props: ['data', 'loading'],
+    template: '<div class="table-stub" :data-count="(data || []).length" />',
+  },
+  PnlText: { props: ['value', 'mode'], template: '<span class="pnl-stub" />' },
+  NumberCell: { props: ['value', 'formatter'], template: '<span class="number-stub" />' },
   'el-tabs': {
     props: ['modelValue'],
     emits: ['update:modelValue', 'tab-change'],
@@ -28,11 +37,6 @@ const stubs = {
     `,
   },
   'el-tab-pane': { template: '<div class="tab-pane"><slot /></div>' },
-  'el-table': {
-    name: 'ElTable',
-    props: ['data'],
-    template: '<div class="table-stub" :data-count="data.length" />',
-  },
   'el-table-column': true,
   'el-alert': {
     props: ['title'],
@@ -76,7 +80,7 @@ describe('风控监控页：挂载、切换与异常态', () => {
     await flushPromises()
 
     expect(api.getRiskPnl).toHaveBeenCalledTimes(1)
-    const tables = wrapper.findAllComponents({ name: 'ElTable' })
+    const tables = wrapper.findAllComponents({ name: 'DataTable' })
     expect(tables.length).toBeGreaterThanOrEqual(1)
     expect(tables[0].props('data')).toHaveLength(1)
     expect(wrapper.find('.alert-stub').exists()).toBe(false)
@@ -89,7 +93,7 @@ describe('风控监控页：挂载、切换与异常态', () => {
     await flushPromises()
 
     expect(wrapper.text()).toContain('风控数据加载失败：网关 502')
-    const retry = wrapper.find('.btn-stub')
+    const retry = wrapper.findAll('.btn-stub').find((b) => b.text().includes('重试'))!
     expect(retry.text()).toContain('重试')
 
     await retry.trigger('click')
@@ -107,7 +111,7 @@ describe('风控监控页：挂载、切换与异常态', () => {
     await flushPromises()
 
     expect(api.getRiskDrawdown).toHaveBeenCalledTimes(1)
-    const tables = wrapper.findAllComponents({ name: 'ElTable' })
+    const tables = wrapper.findAllComponents({ name: 'DataTable' })
     expect(tables[1].props('data')).toHaveLength(1)
     wrapper.unmount()
   })
@@ -120,13 +124,13 @@ describe('风控监控页：挂载、切换与异常态', () => {
     await flushPromises()
     expect(api.getRiskExposure).toHaveBeenCalledTimes(1)
     expect(wrapper.text()).toContain('Greeks: delta 0.8')
-    const tables = wrapper.findAllComponents({ name: 'ElTable' })
+    const tables = wrapper.findAllComponents({ name: 'DataTable' })
     expect(tables[2].props('data')).toHaveLength(1)
 
     await wrapper.find('.tab-alerts').trigger('click')
     await flushPromises()
     expect(api.getRiskAlerts).toHaveBeenCalledWith({ limit: 50 })
-    expect(wrapper.findAllComponents({ name: 'ElTable' })[3].props('data')).toHaveLength(1)
+    expect(wrapper.findAllComponents({ name: 'DataTable' })[3].props('data')).toHaveLength(1)
     wrapper.unmount()
   })
 
@@ -154,10 +158,11 @@ describe('风控监控页：挂载、切换与异常态', () => {
     await flushPromises()
 
     expect(wrapper.text()).toContain('风控数据加载失败：回撤服务 503')
-    await wrapper.find('.btn-stub').trigger('click')
+    await wrapper.findAll('.btn-stub').find((b) => b.text().includes('重试'))!.trigger('click')
     await flushPromises()
     expect(api.getRiskDrawdown).toHaveBeenCalledTimes(2)
     expect(wrapper.text()).not.toContain('回撤服务 503')
     wrapper.unmount()
   })
 })
+

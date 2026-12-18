@@ -1,41 +1,43 @@
 <template>
   <div class="stock-pool-container">
-    <el-card shadow="never">
-      <template #header>
-        <div class="card-header">
-          <span>股票池管理</span>
-          <el-button type="primary" size="small" @click="openPoolDialog()">新建股票池</el-button>
-        </div>
+    <PageHeader title="股票池管理" description="按观察/核心/禁投分类维护标的池，支持勾选多选加入与移除；池级分布与权重概览见上方图表。">
+      <template #actions>
+        <el-button type="primary" size="small" @click="openPoolDialog()">新建股票池</el-button>
       </template>
+    </PageHeader>
 
-      <div class="toolbar">
+    <FilterBar
+      :model="{ poolType: poolTypeFilter }"
+      search-text="查询"
+      reset-text="重置"
+      @search="loadPools"
+      @reset="resetFilter"
+    >
+      <el-form-item label="池类型">
         <el-radio-group v-model="poolTypeFilter" @change="loadPools">
           <el-radio-button value="">全部</el-radio-button>
           <el-radio-button value="OBSERVATION">观察池</el-radio-button>
           <el-radio-button value="CORE">核心池</el-radio-button>
           <el-radio-button value="BANNED">禁投池</el-radio-button>
         </el-radio-group>
-        <el-button @click="loadPools">刷新</el-button>
-      </div>
+      </el-form-item>
+    </FilterBar>
 
+    <PageCard title="股票池" :description="`共 ${poolList.length} 个池`">
       <StockPoolOverview :pool-list="poolList" :items="items" :selected-pool="selectedPool" />
 
-      <el-table
+      <DataTable
         :data="poolList"
-        v-loading="poolsLoading"
-        border
-        stripe
-        highlight-current-row
-        style="width: 100%"
+        :loading="poolsLoading"
         @row-click="selectPool"
       >
         <el-table-column prop="poolName" label="池名称" min-width="160" show-overflow-tooltip />
-        <el-table-column label="池类型" width="100">
+        <el-table-column label="池类型" width="110" align="center">
           <template #default="{ row }">
-            <el-tag size="small" :type="poolTypeTag(row.poolType)">{{ poolTypeLabel(row.poolType) }}</el-tag>
+            <StatusTag :status="row.poolType" :map="POOL_TYPE_MAP" />
           </template>
         </el-table-column>
-        <el-table-column label="可见范围" width="100">
+        <el-table-column label="可见范围" width="110" align="center">
           <template #default="{ row }">
             {{ row.isPublic === 1 ? '全员可见' : '仅创建人' }}
           </template>
@@ -47,25 +49,25 @@
             <el-button link type="danger" size="small" @click.stop="handleDelete(row)">删除</el-button>
           </template>
         </el-table-column>
-      </el-table>
-    </el-card>
+      </DataTable>
+    </PageCard>
 
-    <el-card v-if="selectedPool" shadow="never" class="items-card">
-      <template #header>
-        <div class="card-header">
-          <span>{{ selectedPool.poolName }} - 标的明细（{{ items.length }}）</span>
-          <div>
-            <el-button size="small" type="primary" @click="addItemsVisible = true">添加标的</el-button>
-            <el-button
-              size="small"
-              type="danger"
-              :disabled="selectedItemIds.length === 0"
-              @click="handleRemoveItems"
-            >
-              移除所选
-            </el-button>
-          </div>
-        </div>
+    <PageCard
+      v-if="selectedPool"
+      :title="`${selectedPool.poolName || '未命名池'} · 标的明细`"
+      :description="`共 ${items.length} 只标的`"
+      class="items-card"
+    >
+      <template #actions>
+        <el-button size="small" type="primary" @click="addItemsVisible = true">添加标的</el-button>
+        <el-button
+          size="small"
+          type="danger"
+          :disabled="selectedItemIds.length === 0"
+          @click="handleRemoveItems"
+        >
+          移除所选（{{ selectedItemIds.length }}）
+        </el-button>
       </template>
 
       <el-alert
@@ -77,25 +79,25 @@
         style="margin-bottom: 12px"
       />
 
-      <el-table
+      <DataTable
         :data="items"
-        v-loading="itemsLoading"
-        border
-        stripe
-        style="width: 100%"
+        :loading="itemsLoading"
         @selection-change="onSelectionChange"
       >
         <el-table-column type="selection" width="45" />
-        <el-table-column prop="thscode" label="标的代码" width="140" />
-        <el-table-column prop="tickerName" label="标的名称" min-width="140" show-overflow-tooltip />
+        <el-table-column label="标的" min-width="180">
+          <template #default="{ row }">
+            <TickerCell :code="row.thscode" :name="row.tickerName" />
+          </template>
+        </el-table-column>
         <el-table-column label="权重" width="120" align="right">
           <template #default="{ row }">
-            {{ row.weight != null ? row.weight : '-' }}
+            <NumberCell :value="row.weight" />
           </template>
         </el-table-column>
         <el-table-column prop="addedReason" label="加入原因" min-width="200" show-overflow-tooltip />
-      </el-table>
-    </el-card>
+      </DataTable>
+    </PageCard>
 
     <el-dialog v-model="poolDialogVisible" :title="poolForm.poolId ? '编辑股票池' : '新建股票池'" width="480px" destroy-on-close>
       <el-form ref="poolFormRef" :model="poolForm" :rules="poolRules" label-width="90px">
@@ -144,6 +146,13 @@
 import { ref, reactive } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import type { FormInstance, FormRules } from 'element-plus'
+import PageHeader from '@/components/business/PageHeader.vue'
+import FilterBar from '@/components/business/FilterBar.vue'
+import PageCard from '@/components/business/PageCard.vue'
+import DataTable from '@/components/business/DataTable.vue'
+import StatusTag from '@/components/business/StatusTag.vue'
+import TickerCell from '@/components/business/TickerCell.vue'
+import NumberCell from '@/components/business/NumberCell.vue'
 import {
   listStockPools,
   saveStockPool,
@@ -152,9 +161,16 @@ import {
   addTickers,
   removeTickers,
   type StockPool,
-  type StockPoolItem
+  type StockPoolItem,
 } from '@/api/modules/quant-stock-pool'
 import StockPoolOverview from './components/StockPoolOverview.vue'
+
+/** 池类型 → StatusTag 文案/色阶：观察池中性、核心池 ok、禁投池 error。 */
+const POOL_TYPE_MAP: Record<string, { text: string; tone: 'ok' | 'warn' | 'error' | 'muted' }> = {
+  OBSERVATION: { text: '观察池', tone: 'muted' },
+  CORE: { text: '核心池', tone: 'ok' },
+  BANNED: { text: '禁投池', tone: 'error' },
+}
 
 const poolsLoading = ref(false)
 const itemsLoading = ref(false)
@@ -182,19 +198,13 @@ const poolForm = reactive<StockPool>({
   poolName: '',
   poolType: 'OBSERVATION',
   description: '',
-  isPublic: 1
+  isPublic: 1,
 })
 
 const poolRules: FormRules = {
   poolName: [{ required: true, message: '请输入池名称', trigger: 'blur' }],
-  poolType: [{ required: true, message: '请选择池类型', trigger: 'change' }]
+  poolType: [{ required: true, message: '请选择池类型', trigger: 'change' }],
 }
-
-const poolTypeLabel = (type?: string) =>
-  ({ OBSERVATION: '观察池', CORE: '核心池', BANNED: '禁投池' })[type as string] || type || '-'
-
-const poolTypeTag = (type?: string): 'primary' | 'success' | 'warning' | 'info' | 'danger' =>
-  (({ OBSERVATION: 'primary', CORE: 'success', BANNED: 'danger' }) as Record<string, 'primary' | 'success' | 'warning' | 'info' | 'danger'>)[type as string] || 'info'
 
 const loadPools = async () => {
   poolsLoading.value = true
@@ -207,11 +217,16 @@ const loadPools = async () => {
       if (!hit) items.value = []
       else loadItems(hit)
     }
-  } catch (e) {
+  } catch {
     ElMessage.error('股票池列表加载失败')
   } finally {
     poolsLoading.value = false
   }
+}
+
+const resetFilter = () => {
+  poolTypeFilter.value = ''
+  loadPools()
 }
 
 const selectPool = async (pool: StockPool) => {
@@ -224,7 +239,7 @@ const loadItems = async (pool: StockPool) => {
   try {
     const res = await listPoolItems(pool.poolId!)
     items.value = res.data?.data || res.data || []
-  } catch (e) {
+  } catch {
     ElMessage.error('标的明细加载失败')
     items.value = []
   } finally {
@@ -253,7 +268,7 @@ const handleSavePool = async () => {
       selectedPool.value = res.data?.data || res.data || { ...poolForm }
     }
     loadPools()
-  } catch (e) {
+  } catch {
     ElMessage.error('保存失败')
   } finally {
     saving.value = false
@@ -266,7 +281,7 @@ const handleDelete = async (row: StockPool) => {
     await deleteStockPool(row.poolId!)
     ElMessage.success('删除成功')
     loadPools()
-  } catch (e) {
+  } catch {
     /* 取消或失败均不处理 */
   }
 }
@@ -284,7 +299,7 @@ const handleAddItems = async () => {
     addItemsVisible.value = false
     tickerInput.value = ''
     loadItems(selectedPool.value!)
-  } catch (e) {
+  } catch {
     ElMessage.error('添加失败，请检查代码格式或合规限制')
   } finally {
     savingItems.value = false
@@ -298,7 +313,7 @@ const handleRemoveItems = async () => {
     await removeTickers(selectedPool.value!.poolId!, selectedItemIds.value)
     ElMessage.success('移除成功')
     loadItems(selectedPool.value!)
-  } catch (e) {
+  } catch {
     /* 取消或失败均不处理 */
   }
 }
@@ -317,22 +332,12 @@ loadPools()
 <style scoped lang="scss">
 .stock-pool-container {
   padding: 16px;
-
-  .card-header {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-  }
-
-  .toolbar {
-    margin-bottom: 16px;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-  }
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
 
   .items-card {
-    margin-top: 16px;
+    margin-top: 0;
   }
 }
 </style>

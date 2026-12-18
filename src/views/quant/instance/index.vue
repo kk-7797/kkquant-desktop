@@ -2,15 +2,15 @@
   <div class="page-container">
     <BreadcrumbNav />
 
-    <TitleArea title="实盘实例">
-      <template #extra>
+    <PageHeader title="实盘实例">
+      <template #actions>
         <!-- SSE 连接状态 -->
         <div class="stream-indicator">
           <span class="stream-dot" :class="streamStatusClass" />
           <span class="stream-label">{{ streamStatusText }}</span>
         </div>
       </template>
-    </TitleArea>
+    </PageHeader>
 
     <!-- 操作栏 -->
     <div class="toolbar">
@@ -129,7 +129,7 @@ import type {
   InstanceStatusPayload,
   InstanceHeartbeatPayload,
 } from '@/types/quant-stream'
-import TitleArea from '@/components/business/TitleArea.vue'
+import PageHeader from '@/components/business/PageHeader.vue'
 import BreadcrumbNav from '@/components/business/BreadcrumbNav.vue'
 import { useRouter } from 'vue-router'
 import InstanceOverviewCharts from './components/InstanceOverviewCharts.vue'

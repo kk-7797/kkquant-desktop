@@ -8,11 +8,37 @@ vi.mock('@/api/modules/quant-sim-trading', () => api)
 import TradeRecordPage from '../index.vue'
 
 const stubs = {
-  TitleArea: {
-    props: ['title', 'subtitle'],
-    template: '<div class="title-stub">{{ title }}|{{ subtitle }}</div>',
+  PageHeader: {
+    props: ['title', 'description'],
+    template: '<header class="title-stub">{{ title }}</header>',
   },
-  'el-card': { template: '<section class="card-stub"><header><slot name="header" /></header><slot /></section>' },
+  FilterBar: {
+    props: ['model'],
+    emits: ['search', 'reset'],
+    template:
+      '<div class="form-stub"><slot /><button class="btn-stub" @click="$emit(\'search\')">查询</button><button class="btn-stub" @click="$emit(\'reset\')">重置</button></div>',
+  },
+  PageCard: { props: ['title'], template: '<section class="card-stub"><slot /></section>' },
+  DataTable: {
+    name: 'DataTable',
+    props: ['data', 'loading'],
+    emits: ['refresh'],
+    template: '<div class="table-stub" :data-count="(data || []).length"><slot /></div>',
+  },
+  InstanceSelect: {
+    name: 'InstanceSelect',
+    props: ['modelValue'],
+    emits: ['update:modelValue', 'change'],
+    template: '<select class="select-stub" :value="modelValue" />',
+  },
+  PnlText: { props: ['value', 'mode'], template: '<span class="pnl-stub" />' },
+  NumberCell: { props: ['value'], template: '<span class="number-cell-stub" />' },
+  PaginationBar: {
+    name: 'PaginationBar',
+    props: ['currentPage', 'pageSize', 'total'],
+    emits: ['update:currentPage', 'update:pageSize', 'change'],
+    template: '<div class="pager-stub">{{ total }}</div>',
+  },
   'el-alert': {
     props: ['title'],
     template: '<div class="alert-stub"><span>{{ title }}</span><slot /></div>',
@@ -28,19 +54,8 @@ const stubs = {
     template: '<button class="range-stub" @click="$emit(\'update:modelValue\', [\'2026-01-01\', \'2026-01-31\'])">选择区间</button>',
   },
   'el-button': { template: '<button class="btn-stub"><slot /></button>' },
-  DataTable: {
-    name: 'DataTable',
-    props: ['data', 'loading'],
-    emits: ['refresh'],
-    template: '<div class="table-stub" :data-count="data.length"><slot /></div>',
-  },
   'el-table-column': true,
-  PaginationBar: {
-    name: 'PaginationBar',
-    props: ['currentPage', 'pageSize', 'total'],
-    emits: ['update:currentPage', 'update:pageSize', 'change'],
-    template: '<div class="pager-stub">{{ total }}</div>',
-  },
+  'el-form-item': { template: '<div><slot /></div>' },
   'el-icon': true,
 }
 
@@ -79,7 +94,7 @@ describe('模拟成交记录页：查询、重置与异常态', () => {
 
     const inputs = wrapper.findAll('.input-stub')
     await inputs[0].setValue('600000')
-    await inputs[2].setValue('42')
+    await inputs[1].setValue('42')
     await wrapper.find('.range-stub').trigger('click')
     await wrapper.find('.btn-stub').trigger('click')
     await flushPromises()

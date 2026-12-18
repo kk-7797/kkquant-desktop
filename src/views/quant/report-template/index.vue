@@ -1,14 +1,12 @@
 <template>
   <div class="report-template-page">
-    <TitleArea title="研报模板" subtitle="研究报告模板管理与复用" />
-
-    <el-card shadow="never">
-      <template #header>
-        <div class="card-head">
-          <span>模板列表</span>
-          <el-button type="primary" size="small" :icon="Plus" @click="openCreate">新建模板</el-button>
-        </div>
+    <PageHeader title="研报模板" description="研究报告模板管理与复用；模板骨架、变量占位与预览套用待后端契约。">
+      <template #actions>
+        <el-button type="primary" size="small" :icon="Plus" @click="openCreate">新建模板</el-button>
       </template>
+    </PageHeader>
+
+    <PageCard>
       <DataTable :data="list" :loading="loading" stripe @refresh="load">
         <el-table-column prop="reportId" label="ID" width="90" />
         <el-table-column prop="title" label="模板名称" min-width="220" show-overflow-tooltip />
@@ -31,8 +29,8 @@
           </template>
         </el-table-column>
       </DataTable>
-      <pagination-bar v-model:current-page="query.pageNum" v-model:page-size="query.pageSize" :total="total" @change="load" />
-    </el-card>
+      <PaginationBar v-model:current-page="query.pageNum" v-model:page-size="query.pageSize" :total="total" @change="load" />
+    </PageCard>
 
     <el-dialog v-model="dialogVisible" title="新建研报模板" width="600px" append-to-body>
       <el-form ref="formRef" :model="form" :rules="rules" label-width="90px">
@@ -57,11 +55,19 @@ import { Plus } from '@element-plus/icons-vue'
 import ElMessage from 'element-plus/es/components/message/index'
 import type { FormInstance, FormRules } from 'element-plus'
 import { listReports, createReport, archiveReport, type ResearchReport } from '@/api/modules/quant-report'
-import TitleArea from '@/components/business/TitleArea.vue'
+import PageHeader from '@/components/business/PageHeader.vue'
+import PageCard from '@/components/business/PageCard.vue'
 import DataTable from '@/components/business/DataTable.vue'
 import PaginationBar from '@/components/business/PaginationBar.vue'
+import { unwrapApi } from '@/utils/api-response'
 
 defineOptions({ name: 'QuantReportTemplate' })
+
+interface TemplatePage {
+  records?: ResearchReport[]
+  list?: ResearchReport[]
+  total?: number
+}
 
 const loading = ref(false)
 const list = ref<ResearchReport[]>([])
@@ -76,14 +82,26 @@ const rules: FormRules = {
   title: [{ required: true, message: '请输入模板名称', trigger: 'blur' }]
 }
 
+function errTextOf(e: unknown, fallback: string): string {
+  if (e instanceof Error && e.message) return e.message
+  if (typeof e === 'string' && e) return e
+  return fallback
+}
+
 async function load() {
   loading.value = true
   try {
     const res = await listReports({ pageNum: query.pageNum, pageSize: query.pageSize })
-    const data = (res as any)?.data?.data
+    const data = unwrapApi<TemplatePage>(res)
     list.value = data?.records || data?.list || []
     total.value = data?.total ?? list.value.length
-  } finally { loading.value = false }
+  } catch (e) {
+    list.value = []
+    total.value = 0
+    ElMessage.error('模板列表加载失败：' + errTextOf(e, '未知错误'))
+  } finally {
+    loading.value = false
+  }
 }
 
 function openCreate() {
@@ -91,6 +109,7 @@ function openCreate() {
   form.relatedTickers = ''
   dialogVisible.value = true
 }
+
 async function handleSave() {
   if (!formRef.value) return
   await formRef.value.validate(async (valid) => {
@@ -104,21 +123,29 @@ async function handleSave() {
       ElMessage.success('模板创建成功')
       dialogVisible.value = false
       await load()
-    } catch {
-      ElMessage.error('创建失败')
-    } finally { saving.value = false }
+    } catch (e) {
+      ElMessage.error('创建失败：' + errTextOf(e, '未知错误'))
+    } finally {
+      saving.value = false
+    }
   })
 }
-async function openDetail(row: any) {
-  ElMessage.info(`查看模板：${row.title}`)
+
+function openDetail(row: unknown) {
+  const r = row as ResearchReport
+  ElMessage.info(`查看模板：${r.title ?? '—'}`)
 }
-async function remove(row: any) {
-  if (row.reportId == null) return
+
+async function remove(row: unknown) {
+  const r = row as ResearchReport
+  if (r.reportId == null) return
   try {
-    await archiveReport(row.reportId)
+    await archiveReport(r.reportId)
     ElMessage.success('已删除')
     await load()
-  } catch { /* ignore */ }
+  } catch (e) {
+    ElMessage.error('删除失败：' + errTextOf(e, '未知错误'))
+  }
 }
 
 onMounted(load)
@@ -126,5 +153,4 @@ onMounted(load)
 
 <style scoped>
 .report-template-page { padding: 20px; }
-.card-head { display: flex; justify-content: space-between; align-items: center; }
 </style>

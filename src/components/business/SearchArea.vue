@@ -1,33 +1,31 @@
 <template>
-  <el-card class="search-area" shadow="never" :body-style="{ paddingBottom: '0' }">
-    <el-form
-      ref="formRef"
-      :model="model"
-      :inline="inline"
-      :label-width="labelWidth"
-      :label-position="labelPosition"
-      role="search"
-      aria-label="搜索表单"
-      @submit.prevent="handleSearch"
-    >
-      <slot />
-      <el-form-item class="search-area__actions">
-        <el-button type="primary" :icon="Search" @click="handleSearch">
-          {{ searchText }}
-        </el-button>
-        <el-button :icon="Refresh" @click="handleReset">
-          {{ resetText }}
-        </el-button>
-        <slot name="extra-actions" />
-      </el-form-item>
-    </el-form>
-  </el-card>
+  <!-- 兼容封装：内部已迁移到 FilterBar，对外 props / 事件 / 暴露 formRef 保持不变 -->
+  <FilterBar
+    ref="barRef"
+    :model="model"
+    :inline="inline"
+    :label-width="labelWidth"
+    :label-position="labelPosition"
+    :search-text="searchText"
+    :reset-text="resetText"
+    @search="emit('search')"
+    @reset="emit('reset')"
+  >
+    <slot />
+    <template #extra-actions>
+      <slot name="extra-actions" />
+    </template>
+  </FilterBar>
 </template>
 
 <script lang="ts" setup>
+/**
+ * SearchArea —— 历史兼容筛选条。
+ * 内部实现已迁移到 `FilterBar`（规范 §3），保留对外接口：
+ * props `model/inline/labelWidth/labelPosition/searchText/resetText`、事件 `search/reset`、暴露 `formRef`。
+ */
 import { ref } from 'vue'
-import { Search, Refresh } from '@element-plus/icons-vue'
-import type { FormInstance } from 'element-plus'
+import FilterBar from './FilterBar.vue'
 
 withDefaults(defineProps<{
   model: Record<string, any>
@@ -49,21 +47,11 @@ const emit = defineEmits<{
   reset: []
 }>()
 
-const formRef = ref<FormInstance>()
+const barRef = ref<InstanceType<typeof FilterBar> | null>(null)
 
-const handleSearch = () => emit('search')
-const handleReset = () => emit('reset')
-
-defineExpose({ formRef })
+defineExpose({
+  get formRef() {
+    return barRef.value?.formRef
+  }
+})
 </script>
-
-<style scoped>
-.search-area {
-  margin-bottom: var(--spacing-md);
-  border-radius: var(--radius-lg);
-}
-
-.search-area__actions {
-  margin-bottom: var(--spacing-md);
-}
-</style>

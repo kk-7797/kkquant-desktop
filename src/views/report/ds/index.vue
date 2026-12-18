@@ -1,20 +1,17 @@
 ﻿<template>
   <div class="ds-new-page">
-    <TitleArea title="报表数据源" subtitle="报表数据源独立闭环管理（直连 JDBC，推荐接口 /report/ds）" />
+    <PageHeader title="报表数据源" description="报表数据源独立闭环管理（直连 JDBC，推荐接口 /report/ds）" />
 
-    <el-card shadow="never">
-      <template #header>
-        <div class="card-head">
-          <span>数据源列表</span>
-          <el-button size="small" type="primary" :icon="Plus" @click="openAdd">新增数据源</el-button>
-        </div>
+    <PageCard>
+      <template #actions>
+        <el-button size="small" type="primary" :icon="Plus" @click="openAdd">新增数据源</el-button>
       </template>
 
-      <div class="filters">
-        <el-input v-model="query.name" placeholder="数据源名称" clearable style="width: 180px" @keyup.enter="load" />
-        <el-button type="primary" :icon="Search" @click="load">查询</el-button>
-        <el-button :icon="Refresh" @click="() => { query.name = ''; load() }">重置</el-button>
-      </div>
+      <FilterBar :model="{ name: query.name }" @search="load" @reset="reset">
+        <el-form-item label="数据源名称">
+          <el-input v-model="query.name" placeholder="数据源名称" clearable style="width: 180px" />
+        </el-form-item>
+      </FilterBar>
 
       <DataTable :data="list" :loading="loading" stripe @refresh="load">
         <el-table-column prop="datasourceId" label="ID" width="80" />
@@ -24,7 +21,7 @@
         <el-table-column prop="username" label="用户名" width="140" />
         <el-table-column prop="status" label="状态" width="90">
           <template #default="{ row }">
-            <el-tag :type="row.status === '1' ? 'info' : 'success'" size="small">{{ row.status === '1' ? '停用' : '正常' }}</el-tag>
+            <StatusTag :status="String(row.status)" :map="DS_STATUS_MAP" />
           </template>
         </el-table-column>
         <el-table-column prop="createTime" label="创建时间" width="170" />
@@ -38,8 +35,8 @@
           </template>
         </el-table-column>
       </DataTable>
-      <pagination-bar v-model:current-page="query.pageNum" v-model:page-size="query.pageSize" :total="total" @change="load" />
-    </el-card>
+      <PaginationBar v-model:current-page="query.pageNum" v-model:page-size="query.pageSize" :total="total" @change="load" />
+    </PageCard>
 
     <el-dialog v-model="dialogVisible" :title="editing ? '编辑数据源' : '新增数据源'" width="560px">
       <el-form :model="form" label-width="90px">
@@ -77,14 +74,42 @@
 
 <script setup lang="ts">
 import { ref, reactive, onMounted } from 'vue'
-import { Plus, Search, Refresh } from '@element-plus/icons-vue'
+import { Plus } from '@element-plus/icons-vue'
 import ElMessage from 'element-plus/es/components/message/index'
 import { pageDatasources, addDs, editDs, deleteDs, testDs } from '@/api/modules/report'
-import TitleArea from '@/components/business/TitleArea.vue'
+import PageHeader from '@/components/business/PageHeader.vue'
+import PageCard from '@/components/business/PageCard.vue'
+import FilterBar from '@/components/business/FilterBar.vue'
 import DataTable from '@/components/business/DataTable.vue'
 import PaginationBar from '@/components/business/PaginationBar.vue'
+import StatusTag from '@/components/business/StatusTag.vue'
+import { unwrapApi } from '@/utils/api-response'
 
 defineOptions({ name: 'ReportDs' })
+
+interface DsRow {
+  datasourceId?: number
+  name?: string
+  type?: string
+  url?: string
+  username?: string
+  status?: string
+  createTime?: string
+}
+interface DsPage {
+  records?: DsRow[]
+  list?: DsRow[]
+  total?: number
+}
+interface DsForm {
+  datasourceId?: number
+  name: string
+  type: string
+  url: string
+  username: string
+  password: string
+  status: string
+}
 
 const dbTypeOptions = [
   { label: 'MySQL', value: 'MYSQL' },
@@ -93,64 +118,95 @@ const dbTypeOptions = [
   { label: 'SQL Server', value: 'SQLSERVER' }
 ]
 
+const DS_STATUS_MAP: Record<string, { text: string; tone: 'ok' | 'warn' | 'error' | 'muted' }> = {
+  '0': { text: '正常', tone: 'ok' },
+  '1': { text: '停用', tone: 'muted' },
+}
+
 const loading = ref(false)
-const list = ref<any[]>([])
+const list = ref<DsRow[]>([])
 const total = ref(0)
 const query = reactive({ pageNum: 1, pageSize: 15, name: '' })
 
 const dialogVisible = ref(false)
 const editing = ref(false)
 const saving = ref(false)
-const form = reactive<any>({ datasourceId: undefined, name: '', type: 'MYSQL', url: '', username: '', password: '', status: '0' })
+const form = reactive<DsForm>({ datasourceId: undefined, name: '', type: 'MYSQL', url: '', username: '', password: '', status: '0' })
+
+function errTextOf(e: unknown, fallback: string): string {
+  if (e instanceof Error && e.message) return e.message
+  const resp = (e as { response?: { data?: { msg?: string } } })?.response?.data
+  if (resp?.msg) return resp.msg
+  if (typeof e === 'string' && e) return e
+  return fallback
+}
 
 async function load() {
   loading.value = true
   try {
     const res = await pageDatasources({ pageNum: query.pageNum, pageSize: query.pageSize, name: query.name || undefined })
-    const data = (res as any)?.data?.data
-    list.value = data?.records || []
+    const data = unwrapApi<DsPage>(res)
+    list.value = data?.records || data?.list || []
     total.value = data?.total ?? list.value.length
-  } finally { loading.value = false }
+  } catch (e) {
+    list.value = []
+    total.value = 0
+    ElMessage.error('数据源列表加载失败：' + errTextOf(e, '未知错误'))
+  } finally {
+    loading.value = false
+  }
+}
+function reset() {
+  query.name = ''
+  load()
 }
 function openAdd() {
   editing.value = false
   Object.assign(form, { datasourceId: undefined, name: '', type: 'MYSQL', url: '', username: '', password: '', status: '0' })
   dialogVisible.value = true
 }
-function openEdit(row: any) {
+function openEdit(row: unknown) {
   editing.value = true
-  Object.assign(form, { ...row, password: '' })
+  Object.assign(form, { ...(row as DsRow), password: '' })
   dialogVisible.value = true
 }
 async function save() {
   if (!form.name || !form.url) { ElMessage.warning('请输入名称与连接地址'); return }
   saving.value = true
   try {
-    if (editing.value) await editDs(form.datasourceId, form)
+    if (editing.value) await editDs(form.datasourceId as number, form)
     else await addDs(form)
     ElMessage.success('已保存')
     dialogVisible.value = false
     await load()
-  } finally { saving.value = false }
+  } catch (e) {
+    ElMessage.error('保存失败：' + errTextOf(e, '未知错误'))
+  } finally {
+    saving.value = false
+  }
 }
-async function remove(row: any) {
+async function remove(row: unknown) {
+  const r = row as DsRow
   try {
-    await deleteDs(row.datasourceId)
+    await deleteDs(r.datasourceId!)
     ElMessage.success('已删除')
     await load()
-  } catch { /* ignore */ }
+  } catch (e) {
+    ElMessage.error('删除失败：' + errTextOf(e, '未知错误'))
+  }
 }
-async function testConn(row: any) {
+async function testConn(row: unknown) {
+  const r = row as DsRow
   try {
-    await testDs(row.datasourceId)
+    await testDs(r.datasourceId!)
     ElMessage.success('连接成功')
-  } catch { /* ignore */ }
+  } catch (e) {
+    ElMessage.error('连接测试失败：' + errTextOf(e, '未知错误'))
+  }
 }
 onMounted(load)
 </script>
 
 <style scoped>
 .ds-new-page { padding: 20px; }
-.card-head { display: flex; justify-content: space-between; align-items: center; }
-.filters { display: flex; gap: 12px; margin-bottom: 16px; flex-wrap: wrap; align-items: center; }
 </style>

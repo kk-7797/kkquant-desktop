@@ -1,13 +1,8 @@
 <template>
   <div class="compare-container">
-    <el-card shadow="never">
-      <template #header>
-        <div class="card-header">
-          <span>深度对比（2~10 个标的横向对比）</span>
-          <el-button link type="primary" size="small" @click="loadSample">载入示例</el-button>
-        </div>
-      </template>
+    <PageHeader title="深度对比" description="选择 2~10 个标的，横向对比行情、估值与财务指标" />
 
+    <PageCard>
       <el-input
         v-model="tickerText"
         type="textarea"
@@ -16,9 +11,12 @@
       />
       <div class="actions">
         <span class="hint">共 {{ parsedTickers.length }} 个标的</span>
-        <el-button type="primary" :loading="comparing" @click="handleCompare">开始对比</el-button>
+        <div class="actions__btns">
+          <el-button @click="loadSample">载入示例</el-button>
+          <el-button type="primary" :loading="comparing" @click="handleCompare">开始对比</el-button>
+        </div>
       </div>
-    </el-card>
+    </PageCard>
 
     <el-alert
       v-if="errorRows.length > 0"
@@ -26,24 +24,22 @@
       type="warning"
       :closable="false"
       show-icon
-      style="margin-top: 16px"
+      class="error-alert"
     />
 
-    <el-card v-if="result" shadow="never" class="result-card">
-      <template #header>
-        <div class="card-header">
-          <span>对比结果（{{ result.tickers?.length }} 个标的）</span>
-        </div>
+    <PageCard v-if="result" title="对比结果" :description="`${result.tickers?.length ?? 0} 个标的`" class="result-card">
+      <template #actions>
+        <el-button type="primary" plain @click="openPoolDialog">加入股票池</el-button>
       </template>
 
-      <el-table :data="metricRows" border stripe style="width: 100%">
+      <DataTable :data="metricRows" :loading="false">
         <el-table-column prop="label" label="指标" width="120" fixed="left" />
         <el-table-column v-for="col in tickerColumns" :key="col.key" :label="col.label" min-width="120" align="right">
           <template #default="{ row }">
-            {{ row[col.key] ?? '-' }}
+            {{ row[col.key] ?? '—' }}
           </template>
         </el-table-column>
-      </el-table>
+      </DataTable>
 
       <div class="legend">
         <span v-for="col in tickerColumns" :key="col.key" class="legend-item">
@@ -53,8 +49,25 @@
       </div>
 
       <!-- 可视化图表 -->
-      <CompareTickerCharts :result="result" style="margin-top: 16px" />
-    </el-card>
+      <CompareTickerCharts :result="result" class="result-charts" />
+    </PageCard>
+
+    <el-drawer v-model="poolVisible" title="加入股票池" direction="rtl" size="400px" :append-to-body="true">
+      <el-form label-width="80px">
+        <el-form-item label="股票池">
+          <el-select v-model="selectedPoolId" placeholder="选择股票池" style="width:100%" aria-label="股票池">
+            <el-option v-for="p in pools" :key="p.poolId" :label="p.poolName || `#${p.poolId}`" :value="p.poolId!" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="标的">
+          <span class="pool-tickers">{{ poolTickers.join('、') || '—' }}</span>
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="poolVisible = false">取消</el-button>
+        <el-button type="primary" :loading="poolSaving" @click="confirmAddToPool">加入</el-button>
+      </template>
+    </el-drawer>
   </div>
 </template>
 
@@ -62,18 +75,34 @@
 import { ref, computed } from 'vue'
 import { ElMessage } from 'element-plus'
 import { compareTickers } from '@/api/modules/quant-compare-ticker'
+import { listStockPools, addTickers, type StockPool } from '@/api/modules/quant-stock-pool'
+import PageHeader from '@/components/business/PageHeader.vue'
+import PageCard from '@/components/business/PageCard.vue'
+import DataTable from '@/components/business/DataTable.vue'
 import CompareTickerCharts from './components/CompareTickerCharts.vue'
+
+interface CompareSnapshot {
+  thscode?: string
+  snapshot?: Record<string, unknown>
+  error?: string
+}
+
+interface CompareResult {
+  tickers?: string[]
+  diffMatrix?: { dimensions?: string[] }
+  snapshots?: CompareSnapshot[]
+}
 
 const tickerText = ref('')
 const comparing = ref(false)
-const result = ref<Record<string, any> | null>(null)
+const result = ref<CompareResult | null>(null)
 
 const METRIC_LABELS: Record<string, string> = {
   price: '最新价',
   pe: 'PE(倍)',
   pb: 'PB(倍)',
   changePct: '涨跌幅(%)',
-  volume: '成交量'
+  volume: '成交量',
 }
 
 const parsedTickers = computed(() => {
@@ -88,42 +117,35 @@ const loadSample = () => {
   tickerText.value = ['600519.SH', '000858.SZ', '601318.SH', '300750.SZ', '000333.SZ'].join('\n')
 }
 
-const errorRows = computed(() => {
-  const snaps: any[] = result.value?.snapshots || []
-  return snaps.filter((s: Record<string, unknown>) => s?.error != null && s.snapshot == null)
-})
+const snapshots = computed<CompareSnapshot[]>(() => result.value?.snapshots || [])
 
-const snapByName = (code: string) => {
-  const snaps: any[] = result.value?.snapshots || []
-  return snaps.find(s => s.thscode === code)
-}
+const errorRows = computed(() =>
+  snapshots.value.filter(s => s.error != null && s.snapshot == null),
+)
 
-const tickerColumns = computed(() => {
-  const snaps: any[] = result.value?.snapshots || []
-  return result.value?.tickers?.map((code: string) => {
+const snapByName = (code: string) => snapshots.value.find(s => s.thscode === code)
+
+const tickerColumns = computed(() =>
+  result.value?.tickers?.map(code => {
     const snap = snapByName(code)
-    return {
-      key: code,
-      label: snap?.snapshot?.name || code
-    }
-  }) || []
-})
+    const name = snap?.snapshot?.name
+    return { key: code, label: typeof name === 'string' ? name : code }
+  }) || [],
+)
 
 const metricRows = computed(() => {
   const dims: string[] = result.value?.diffMatrix?.dimensions || []
-  const snaps: any[] = result.value?.snapshots || []
   return dims.map(dim => {
     const row: Record<string, unknown> = { label: METRIC_LABELS[dim] || dim }
-    snaps.forEach((s: any) => {
-      const value = s.snapshot?.[dim]
-      row[s.thscode as string] = formatValue(dim, value)
+    snapshots.value.forEach(s => {
+      if (s.thscode) row[s.thscode] = formatValue(dim, s.snapshot?.[dim])
     })
     return row
   })
 })
 
 const formatValue = (dim: string, value: unknown) => {
-  if (value == null || value === '' || Number.isNaN(Number(value))) return '-'
+  if (value == null || value === '' || Number.isNaN(Number(value))) return '—'
   const num = Number(value)
   if (dim === 'changePct') return `${num.toFixed(2)}%`
   if (dim === 'volume') {
@@ -149,14 +171,46 @@ const handleCompare = async () => {
     const res = await compareTickers(parsedTickers.value)
     result.value = res.data?.data || res.data || null
     if (result.value?.snapshots) {
-      const fail = result.value.snapshots.filter((s: any) => s?.error != null && s.snapshot == null).length
+      const fail = snapshots.value.filter(s => s.error != null && s.snapshot == null).length
       if (fail > 0) ElMessage.warning(`${fail} 个标的行情获取失败`)
     }
-  } catch (e) {
+  } catch {
     ElMessage.error('对比失败，请稍后重试')
     result.value = null
   } finally {
     comparing.value = false
+  }
+}
+
+// ── 加入股票池 ──────────────────────────────────────────────
+const poolVisible = ref(false)
+const pools = ref<StockPool[]>([])
+const selectedPoolId = ref<number | undefined>()
+const poolSaving = ref(false)
+const poolTickers = computed<string[]>(() => result.value?.tickers ?? [])
+
+async function openPoolDialog() {
+  poolVisible.value = true
+  selectedPoolId.value = undefined
+  pools.value = []
+  try {
+    const res = await listStockPools()
+    pools.value = res.data?.data || res.data || []
+  } catch { pools.value = [] }
+}
+
+async function confirmAddToPool() {
+  if (!selectedPoolId.value) { ElMessage.warning('请选择股票池'); return }
+  if (poolTickers.value.length === 0) { ElMessage.warning('无可加入的标的'); return }
+  poolSaving.value = true
+  try {
+    await addTickers(selectedPoolId.value, poolTickers.value)
+    ElMessage.success('已加入股票池')
+    poolVisible.value = false
+  } catch {
+    ElMessage.error('加入股票池失败')
+  } finally {
+    poolSaving.value = false
   }
 }
 </script>
@@ -164,18 +218,21 @@ const handleCompare = async () => {
 <style scoped lang="scss">
 .compare-container {
   padding: 16px;
-
-  .card-header {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-  }
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
 
   .actions {
     margin-top: 12px;
     display: flex;
     justify-content: space-between;
     align-items: center;
+    gap: 12px;
+
+    .actions__btns {
+      display: flex;
+      gap: 8px;
+    }
 
     .hint {
       color: var(--el-text-color-secondary);
@@ -183,9 +240,11 @@ const handleCompare = async () => {
     }
   }
 
-  .result-card {
-    margin-top: 16px;
+  .error-alert {
+    margin-top: 0;
+  }
 
+  .result-card {
     .legend {
       margin-top: 12px;
       display: flex;
@@ -207,6 +266,14 @@ const handleCompare = async () => {
         }
       }
     }
+
+    .result-charts {
+      margin-top: 16px;
+    }
+  }
+
+  .pool-tickers {
+    color: var(--el-text-color-regular);
   }
 }
 </style>

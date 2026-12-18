@@ -50,7 +50,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted } from 'vue'
+import { ref, watch, computed, onMounted, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { Refresh, FullScreen } from '@element-plus/icons-vue'
 import { getMonitorKline } from '@/api/modules/quant'
@@ -146,8 +146,8 @@ function renderKline(symbol: string, bars: KlineBar[], marks: KlineMark[]) {
     klineChart = echarts.init(klineRef.value)
   }
   // 涨红跌绿：与 CSS 令牌同源（亮/暗主题加载时重新渲染即可跟随切换）
-  const up = cssVar('--finance-up', '#d63031')
-  const down = cssVar('--finance-down', '#1a9c6b')
+  const up = cssVar('--finance-up', '#E5484D')
+  const down = cssVar('--finance-down', '#2E9E6B')
   const dates = bars.map((b) => b.date ?? b.ts ?? '')
   const ohlc = bars.map((b) => [b.open, b.close, b.low, b.high].map((v) => Number(v)))
   const volumes = bars.map((b) => ({
@@ -218,6 +218,14 @@ function renderKline(symbol: string, bars: KlineBar[], marks: KlineMark[]) {
 function resizeKline() {
   if (klineChart && klineRef.value) klineChart.resize()
 }
+
+// 父级点击信号行切换标的后，联动重新拉取 K 线
+watch(() => props.defaultSymbol, (v) => {
+  if (v) {
+    klineSymbol.value = v
+    loadKline()
+  }
+})
 
 onMounted(() => {
   loadKline()

@@ -1,29 +1,20 @@
 <template>
   <div class="page-container">
-    <TitleArea title="我的消息" description="站内信与通知公告统一收件箱" :loading="loading" show-refresh @refresh="loadAll" />
+    <PageHeader title="我的消息" description="站内信与通知公告统一收件箱" />
 
     <el-row :gutter="16" class="summary-row">
       <el-col :span="8">
-        <el-card shadow="hover" class="sum-card">
-          <div class="sum-label">站内信未读</div>
-          <div class="sum-value" style="color: var(--el-color-primary)">{{ summary.messageUnread }}</div>
-        </el-card>
+        <StatCard label="站内信未读" :value="summary.messageUnread" :decimals="0" />
       </el-col>
       <el-col :span="8">
-        <el-card shadow="hover" class="sum-card">
-          <div class="sum-label">通知公告未读</div>
-          <div class="sum-value" style="color: var(--el-color-warning)">{{ summary.noticeUnread }}</div>
-        </el-card>
+        <StatCard label="通知公告未读" :value="summary.noticeUnread" status="warning" :decimals="0" />
       </el-col>
       <el-col :span="8">
-        <el-card shadow="hover" class="sum-card">
-          <div class="sum-label">未读合计</div>
-          <div class="sum-value" style="color: var(--el-color-danger)">{{ summary.total }}</div>
-        </el-card>
+        <StatCard label="未读合计" :value="summary.total" status="danger" :decimals="0" />
       </el-col>
     </el-row>
 
-    <el-card shadow="never" class="list-card">
+    <PageCard>
       <el-tabs v-model="activeTab" @tab-change="onTabChange">
         <el-tab-pane label="站内信" name="message" />
         <el-tab-pane label="通知公告" name="notice" />
@@ -36,25 +27,25 @@
         <span class="tip">点击「查看」阅读详情并标记已读</span>
       </div>
 
-      <el-table :data="list" v-loading="loading" stripe>
+      <DataTable :data="list" :loading="loading" stripe @refresh="load">
         <el-table-column label="标题" min-width="240" show-overflow-tooltip>
           <template #default="{ row }">
-            <span :class="{ unread: !isRead(row) }">{{ row.messageTitle || row.noticeTitle }}</span>
+            <span :class="{ unread: !isRead(row) }">{{ row.messageTitle || row.noticeTitle || '—' }}</span>
           </template>
         </el-table-column>
         <el-table-column label="类型" prop="messageType" width="120" show-overflow-tooltip />
         <el-table-column label="优先级" width="110">
           <template #default="{ row }">
-            <el-tag size="small" :type="priorityType(row.priority)">{{ row.priority || '-' }}</el-tag>
+            <StatusTag :status="String(row.priority)" :map="PRIORITY_MAP" />
           </template>
         </el-table-column>
         <el-table-column label="状态" width="100">
           <template #default="{ row }">
-            <el-tag size="small" :type="isRead(row) ? 'info' : 'danger'">{{ isRead(row) ? '已读' : '未读' }}</el-tag>
+            <StatusTag :status="isRead(row) ? 'READ' : 'UNREAD'" :map="READ_STATE_MAP" />
           </template>
         </el-table-column>
         <el-table-column label="发送时间" width="180">
-          <template #default="{ row }">{{ formatTime(row.sendTime || row.publishTime) }}</template>
+          <template #default="{ row }">{{ formatTime(row.sendTime || row.publishTime) || '—' }}</template>
         </el-table-column>
         <el-table-column label="操作" width="140" fixed="right">
           <template #default="{ row }">
@@ -62,26 +53,17 @@
             <el-button link type="danger" @click="remove(row)">删除</el-button>
           </template>
         </el-table-column>
-      </el-table>
+      </DataTable>
 
-      <el-pagination
-        class="pager"
-        layout="total, sizes, prev, pager, next"
-        :total="total"
-        :page-size="pageSize"
-        :current-page="pageNum"
-        :page-sizes="[10, 20, 50]"
-        @size-change="(s: number) => { pageSize = s; pageNum = 1; load() }"
-        @current-change="(p: number) => { pageNum = p; load() }"
-      />
-    </el-card>
+      <PaginationBar v-model:current-page="pageNum" v-model:page-size="pageSize" :total="total" @change="load" />
+    </PageCard>
 
     <el-drawer v-model="drawer" size="40%" :title="detailTitle">
       <div v-loading="detailLoading" class="detail-body">
         <div class="detail-meta">
-          <span>类型：{{ detail?.messageType || detail?.noticeType || '-' }}</span>
-          <span>优先级：{{ detail?.priority || '-' }}</span>
-          <span>时间：{{ formatTime(detail?.sendTime || detail?.publishTime) }}</span>
+          <span>类型：{{ detail?.messageType || detail?.noticeType || '—' }}</span>
+          <span>优先级：{{ detail?.priority || '—' }}</span>
+          <span>时间：{{ formatTime(detail?.sendTime || detail?.publishTime) || '—' }}</span>
         </div>
         <pre class="detail-content">{{ detail?.messageContent || detail?.noticeContent || '（无内容）' }}</pre>
       </div>
@@ -92,8 +74,14 @@
 <script setup lang="ts">
 import { ref, reactive, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import TitleArea from '@/components/business/TitleArea.vue'
+import PageHeader from '@/components/business/PageHeader.vue'
+import PageCard from '@/components/business/PageCard.vue'
+import DataTable from '@/components/business/DataTable.vue'
+import PaginationBar from '@/components/business/PaginationBar.vue'
+import StatCard from '@/components/business/StatCard.vue'
+import StatusTag from '@/components/business/StatusTag.vue'
 import { formatTime } from '@/utils/relay-ui'
+import { unwrapApi } from '@/utils/api-response'
 import {
   getMessageViewList,
   getMessageViewDetail,
@@ -109,9 +97,40 @@ import {
   markAllNoticeRead
 } from '@/api/modules/notice'
 
+interface MessageRow {
+  messageId?: number
+  noticeId?: number
+  messageTitle?: string
+  noticeTitle?: string
+  messageType?: string
+  noticeType?: string
+  priority?: string
+  isRead?: number | boolean
+  sendTime?: string
+  publishTime?: string
+  messageContent?: string
+  noticeContent?: string
+}
+interface MessagePage {
+  records?: MessageRow[]
+  list?: MessageRow[]
+  total?: number
+}
+
+const PRIORITY_MAP: Record<string, { text: string; tone: 'ok' | 'warn' | 'error' | 'muted' }> = {
+  HIGH: { text: '高', tone: 'error' },
+  URGENT: { text: '紧急', tone: 'error' },
+  MIDDLE: { text: '中', tone: 'warn' },
+  NORMAL: { text: '普通', tone: 'muted' },
+}
+const READ_STATE_MAP: Record<string, { text: string; tone: 'ok' | 'warn' | 'error' | 'muted' }> = {
+  READ: { text: '已读', tone: 'muted' },
+  UNREAD: { text: '未读', tone: 'warn' },
+}
+
 const loading = ref(false)
 const activeTab = ref<'message' | 'notice'>('message')
-const list = ref<any[]>([])
+const list = ref<MessageRow[]>([])
 const total = ref(0)
 const pageNum = ref(1)
 const pageSize = ref(20)
@@ -119,27 +138,30 @@ const summary = reactive({ messageUnread: 0, noticeUnread: 0, total: 0 })
 
 const drawer = ref(false)
 const detailLoading = ref(false)
-const detail = ref<any>(null)
+const detail = ref<MessageRow | null>(null)
 const detailTitle = ref('')
 
-function isRead(row: any) {
+function isRead(row: MessageRow) {
   return activeTab.value === 'message' ? row.isRead === 1 : row.isRead === true
 }
-function priorityType(p?: string) {
-  if (p === 'HIGH' || p === 'URGENT') return 'danger'
-  if (p === 'MIDDLE' || p === 'NORMAL') return 'warning'
-  return 'info'
+
+function errTextOf(e: unknown, fallback: string): string {
+  if (e instanceof Error && e.message) return e.message
+  const resp = (e as { response?: { data?: { msg?: string } } })?.response?.data
+  if (resp?.msg) return resp.msg
+  if (typeof e === 'string' && e) return e
+  return fallback
 }
 
 async function loadSummary() {
   try {
-    const res: any = await getUnreadSummary()
-    const d = res?.data?.data ?? {}
+    const res = await getUnreadSummary()
+    const d = unwrapApi<{ messageUnread?: number; noticeUnread?: number; total?: number }>(res) ?? {}
     summary.messageUnread = d.messageUnread ?? 0
     summary.noticeUnread = d.noticeUnread ?? 0
     summary.total = d.total ?? 0
   } catch {
-    /* 忽略未读数加载失败 */
+    /* 未读数加载失败不阻塞列表 */
   }
 }
 
@@ -147,15 +169,17 @@ async function load() {
   loading.value = true
   try {
     const params = { pageNum: pageNum.value, pageSize: pageSize.value }
-    const res: any =
+    const res =
       activeTab.value === 'message'
         ? await getMessageViewList(params)
         : await getNoticeViewList(params)
-    const body = res?.data?.data ?? {}
-    list.value = body?.records ?? []
+    const body = unwrapApi<MessagePage>(res)
+    list.value = body?.records || body?.list || []
     total.value = body?.total ?? list.value.length
-  } catch (e: any) {
-    ElMessage.error(e?.response?.data?.msg || e?.message || '消息加载失败')
+  } catch (e) {
+    list.value = []
+    total.value = 0
+    ElMessage.error('消息加载失败：' + errTextOf(e, '未知错误'))
   } finally {
     loading.value = false
   }
@@ -166,44 +190,47 @@ function onTabChange() {
   load()
 }
 
-async function openDetail(row: any) {
+async function openDetail(row: unknown) {
+  const r = row as MessageRow
   drawer.value = true
   detailLoading.value = true
   detail.value = null
-  detailTitle.value = row.messageTitle || row.noticeTitle || '详情'
+  detailTitle.value = r.messageTitle || r.noticeTitle || '详情'
   try {
     if (activeTab.value === 'message') {
-      const res: any = await getMessageViewDetail(row.messageId)
-      detail.value = res?.data?.data ?? row
-      await markMessageRead(row.messageId).catch(() => {})
+      const res = await getMessageViewDetail(r.messageId!)
+      detail.value = unwrapApi<MessageRow>(res) ?? r
+      await markMessageRead(r.messageId!).catch(() => {})
     } else {
-      const res: any = await getNoticeViewDetail(row.noticeId)
-      detail.value = res?.data?.data ?? row
-      await markNoticeRead(row.noticeId).catch(() => {})
+      const res = await getNoticeViewDetail(r.noticeId!)
+      detail.value = unwrapApi<MessageRow>(res) ?? r
+      await markNoticeRead(r.noticeId!).catch(() => {})
     }
     await loadSummary()
     await load()
-  } catch (e: any) {
-    ElMessage.error(e?.response?.data?.msg || e?.message || '详情加载失败')
+  } catch (e) {
+    ElMessage.error('详情加载失败：' + errTextOf(e, '未知错误'))
   } finally {
     detailLoading.value = false
   }
 }
 
-async function remove(row: any) {
+async function remove(row: unknown) {
+  const r = row as MessageRow
   try {
     await ElMessageBox.confirm('确认删除该消息？', '提示', { type: 'warning' })
   } catch {
     return
   }
   try {
-    const ids = row.messageId ?? row.noticeId
-    if (activeTab.value === 'message') await deleteMessageView(String(ids))
+    if (activeTab.value === 'message') {
+      await deleteMessageView(String(r.messageId ?? r.noticeId))
+    }
     ElMessage.success('已删除')
     await loadSummary()
     await load()
-  } catch (e: any) {
-    ElMessage.error(e?.response?.data?.msg || e?.message || '删除失败')
+  } catch (e) {
+    ElMessage.error('删除失败：' + errTextOf(e, '未知错误'))
   }
 }
 
@@ -214,8 +241,8 @@ async function markAll() {
     ElMessage.success('已全部标记为已读')
     await loadSummary()
     await load()
-  } catch (e: any) {
-    ElMessage.error(e?.response?.data?.msg || e?.message || '操作失败')
+  } catch (e) {
+    ElMessage.error('操作失败：' + errTextOf(e, '未知错误'))
   }
 }
 
@@ -230,22 +257,6 @@ onMounted(loadAll)
 .summary-row {
   margin-bottom: 16px;
 }
-.sum-card {
-  text-align: center;
-  border-radius: var(--kk-radius-sm);
-}
-.sum-label {
-  font-size: var(--kk-font-size-body);
-  color: var(--el-text-color-secondary);
-}
-.sum-value {
-  font-size: var(--kk-font-size-display-sm);
-  font-weight: 700;
-  margin-top: 6px;
-}
-.list-card {
-  border-radius: var(--kk-radius-sm);
-}
 .toolbar {
   display: flex;
   align-items: center;
@@ -258,10 +269,6 @@ onMounted(loadAll)
 }
 .unread {
   font-weight: 700;
-}
-.pager {
-  margin-top: 16px;
-  justify-content: flex-end;
 }
 .detail-meta {
   display: flex;

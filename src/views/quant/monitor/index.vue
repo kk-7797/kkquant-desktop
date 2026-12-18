@@ -1,14 +1,14 @@
 <template>
   <div class="quant-monitor">
     <BreadcrumbNav />
-    <TitleArea title="量化引擎监控" description="实时监控引擎运行状态、任务进度与交易信号" :loading="loading">
-      <template #extra>
+    <PageHeader title="量化引擎监控" description="实时监控引擎运行状态、任务进度与交易信号">
+      <template #actions>
         <div class="stream-indicator">
           <span class="stream-dot" :class="streamStatusClass" />
           <span class="stream-text">{{ streamStatusText }}</span>
         </div>
       </template>
-    </TitleArea>
+    </PageHeader>
 
     <div class="monitor-layout">
       <!-- ========== 左列：引擎健康摘要 ========== -->
@@ -99,9 +99,34 @@
         <section class="panel-section">
           <div class="section-title card-header-flex">
             <span>信号实时流</span>
-            <el-tag size="small" :type="streamStatusType">{{ signals.length }} 条</el-tag>
+            <el-tag size="small" :type="streamStatusType">{{ filteredSignals.length }} 条</el-tag>
           </div>
-          <el-table :data="signals" stripe size="small" max-height="320" style="width: 100%">
+          <div class="signal-filter">
+            <el-select v-model="filter.direction" placeholder="方向" size="small" clearable style="width: 104px">
+              <el-option label="买入" value="BUY" />
+              <el-option label="卖出" value="SELL" />
+              <el-option label="持有" value="HOLD" />
+            </el-select>
+            <el-select v-model="filter.risk" placeholder="风控结论" size="small" clearable style="width: 118px">
+              <el-option label="通过" value="PASS" />
+              <el-option label="拒绝" value="REJECT" />
+              <el-option label="转人工" value="MANUAL" />
+            </el-select>
+            <el-select v-model="filter.fill" placeholder="成交状态" size="small" clearable style="width: 118px">
+              <el-option label="已成交" value="FILLED" />
+              <el-option label="待成交" value="PENDING" />
+              <el-option label="已拒绝" value="REJECTED" />
+              <el-option label="持有" value="HOLD" />
+            </el-select>
+            <el-input
+              v-model="filter.keyword"
+              size="small"
+              clearable
+              placeholder="策略 / 标的 / 实例 / 通道单号"
+              style="width: 220px"
+            />
+          </div>
+          <el-table :data="filteredSignals" stripe size="small" max-height="320" style="width: 100%" @row-click="onSignalRowClick">
             <el-table-column prop="ts" label="时间" width="90">
               <template #default="{ row }">{{ formatTimeStr(String(row.ts)) }}</template>
             </el-table-column>
@@ -140,7 +165,7 @@
           </el-table>
         </section>
 
-        <KlineChartCard :default-symbol="signals[0]?.symbol ?? ''" />
+        <KlineChartCard :default-symbol="selectedSymbol || signals[0]?.symbol || ''" />
         <EngineLogPanel />
       </main>
 
@@ -226,7 +251,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onUnmounted, shallowReactive } from 'vue'
+import { ref, reactive, computed, onUnmounted, shallowReactive } from 'vue'
 import { Monitor, Cpu, Histogram, Connection, Timer } from '@element-plus/icons-vue'
 import { getEngineMonitorOverview, getMonitorPortfolio, getMonitorRiskEvents, getMonitorPerformance, getMonitorRelayStatus, type MonitorOverview } from '@/api/modules/quant'
 import { unwrapApi } from '@/utils/api-response'
@@ -236,10 +261,10 @@ import { onOrderFilled } from '@/api/modules/quant-sse'
 import type { RealtimeSignalPayload, OrderFilledPayload } from '@/types/quant-stream'
 import EngineLogPanel from './components/EngineLogPanel.vue'
 import BreadcrumbNav from '@/components/business/BreadcrumbNav.vue'
+import PageHeader from '@/components/business/PageHeader.vue'
 import KlineChartCard from './components/KlineChartCard.vue'
 import MonitorCharts from './components/MonitorCharts.vue'
 
-const loading = ref(true)
 const overview = ref<MonitorOverview | null>(null)
 
 // ===== M3 T3-1 监控大盘：实时净值 / 交易通道 / 绩效 / 风控事件 =====
@@ -309,9 +334,6 @@ const portfolioSourceText = computed(() => {
   return '无数据源'
 })
 const portfolioFallback = computed(() => portfolio.value?.fallbackReason || '')
-const totalAssetText = computed(() => fmtAsset(portfolio.value?.totalAsset))
-const availableText = computed(() => fmtAsset(portfolio.value?.available))
-const marketValueText = computed(() => fmtAsset(portfolio.value?.marketValue))
 
 /** 资产字段格式化：降级源（dataUnavailable）或缺失/非数字一律显示 '--'，不误报 0（DEF-008）。 */
 function fmtAsset(v: unknown): string {
@@ -397,6 +419,31 @@ interface MonitorSignalRow {
 }
 
 const signals = shallowReactive<MonitorSignalRow[]>([])
+
+// 信号流前端过滤（方向 / 风控结论 / 成交状态 / 关键词，纯前端即时筛选，不回传后端）
+const filter = reactive({ direction: '', risk: '', fill: '', keyword: '' })
+const selectedSymbol = ref('')
+const filteredSignals = computed<MonitorSignalRow[]>(() => {
+  const kw = filter.keyword.trim().toLowerCase()
+  return signals.filter((s) => {
+    if (filter.direction && s.action !== filter.direction) return false
+    if (filter.risk && s.riskDecision !== filter.risk) return false
+    if (filter.fill && s.fillStatus !== filter.fill) return false
+    if (kw) {
+      const hay = [s.strategyName, s.symbol, s.instanceId, s.channelOrderId, s.relayOrderId]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase()
+      if (!hay.includes(kw)) return false
+    }
+    return true
+  })
+})
+/** 点击信号行 → 联动下方 K 线标的；无标的时不切换 */
+function onSignalRowClick(row: MonitorSignalRow) {
+  if (row.symbol) selectedSymbol.value = row.symbol
+}
+
 /** signalId -> 行索引（用于成交回报回填） */
 const signalIndex = new Map<string, number>()
 /** 已注册的成交回报注销函数（signalId -> cleanup） */
@@ -520,12 +567,6 @@ const uptimeText = computed(() => {
   return h > 0 ? `${h}h ${m}min` : `${m}min`
 })
 
-function formatTime(ts: number): string {
-  if (!ts) return '--'
-  const d = new Date(ts)
-  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}:${String(d.getSeconds()).padStart(2, '0')}`
-}
-
 async function loadOverview() {
   // 修复 DEF-013：此前在此额外调用 loadMonitorExtras()，而轮询中又各调一次，
   // 导致 relay/performance/portfolio/risk-events 每组接口 4s 内被打 2 次。
@@ -534,8 +575,6 @@ async function loadOverview() {
     overview.value = unwrapApi<MonitorOverview>(res)
   } catch (e) {
     console.warn('[监控] 获取引擎指标失败:', e)
-  } finally {
-    loading.value = false
   }
 }
 
@@ -597,6 +636,9 @@ onUnmounted(() => {
 .dot-offline { background: var(--kk-danger); }
 .dot-connecting { background: var(--finance-warn); }
 .stream-text { font-size: var(--kk-font-size-body); color: var(--tx-3); }
+
+/* 信号流过滤条 */
+.signal-filter { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 10px; align-items: center; }
 
 /* 工具类 */
 .card-header-flex { display: flex; justify-content: space-between; align-items: center; }

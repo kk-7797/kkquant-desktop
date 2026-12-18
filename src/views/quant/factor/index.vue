@@ -1,8 +1,8 @@
 <template>
   <div class="factor-page">
-    <TitleArea
+    <PageHeader
       title="因子研究"
-      subtitle="本机纯计算：IC/IR、分层回测、滚动样本外；横截面按多标的同日排序检验；多因子同标的横评。只用历史数据，不撮合、不下单"
+      description="本机纯计算：IC/IR、分层回测、滚动样本外；横截面按多标的同日排序检验；多因子同标的横评。只用历史数据，不撮合、不下单"
     />
 
     <div class="factor-mode">
@@ -75,14 +75,14 @@
           <el-card shadow="never" class="factor-card">
             <template #header>
               <span class="factor-card-title">IC · 信息系数</span>
-              <el-tag v-if="!isErr(report.ic)" :type="icTagType(report.ic)" size="small">IC {{ fmt((report.ic as any).ic) }}</el-tag>
+              <el-tag v-if="!isErr(report.ic)" :type="icTagType(report.ic)" size="small">IC {{ fmt(asIc(report.ic).ic) }}</el-tag>
             </template>
             <ErrorNote v-if="isErr(report.ic)" :message="errText(report.ic)" />
             <div v-else class="factor-metrics">
-              <Metric label="IC" :value="fmt((report.ic as any).ic)" />
-              <Metric label="有效样本" :value="String((report.ic as any).samples ?? '—')" />
-              <Metric label="样本根数" :value="String((report.ic as any).bars ?? '—')" />
-              <Metric label="预测周期" :value="`${(report.ic as any).horizon} 根`" />
+              <StatCard label="IC" :value="fmt(asIc(report.ic).ic)" />
+              <StatCard label="有效样本" :value="String(asIc(report.ic).samples ?? '—')" />
+              <StatCard label="样本根数" :value="String(asIc(report.ic).bars ?? '—')" />
+              <StatCard label="预测周期" :value="`${asIc(report.ic).horizon ?? '—'} 根`" />
             </div>
           </el-card>
 
@@ -90,7 +90,7 @@
             <template #header><span class="factor-card-title">分层回测 · 各分位未来收益</span></template>
             <ErrorNote v-if="isErr(report.layered)" :message="errText(report.layered)" />
             <template v-else>
-              <el-table :data="(report.layered as any).rows || []" size="small" max-height="320">
+              <el-table :data="asLayer(report.layered).rows || []" size="small" max-height="320">
                 <el-table-column prop="layer" label="分层" width="80" align="center" />
                 <el-table-column prop="samples" label="样本数" width="90" align="right" />
                 <el-table-column label="平均收益" min-width="120" align="right">
@@ -106,7 +106,7 @@
                 </el-table-column>
               </el-table>
               <p class="factor-note">
-                单调性：{{ (report.layered as any).monotone_increasing ? '成立（收益随因子值递增）' : '不成立' }}
+                单调性：{{ asLayer(report.layered).monotone_increasing ? '成立（收益随因子值递增）' : '不成立' }}
                 · 未扣手续费/滑点，不等于可实现收益
               </p>
             </template>
@@ -116,10 +116,10 @@
             <template #header><span class="factor-card-title">滚动样本外 · IC 稳定性</span></template>
             <ErrorNote v-if="isErr(report.oos)" :message="errText(report.oos)" />
             <div v-else class="factor-metrics">
-              <Metric label="IC 均值" :value="fmt((report.oos as any).ic_mean)" />
-              <Metric label="IC 标准差" :value="fmt((report.oos as any).ic_std)" />
-              <Metric label="IR" :value="fmt((report.oos as any).ir)" />
-              <Metric label="正比例" :value="pct((report.oos as any).positive_ratio)" />
+              <StatCard label="IC 均值" :value="fmt(asOos(report.oos).ic_mean)" />
+              <StatCard label="IC 标准差" :value="fmt(asOos(report.oos).ic_std)" />
+              <StatCard label="IR" :value="fmt(asOos(report.oos).ir)" />
+              <StatCard label="正比例" :value="pct(asOos(report.oos).positive_ratio)" />
             </div>
           </el-card>
         </template>
@@ -134,20 +134,20 @@
             <template #header>
               <span class="factor-card-title">横截面 IC · 逐日截面秩相关</span>
               <el-tag v-if="!isErr(crossReport.ic)" :type="icTagType(crossReport.ic)" size="small">
-                IC 均值 {{ fmt((crossReport.ic as any).ic_mean) }}
+                IC 均值 {{ fmt(asIc(crossReport.ic).ic_mean) }}
               </el-tag>
             </template>
             <ErrorNote v-if="isErr(crossReport.ic)" :message="errText(crossReport.ic)" />
             <template v-else>
               <div class="factor-metrics">
-                <Metric label="IC 均值" :value="fmt((crossReport.ic as any).ic_mean)" />
-                <Metric label="IC 标准差" :value="fmt((crossReport.ic as any).ic_std)" />
-                <Metric label="IR" :value="fmt((crossReport.ic as any).ir)" />
-                <Metric label="正比例" :value="pct((crossReport.ic as any).positive_ratio)" />
-                <Metric label="有效截面日" :value="String((crossReport.ic as any).days ?? '—')" />
-                <Metric label="可用标的" :value="`${crossReport.availableCodes ?? '—'} / ${crossReport.requestedCodes ?? '—'}`" />
+                <StatCard label="IC 均值" :value="fmt(asIc(crossReport.ic).ic_mean)" />
+                <StatCard label="IC 标准差" :value="fmt(asIc(crossReport.ic).ic_std)" />
+                <StatCard label="IR" :value="fmt(asIc(crossReport.ic).ir)" />
+                <StatCard label="正比例" :value="pct(asIc(crossReport.ic).positive_ratio)" />
+                <StatCard label="有效截面日" :value="String(asIc(crossReport.ic).days ?? '—')" />
+                <StatCard label="可用标的" :value="`${crossReport.availableCodes ?? '—'} / ${crossReport.requestedCodes ?? '—'}`" />
               </div>
-              <el-table :data="(crossReport.ic as any).series || []" size="small" max-height="260">
+              <el-table :data="asIc(crossReport.ic).series || []" size="small" max-height="260">
                 <el-table-column prop="date" label="截面日" min-width="120" />
                 <el-table-column label="截面 IC" min-width="120" align="right">
                   <template #default="{ row }">{{ row.error ? '判不了' : fmt(row.ic) }}</template>
@@ -165,7 +165,7 @@
             <template #header><span class="factor-card-title">横截面分层 · 各分位未来收益</span></template>
             <ErrorNote v-if="isErr(crossReport.layered)" :message="errText(crossReport.layered)" />
             <template v-else>
-              <el-table :data="(crossReport.layered as any).rows || []" size="small" max-height="320">
+              <el-table :data="asLayer(crossReport.layered).rows || []" size="small" max-height="320">
                 <el-table-column prop="layer" label="分层" width="80" align="center" />
                 <el-table-column prop="days" label="有效日数" width="100" align="right" />
                 <el-table-column label="平均收益" min-width="120" align="right">
@@ -176,7 +176,7 @@
                 </el-table-column>
               </el-table>
               <p class="factor-note">
-                单调性：{{ (crossReport.layered as any).monotone_increasing ? '成立（收益随因子值递增）' : '不成立' }}
+                单调性：{{ asLayer(crossReport.layered).monotone_increasing ? '成立（收益随因子值递增）' : '不成立' }}
                 · 层内收益是未来区间统计，未扣成本、不含择时信息
               </p>
             </template>
@@ -242,8 +242,9 @@
 
 <script setup lang="ts">
 import { computed, h, onMounted, ref } from 'vue'
-import TitleArea from '@/components/business/TitleArea.vue'
+import PageHeader from '@/components/business/PageHeader.vue'
 import SearchArea from '@/components/business/SearchArea.vue'
+import StatCard from '@/components/business/StatCard.vue'
 import {
   isFactorError,
   listFactors,
@@ -256,6 +257,29 @@ import {
   type FactorSpec,
 } from '@/api/modules/factor'
 
+interface IcSummary {
+  ic?: number
+  ic_mean?: number
+  ic_std?: number
+  ir?: number
+  positive_ratio?: number
+  samples?: number
+  bars?: number
+  horizon?: number
+  days?: number
+  series?: Array<{ date?: string; ic?: number; samples?: number; error?: string }>
+}
+interface LayerRow {
+  layer?: number
+  samples?: number
+  days?: number
+  mean_return?: number
+  win_rate?: number
+  factor_range?: number[]
+  error?: string
+}
+interface LayerSummary { rows?: LayerRow[]; monotone_increasing?: boolean }
+interface OosSummary { ic_mean?: number; ic_std?: number; ir?: number; positive_ratio?: number }
 interface Report { ic: unknown; layered: unknown; oos: unknown }
 interface CrossReport {
   ic: unknown
@@ -286,8 +310,8 @@ const MIN_CROSS_SECTION_CODES = 5
 const factors = ref<FactorSpec[]>([])
 const mode = ref<Mode>('time_series')
 const query = ref({
-  code: '600519',
-  codes: '600519,600036,601318,600000,000858,000333',
+  code: '',
+  codes: '',
   factor: 'momentum',
   count: 250,
   horizon: 5,
@@ -309,14 +333,14 @@ const modeHint = computed(() => {
 // 错误段用显式文案渲染，不吞 error、不拿 0 冒充结论（失败显性）
 const ErrorNote = (props: { message: string }) =>
   h('div', { class: 'factor-error' }, `判不了：${props.message}`)
-const Metric = (props: { label: string; value: string }) =>
-  h('div', { class: 'factor-metric' }, [
-    h('span', { class: 'factor-metric-label' }, props.label),
-    h('span', { class: 'factor-metric-value' }, props.value),
-  ])
+
+/** 松散返回体 → 类型化只读视图；缺字段走 undefined，不补 0。 */
+const asIc = (v: unknown): IcSummary => (v && typeof v === 'object' ? v as IcSummary : {})
+const asLayer = (v: unknown): LayerSummary => (v && typeof v === 'object' ? v as LayerSummary : {})
+const asOos = (v: unknown): OosSummary => (v && typeof v === 'object' ? v as OosSummary : {})
 
 function icTagType(v: unknown): 'danger' | 'success' | 'info' {
-  const ic = (v as any)?.ic ?? (v as any)?.ic_mean
+  const ic = asIc(v).ic ?? asIc(v).ic_mean
   return typeof ic === 'number' ? (ic > 0 ? 'danger' : ic < 0 ? 'success' : 'info') : 'info'
 }
 
@@ -325,6 +349,13 @@ function isErr(v: unknown): boolean {
 }
 function errText(v: unknown): string {
   return isFactorError(v) ? v.error : ''
+}
+/** 捕获异常 → 安全文案；非 Error 走兜底，不取 any。 */
+function errTextOf(e: unknown, fallback: string): string {
+  if (e && typeof e === 'object' && 'message' in e && typeof (e as { message: unknown }).message === 'string') {
+    return (e as { message: string }).message
+  }
+  return fallback
 }
 function fmt(v: unknown): string {
   return typeof v === 'number' && Number.isFinite(v) ? v.toFixed(4) : '—'
@@ -364,8 +395,8 @@ async function loadFactors() {
   try {
     const res = await listFactors()
     factors.value = res.factors || []
-  } catch (e: any) {
-    engineError.value = e?.message || '无法读取因子清单'
+  } catch (e: unknown) {
+    engineError.value = errTextOf(e, '无法读取因子清单')
   }
 }
 
@@ -392,11 +423,11 @@ async function run() {
     params: { window: query.value.window },
   }
   try {
-    const res: any = await runFactorReport(q)
+    const res: Record<string, unknown> = await runFactorReport(q)
     // 三段里只要有一段不是 error 就算有内容可显示；全 error 也照样显示（逐段失败显性）
     report.value = { ic: res.ic, layered: res.layered, oos: res.oos }
-  } catch (e: any) {
-    engineError.value = e?.message || '因子计算失败'
+  } catch (e: unknown) {
+    engineError.value = errTextOf(e, '因子计算失败')
   } finally {
     loading.value = false
   }
@@ -417,14 +448,14 @@ async function runCompare() {
     params: { window: query.value.window },
   }
   try {
-    const res: any = await runFactorCompare(q)
+    const res: Record<string, unknown> = await runFactorCompare(q)
     compareReport.value = {
       bars: typeof res.bars === 'number' ? res.bars : undefined,
       factors: Array.isArray(res.factors) ? res.factors : [],
       note: typeof res.note === 'string' ? res.note : '',
     }
-  } catch (e: any) {
-    engineError.value = e?.message || '多因子横评计算失败'
+  } catch (e: unknown) {
+    engineError.value = errTextOf(e, '多因子横评计算失败')
   } finally {
     loading.value = false
   }
@@ -451,7 +482,7 @@ async function runCrossSection() {
     params: { window: query.value.window },
   }
   try {
-    const res: any = await runCrossSectionReport(q)
+    const res: Record<string, unknown> = await runCrossSectionReport(q)
     crossReport.value = {
       ic: res.ic,
       layered: res.layered,
@@ -459,8 +490,8 @@ async function runCrossSection() {
       requestedCodes: typeof res.requestedCodes === 'number' ? res.requestedCodes : codes.length,
       availableCodes: typeof res.availableCodes === 'number' ? res.availableCodes : undefined,
     }
-  } catch (e: any) {
-    engineError.value = e?.message || '横截面因子计算失败'
+  } catch (e: unknown) {
+    engineError.value = errTextOf(e, '横截面因子计算失败')
   } finally {
     loading.value = false
   }
@@ -476,8 +507,8 @@ function onModeChange() {
 
 function reset() {
   query.value = {
-    code: '600519',
-    codes: '600519,600036,601318,600000,000858,000333',
+    code: '',
+    codes: '',
     factor: 'momentum',
     count: 250,
     horizon: 5,

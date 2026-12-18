@@ -39,6 +39,16 @@ async function search(wrapper: ReturnType<typeof mountPage>) {
   await flushPromises()
 }
 
+/** 单标的模式：填写代码输入框（时序/横评共用） */
+async function fillCode(wrapper: ReturnType<typeof mountPage>, code = '600519') {
+  await wrapper.find('input[aria-label="6 位代码"]').setValue(code)
+}
+
+/** 横截面模式：填写标的池 */
+async function fillCodes(wrapper: ReturnType<typeof mountPage>, codes = '600519,600036,601318,600000,000858,000333') {
+  await wrapper.find('input[aria-label="标的池"]').setValue(codes)
+}
+
 /** 切换模式：Element Plus radio-button 的模型更新靠内部 input 的 change 事件。 */
 async function switchToMode(wrapper: ReturnType<typeof mountPage>, index: number) {
   const radios = wrapper.findAll('.el-radio-button')
@@ -99,6 +109,7 @@ describe('因子研究页', () => {
     await flushPromises()
     expect(mocks.listFactors).toHaveBeenCalled()
 
+    await fillCode(wrapper)
     await search(wrapper)
     expect(mocks.runFactorReport).toHaveBeenCalledTimes(1)
     const q = mocks.runFactorReport.mock.calls[0][0]
@@ -112,6 +123,7 @@ describe('因子研究页', () => {
     await flushPromises()
 
     await switchToCrossSection(wrapper)
+    await fillCodes(wrapper)
 
     await search(wrapper)
     expect(mocks.runCrossSectionReport).toHaveBeenCalledTimes(1)
@@ -137,6 +149,7 @@ describe('因子研究页', () => {
     const wrapper = mountPage()
     await flushPromises()
     await switchToCrossSection(wrapper)
+    await fillCodes(wrapper)
     await search(wrapper)
 
     const text = wrapper.text()
@@ -163,6 +176,7 @@ describe('因子研究页', () => {
     const wrapper = mountPage()
     await flushPromises()
     await switchToCompare(wrapper)
+    await fillCode(wrapper)
     await search(wrapper)
 
     expect(mocks.runFactorCompare).toHaveBeenCalledTimes(1)
@@ -187,6 +201,7 @@ describe('因子研究页', () => {
     const wrapper = mountPage()
     await flushPromises()
     await switchToCompare(wrapper)
+    await fillCode(wrapper)
     await search(wrapper)
 
     const text = wrapper.text()

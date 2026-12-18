@@ -152,8 +152,10 @@ export { echarts }
  */
 const finPalette = ['#4a6fa5', '#6b9e78', '#a3855e', '#7d6b9e', '#5e9ea3']
 export const FINANCE_COLORS = {
-  up: '#d63031',      // 涨/红
-  down: '#1a9c6b',    // 跌/绿
+  // 涨跌色须与 utils/tradingTheme.ts 的 FINANCE_COLORS 保持同一对 hex（A 股红涨绿跌），
+  // 两侧不得各自抄值，避免「卡片红、K线绿」两套口径。
+  up: '#E5484D',      // 涨/红
+  down: '#2E9E6B',    // 跌/绿
   flat: '#98a1ab',
   gridLight: '#f1f3f5',
   gridDark: '#1e232b',

@@ -1,46 +1,44 @@
 <template>
   <div class="eval-page">
-    <TitleArea title="考核评分" subtitle="策略研究考核评分与排行" />
+    <PageHeader title="考核评分" description="策略研究考核评分与排行；排行榜看综合得分与等级，任务页可触发重新评估。" />
 
     <el-tabs v-model="activeTab" class="eval-tabs">
       <el-tab-pane label="研究排行榜" name="ranking">
-        <el-card shadow="never">
-          <template #header>
-            <div class="card-head">
-              <span>策略综合评分排行</span>
-              <el-button size="small" :icon="Refresh" @click="loadRanking">刷新</el-button>
-            </div>
+        <PageCard title="策略综合评分排行">
+          <template #actions>
+            <el-button size="small" :icon="Refresh" @click="loadRanking">刷新</el-button>
           </template>
-          <el-table :data="ranking" v-loading="loadingRanking" stripe>
+          <DataTable :data="ranking" :loading="loadingRanking" stripe>
             <el-table-column type="index" label="排名" width="64" align="center" />
             <el-table-column prop="strategyId" label="策略 ID" width="110" />
             <el-table-column prop="strategyVersion" label="版本" width="120" show-overflow-tooltip />
-            <el-table-column prop="totalScore" label="综合得分" width="120" sortable />
+            <el-table-column label="综合得分" width="120" align="right" sortable>
+              <template #default="{ row }">
+                <NumberCell :value="row.totalScore" />
+              </template>
+            </el-table-column>
             <el-table-column label="等级" width="90" align="center">
               <template #default="{ row }">
-                <el-tag :type="gradeType(row.grade)" size="small">{{ row.grade || '—' }}</el-tag>
+                <StatusTag :status="gradeKey(row.grade)" :map="GRADE_MAP" :text="row.grade || '—'" />
               </template>
             </el-table-column>
             <el-table-column prop="evalAt" label="评估时间" min-width="160" />
-          </el-table>
-        </el-card>
+          </DataTable>
+        </PageCard>
       </el-tab-pane>
 
       <el-tab-pane label="考核任务" name="tasks">
-        <el-card shadow="never">
-          <template #header>
-            <div class="card-head">
-              <span>考核任务</span>
-              <el-button size="small" :icon="Refresh" @click="loadTasks">刷新</el-button>
-            </div>
+        <PageCard title="考核任务">
+          <template #actions>
+            <el-button size="small" :icon="Refresh" @click="loadTasks">刷新</el-button>
           </template>
-          <el-table :data="tasks" v-loading="loadingTasks" stripe>
+          <DataTable :data="tasks" :loading="loadingTasks" stripe>
             <el-table-column prop="taskId" label="任务 ID" width="100" />
             <el-table-column prop="strategyId" label="策略 ID" width="110" />
             <el-table-column prop="strategyVersion" label="版本" width="120" />
             <el-table-column label="状态" width="110" align="center">
               <template #default="{ row }">
-                <el-tag :type="taskStatusType(row.status)" size="small">{{ row.status || '—' }}</el-tag>
+                <StatusTag :status="statusKey(row.status)" :map="TASK_STATUS_MAP" :text="row.status || '—'" />
               </template>
             </el-table-column>
             <el-table-column prop="evalAt" label="评估时间" min-width="160" />
@@ -49,8 +47,8 @@
                 <el-button link type="primary" size="small" @click="handleReEval(row)">重新评估</el-button>
               </template>
             </el-table-column>
-          </el-table>
-        </el-card>
+          </DataTable>
+        </PageCard>
       </el-tab-pane>
     </el-tabs>
   </div>
@@ -61,51 +59,97 @@ import { ref, onMounted } from 'vue'
 import { Refresh } from '@element-plus/icons-vue'
 import ElMessage from 'element-plus/es/components/message/index'
 import { getEvalRanking, getEvalTask, reEval } from '@/api/modules/quant'
-import TitleArea from '@/components/business/TitleArea.vue'
+import PageHeader from '@/components/business/PageHeader.vue'
+import PageCard from '@/components/business/PageCard.vue'
+import DataTable from '@/components/business/DataTable.vue'
+import StatusTag from '@/components/business/StatusTag.vue'
+import NumberCell from '@/components/business/NumberCell.vue'
 
 defineOptions({ name: 'QuantEval' })
+
+interface EvalRankRow {
+  strategyId?: number | string
+  strategyVersion?: string
+  totalScore?: number
+  grade?: string
+  evalAt?: string
+  [key: string]: unknown
+}
+interface EvalTaskRow {
+  taskId?: number
+  strategyId?: number | string
+  strategyVersion?: string
+  status?: string
+  evalAt?: string
+  [key: string]: unknown
+}
+
+/** 等级 → StatusTag 色阶：A 优 / B 中性 / C 警示 / D 差。 */
+const GRADE_MAP: Record<string, { text: string; tone: 'ok' | 'warn' | 'error' | 'muted' }> = {
+  A: { text: 'A', tone: 'ok' },
+  B: { text: 'B', tone: 'muted' },
+  C: { text: 'C', tone: 'warn' },
+  D: { text: 'D', tone: 'error' },
+}
+/** 任务状态 → StatusTag 色阶（键统一大写）。 */
+const TASK_STATUS_MAP: Record<string, { text: string; tone: 'ok' | 'warn' | 'error' | 'muted' }> = {
+  SUCCESS: { text: 'SUCCESS', tone: 'ok' },
+  DONE: { text: 'DONE', tone: 'ok' },
+  COMPLETED: { text: 'COMPLETED', tone: 'ok' },
+  RUN: { text: 'RUN', tone: 'warn' },
+  RUNNING: { text: 'RUNNING', tone: 'warn' },
+  PENDING: { text: 'PENDING', tone: 'warn' },
+  FAIL: { text: 'FAIL', tone: 'error' },
+  ERROR: { text: 'ERROR', tone: 'error' },
+}
 
 const activeTab = ref('ranking')
 const loadingRanking = ref(false)
 const loadingTasks = ref(false)
-const ranking = ref<any[]>([])
-const tasks = ref<any[]>([])
+const ranking = ref<EvalRankRow[]>([])
+const tasks = ref<EvalTaskRow[]>([])
 
-function gradeType(grade?: string): 'success' | 'info' | 'warning' | 'danger' | 'primary' {
-  return ({ A: 'success', B: 'primary', C: 'warning', D: 'danger' } as Record<string, any>)[grade || ''] || 'info'
-}
-function taskStatusType(status?: string): 'success' | 'info' | 'warning' | 'danger' | 'primary' {
-  const s = (status || '').toUpperCase()
-  if (s.includes('SUCCESS') || s === 'DONE' || s === 'COMPLETED') return 'success'
-  if (s.includes('RUN') || s === 'PENDING') return 'warning'
-  if (s.includes('FAIL') || s === 'ERROR') return 'danger'
-  return 'info'
-}
+const gradeKey = (grade?: string) => (grade || '').toUpperCase()
+const statusKey = (status?: string) => (status || '').toUpperCase()
 
 async function loadRanking() {
   loadingRanking.value = true
   try {
     const res = await getEvalRanking({ pageNum: 1, pageSize: 50 })
-    const data = (res as any)?.data?.data
-    ranking.value = data?.records || data?.list || data || []
-  } finally { loadingRanking.value = false }
+    const data = (res as { data?: { data?: { records?: EvalRankRow[]; list?: EvalRankRow[] } | EvalRankRow[] } })?.data?.data
+    ranking.value = Array.isArray(data) ? data : (data?.records ?? data?.list ?? [])
+  } catch {
+    ranking.value = []
+  } finally {
+    loadingRanking.value = false
+  }
 }
+
 async function loadTasks() {
   loadingTasks.value = true
   try {
     const res = await getEvalTask({ pageNum: 1, pageSize: 50 })
-    const data = (res as any)?.data?.data
-    tasks.value = data?.records || data?.list || data || []
-  } finally { loadingTasks.value = false }
+    const data = (res as { data?: { data?: { records?: EvalTaskRow[]; list?: EvalTaskRow[] } | EvalTaskRow[] } })?.data?.data
+    tasks.value = Array.isArray(data) ? data : (data?.records ?? data?.list ?? [])
+  } catch {
+    tasks.value = []
+  } finally {
+    loadingTasks.value = false
+  }
 }
-async function handleReEval(row: any) {
+
+async function handleReEval(row: EvalTaskRow) {
   if (row.taskId == null) return
   try {
     await reEval(row.taskId)
     ElMessage.success('已触发重新评估')
     await loadTasks()
-  } catch { /* ignore */ }
+  } catch {
+    /* 失败由消息条/状态显性呈现，不吞成功 */
+  }
 }
+
+defineExpose({ handleReEval })
 
 onMounted(() => {
   loadRanking()
@@ -114,7 +158,6 @@ onMounted(() => {
 </script>
 
 <style scoped>
-.eval-page { padding: 20px; }
-.card-head { display: flex; justify-content: space-between; align-items: center; }
+.eval-page { padding: 20px; display: flex; flex-direction: column; gap: 16px; }
 .eval-tabs :deep(.el-tabs__content) { padding-top: 8px; }
 </style>

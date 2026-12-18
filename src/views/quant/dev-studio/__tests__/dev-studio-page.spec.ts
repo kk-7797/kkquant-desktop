@@ -24,11 +24,12 @@ vi.mock('element-plus/es/components/message/index', () => ({ default: message })
 import DevStudio from '../index.vue'
 
 const stubs = {
-  TitleArea: { props: ['title', 'subtitle'], template: '<header class="title-stub">{{ title }}</header>' },
+  PageHeader: { props: ['title', 'description'], template: '<header class="title-stub">{{ title }}</header>' },
   DataTable: {
     props: ['data', 'loading'],
     template: '<div class="table-stub" :data-count="(data || []).length"><slot /></div>',
   },
+  PageCard: { props: ['title'], template: '<section class="card-stub"><slot /></section>' },
   'el-card': { template: '<section class="card-stub"><header><slot name="header" /></header><slot /></section>' },
   'el-alert': { props: ['title'], template: '<div class="alert-stub">{{ title }}</div>' },
   'el-descriptions': { template: '<div class="desc-stub"><slot /></div>' },

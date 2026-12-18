@@ -24,9 +24,24 @@ function ok(records: unknown[] = [], total = 0) {
 
 const stubs = {
   PlaceholderText: { props: ['value'], template: '<span class="placeholder-stub" />' },
-  'el-card': { template: '<section class="card-stub"><header><slot name="header" /></header><slot /></section>' },
+  PageHeader: { props: ['title', 'description'], template: '<header class="header-stub"><slot name="actions" /></header>' },
+  FilterBar: {
+    props: ['model'],
+    emits: ['search', 'reset'],
+    template:
+      '<div class="form-stub"><slot />' +
+      '<button class="btn-stub" @click="$emit(\'search\')">查询</button>' +
+      '<button class="btn-stub" @click="$emit(\'reset\')">重置</button></div>',
+  },
+  PageCard: { template: '<section class="card-stub"><slot /></section>' },
+  DataTable: {
+    name: 'DataTable',
+    props: ['data', 'loading'],
+    template: '<div class="table-stub" :data-count="(data || []).length"><slot /></div>',
+  },
+  StatusTag: { props: ['status', 'map'], template: '<span class="tag-stub"><slot /></span>' },
+  PaginationBar: { props: ['currentPage', 'pageSize', 'total'], emits: ['change'], template: '<div class="pagination-stub" />' },
   'el-alert': { props: ['title'], template: '<div class="alert-stub">{{ title }}<slot /></div>' },
-  'el-form': { template: '<form class="form-stub"><slot /></form>' },
   'el-form-item': { template: '<div class="form-item"><slot /></div>' },
   'el-input': {
     props: ['modelValue', 'placeholder'],
@@ -52,14 +67,12 @@ const stubs = {
       '<slot /></div>',
   },
   'el-tab-pane': { props: ['name'], template: '<section class="pane-stub"><slot /></section>' },
-  'el-table': { props: ['data'], template: '<div class="table-stub" :data-count="data.length"><slot /></div>' },
   'el-table-column': true,
   'el-tag': { template: '<span class="tag-stub"><slot /></span>' },
   'el-button': {
     inheritAttrs: false,
     template: '<button class="btn-stub" @click="$emit(\'click\')"><slot /></button>',
   },
-  'el-pagination': true,
 }
 
 function page() {

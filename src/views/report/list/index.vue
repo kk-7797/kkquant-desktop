@@ -1,23 +1,22 @@
 ﻿<template>
   <div class="report-page">
-    <TitleArea title="报表管理" subtitle="报表定义维护、设计稿与数据集绑定、发布/停用" />
+    <PageHeader title="报表管理" description="报表定义维护、设计稿与数据集绑定、发布/停用" />
 
-    <el-card shadow="never">
-      <template #header>
-        <div class="card-head">
-          <span>报表列表</span>
-          <el-button size="small" type="primary" :icon="Plus" @click="openAdd">新增报表</el-button>
-        </div>
+    <PageCard>
+      <template #actions>
+        <el-button size="small" type="primary" :icon="Plus" @click="openAdd">新增报表</el-button>
       </template>
 
-      <div class="filters">
-        <el-input v-model="query.name" placeholder="报表名称" clearable style="width: 180px" @keyup.enter="load" />
-        <el-select v-model="query.category" placeholder="请选择分类" clearable style="width: 140px">
-          <el-option v-for="opt in reportCategoryOptions" :key="opt.value" :label="opt.label" :value="opt.value" />
-        </el-select>
-        <el-button type="primary" :icon="Search" @click="load">查询</el-button>
-        <el-button :icon="Refresh" @click="reset">重置</el-button>
-      </div>
+      <FilterBar :model="{ name: query.name, category: query.category }" @search="load" @reset="reset">
+        <el-form-item label="报表名称">
+          <el-input v-model="query.name" placeholder="报表名称" clearable style="width: 180px" />
+        </el-form-item>
+        <el-form-item label="分类">
+          <el-select v-model="query.category" placeholder="请选择分类" clearable style="width: 140px">
+            <el-option v-for="opt in reportCategoryOptions" :key="opt.value" :label="opt.label" :value="opt.value" />
+          </el-select>
+        </el-form-item>
+      </FilterBar>
 
       <DataTable :data="list" :loading="loading" stripe @refresh="load">
         <el-table-column prop="reportId" label="ID" width="80" />
@@ -26,9 +25,7 @@
         <el-table-column prop="category" label="分类" width="140" />
         <el-table-column prop="status" label="状态" width="100">
           <template #default="{ row }">
-            <el-tag :type="row.status === '1' ? 'success' : row.status === '2' ? 'info' : 'warning'" size="small">
-              {{ statusText(row.status) }}
-            </el-tag>
+            <StatusTag :status="String(row.status)" :map="REPORT_STATUS_MAP" />
           </template>
         </el-table-column>
         <el-table-column prop="createTime" label="创建时间" width="170" />
@@ -43,8 +40,8 @@
           </template>
         </el-table-column>
       </DataTable>
-      <pagination-bar v-model:current-page="query.pageNum" v-model:page-size="query.pageSize" :total="total" @change="load" />
-    </el-card>
+      <PaginationBar v-model:current-page="query.pageNum" v-model:page-size="query.pageSize" :total="total" @change="load" />
+    </PageCard>
 
     <el-dialog v-model="dialogVisible" :title="editing ? '编辑报表' : '新增报表'" width="560px">
       <el-form :model="form" label-width="90px">
@@ -79,15 +76,33 @@
 
 <script setup lang="ts">
 import { ref, reactive, onMounted } from 'vue'
-import { Plus, Search, Refresh } from '@element-plus/icons-vue'
+import { Plus } from '@element-plus/icons-vue'
 import ElMessage from 'element-plus/es/components/message/index'
-import { ElMessageBox } from 'element-plus'
 import { listReports, addReport, editReport, deleteReport, changeReportStatus } from '@/api/modules/report'
-import TitleArea from '@/components/business/TitleArea.vue'
+import type { RptReportForm } from '@/api/modules/report'
+import PageHeader from '@/components/business/PageHeader.vue'
+import PageCard from '@/components/business/PageCard.vue'
+import FilterBar from '@/components/business/FilterBar.vue'
 import DataTable from '@/components/business/DataTable.vue'
 import PaginationBar from '@/components/business/PaginationBar.vue'
+import StatusTag from '@/components/business/StatusTag.vue'
+import { unwrapApi } from '@/utils/api-response'
 
 defineOptions({ name: 'ReportList' })
+
+interface ReportRow {
+  reportId?: number
+  code?: string
+  name?: string
+  category?: string
+  status?: string
+  createTime?: string
+}
+interface ReportPage {
+  records?: ReportRow[]
+  list?: ReportRow[]
+  total?: number
+}
 
 const reportCategoryOptions = [
   { label: '运营', value: '运营' },
@@ -98,31 +113,48 @@ const reportCategoryOptions = [
   { label: '其他', value: '其他' }
 ]
 
-function statusText(status: string) {
-  return { '0': '草稿', '1': '已发布', '2': '已停用' }[status] || status
+const REPORT_STATUS_MAP: Record<string, { text: string; tone: 'ok' | 'warn' | 'error' | 'muted' }> = {
+  '0': { text: '草稿', tone: 'muted' },
+  '1': { text: '已发布', tone: 'ok' },
+  '2': { text: '已停用', tone: 'muted' },
 }
 
 const loading = ref(false)
-const list = ref<any[]>([])
+const list = ref<ReportRow[]>([])
 const total = ref(0)
 const query = reactive({ pageNum: 1, pageSize: 15, name: '', category: '' })
 
 const dialogVisible = ref(false)
 const editing = ref(false)
 const saving = ref(false)
-const form = reactive<any>({ reportId: undefined, code: '', name: '', category: '', designJson: '', datasetBindings: '', paramsJson: '' })
+const form = reactive<RptReportForm>({ reportId: undefined, code: '', name: '', category: '', designJson: '', datasetBindings: '', paramsJson: '' })
+
+function errTextOf(e: unknown, fallback: string): string {
+  if (e instanceof Error && e.message) return e.message
+  const resp = (e as { response?: { data?: { msg?: string } } })?.response?.data
+  if (resp?.msg) return resp.msg
+  if (typeof e === 'string' && e) return e
+  return fallback
+}
 
 async function load() {
   loading.value = true
   try {
     const res = await listReports({ pageNum: query.pageNum, pageSize: query.pageSize, name: query.name || undefined, category: query.category || undefined })
-    const data = (res as any)?.data?.data
-    list.value = data?.records || []
+    const data = unwrapApi<ReportPage>(res)
+    list.value = data?.records || data?.list || []
     total.value = data?.total ?? list.value.length
-  } finally { loading.value = false }
+  } catch (e) {
+    list.value = []
+    total.value = 0
+    ElMessage.error('报表列表加载失败：' + errTextOf(e, '未知错误'))
+  } finally {
+    loading.value = false
+  }
 }
 function reset() {
-  query.name = ''; query.category = ''
+  query.name = ''
+  query.category = ''
   load()
 }
 function openAdd() {
@@ -130,9 +162,9 @@ function openAdd() {
   Object.assign(form, { reportId: undefined, code: '', name: '', category: '', designJson: '', datasetBindings: '', paramsJson: '' })
   dialogVisible.value = true
 }
-function openEdit(row: any) {
+function openEdit(row: unknown) {
   editing.value = true
-  Object.assign(form, { ...row })
+  Object.assign(form, { ...(row as ReportRow) })
   dialogVisible.value = true
 }
 async function save() {
@@ -144,27 +176,35 @@ async function save() {
     ElMessage.success('已保存')
     dialogVisible.value = false
     await load()
-  } finally { saving.value = false }
+  } catch (e) {
+    ElMessage.error('保存失败：' + errTextOf(e, '未知错误'))
+  } finally {
+    saving.value = false
+  }
 }
-async function changeStatus(row: any, status: string) {
+async function changeStatus(row: unknown, status: string) {
+  const r = row as ReportRow
   try {
-    await changeReportStatus(row.reportId, status)
+    await changeReportStatus(r.reportId!, status)
     ElMessage.success(status === '1' ? '已发布' : '已停用')
     await load()
-  } catch { /* ignore */ }
+  } catch (e) {
+    ElMessage.error('状态更新失败：' + errTextOf(e, '未知错误'))
+  }
 }
-async function remove(row: any) {
+async function remove(row: unknown) {
+  const r = row as ReportRow
   try {
-    await deleteReport(row.reportId)
+    await deleteReport(r.reportId!)
     ElMessage.success('已删除')
     await load()
-  } catch { /* ignore */ }
+  } catch (e) {
+    ElMessage.error('删除失败：' + errTextOf(e, '未知错误'))
+  }
 }
 onMounted(load)
 </script>
 
 <style scoped>
 .report-page { padding: 20px; }
-.card-head { display: flex; justify-content: space-between; align-items: center; }
-.filters { display: flex; gap: 12px; margin-bottom: 16px; flex-wrap: wrap; align-items: center; }
 </style>

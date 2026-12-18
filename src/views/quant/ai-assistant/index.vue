@@ -20,9 +20,10 @@ import {
 } from '@/api/modules/local'
 import { unwrapApi } from '@/utils/api-response'
 import { formatMetric, hasMissingMetric } from '@/utils/metric-display'
+import ResultFields from '@/components/business/ResultFields.vue'
 
-const idea = ref('帮我写一个均线金叉策略，标的 600519，止损 5%，仓位 20%')
-const stockCode = ref('600519')
+const idea = ref('')
+const stockCode = ref('')
 // 回测策略是引擎内置枚举（POST /api/backtest 只认 STRATEGIES 里的名字），必须是下拉，不能手填
 const backtestStrategy = ref('sma_cross')
 const backtestStrategies = ref<string[]>([])
@@ -65,7 +66,6 @@ const btError = ref('')
 const btLoading = ref(false)
 
 const paper = ref<Record<string, unknown> | null>(null)
-const paperText = ref('')
 const paperError = ref('')
 const paperLoading = ref(false)
 
@@ -119,11 +119,8 @@ async function loadPaper() {
   if (paperLoading.value) return
   paperLoading.value = true
   paperError.value = ''
-  paperText.value = ''
   try {
-    const r = await getLocalPaperSummary()
-    paper.value = r
-    paperText.value = JSON.stringify(r, null, 2)
+    paper.value = await getLocalPaperSummary()
   } catch (e) {
     paperError.value = e instanceof Error ? e.message : String(e)
   } finally {
@@ -205,7 +202,7 @@ async function loadPaper() {
         {{ paperLoading ? '读取中…' : '刷新模拟盘摘要' }}
       </button>
       <div v-if="paperError" class="aa-err">{{ paperError }}</div>
-      <pre v-if="paperText" class="aa-json">{{ paperText }}</pre>
+      <ResultFields v-if="!paperError" :data="paper" empty-text="暂无模拟盘摘要" />
     </section>
   </div>
 </template>
@@ -241,5 +238,4 @@ async function loadPaper() {
 .aa-metrics b { color: var(--kk-text-primary); margin-left: 4px; }
 .aa-metrics b.up { color: var(--kk-finance-up); }
 .aa-metrics b.down { color: var(--kk-finance-down); }
-.aa-json { max-height: 200px; overflow: auto; background: var(--kk-text-primary); border: 1px solid var(--kk-border); border-radius: var(--kk-radius-sm); padding: 8px; font-size: var(--kk-font-size-xs); color: var(--kk-text-tertiary); margin-top: 10px; }
 </style>

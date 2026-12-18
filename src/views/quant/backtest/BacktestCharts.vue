@@ -34,7 +34,7 @@
       <div class="chart-title">
         <el-icon aria-hidden="true" class="title-icon"><TrendCharts /></el-icon>交易<TermBubble term="signal">信号</TermBubble>散点图
       </div>
-      <div class="chart-desc">在<TermBubble term="net_value">净值</TermBubble>曲线上标注买入（绿）和卖出（红）<TermBubble term="signal">信号</TermBubble>点</div>
+      <div class="chart-desc">在<TermBubble term="net_value">净值</TermBubble>曲线上标注买入（红）和卖出（绿）<TermBubble term="signal">信号</TermBubble>点</div>
       <v-chart v-if="scatterData.length" :option="scatterOption" autoresize style="width:100%;height:360px" />
       <StateBlock v-else type="empty" title="暂无交易信号数据" />
     </div>
@@ -48,7 +48,7 @@ import '@/config/echarts'
 import VChart from 'vue-echarts'
 import StateBlock from '@/components/common/StateBlock.vue'
 import TermBubble from '@/components/common/TermBubble.vue'
-import { FINANCE_COLORS } from '@/utils/tradingTheme'
+import { FINANCE_COLORS, hexToRgba } from '@/utils/tradingTheme'
 
 // ── Props ─────────────────────────────────────────────────────
 interface EquityPoint {
@@ -355,12 +355,12 @@ const scatterOption = computed(() => {
       {
         name: '买入', type: 'scatter', data: buyPoints,
         symbolSize: (val: any[]) => Math.max(8, Math.min(24, Math.sqrt(val[2] ?? 1) * 3)),
-        itemStyle: { color: 'rgba(229,72,77,0.8)', borderColor: FINANCE_COLORS.up, borderWidth: 1 }
+        itemStyle: { color: hexToRgba(FINANCE_COLORS.up, 0.8), borderColor: FINANCE_COLORS.up, borderWidth: 1 }
       },
       {
         name: '卖出', type: 'scatter', data: sellPoints,
         symbolSize: (val: any[]) => Math.max(8, Math.min(24, Math.sqrt(val[2] ?? 1) * 3)),
-        itemStyle: { color: 'rgba(46,158,107,0.8)', borderColor: FINANCE_COLORS.down, borderWidth: 1 }
+        itemStyle: { color: hexToRgba(FINANCE_COLORS.down, 0.8), borderColor: FINANCE_COLORS.down, borderWidth: 1 }
       }
     ]
   }

@@ -8,28 +8,36 @@ vi.mock('@/api/modules/quant-sim-trading', () => api)
 import PositionPage from '../index.vue'
 
 const stubs = {
-  TitleArea: {
-    props: ['title', 'subtitle'],
-    template: '<div class="title-stub">{{ title }}|{{ subtitle }}</div>',
+  PageHeader: {
+    props: ['title', 'description'],
+    template: '<header class="title-stub">{{ title }}</header>',
   },
+  FilterBar: {
+    props: ['model'],
+    emits: ['search', 'reset'],
+    template: '<div class="form-stub"><slot /><button class="btn-stub" @click="$emit(\'search\')">查询</button></div>',
+  },
+  PageCard: { props: ['title'], template: '<section class="card-stub"><slot /></section>' },
+  DataTable: {
+    name: 'DataTable',
+    props: ['data'],
+    template: '<div class="table-stub" :data-count="(data || []).length" />',
+  },
+  InstanceSelect: {
+    name: 'InstanceSelect',
+    props: ['modelValue'],
+    emits: ['update:modelValue', 'change'],
+    template: '<select class="select-stub" :value="modelValue"><slot /></select>',
+  },
+  NumberCell: { props: ['value'], template: '<span class="number-cell-stub" />' },
   'el-alert': {
     props: ['title'],
     template: '<div class="alert-stub"><span>{{ title }}</span><slot /></div>',
   },
-  'el-input': {
-    props: ['modelValue'],
-    emits: ['update:modelValue'],
-    template: '<input class="input-stub" :value="modelValue" @input="$emit(\'update:modelValue\', $event.target.value)" />',
-  },
   'el-button': { template: '<button class="btn-stub"><slot /></button>' },
-  'el-card': { template: '<section class="card-stub"><header><slot name="header" /></header><slot /></section>' },
   'el-empty': { props: ['description'], template: '<div class="empty-stub">{{ description }}</div>' },
-  'el-table': {
-    name: 'ElTable',
-    props: ['data'],
-    template: '<div class="table-stub" :data-count="data.length" />',
-  },
   'el-table-column': true,
+  'el-form-item': { template: '<div><slot /></div>' },
   'el-icon': true,
 }
 
@@ -63,7 +71,7 @@ describe('模拟持仓页：挂载、空态与异常态', () => {
     await flushPromises()
     expect(wrapper.find('.table-stub').attributes('data-count')).toBe('1')
 
-    await wrapper.find('.input-stub').setValue('sim-9')
+    await wrapper.findComponent({ name: 'InstanceSelect' }).vm.$emit('update:modelValue', 'sim-9')
     await wrapper.find('.btn-stub').trigger('click')
     await flushPromises()
     expect(api.queryPositions).toHaveBeenLastCalledWith('sim-9')

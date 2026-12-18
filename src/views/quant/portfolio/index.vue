@@ -1,52 +1,45 @@
 <template>
   <div class="portfolio-container">
-    <el-card shadow="never">
-      <template #header>
-        <div class="card-header">
-          <span>投资组合</span>
-          <el-button type="primary" size="small" @click="handleCreate">构建组合</el-button>
-        </div>
+    <PageHeader title="投资组合" description="查看构建组合的净值、基准对比与 Brinson 归因。">
+      <template #actions>
+        <el-button type="primary" size="small" @click="handleCreate">构建组合</el-button>
       </template>
+    </PageHeader>
 
-      <el-table :data="portfolioList" v-loading="loading" border stripe @current-change="handleSelectPortfolio">
+    <PageCard title="组合列表">
+      <DataTable :data="portfolioList" :loading="loading" border stripe @current-change="handleSelectPortfolio">
         <el-table-column prop="name" label="组合名称" min-width="150" />
         <el-table-column prop="benchmark" label="基准" width="120" />
-        <el-table-column prop="nav" label="最新净值" width="120" />
-        <el-table-column prop="dailyReturn" label="日收益" width="100">
-          <template #default="{ row }">
-            <span :style="{ color: pnlColor(row.dailyReturn) }">{{ row.dailyReturn ?? '—' }}</span>
-          </template>
+        <el-table-column prop="nav" label="最新净值" width="120" align="right">
+          <template #default="{ row }"><NumberCell :value="row.nav" /></template>
+        </el-table-column>
+        <el-table-column prop="dailyReturn" label="日收益" width="100" align="right">
+          <template #default="{ row }"><NumberCell :value="row.dailyReturn" /></template>
         </el-table-column>
         <el-table-column prop="createTime" label="创建时间" width="180" />
-      </el-table>
-    </el-card>
+      </DataTable>
+    </PageCard>
 
-    <el-card v-if="selectedPortfolio" shadow="never" style="margin-top: 16px">
-      <template #header>
-        <div class="card-header">
-          <span>净值曲线 — {{ selectedPortfolio.name }}</span>
-          <div>
-            <el-select v-model="benchmark" size="small" style="width: 120px" @change="loadNav" aria-label="基准">
-              <el-option label="沪深300" value="000300.SH" />
-              <el-option label="中证500" value="000905.SH" />
-            </el-select>
-            <el-select v-model="period" size="small" style="width: 100px; margin-left: 8px" @change="loadNav" aria-label="period">
-              <el-option label="日" value="D" />
-              <el-option label="周" value="W" />
-              <el-option label="月" value="M" />
-              <el-option label="季" value="Q" />
-              <el-option label="年" value="Y" />
-            </el-select>
-          </div>
-        </div>
+    <ChartCard v-if="selectedPortfolio" :title="`净值曲线 — ${selectedPortfolio.name}`" style="margin-top: 16px">
+      <template #actions>
+        <el-select v-model="benchmark" size="small" style="width: 120px" @change="loadNav" aria-label="基准">
+          <el-option label="沪深300" value="000300.SH" />
+          <el-option label="中证500" value="000905.SH" />
+        </el-select>
+        <el-select v-model="period" size="small" style="width: 100px; margin-left: 8px" @change="loadNav" aria-label="period">
+          <el-option label="日" value="D" />
+          <el-option label="周" value="W" />
+          <el-option label="月" value="M" />
+          <el-option label="季" value="Q" />
+          <el-option label="年" value="Y" />
+        </el-select>
       </template>
-      <div ref="navChartRef" style="height: 300px" />
-    </el-card>
+      <div ref="navChartRef" style="height: 100%" />
+    </ChartCard>
 
-    <el-card v-if="selectedPortfolio" shadow="never" style="margin-top: 16px">
-      <template #header><span>Brinson 归因分析</span></template>
-      <div ref="brinsonChartRef" style="height: 300px" />
-    </el-card>
+    <ChartCard v-if="selectedPortfolio" title="Brinson 归因分析" style="margin-top: 16px">
+      <div ref="brinsonChartRef" style="height: 100%" />
+    </ChartCard>
 
     <el-dialog v-model="createDialogVisible" title="构建组合" width="600px">
       <el-form label-width="100px">
@@ -80,23 +73,47 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted, nextTick, watch } from 'vue'
+import { ref, computed, onMounted, onUnmounted, nextTick } from 'vue'
 import { ElMessage } from 'element-plus'
 import * as echarts from 'echarts/core'
 import { LineChart, BarChart } from 'echarts/charts'
 import { GridComponent, TooltipComponent, LegendComponent, DataZoomComponent } from 'echarts/components'
 import { CanvasRenderer } from 'echarts/renderers'
 import request from '@/api/base'
+import PageHeader from '@/components/business/PageHeader.vue'
+import PageCard from '@/components/business/PageCard.vue'
+import ChartCard from '@/components/business/ChartCard.vue'
+import DataTable from '@/components/business/DataTable.vue'
+import NumberCell from '@/components/business/NumberCell.vue'
+import { unwrapApi } from '@/utils/api-response'
 
 echarts.use([LineChart, BarChart, GridComponent, TooltipComponent, LegendComponent, DataZoomComponent, CanvasRenderer])
 
-interface Portfolio { id?: number; name?: string; benchmark?: string; nav?: number; dailyReturn?: number; createTime?: string }
-interface Holding { symbol: string; weight: number }
+interface Portfolio {
+  id?: number
+  name?: string
+  benchmark?: string
+  nav?: number
+  dailyReturn?: number
+  createTime?: string
+}
 
-/** 收益色：A 股口径，赚红亏绿，0/缺值保持中性 */
-function pnlColor(v?: number): string {
-  if (v == null || !Number.isFinite(v) || v === 0) return 'inherit'
-  return v > 0 ? 'var(--finance-up)' : 'var(--finance-down)'
+interface Holding {
+  symbol: string
+  weight: number
+}
+
+interface NavData {
+  dates?: string[]
+  nav?: number[]
+  benchmarkNav?: number[]
+  excess?: number[]
+}
+
+interface BrinsonData {
+  allocation?: number
+  selection?: number
+  interaction?: number
 }
 
 const loading = ref(false)
@@ -110,54 +127,78 @@ let navChart: echarts.ECharts | null = null
 let brinsonChart: echarts.ECharts | null = null
 
 const createDialogVisible = ref(false)
-const createForm = ref<{ name: string; benchmark: string; holdings: Holding[] }>({ name: '', benchmark: '000300.SH', holdings: [] })
+const createForm = ref<{ name: string; benchmark: string; holdings: Holding[] }>({
+  name: '',
+  benchmark: '000300.SH',
+  holdings: [],
+})
 const weightSum = computed(() => createForm.value.holdings.reduce((s, h) => s + h.weight, 0))
 
 const loadList = async () => {
   loading.value = true
   try {
     const res = await request.get('/quant/portfolio/list')
-    portfolioList.value = res.data?.data || res.data || []
-  } finally { loading.value = false }
+    portfolioList.value = unwrapApi<Portfolio[]>(res) || []
+  } catch {
+    portfolioList.value = []
+  } finally {
+    loading.value = false
+  }
 }
 
 const handleSelectPortfolio = (row: Portfolio | null) => {
   selectedPortfolio.value = row
-  if (row) { loadNav(); loadBrinson() }
+  if (row) {
+    loadNav()
+    loadBrinson()
+  }
 }
 
 const loadNav = async () => {
   if (!selectedPortfolio.value?.id) return
-  const res = await request.get(`/quant/portfolio/${selectedPortfolio.value.id}/nav`, { params: { benchmark: benchmark.value, period: period.value } })
-  const navData = res.data?.data || res.data || {}
-  await nextTick()
-  if (!navChart && navChartRef.value) navChart = echarts.init(navChartRef.value)
-  navChart?.setOption({
-    tooltip: { trigger: 'axis' },
-    legend: { data: ['组合净值', '基准净值', '超额收益'] },
-    xAxis: { type: 'category', data: navData.dates || [] },
-    yAxis: { type: 'value' },
-    dataZoom: [{ type: 'inside' }],
-    series: [
-      { name: '组合净值', type: 'line', data: navData.nav || [] },
-      { name: '基准净值', type: 'line', data: navData.benchmarkNav || [] },
-      { name: '超额收益', type: 'line', data: navData.excess || [] }
-    ]
-  })
+  try {
+    const res = await request.get(`/quant/portfolio/${selectedPortfolio.value.id}/nav`, {
+      params: { benchmark: benchmark.value, period: period.value },
+    })
+    const navData = unwrapApi<NavData>(res) || {}
+    await nextTick()
+    if (!navChart && navChartRef.value) navChart = echarts.init(navChartRef.value)
+    navChart?.setOption({
+      tooltip: { trigger: 'axis' },
+      legend: { data: ['组合净值', '基准净值', '超额收益'] },
+      xAxis: { type: 'category', data: navData.dates || [] },
+      yAxis: { type: 'value' },
+      dataZoom: [{ type: 'inside' }],
+      series: [
+        { name: '组合净值', type: 'line', data: navData.nav || [] },
+        { name: '基准净值', type: 'line', data: navData.benchmarkNav || [] },
+        { name: '超额收益', type: 'line', data: navData.excess || [] },
+      ],
+    })
+  } catch {
+    navChart?.setOption({ series: [] })
+  }
 }
 
 const loadBrinson = async () => {
   if (!selectedPortfolio.value?.id) return
-  const res = await request.post('/quant/attribution/brinson', { portfolioId: selectedPortfolio.value.id, period: period.value })
-  const brinsonData = res.data?.data || res.data || {}
-  await nextTick()
-  if (!brinsonChart && brinsonChartRef.value) brinsonChart = echarts.init(brinsonChartRef.value)
-  brinsonChart?.setOption({
-    tooltip: { trigger: 'axis' },
-    xAxis: { type: 'category', data: ['配置效应', '选择效应', '交互效应'] },
-    yAxis: { type: 'value' },
-    series: [{ type: 'bar', data: [brinsonData.allocation || 0, brinsonData.selection || 0, brinsonData.interaction || 0] }]
-  })
+  try {
+    const res = await request.post('/quant/attribution/brinson', {
+      portfolioId: selectedPortfolio.value.id,
+      period: period.value,
+    })
+    const brinsonData = unwrapApi<BrinsonData>(res) || {}
+    await nextTick()
+    if (!brinsonChart && brinsonChartRef.value) brinsonChart = echarts.init(brinsonChartRef.value)
+    brinsonChart?.setOption({
+      tooltip: { trigger: 'axis' },
+      xAxis: { type: 'category', data: ['配置效应', '选择效应', '交互效应'] },
+      yAxis: { type: 'value' },
+      series: [{ type: 'bar', data: [brinsonData.allocation || 0, brinsonData.selection || 0, brinsonData.interaction || 0] }],
+    })
+  } catch {
+    brinsonChart?.setOption({ series: [] })
+  }
 }
 
 const handleCreate = () => {
@@ -184,5 +225,4 @@ onUnmounted(() => {
 
 <style scoped>
 .portfolio-container { padding: 16px; }
-.card-header { display: flex; justify-content: space-between; align-items: center; }
 </style>
