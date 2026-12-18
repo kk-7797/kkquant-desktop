@@ -25,6 +25,8 @@
       :info="updatePromptInfo"
     />
   </template>
+  <!-- 无边框窗口的四周缩放热区：任何页面（含启动层 / 免责声明）都要能拖动改窗口大小 -->
+  <WindowResizeEdges />
 </template>
 
 <script setup lang="ts">
@@ -39,6 +41,7 @@ import { startPresenceHeartbeat, stopPresenceHeartbeat } from '@/api/modules/pre
 import DisclaimerGate from '@/components/legal/DisclaimerGate.vue'
 import BootOverlay from '@/components/common/BootOverlay.vue'
 import UpdatePrompt from '@/components/layout/UpdatePrompt.vue'
+import WindowResizeEdges from '@/components/common/WindowResizeEdges.vue'
 import FirstRunWizard from '@/components/guide/FirstRunWizard.vue'
 import { isDisclaimerAccepted } from '@/config/legal'
 import { isTauri } from '@/composables/useTauri'

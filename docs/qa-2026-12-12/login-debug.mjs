@@ -16,7 +16,7 @@ async function debug(name, url, steps) {
   page.on('response', async (r) => {
     if (r.url().includes('/auth/')) {
       let body = '';
-      try { body = (await r.text()).slice(0, 800); } catch {}
+      try { body = (await r.text()).slice(0, 800); } catch { /* 读取响应体失败则留空 */ }
       reqs.push({ phase: 'response', status: r.status(), url: r.url(), body });
     }
   });
@@ -61,7 +61,7 @@ await debug('app', 'http://localhost:5173/#/pages/login/account-login', async (p
     page.locator('text=/我已阅读并同意/').first(),
   ];
   for (const c of candidates) {
-    try { if (await c.count()) { await c.click({ force: true, timeout: 3000 }); break; } } catch {}
+    try { if (await c.count()) { await c.click({ force: true, timeout: 3000 }); break; } } catch { /* 候选定位失败则尝试下一个 */ }
   }
   await page.locator('.login-btn').first().click();
 });
