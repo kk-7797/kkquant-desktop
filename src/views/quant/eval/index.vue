@@ -8,21 +8,31 @@
           <template #actions>
             <el-button size="small" :icon="Refresh" @click="loadRanking">刷新</el-button>
           </template>
-          <DataTable :data="ranking" :loading="loadingRanking" stripe>
+          <DataTable :data="ranking" :loading="loadingRanking" :density="rankingPrefs.density.value" stripe>
+            <template #toolbar>
+              <TablePrefsControl
+                :columns="RANKING_COLUMNS"
+                :hidden="[...rankingPrefs.hidden.value]"
+                :density="rankingPrefs.density.value"
+                @toggle="rankingPrefs.toggleHidden"
+                @update:density="rankingPrefs.setDensity"
+                @reset="rankingPrefs.reset"
+              />
+            </template>
             <el-table-column type="index" label="排名" width="64" align="center" />
-            <el-table-column prop="strategyId" label="策略 ID" width="110" />
-            <el-table-column prop="strategyVersion" label="版本" width="120" show-overflow-tooltip />
-            <el-table-column label="综合得分" width="120" align="right" sortable>
+            <el-table-column v-if="!rankingPrefs.isHidden('strategyId')" prop="strategyId" label="策略 ID" width="110" />
+            <el-table-column v-if="!rankingPrefs.isHidden('strategyVersion')" prop="strategyVersion" label="版本" width="120" show-overflow-tooltip />
+            <el-table-column v-if="!rankingPrefs.isHidden('totalScore')" label="综合得分" width="120" align="right" sortable>
               <template #default="{ row }">
                 <NumberCell :value="row.totalScore" />
               </template>
             </el-table-column>
-            <el-table-column label="等级" width="90" align="center">
+            <el-table-column v-if="!rankingPrefs.isHidden('grade')" label="等级" width="90" align="center">
               <template #default="{ row }">
                 <StatusTag :status="gradeKey(row.grade)" :map="GRADE_MAP" :text="row.grade || '—'" />
               </template>
             </el-table-column>
-            <el-table-column prop="evalAt" label="评估时间" min-width="160" />
+            <el-table-column v-if="!rankingPrefs.isHidden('evalAt')" prop="evalAt" label="评估时间" min-width="160" />
           </DataTable>
         </PageCard>
       </el-tab-pane>
@@ -32,16 +42,26 @@
           <template #actions>
             <el-button size="small" :icon="Refresh" @click="loadTasks">刷新</el-button>
           </template>
-          <DataTable :data="tasks" :loading="loadingTasks" stripe>
+          <DataTable :data="tasks" :loading="loadingTasks" :density="taskPrefs.density.value" stripe>
+            <template #toolbar>
+              <TablePrefsControl
+                :columns="TASK_COLUMNS"
+                :hidden="[...taskPrefs.hidden.value]"
+                :density="taskPrefs.density.value"
+                @toggle="taskPrefs.toggleHidden"
+                @update:density="taskPrefs.setDensity"
+                @reset="taskPrefs.reset"
+              />
+            </template>
             <el-table-column prop="taskId" label="任务 ID" width="100" />
-            <el-table-column prop="strategyId" label="策略 ID" width="110" />
-            <el-table-column prop="strategyVersion" label="版本" width="120" />
-            <el-table-column label="状态" width="110" align="center">
+            <el-table-column v-if="!taskPrefs.isHidden('strategyId')" prop="strategyId" label="策略 ID" width="110" />
+            <el-table-column v-if="!taskPrefs.isHidden('strategyVersion')" prop="strategyVersion" label="版本" width="120" />
+            <el-table-column v-if="!taskPrefs.isHidden('status')" label="状态" width="110" align="center">
               <template #default="{ row }">
                 <StatusTag :status="statusKey(row.status)" :map="TASK_STATUS_MAP" :text="row.status || '—'" />
               </template>
             </el-table-column>
-            <el-table-column prop="evalAt" label="评估时间" min-width="160" />
+            <el-table-column v-if="!taskPrefs.isHidden('evalAt')" prop="evalAt" label="评估时间" min-width="160" />
             <el-table-column label="操作" width="120" align="center" fixed="right">
               <template #default="{ row }">
                 <el-button link type="primary" size="small" @click="handleReEval(row)">重新评估</el-button>
@@ -64,8 +84,26 @@ import PageCard from '@/components/business/PageCard.vue'
 import DataTable from '@/components/business/DataTable.vue'
 import StatusTag from '@/components/business/StatusTag.vue'
 import NumberCell from '@/components/business/NumberCell.vue'
+import TablePrefsControl from '@/components/business/TablePrefsControl.vue'
+import { useTablePrefs } from '@/composables/useTablePrefs'
 
 defineOptions({ name: 'QuantEval' })
+
+const RANKING_COLUMNS = [
+  { key: 'strategyId', label: '策略 ID' },
+  { key: 'strategyVersion', label: '版本' },
+  { key: 'totalScore', label: '综合得分' },
+  { key: 'grade', label: '等级' },
+  { key: 'evalAt', label: '评估时间' },
+]
+const TASK_COLUMNS = [
+  { key: 'strategyId', label: '策略 ID' },
+  { key: 'strategyVersion', label: '版本' },
+  { key: 'status', label: '状态' },
+  { key: 'evalAt', label: '评估时间' },
+]
+const rankingPrefs = useTablePrefs('quant.eval.ranking')
+const taskPrefs = useTablePrefs('quant.eval.task')
 
 interface EvalRankRow {
   strategyId?: number | string

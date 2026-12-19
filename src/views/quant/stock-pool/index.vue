@@ -29,20 +29,31 @@
       <DataTable
         :data="poolList"
         :loading="poolsLoading"
+        :density="poolPrefs.density.value"
         @row-click="selectPool"
       >
+        <template #toolbar>
+          <TablePrefsControl
+            :columns="POOL_COLUMNS"
+            :hidden="[...poolPrefs.hidden.value]"
+            :density="poolPrefs.density.value"
+            @toggle="poolPrefs.toggleHidden"
+            @update:density="poolPrefs.setDensity"
+            @reset="poolPrefs.reset"
+          />
+        </template>
         <el-table-column prop="poolName" label="池名称" min-width="160" show-overflow-tooltip />
-        <el-table-column label="池类型" width="110" align="center">
+        <el-table-column v-if="!poolPrefs.isHidden('poolType')" label="池类型" width="110" align="center">
           <template #default="{ row }">
             <StatusTag :status="row.poolType" :map="POOL_TYPE_MAP" />
           </template>
         </el-table-column>
-        <el-table-column label="可见范围" width="110" align="center">
+        <el-table-column v-if="!poolPrefs.isHidden('visible')" label="可见范围" width="110" align="center">
           <template #default="{ row }">
             {{ row.isPublic === 1 ? '全员可见' : '仅创建人' }}
           </template>
         </el-table-column>
-        <el-table-column prop="description" label="说明" min-width="200" show-overflow-tooltip />
+        <el-table-column v-if="!poolPrefs.isHidden('description')" prop="description" label="说明" min-width="200" show-overflow-tooltip />
         <el-table-column label="操作" min-width="130" align="center">
           <template #default="{ row }">
             <el-button link type="primary" size="small" @click.stop="openPoolDialog(row)">编辑</el-button>
@@ -82,20 +93,31 @@
       <DataTable
         :data="items"
         :loading="itemsLoading"
+        :density="itemPrefs.density.value"
         @selection-change="onSelectionChange"
       >
+        <template #toolbar>
+          <TablePrefsControl
+            :columns="ITEM_COLUMNS"
+            :hidden="[...itemPrefs.hidden.value]"
+            :density="itemPrefs.density.value"
+            @toggle="itemPrefs.toggleHidden"
+            @update:density="itemPrefs.setDensity"
+            @reset="itemPrefs.reset"
+          />
+        </template>
         <el-table-column type="selection" width="45" />
         <el-table-column label="标的" min-width="180">
           <template #default="{ row }">
             <TickerCell :code="row.thscode" :name="row.tickerName" />
           </template>
         </el-table-column>
-        <el-table-column label="权重" width="120" align="right">
+        <el-table-column v-if="!itemPrefs.isHidden('weight')" label="权重" width="120" align="right">
           <template #default="{ row }">
             <NumberCell :value="row.weight" />
           </template>
         </el-table-column>
-        <el-table-column prop="addedReason" label="加入原因" min-width="200" show-overflow-tooltip />
+        <el-table-column v-if="!itemPrefs.isHidden('addedReason')" prop="addedReason" label="加入原因" min-width="200" show-overflow-tooltip />
       </DataTable>
     </PageCard>
 
@@ -153,6 +175,8 @@ import DataTable from '@/components/business/DataTable.vue'
 import StatusTag from '@/components/business/StatusTag.vue'
 import TickerCell from '@/components/business/TickerCell.vue'
 import NumberCell from '@/components/business/NumberCell.vue'
+import TablePrefsControl from '@/components/business/TablePrefsControl.vue'
+import { useTablePrefs } from '@/composables/useTablePrefs'
 import {
   listStockPools,
   saveStockPool,
@@ -164,6 +188,18 @@ import {
   type StockPoolItem,
 } from '@/api/modules/quant-stock-pool'
 import StockPoolOverview from './components/StockPoolOverview.vue'
+
+const POOL_COLUMNS = [
+  { key: 'poolType', label: '池类型' },
+  { key: 'visible', label: '可见范围' },
+  { key: 'description', label: '说明' },
+]
+const ITEM_COLUMNS = [
+  { key: 'weight', label: '权重' },
+  { key: 'addedReason', label: '加入原因' },
+]
+const poolPrefs = useTablePrefs('quant.stock-pool.pool')
+const itemPrefs = useTablePrefs('quant.stock-pool.items')
 
 /** 池类型 → StatusTag 文案/色阶：观察池中性、核心池 ok、禁投池 error。 */
 const POOL_TYPE_MAP: Record<string, { text: string; tone: 'ok' | 'warn' | 'error' | 'muted' }> = {

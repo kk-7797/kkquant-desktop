@@ -24,24 +24,34 @@
     <el-tabs v-model="activeTab" @tab-change="handleTabChange">
       <!-- 实时 P&L -->
       <el-tab-pane label="实时 P&L" name="pnl">
-        <DataTable :data="pnlData" :loading="loading" stripe>
+        <DataTable :data="pnlData" :loading="loading" :density="pnlPrefs.density.value" stripe>
+          <template #toolbar>
+            <TablePrefsControl
+              :columns="PNL_COLUMNS"
+              :hidden="[...pnlPrefs.hidden.value]"
+              :density="pnlPrefs.density.value"
+              @toggle="pnlPrefs.toggleHidden"
+              @update:density="pnlPrefs.setDensity"
+              @reset="pnlPrefs.reset"
+            />
+          </template>
           <el-table-column prop="instanceId" label="实例 ID" width="160" />
-          <el-table-column prop="status" label="状态" width="100" />
-          <el-table-column prop="businessDate" label="业务日期" width="120" />
-          <el-table-column prop="dailyPnl" label="当日盈亏" width="120" align="right">
+          <el-table-column v-if="!pnlPrefs.isHidden('status')" prop="status" label="状态" width="100" />
+          <el-table-column v-if="!pnlPrefs.isHidden('businessDate')" prop="businessDate" label="业务日期" width="120" />
+          <el-table-column v-if="!pnlPrefs.isHidden('dailyPnl')" prop="dailyPnl" label="当日盈亏" width="120" align="right">
             <template #default="{ row }">
               <PnlText :value="row.dailyPnl" mode="amount" />
             </template>
           </el-table-column>
-          <el-table-column prop="totalPnl" label="累计盈亏" width="120" align="right">
+          <el-table-column v-if="!pnlPrefs.isHidden('totalPnl')" prop="totalPnl" label="累计盈亏" width="120" align="right">
             <template #default="{ row }">
               <PnlText :value="row.totalPnl" mode="amount" />
             </template>
           </el-table-column>
-          <el-table-column prop="equity" label="净值" width="120" align="right">
+          <el-table-column v-if="!pnlPrefs.isHidden('equity')" prop="equity" label="净值" width="120" align="right">
             <template #default="{ row }"><NumberCell :value="row.equity" /></template>
           </el-table-column>
-          <el-table-column prop="initialCapital" label="初始资金" width="120" align="right">
+          <el-table-column v-if="!pnlPrefs.isHidden('initialCapital')" prop="initialCapital" label="初始资金" width="120" align="right">
             <template #default="{ row }"><NumberCell :value="row.initialCapital" /></template>
           </el-table-column>
         </DataTable>
@@ -49,15 +59,25 @@
 
       <!-- 回撤监控 -->
       <el-tab-pane label="回撤监控" name="drawdown">
-        <DataTable :data="drawdownData" :loading="loading" stripe>
+        <DataTable :data="drawdownData" :loading="loading" :density="drawdownPrefs.density.value" stripe>
+          <template #toolbar>
+            <TablePrefsControl
+              :columns="DRAWDOWN_COLUMNS"
+              :hidden="[...drawdownPrefs.hidden.value]"
+              :density="drawdownPrefs.density.value"
+              @toggle="drawdownPrefs.toggleHidden"
+              @update:density="drawdownPrefs.setDensity"
+              @reset="drawdownPrefs.reset"
+            />
+          </template>
           <el-table-column prop="instanceId" label="实例 ID" width="160" />
-          <el-table-column prop="status" label="状态" width="100" />
-          <el-table-column prop="maxDrawdown" label="最大回撤" width="140" align="right">
+          <el-table-column v-if="!drawdownPrefs.isHidden('status')" prop="status" label="状态" width="100" />
+          <el-table-column v-if="!drawdownPrefs.isHidden('maxDrawdown')" prop="maxDrawdown" label="最大回撤" width="140" align="right">
             <template #default="{ row }">
               <NumberCell :value="row.maxDrawdown" :formatter="toPercent" />
             </template>
           </el-table-column>
-          <el-table-column prop="currentDrawdown" label="当前回撤" width="140" align="right">
+          <el-table-column v-if="!drawdownPrefs.isHidden('currentDrawdown')" prop="currentDrawdown" label="当前回撤" width="140" align="right">
             <template #default="{ row }">
               <NumberCell :value="row.currentDrawdown" :formatter="toPercent" />
             </template>
@@ -68,13 +88,23 @@
       <!-- 敞口监控 -->
       <el-tab-pane label="敞口监控" name="exposure">
         <el-alert v-if="exposureData?.greeks" :title="`Greeks: ${exposureData.greeks}`" type="info" :closable="false" style="margin-bottom: 12px" />
-        <DataTable :data="exposureData?.positions || []" :loading="loading" stripe>
+        <DataTable :data="exposureData?.positions || []" :loading="loading" :density="exposurePrefs.density.value" stripe>
+          <template #toolbar>
+            <TablePrefsControl
+              :columns="EXPOSURE_COLUMNS"
+              :hidden="[...exposurePrefs.hidden.value]"
+              :density="exposurePrefs.density.value"
+              @toggle="exposurePrefs.toggleHidden"
+              @update:density="exposurePrefs.setDensity"
+              @reset="exposurePrefs.reset"
+            />
+          </template>
           <el-table-column prop="instanceId" label="实例 ID" width="160" />
-          <el-table-column prop="symbol" label="标的" width="120" />
-          <el-table-column prop="quantity" label="持仓量" width="120" align="right">
+          <el-table-column v-if="!exposurePrefs.isHidden('symbol')" prop="symbol" label="标的" width="120" />
+          <el-table-column v-if="!exposurePrefs.isHidden('quantity')" prop="quantity" label="持仓量" width="120" align="right">
             <template #default="{ row }"><NumberCell :value="row.quantity" /></template>
           </el-table-column>
-          <el-table-column prop="marketValue" label="市值" width="140" align="right">
+          <el-table-column v-if="!exposurePrefs.isHidden('marketValue')" prop="marketValue" label="市值" width="140" align="right">
             <template #default="{ row }"><NumberCell :value="row.marketValue" /></template>
           </el-table-column>
         </DataTable>
@@ -82,20 +112,30 @@
 
       <!-- 风控告警 -->
       <el-tab-pane label="风控告警" name="alerts">
-        <DataTable :data="alertsData" :loading="loading" stripe>
+        <DataTable :data="alertsData" :loading="loading" :density="alertPrefs.density.value" stripe>
+          <template #toolbar>
+            <TablePrefsControl
+              :columns="ALERT_COLUMNS"
+              :hidden="[...alertPrefs.hidden.value]"
+              :density="alertPrefs.density.value"
+              @toggle="alertPrefs.toggleHidden"
+              @update:density="alertPrefs.setDensity"
+              @reset="alertPrefs.reset"
+            />
+          </template>
           <el-table-column prop="ruleName" label="规则名称" width="180" />
-          <el-table-column prop="ruleType" label="规则类型" width="120" />
-          <el-table-column label="触发值" width="120" align="right">
+          <el-table-column v-if="!alertPrefs.isHidden('ruleType')" prop="ruleType" label="规则类型" width="120" />
+          <el-table-column v-if="!alertPrefs.isHidden('triggerValue')" label="触发值" width="120" align="right">
             <template #default="{ row }">
               <span :class="{ 'text-danger': isBreached(row) }"><NumberCell :value="row.triggerValue" /></span>
             </template>
           </el-table-column>
-          <el-table-column prop="threshold" label="阈值" width="120" align="right">
+          <el-table-column v-if="!alertPrefs.isHidden('threshold')" prop="threshold" label="阈值" width="120" align="right">
             <template #default="{ row }"><NumberCell :value="row.threshold" /></template>
           </el-table-column>
-          <el-table-column prop="instanceId" label="实例" width="140" />
-          <el-table-column prop="createTime" label="时间" width="180" />
-          <el-table-column prop="message" label="告警信息" min-width="200" show-overflow-tooltip />
+          <el-table-column v-if="!alertPrefs.isHidden('instanceId')" prop="instanceId" label="实例" width="140" />
+          <el-table-column v-if="!alertPrefs.isHidden('createTime')" prop="createTime" label="时间" width="180" />
+          <el-table-column v-if="!alertPrefs.isHidden('message')" prop="message" label="告警信息" min-width="200" show-overflow-tooltip />
         </DataTable>
       </el-tab-pane>
 
@@ -137,34 +177,44 @@
             </div>
           </div>
           <p v-if="tcaData.note" class="tca-note">{{ tcaData.note }}</p>
-          <DataTable :data="tcaData.analyses || []" :loading="loading" stripe>
+          <DataTable :data="tcaData.analyses || []" :loading="loading" :density="tcaPrefs.density.value" stripe>
+            <template #toolbar>
+              <TablePrefsControl
+                :columns="TCA_COLUMNS"
+                :hidden="[...tcaPrefs.hidden.value]"
+                :density="tcaPrefs.density.value"
+                @toggle="tcaPrefs.toggleHidden"
+                @update:density="tcaPrefs.setDensity"
+                @reset="tcaPrefs.reset"
+              />
+            </template>
             <el-table-column prop="symbol" label="标的" width="110" />
-            <el-table-column prop="action" label="方向" width="80" />
-            <el-table-column prop="clientOrderId" label="委托号" min-width="160" show-overflow-tooltip />
-            <el-table-column prop="orderQty" label="委托量" width="100" align="right" />
-            <el-table-column prop="filledQty" label="成交量" width="100" align="right" />
-            <el-table-column prop="avgFillPrice" label="成交均价" width="110" align="right">
+            <el-table-column v-if="!tcaPrefs.isHidden('action')" prop="action" label="方向" width="80" />
+            <el-table-column v-if="!tcaPrefs.isHidden('clientOrderId')" prop="clientOrderId" label="委托号" min-width="160" show-overflow-tooltip />
+            <el-table-column v-if="!tcaPrefs.isHidden('orderQty')" prop="orderQty" label="委托量" width="100" align="right" />
+            <el-table-column v-if="!tcaPrefs.isHidden('filledQty')" prop="filledQty" label="成交量" width="100" align="right" />
+            <el-table-column v-if="!tcaPrefs.isHidden('avgFillPrice')" prop="avgFillPrice" label="成交均价" width="110" align="right">
               <template #default="{ row }"><NumberCell :value="row.avgFillPrice" :decimals="3" /></template>
             </el-table-column>
-            <el-table-column prop="commission" label="佣金" width="100" align="right">
+            <el-table-column v-if="!tcaPrefs.isHidden('commission')" prop="commission" label="佣金" width="100" align="right">
               <template #default="{ row }"><NumberCell :value="row.commission" :decimals="2" /></template>
             </el-table-column>
-            <el-table-column prop="slippageCost" label="滑点成本" width="110" align="right">
+            <el-table-column v-if="!tcaPrefs.isHidden('slippageCost')" prop="slippageCost" label="滑点成本" width="110" align="right">
               <template #default="{ row }"><NumberCell :value="row.slippageCost" :decimals="2" /></template>
             </el-table-column>
-            <el-table-column prop="marketImpact" label="市场冲击" width="110" align="right">
+            <el-table-column v-if="!tcaPrefs.isHidden('marketImpact')" prop="marketImpact" label="市场冲击" width="110" align="right">
               <template #default="{ row }"><NumberCell :value="row.marketImpact" :decimals="2" /></template>
             </el-table-column>
-            <el-table-column prop="opportunityCost" label="机会成本" width="110" align="right">
+            <el-table-column v-if="!tcaPrefs.isHidden('opportunityCost')" prop="opportunityCost" label="机会成本" width="110" align="right">
               <template #default="{ row }"><NumberCell :value="row.opportunityCost" :decimals="2" /></template>
             </el-table-column>
-            <el-table-column prop="implementationShortfall" label="实施落差" width="110" align="right">
+            <el-table-column v-if="!tcaPrefs.isHidden('implementationShortfall')" prop="implementationShortfall" label="实施落差" width="110" align="right">
               <template #default="{ row }"><NumberCell :value="row.implementationShortfall" :decimals="2" /></template>
             </el-table-column>
-            <el-table-column prop="totalCost" label="总成本" width="110" align="right">
+            <el-table-column v-if="!tcaPrefs.isHidden('totalCost')" prop="totalCost" label="总成本" width="110" align="right">
               <template #default="{ row }"><NumberCell :value="row.totalCost" :decimals="2" /></template>
             </el-table-column>
-            <el-table-column prop="totalCostBps" label="成本(bp)" width="100" align="right">
+            <el-table-column v-if="!tcaPrefs.isHidden('totalCostBps')" prop="totalCostBps" label="成本(bp)" width="100" align="right">
               <template #default="{ row }"><NumberCell :value="row.totalCostBps" :decimals="2" /></template>
             </el-table-column>
           </DataTable>
@@ -185,6 +235,54 @@ import PageCard from '@/components/business/PageCard.vue'
 import DataTable from '@/components/business/DataTable.vue'
 import PnlText from '@/components/business/PnlText.vue'
 import NumberCell from '@/components/business/NumberCell.vue'
+import TablePrefsControl from '@/components/business/TablePrefsControl.vue'
+import { useTablePrefs } from '@/composables/useTablePrefs'
+
+const PNL_COLUMNS = [
+  { key: 'status', label: '状态' },
+  { key: 'businessDate', label: '业务日期' },
+  { key: 'dailyPnl', label: '当日盈亏' },
+  { key: 'totalPnl', label: '累计盈亏' },
+  { key: 'equity', label: '净值' },
+  { key: 'initialCapital', label: '初始资金' },
+]
+const DRAWDOWN_COLUMNS = [
+  { key: 'status', label: '状态' },
+  { key: 'maxDrawdown', label: '最大回撤' },
+  { key: 'currentDrawdown', label: '当前回撤' },
+]
+const EXPOSURE_COLUMNS = [
+  { key: 'symbol', label: '标的' },
+  { key: 'quantity', label: '持仓量' },
+  { key: 'marketValue', label: '市值' },
+]
+const ALERT_COLUMNS = [
+  { key: 'ruleType', label: '规则类型' },
+  { key: 'triggerValue', label: '触发值' },
+  { key: 'threshold', label: '阈值' },
+  { key: 'instanceId', label: '实例' },
+  { key: 'createTime', label: '时间' },
+  { key: 'message', label: '告警信息' },
+]
+const TCA_COLUMNS = [
+  { key: 'action', label: '方向' },
+  { key: 'clientOrderId', label: '委托号' },
+  { key: 'orderQty', label: '委托量' },
+  { key: 'filledQty', label: '成交量' },
+  { key: 'avgFillPrice', label: '成交均价' },
+  { key: 'commission', label: '佣金' },
+  { key: 'slippageCost', label: '滑点成本' },
+  { key: 'marketImpact', label: '市场冲击' },
+  { key: 'opportunityCost', label: '机会成本' },
+  { key: 'implementationShortfall', label: '实施落差' },
+  { key: 'totalCost', label: '总成本' },
+  { key: 'totalCostBps', label: '成本(bp)' },
+]
+const pnlPrefs = useTablePrefs('quant.risk.pnl')
+const drawdownPrefs = useTablePrefs('quant.risk.drawdown')
+const exposurePrefs = useTablePrefs('quant.risk.exposure')
+const alertPrefs = useTablePrefs('quant.risk.alerts')
+const tcaPrefs = useTablePrefs('quant.risk.tca')
 
 interface RiskPnlRow {
   instanceId?: string

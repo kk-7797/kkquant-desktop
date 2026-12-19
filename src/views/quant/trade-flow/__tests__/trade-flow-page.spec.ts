@@ -5,6 +5,12 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+
+vi.mock('@/api/modules/user', () => ({
+  getUserSettings: vi.fn(async () => ({ data: { data: {} } })),
+  putUserSettings: vi.fn(async () => ({ data: {} })),
+}))
 
 const api = vi.hoisted(() => ({
   listOrderLogs: vi.fn(),
@@ -76,6 +82,7 @@ const stubs = {
 }
 
 function page() {
+  setActivePinia(createPinia())
   return mount(TradeFlowPage, { global: { stubs, directives: { loading: {} } } })
 }
 

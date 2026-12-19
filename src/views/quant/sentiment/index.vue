@@ -24,10 +24,20 @@
     <el-row :gutter="16">
       <el-col :span="12">
         <PageCard title="题材热度榜">
-          <DataTable :data="themes" stripe>
+          <DataTable :data="themes" :density="themePrefs.density.value" stripe>
+            <template #toolbar>
+              <TablePrefsControl
+                :columns="THEME_COLUMNS"
+                :hidden="[...themePrefs.hidden.value]"
+                :density="themePrefs.density.value"
+                @toggle="themePrefs.toggleHidden"
+                @update:density="themePrefs.setDensity"
+                @reset="themePrefs.reset"
+              />
+            </template>
             <el-table-column prop="rankNo" label="排名" width="60" />
             <el-table-column prop="theme" label="题材" show-overflow-tooltip />
-            <el-table-column prop="stockCount" label="成分数" width="80" align="center">
+            <el-table-column v-if="!themePrefs.isHidden('stockCount')" prop="stockCount" label="成分数" width="80" align="center">
               <template #default="{ row }"><NumberCell :value="row.stockCount" /></template>
             </el-table-column>
           </DataTable>
@@ -35,10 +45,20 @@
       </el-col>
       <el-col :span="12">
         <PageCard title="行业板块轮动">
-          <DataTable :data="industries" stripe>
+          <DataTable :data="industries" :density="industryPrefs.density.value" stripe>
+            <template #toolbar>
+              <TablePrefsControl
+                :columns="INDUSTRY_COLUMNS"
+                :hidden="[...industryPrefs.hidden.value]"
+                :density="industryPrefs.density.value"
+                @toggle="industryPrefs.toggleHidden"
+                @update:density="industryPrefs.setDensity"
+                @reset="industryPrefs.reset"
+              />
+            </template>
             <el-table-column prop="rankNo" label="排名" width="60" />
             <el-table-column prop="boardName" label="板块" show-overflow-tooltip />
-            <el-table-column prop="chgW" label="涨跌幅%" width="100" align="right">
+            <el-table-column v-if="!industryPrefs.isHidden('chgW')" prop="chgW" label="涨跌幅%" width="100" align="right">
               <template #default="{ row }"><NumberCell :value="row.chgW" /></template>
             </el-table-column>
           </DataTable>
@@ -47,19 +67,29 @@
     </el-row>
 
     <PageCard title="龙虎榜" style="margin-top: 16px">
-      <DataTable :data="lhb.list" :loading="loading" stripe @refresh="loadLhb">
+      <DataTable :data="lhb.list" :loading="loading" :density="lhbPrefs.density.value" stripe @refresh="loadLhb">
+        <template #toolbar>
+          <TablePrefsControl
+            :columns="LHB_COLUMNS"
+            :hidden="[...lhbPrefs.hidden.value]"
+            :density="lhbPrefs.density.value"
+            @toggle="lhbPrefs.toggleHidden"
+            @update:density="lhbPrefs.setDensity"
+            @reset="lhbPrefs.reset"
+          />
+        </template>
         <el-table-column prop="securityCode" label="代码" width="100" />
         <el-table-column prop="securityName" label="名称" width="110" />
-        <el-table-column prop="closePrice" label="收盘价" width="100" align="right">
+        <el-table-column v-if="!lhbPrefs.isHidden('closePrice')" prop="closePrice" label="收盘价" width="100" align="right">
           <template #default="{ row }"><NumberCell :value="row.closePrice" /></template>
         </el-table-column>
-        <el-table-column prop="changePct" label="涨跌幅%" width="100" align="right">
+        <el-table-column v-if="!lhbPrefs.isHidden('changePct')" prop="changePct" label="涨跌幅%" width="100" align="right">
           <template #default="{ row }"><NumberCell :value="row.changePct" /></template>
         </el-table-column>
-        <el-table-column prop="netBuy" label="净买入" width="120" align="right">
+        <el-table-column v-if="!lhbPrefs.isHidden('netBuy')" prop="netBuy" label="净买入" width="120" align="right">
           <template #default="{ row }"><PnlText :value="row.netBuy" mode="amount" /></template>
         </el-table-column>
-        <el-table-column prop="reason" label="上榜原因" min-width="200" show-overflow-tooltip />
+        <el-table-column v-if="!lhbPrefs.isHidden('reason')" prop="reason" label="上榜原因" min-width="200" show-overflow-tooltip />
       </DataTable>
       <PaginationBar v-model:current-page="lhb.page" v-model:page-size="lhb.size" :total="lhb.total" @change="loadLhb" />
     </PageCard>
@@ -88,9 +118,23 @@ import DataTable from '@/components/business/DataTable.vue'
 import PaginationBar from '@/components/business/PaginationBar.vue'
 import NumberCell from '@/components/business/NumberCell.vue'
 import PnlText from '@/components/business/PnlText.vue'
+import TablePrefsControl from '@/components/business/TablePrefsControl.vue'
+import { useTablePrefs } from '@/composables/useTablePrefs'
 import { unwrapApi } from '@/utils/api-response'
 
 defineOptions({ name: 'QuantSentiment' })
+
+const THEME_COLUMNS = [{ key: 'stockCount', label: '成分数' }]
+const INDUSTRY_COLUMNS = [{ key: 'chgW', label: '涨跌幅%' }]
+const LHB_COLUMNS = [
+  { key: 'closePrice', label: '收盘价' },
+  { key: 'changePct', label: '涨跌幅%' },
+  { key: 'netBuy', label: '净买入' },
+  { key: 'reason', label: '上榜原因' },
+]
+const themePrefs = useTablePrefs('quant.sentiment.theme')
+const industryPrefs = useTablePrefs('quant.sentiment.industry')
+const lhbPrefs = useTablePrefs('quant.sentiment.lhb')
 
 type StatTone = 'up' | 'down' | 'neutral' | 'warning'
 

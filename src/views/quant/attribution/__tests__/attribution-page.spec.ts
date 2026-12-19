@@ -3,6 +3,12 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+
+vi.mock('@/api/modules/user', () => ({
+  getUserSettings: vi.fn(async () => ({ data: { data: {} } })),
+  putUserSettings: vi.fn(async () => ({ data: {} })),
+}))
 
 const request = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }))
 vi.mock('@/api/base', () => ({ default: request }))
@@ -39,6 +45,7 @@ const stubs = {
 }
 
 function page() {
+  setActivePinia(createPinia())
   return mount(AttributionPage, { global: { stubs, directives: { loading: {} } } })
 }
 

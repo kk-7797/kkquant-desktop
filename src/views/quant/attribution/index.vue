@@ -15,11 +15,21 @@
     <PageCard>
       <el-tabs v-model="activeTab">
         <el-tab-pane label="研究员排名" name="ranking">
-          <DataTable :data="rankingList" border stripe>
+          <DataTable :data="rankingList" :density="rankingPrefs.density.value" border stripe>
+            <template #toolbar>
+              <TablePrefsControl
+                :columns="RANKING_COLUMNS"
+                :hidden="[...rankingPrefs.hidden.value]"
+                :density="rankingPrefs.density.value"
+                @toggle="rankingPrefs.toggleHidden"
+                @update:density="rankingPrefs.setDensity"
+                @reset="rankingPrefs.reset"
+              />
+            </template>
             <el-table-column type="index" label="排名" width="60" />
-            <el-table-column prop="researcherId" label="研究员ID" width="120" />
-            <el-table-column prop="reportCount" label="已发布研报数" width="130" align="right" />
-            <el-table-column prop="score" label="综合得分" width="120" align="right" sortable>
+            <el-table-column v-if="!rankingPrefs.isHidden('researcherId')" prop="researcherId" label="研究员ID" width="120" />
+            <el-table-column v-if="!rankingPrefs.isHidden('reportCount')" prop="reportCount" label="已发布研报数" width="130" align="right" />
+            <el-table-column v-if="!rankingPrefs.isHidden('score')" prop="score" label="综合得分" width="120" align="right" sortable>
               <template #default="{ row }"><NumberCell :value="row.score" /></template>
             </el-table-column>
             <el-table-column label="操作" min-width="100">
@@ -52,14 +62,24 @@
     </PageCard>
 
     <el-dialog v-model="reportDialogVisible" title="研报列表与质量分" width="760px">
-      <DataTable :data="reportQualityList" border stripe>
-        <el-table-column prop="reportId" label="ID" width="80" />
+      <DataTable :data="reportQualityList" :density="qualityPrefs.density.value" border stripe>
+        <template #toolbar>
+          <TablePrefsControl
+            :columns="QUALITY_COLUMNS"
+            :hidden="[...qualityPrefs.hidden.value]"
+            :density="qualityPrefs.density.value"
+            @toggle="qualityPrefs.toggleHidden"
+            @update:density="qualityPrefs.setDensity"
+            @reset="qualityPrefs.reset"
+          />
+        </template>
+        <el-table-column v-if="!qualityPrefs.isHidden('reportId')" prop="reportId" label="ID" width="80" />
         <el-table-column prop="title" label="标题" min-width="200" show-overflow-tooltip />
-        <el-table-column prop="reportType" label="类型" width="120" />
-        <el-table-column prop="status" label="状态" width="100" />
-        <el-table-column prop="versionNo" label="版本" width="70" align="center" />
-        <el-table-column prop="publishedAt" label="发布时间" width="170" />
-        <el-table-column prop="qualityScore" label="质量分" width="90" align="right">
+        <el-table-column v-if="!qualityPrefs.isHidden('reportType')" prop="reportType" label="类型" width="120" />
+        <el-table-column v-if="!qualityPrefs.isHidden('status')" prop="status" label="状态" width="100" />
+        <el-table-column v-if="!qualityPrefs.isHidden('versionNo')" prop="versionNo" label="版本" width="70" align="center" />
+        <el-table-column v-if="!qualityPrefs.isHidden('publishedAt')" prop="publishedAt" label="发布时间" width="170" />
+        <el-table-column v-if="!qualityPrefs.isHidden('qualityScore')" prop="qualityScore" label="质量分" width="90" align="right">
           <template #default="{ row }"><NumberCell :value="row.qualityScore" /></template>
         </el-table-column>
       </DataTable>
@@ -79,6 +99,8 @@ import PageCard from '@/components/business/PageCard.vue'
 import ChartCard from '@/components/business/ChartCard.vue'
 import DataTable from '@/components/business/DataTable.vue'
 import NumberCell from '@/components/business/NumberCell.vue'
+import TablePrefsControl from '@/components/business/TablePrefsControl.vue'
+import { useTablePrefs } from '@/composables/useTablePrefs'
 import { unwrapApi } from '@/utils/api-response'
 
 echarts.use([LineChart, HeatmapChart, GridComponent, TooltipComponent, LegendComponent, VisualMapComponent, CanvasRenderer])
@@ -128,6 +150,22 @@ interface DiffData {
   effects?: string[]
   matrix?: Array<Array<number | string>> | number[][]
 }
+
+const RANKING_COLUMNS = [
+  { key: 'researcherId', label: '研究员ID' },
+  { key: 'reportCount', label: '已发布研报数' },
+  { key: 'score', label: '综合得分' },
+]
+const QUALITY_COLUMNS = [
+  { key: 'reportId', label: 'ID' },
+  { key: 'reportType', label: '类型' },
+  { key: 'status', label: '状态' },
+  { key: 'versionNo', label: '版本' },
+  { key: 'publishedAt', label: '发布时间' },
+  { key: 'qualityScore', label: '质量分' },
+]
+const rankingPrefs = useTablePrefs('quant.attribution.ranking')
+const qualityPrefs = useTablePrefs('quant.attribution.report-quality')
 
 const compareEmpty = ref(false)
 const diffTitle = ref('归因差异矩阵')
