@@ -96,11 +96,9 @@ describe('前端入口与 API', () => {
     }
   })
 
-  it('单机首页与设置页都挂了 EnvironmentSetupDialog', () => {
-    for (const path of ['src/views/StandaloneHome.vue', 'src/views/agent/Settings.vue']) {
-      const vue = read(path)
-      expect(vue, `${path} 未引入对话框`).toContain('EnvironmentSetupDialog')
-    }
+  it('单机首页挂了 EnvironmentSetupDialog（设置页行为见 settings-page.spec.ts）', () => {
+    const vue = read('src/views/StandaloneHome.vue')
+    expect(vue, 'StandaloneHome.vue 未引入对话框').toContain('EnvironmentSetupDialog')
   })
 
   it('向导组件监听 runtime:setup-progress 进度事件', () => {

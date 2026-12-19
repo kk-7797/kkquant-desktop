@@ -25,7 +25,7 @@ beforeEach(() => {
 })
 
 describe('loadEntityCommands 实体源归一化', () => {
-  it('四类实体归一化为命令项并带正确分类与列表路径', async () => {
+  it('四类实体归一化为命令项并带实体深链路径', async () => {
     mocks.getStrategyList.mockResolvedValue(page([
       { strategyId: 11, strategyName: '动量60', strategyCode: 'MB60', status: 'ENABLED' }
     ]))
@@ -41,15 +41,15 @@ describe('loadEntityCommands 实体源归一化', () => {
 
     const cmds = await loadEntityCommands()
     const byCategory = Object.fromEntries(cmds.map((c) => [c.category, c]))
-    expect(byCategory['策略']?.path).toBe('/quant/strategy')
+    expect(byCategory['策略']?.path).toBe('/quant/strategy?strategyId=11')
     expect(byCategory['策略']?.title).toBe('动量60')
     expect(byCategory['策略']?.keywords).toBe('MB60')
-    expect(byCategory['实例']?.path).toBe('/quant/instance')
+    expect(byCategory['实例']?.path).toBe('/quant/instance?instanceId=22')
     expect(byCategory['实例']?.title).toBe('动量60')
-    expect(byCategory['回测']?.path).toBe('/quant/backtest')
+    expect(byCategory['回测']?.path).toBe('/quant/backtest?taskId=33')
     expect(byCategory['回测']?.title).toContain('回测 #33')
     expect(byCategory['回测']?.title).toContain('v2')
-    expect(byCategory['研报']?.path).toBe('/quant/report/list')
+    expect(byCategory['研报']?.path).toBe('/quant/report/detail/44')
     expect(byCategory['研报']?.title).toBe('晨会纪要')
     expect(byCategory['研报']?.keywords).toBe('600000')
   })

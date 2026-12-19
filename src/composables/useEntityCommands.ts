@@ -54,7 +54,7 @@ async function loadStrategies(): Promise<NormalizedEntity[]> {
       title: text(r.strategyName ?? r.strategyCode) || '未命名策略',
       sub: text(r.status),
       category: '策略',
-      path: '/quant/strategy',
+      path: `/quant/strategy?strategyId=${encodeURIComponent(text(r.strategyId ?? r.strategyCode))}`,
       keywords: text(r.strategyCode)
     }))
     .filter((e) => e.id)
@@ -68,7 +68,7 @@ async function loadInstances(): Promise<NormalizedEntity[]> {
       title: text(r.strategyName ?? r.instanceId ?? r.id) || '运行实例',
       sub: text(r.status),
       category: '实例',
-      path: '/quant/instance',
+      path: `/quant/instance?instanceId=${encodeURIComponent(text(r.instanceId ?? r.id))}`,
       keywords: text(r.strategyId)
     }))
     .filter((e) => e.id)
@@ -82,7 +82,7 @@ async function loadBacktests(): Promise<NormalizedEntity[]> {
       title: `回测 #${text(r.taskId) || '?'}${r.strategyVersion ? ` · ${text(r.strategyVersion)}` : ''}`,
       sub: text(r.status),
       category: '回测',
-      path: '/quant/backtest',
+      path: `/quant/backtest?taskId=${encodeURIComponent(text(r.taskId))}`,
       keywords: text(r.strategyId)
     }))
     .filter((e) => e.id)
@@ -96,7 +96,7 @@ async function loadReports(): Promise<NormalizedEntity[]> {
       title: text(r.title) || '未命名研报',
       sub: text(r.status),
       category: '研报',
-      path: '/quant/report/list',
+      path: `/quant/report/detail/${encodeURIComponent(text(r.reportId))}`,
       keywords: text(r.relatedTickers)
     }))
     .filter((e) => e.id)

@@ -991,8 +991,14 @@ onMounted(async () => {
     queryParams.strategyId = filter.value.strategyId
   }
   if (typeof filter.value.status === 'string') queryParams.status = filter.value.status
-  loadData()
+  await loadData()
   await loadStrategyOptions()
+  // B3-6 实体深链：命令面板带 taskId 进入时直开回测详情
+  const taskId = Number(route.query.taskId)
+  if (Number.isFinite(taskId) && taskId > 0) {
+    const hit = tableData.value.find((row) => Number(row.taskId) === taskId)
+    await handleView(hit || ({ taskId } as QuantBacktestTask))
+  }
   // 从策略管理页跳转带 strategyId query 时，预填并打开启动回测对话框
   const sid = route.query.strategyId
   if (sid !== undefined && sid !== null && sid !== '') {

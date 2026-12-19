@@ -66,9 +66,7 @@ describe('单机模式与在线模式共用一个壳', () => {
     expect(nav).toMatch(/if \(isTauri\(\)\) return/)
   })
 
-  it('设置页在单机下不发云侧请求，也不把 401 变成"去登录"', () => {
-    const settings = readCode('views/agent/Settings.vue')
-    expect(settings).toMatch(/if \(!hasRealLogin\(\)\) \{/)
+  it('单机 401 决策不跳登录（设置页零云端请求行为见 settings-page.spec.ts）', () => {
     // 1.0.43 起 401 决策抽到了 interceptor-rules：这里断言"单机快照被传进去"，
     // 以及规则本身在单机分支返回不跳转（不再锁 base.ts 里的字面 if）
     const base = readCode('api/base.ts')

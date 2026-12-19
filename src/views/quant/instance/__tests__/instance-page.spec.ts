@@ -22,7 +22,7 @@ const marketMock = vi.hoisted(() => ({
 }))
 
 vi.mock('@/api/modules/quant', () => api)
-vi.mock('vue-router', () => ({ useRouter: () => ({ push: pushMock }) }))
+vi.mock('vue-router', () => ({ useRoute: () => ({ query: {} }), useRouter: () => ({ push: pushMock }) }))
 vi.mock('@/composables/useQuantStream', () => ({
   useQuantStream: () => streamMock,
   INSTANCE_STATUS_TEXT: {},

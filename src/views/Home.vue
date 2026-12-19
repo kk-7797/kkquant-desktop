@@ -25,6 +25,14 @@
       </div>
     </div>
 
+    <!-- 真实数据 KPI 汇总 -->
+    <div v-if="!loading" class="kpi-strip">
+      <StatCard label="账户余额" :value="accountBalance" unit="元" :decimals="2" />
+      <StatCard label="可用资金" :value="availableCash" unit="元" :decimals="2" />
+      <StatCard label="策略运行中" :value="runningStrategies" :unit="`/ ${totalStrategies}`" :decimals="0" />
+      <StatCard label="今日预警" :value="warningCount" unit="条" :decimals="0" />
+    </div>
+
     <!-- 2×2 卡片矩阵 -->
     <div
       v-if="loading"
@@ -145,6 +153,8 @@ import {
   VideoPause, SwitchButton, ArrowRight,
 } from '@element-plus/icons-vue'
 import TermBubble from '@/components/common/TermBubble.vue'
+import StatCard from '@/components/business/StatCard.vue'
+import { homeStatusText } from '@/utils/home-status'
 
 const router = useRouter()
 const userStore = useUserStore()
@@ -159,9 +169,6 @@ const greeting = computed(() => {
   return '晚上好'
 })
 
-const statusText = computed(() =>
-  userStore.isLogin ? '实盘已连接 · 行情延时 12ms · 系统运行正常' : '未登录 · 请先登录以查看实盘数据'
-)
 
 // 数字格式化
 function formatNumber(n: number | null | undefined): string {
@@ -179,8 +186,18 @@ const marginRatio = ref<number | null>(null)
 const runningStrategies = ref(0)
 const totalStrategies = ref(0)
 const instances = ref<QuantInstance[]>([])
+const instancesLoadFailed = ref(false)
 interface StrategyRow { name: string; status: string }
 const strategyList = ref<StrategyRow[]>([])
+
+const statusText = computed(() => homeStatusText({
+  loggedIn: userStore.isLogin,
+  loading: loading.value,
+  loadFailed: instancesLoadFailed.value,
+  instanceCount: instances.value.length,
+  errorCount: instances.value.filter((x) => x.status === 'ERROR').length,
+  pausedCount: instances.value.filter((x) => x.status === 'PAUSED').length,
+}))
 
 // 策略状态文案与配色（替代原写死的"全部正常"）
 const strategyStatusText = computed(() => {
@@ -257,6 +274,7 @@ async function loadPortfolio() {
 }
 
 async function loadInstances() {
+  instancesLoadFailed.value = false
   try {
     const resp = await getInstanceList()
     const list: QuantInstance[] = (resp as any)?.data ?? resp ?? []
@@ -274,7 +292,7 @@ async function loadInstances() {
     else if (arr.some((x) => x.status === 'PAUSED')) riskLevel.value = 'warning'
     else riskLevel.value = 'normal'
   } catch {
-    // 接口不可用时保留空态
+    instancesLoadFailed.value = true
   }
 }
 
@@ -420,6 +438,15 @@ usePolling(refreshAll, { intervalMs: 5_000 })
     border-color: var(--kk-accent);
     color: var(--kk-text-primary);
   }
+}
+
+.kpi-strip {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+@media (max-width: 1100px) {
+  .kpi-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
 /* ===== 2×2 卡片矩阵 ===== */

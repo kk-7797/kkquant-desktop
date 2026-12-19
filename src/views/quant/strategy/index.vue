@@ -251,7 +251,7 @@
 
 <script setup lang="ts">
 import { ref, reactive, computed, onMounted } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Refresh, EditPen } from '@element-plus/icons-vue'
 import {
@@ -269,6 +269,7 @@ import StrategyPerfChart from './components/StrategyPerfChart.vue'
 import GridEnginePanel from './components/GridEnginePanel.vue'
 
 const router = useRouter()
+const route = useRoute()
 const loading = ref(false)
 const tableData = ref<QuantStrategy[]>([])
 const total = ref(0)
@@ -459,10 +460,16 @@ async function handleDelete(row: QuantStrategy) {
   try { await deleteStrategy(row.strategyId!); ElMessage.success('删除成功'); loadData() }
   catch { ElMessage.error('删除失败') }
 }
-onMounted(() => {
+onMounted(async () => {
   if (typeof filter.value.name === 'string') queryParams.name = filter.value.name
   if (typeof filter.value.status === 'string') queryParams.status = filter.value.status
-  loadData()
+  await loadData()
+  // B3-6 实体深链：命令面板带 strategyId 进入时直开详情抽屉
+  const sid = Number(route.query.strategyId)
+  if (Number.isFinite(sid) && sid > 0) {
+    const hit = tableData.value.find((row) => row.strategyId === sid)
+    await handleView(hit || ({ strategyId: sid } as QuantStrategy))
+  }
 })
 </script>
 

@@ -2,6 +2,14 @@
   <div class="operlog-page">
     <TitleArea title="操作日志" subtitle="系统操作审计：模块、操作类型、执行时长与结果" />
 
+    <!-- 汇总卡：日志总数来自接口 total，成功/失败/耗时按当前页实时聚合 -->
+    <div class="summary-grid">
+      <StatCard label="日志总数" :value="total" unit="条" :decimals="0" />
+      <StatCard label="本页成功" :value="pageSuccess" unit="条" status="success" :decimals="0" />
+      <StatCard label="本页失败" :value="pageFail" unit="条" :status="pageFail ? 'danger' : 'neutral'" :decimals="0" />
+      <StatCard label="本页平均耗时" :value="avgExecutionMs" unit="ms" :decimals="1" />
+    </div>
+
     <el-card shadow="never">
       <template #header>
         <div class="card-head">
@@ -47,7 +55,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, onMounted } from 'vue'
+import { ref, reactive, computed, onMounted } from 'vue'
 import { Search, Refresh, Delete } from '@element-plus/icons-vue'
 import ElMessage from 'element-plus/es/components/message/index'
 import { ElMessageBox } from 'element-plus'
@@ -55,6 +63,7 @@ import { listOperlog, deleteOperlog, cleanOperlog } from '@/api/modules/monitor'
 import TitleArea from '@/components/business/TitleArea.vue'
 import DataTable from '@/components/business/DataTable.vue'
 import PaginationBar from '@/components/business/PaginationBar.vue'
+import StatCard from '@/components/business/StatCard.vue'
 
 defineOptions({ name: 'MonitorOperlog' })
 
@@ -64,6 +73,12 @@ const total = ref(0)
 const selection = ref<any[]>([])
 const dateRange = ref<[string, string] | null>(null)
 const query = reactive({ pageNum: 1, pageSize: 15, operation: '', success: undefined as number | undefined })
+const pageSuccess = computed(() => list.value.filter((r) => r?.status === 0).length)
+const pageFail = computed(() => list.value.filter((r) => r?.status !== 0).length)
+const avgExecutionMs = computed(() => {
+  const nums = list.value.map((r) => Number(r?.executionTime)).filter((n) => Number.isFinite(n))
+  return nums.length ? Math.round(nums.reduce((a, b) => a + b, 0) / nums.length * 10) / 10 : null
+})
 
 async function load() {
   loading.value = true
@@ -105,6 +120,8 @@ onMounted(load)
 
 <style scoped>
 .operlog-page { padding: 20px; }
+.summary-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--kk-spacing-md); margin-bottom: var(--kk-spacing-md); }
+@media (max-width: 1100px) { .summary-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .card-head { display: flex; justify-content: space-between; align-items: center; }
 .head-actions { display: flex; gap: 8px; }
 .filters { display: flex; gap: 12px; margin-bottom: 16px; flex-wrap: wrap; align-items: center; }

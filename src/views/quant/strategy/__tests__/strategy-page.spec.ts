@@ -23,7 +23,7 @@ const confirm = vi.hoisted(() => vi.fn())
 vi.mock('element-plus', () => ({ ElMessage: message, ElMessageBox: { confirm } }))
 
 const push = vi.hoisted(() => vi.fn())
-vi.mock('vue-router', () => ({ useRouter: () => ({ push }) }))
+vi.mock('vue-router', () => ({ useRoute: () => ({ query: {} }), useRouter: () => ({ push }) }))
 
 import StrategyPage from '../index.vue'
 

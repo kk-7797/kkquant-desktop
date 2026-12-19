@@ -2,6 +2,14 @@
   <div class="logininfor-page">
     <TitleArea title="登录日志" subtitle="登录行为审计：成功/失败、IP、地理位置与终端" />
 
+    <!-- 汇总卡：总数取接口 total，成功/失败/IP 数按当前页实时聚合 -->
+    <div class="summary-grid">
+      <StatCard label="日志总数" :value="total" unit="条" :decimals="0" />
+      <StatCard label="本页成功" :value="pageSuccess" unit="条" status="success" :decimals="0" />
+      <StatCard label="本页失败" :value="pageFail" unit="条" :status="pageFail ? 'danger' : 'neutral'" :decimals="0" />
+      <StatCard label="覆盖 IP" :value="uniqueIpCount" unit="个" :decimals="0" />
+    </div>
+
     <el-card shadow="never">
       <template #header>
         <div class="card-head">
@@ -47,7 +55,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, onMounted } from 'vue'
+import { ref, reactive, computed, onMounted } from 'vue'
 import { Search, Refresh, Delete } from '@element-plus/icons-vue'
 import ElMessage from 'element-plus/es/components/message/index'
 import { ElMessageBox } from 'element-plus'
@@ -55,6 +63,7 @@ import { listLogininfor, deleteLogininfor, cleanLogininfor } from '@/api/modules
 import TitleArea from '@/components/business/TitleArea.vue'
 import DataTable from '@/components/business/DataTable.vue'
 import PaginationBar from '@/components/business/PaginationBar.vue'
+import StatCard from '@/components/business/StatCard.vue'
 
 defineOptions({ name: 'MonitorLogininfor' })
 
@@ -64,6 +73,9 @@ const total = ref(0)
 const selection = ref<any[]>([])
 const dateRange = ref<[string, string] | null>(null)
 const query = reactive({ pageNum: 1, pageSize: 15, loginName: '', status: '', ipaddr: '' })
+const pageSuccess = computed(() => list.value.filter((r) => String(r?.status) === '0').length)
+const pageFail = computed(() => list.value.filter((r) => String(r?.status) !== '0').length)
+const uniqueIpCount = computed(() => new Set(list.value.map((r) => r?.ipaddr).filter(Boolean)).size)
 
 async function load() {
   loading.value = true
@@ -105,6 +117,8 @@ onMounted(load)
 
 <style scoped>
 .logininfor-page { padding: 20px; }
+.summary-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--kk-spacing-md); margin-bottom: var(--kk-spacing-md); }
+@media (max-width: 1100px) { .summary-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .card-head { display: flex; justify-content: space-between; align-items: center; }
 .head-actions { display: flex; gap: 8px; }
 .filters { display: flex; gap: 12px; margin-bottom: 16px; flex-wrap: wrap; align-items: center; }

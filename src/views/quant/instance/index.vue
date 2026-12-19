@@ -131,7 +131,7 @@ import type {
 } from '@/types/quant-stream'
 import PageHeader from '@/components/business/PageHeader.vue'
 import BreadcrumbNav from '@/components/business/BreadcrumbNav.vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import InstanceOverviewCharts from './components/InstanceOverviewCharts.vue'
 import StateBlock from '@/components/common/StateBlock.vue'
 import InstanceCard from './components/InstanceCard.vue'
@@ -149,6 +149,7 @@ import { useLogDrawer } from './composables/useLogDrawer'
 import { useStartDialog } from './composables/useStartDialog'
 
 const router = useRouter()
+const route = useRoute()
 
 // ==================== SSE 实时流 ====================
 const stream = useQuantStream({ autoConnect: true })
@@ -358,10 +359,16 @@ async function handleDelete(inst: InstanceItem) {
   }
 }
 
-onMounted(() => {
-  loadInstances()
+onMounted(async () => {
   loadPublishedStrategies()
   loadRelayAccounts()
+  await loadInstances()
+  // B3-6 实体深链：命令面板带 instanceId 进入时直达该实例终端
+  const iid = route.query.instanceId
+  if (typeof iid === 'string' && iid) {
+    const hit = instances.value.find((inst) => inst.instanceId === iid)
+    if (hit) goTerminal(hit)
+  }
 })
 </script>
 

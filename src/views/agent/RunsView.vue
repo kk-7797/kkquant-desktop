@@ -43,6 +43,7 @@ import OnlineRunsPanel from './components/OnlineRunsPanel.vue'
 import StrategyDataReqEditor from './components/StrategyDataReqEditor.vue'
 import LiveFundsCard from './components/LiveFundsCard.vue'
 import { channelLabelText } from '@/utils/channel-label'
+import { cloudBlockedText, cloudStrategyIdOf } from '@/utils/run-cloud-gate'
 import {
   crossSymbolsOf,
   modeMeta,
@@ -248,21 +249,12 @@ const cloudGate = computed(() =>
 )
 
 /** 云端运行不可用的完整原因（准入 → 通道探测），空字符串表示可选 */
-const cloudBlockedReason = computed(() => {
-  if (!cloudGate.value.ok) return cloudGate.value.reason || '云端运行暂不可用'
-  if (cloudRunnerReady.value === null) return '正在检测云端执行通道…'
-  if (cloudRunnerReady.value === false) {
-    return `云端执行通道不可达：${cloudProbeError.value || '云端实例接口无响应'}（可先在本机运行）`
-  }
-  return ''
-})
+const cloudBlockedReason = computed(() =>
+  cloudBlockedText(cloudGate.value, cloudRunnerReady.value, cloudProbeError.value)
+)
 
 /** 云端实例 id（转存时记下的云端策略 id；非数字就不能拿去启动） */
-const cloudStrategyId = computed<number | null>(() => {
-  const raw = selectedStrategy.value?.cloud_id
-  const n = Number(raw)
-  return raw && Number.isFinite(n) && n > 0 ? n : null
-})
+const cloudStrategyId = computed<number | null>(() => cloudStrategyIdOf(selectedStrategy.value?.cloud_id))
 
 async function probeCloudRunner() {
   if (cloudRunnerReady.value !== null) return

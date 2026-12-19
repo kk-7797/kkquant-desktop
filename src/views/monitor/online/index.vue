@@ -2,14 +2,11 @@
   <div class="online-page">
     <TitleArea title="在线用户" subtitle="实时查看在线会话，并可强制下线" />
 
-    <el-row :gutter="16" class="stat-row">
-      <el-col :span="6">
-        <el-card shadow="never" class="stat-card">
-          <div class="stat-value">{{ onlineCount }}</div>
-          <div class="stat-label">当前在线</div>
-        </el-card>
-      </el-col>
-    </el-row>
+    <div class="summary-grid">
+      <StatCard label="当前在线" :value="onlineCount" unit="人" :decimals="0" />
+      <StatCard label="本页会话" :value="list.length" unit="条" :decimals="0" />
+      <StatCard label="覆盖 IP" :value="uniqueIpCount" unit="个" :decimals="0" />
+    </div>
 
     <el-card shadow="never">
       <template #header>
@@ -45,12 +42,13 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, onMounted } from 'vue'
+import { ref, reactive, computed, onMounted } from 'vue'
 import { Search, Refresh } from '@element-plus/icons-vue'
 import ElMessage from 'element-plus/es/components/message/index'
 import { listOnline, forceLogout, countOnline } from '@/api/modules/monitor'
 import TitleArea from '@/components/business/TitleArea.vue'
 import DataTable from '@/components/business/DataTable.vue'
+import StatCard from '@/components/business/StatCard.vue'
 
 defineOptions({ name: 'MonitorOnline' })
 
@@ -58,6 +56,7 @@ const loading = ref(false)
 const list = ref<any[]>([])
 const onlineCount = ref(0)
 const filter = reactive({ username: '', ipaddr: '' })
+const uniqueIpCount = computed(() => new Set(list.value.map((row) => row?.ipaddr).filter(Boolean)).size)
 
 async function load() {
   loading.value = true
@@ -84,10 +83,8 @@ onMounted(load)
 
 <style scoped>
 .online-page { padding: 20px; }
-.stat-card { text-align: center; }
-.stat-value { font-size: var(--kk-font-size-display-sm); font-weight: 700; color: var(--el-color-primary); }
-.stat-label { font-size: var(--kk-font-size-body); color: var(--el-text-color-secondary); margin-top: 4px; }
-.stat-row { margin-bottom: 16px; }
+.summary-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--kk-spacing-md); margin-bottom: var(--kk-spacing-md); }
+@media (max-width: 1100px) { .summary-grid { grid-template-columns: 1fr; } }
 .card-head { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; }
 .head-actions { display: flex; gap: 8px; }
 </style>
