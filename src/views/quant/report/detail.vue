@@ -1,10 +1,6 @@
 <template>
   <div class="report-detail-container">
     <PageCard v-if="!accessDenied" :title="report.title || '研报详情'">
-      <template #actions>
-        <el-button v-if="report.status === 'PUBLISHED'" type="success" size="small" @click="handleExport">导出PDF</el-button>
-      </template>
-
       <el-descriptions :column="2" border>
         <el-descriptions-item label="标题">{{ report.title }}</el-descriptions-item>
         <el-descriptions-item label="类型">{{ report.reportType || '—' }}</el-descriptions-item>
@@ -95,21 +91,6 @@ function errTextOf(e: unknown, fallback: string): string {
   if (e instanceof Error && e.message) return e.message
   if (typeof e === 'string' && e) return e
   return fallback
-}
-
-const handleExport = async () => {
-  if (!reportId) return
-  try {
-    const res = await request.post(`/quant/report/${reportId}/export`, null, { params: { format: 'PDF' }, responseType: 'blob' })
-    const url = URL.createObjectURL(res.data)
-    const a = document.createElement('a')
-    a.href = url
-    a.download = `${report.value.title || 'report'}.pdf`
-    a.click()
-    URL.revokeObjectURL(url)
-  } catch (e) {
-    ElMessage.error('导出失败：' + errTextOf(e, '未知错误'))
-  }
 }
 
 const handleCompareVersions = async () => {

@@ -74,4 +74,12 @@ describe('研报详情页', () => {
     expect(w.find('.state-stub').text()).toBe('暂无正文')
     w.unmount()
   })
+
+  it('已发布研报不渲染后端不存在的“导出PDF”按钮', async () => {
+    api.getReport.mockResolvedValue({ data: { data: { title: 'T', status: 'PUBLISHED', contentJson: '正文' } } })
+    const w = page()
+    await flushPromises()
+    expect(w.findAll('.btn-stub').map((b) => b.text())).not.toContain('导出PDF')
+    w.unmount()
+  })
 })
