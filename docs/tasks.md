@@ -8,7 +8,7 @@
 
 **背景**：仓库目前只有中文 README，镜像到 GitHub 或给海外同行看时缺一个入口。
 
-**要做**：新增 `README.en.md`，与中文版对齐六节——首屏定位、为什么再做一版（取舍）、它接什么（FQGate 行情与限价单插件交易 / guling-trader 券商通道 / backtrader 回测 / quant-desk 编排风控）、下载与安装、开源范围、免责声明。术语按行业习惯（backtest / paper trading / live trading / fail-closed），不要逐字机翻。
+**要做**：新增 `README.en.md`，与中文版对齐六节——首屏定位、为什么再做一版（取舍）、它接什么（kkdate 行情网关 / KKTrade 本机交易网关·限价单，`fqgate` 为兼容别名 / backtrader 回测 / quant-desk 编排风控）、下载与安装、开源范围、免责声明。术语按行业习惯（backtest / paper trading / live trading / fail-closed），不要逐字机翻。注意：`guling-trader` 自 2.0.1 起已停用，不再作为接入能力写入英文 README。
 
 **约束**：截图复用 `docs/screenshots/*`，不新增图片；中英文顶部互加语言切换（`[English](README.en.md)` / `[简体中文](README.md)`）；下载链接指向同一个 Release，文件名保持原样（含中文）。
 
@@ -28,7 +28,7 @@
 
 **背景**：README 写「完整的 14 个模块逐页说明」，`docs/features.md` 也补了 7 项导航与页签聚合的映射表。文档随代码迭代很容易对不上：模块数变了、标题改了导致锚点失效、截图引用了不存在的文件。
 
-**要做**：校对并直接修掉不一致，至少覆盖——README 声称的模块数 vs `docs/features.md` 里 `### 1.`～`### 14.` 的实际编号；所有 `docs/screenshots/*.webp` 引用逐条确认文件存在；所有相对链接与锚点可点开；README「它接什么」表格与 `docs/channels.md`、`quant-desk/src/quant_desk/trading/specs.py` 的通道一致（桌面端 `fqgate` / `guling`，`qmt` / `paper` 为规划中）。
+**要做**：校对并直接修掉不一致，至少覆盖——README 声称的模块数 vs `docs/features.md` 里 `### 1.`～`### 14.` 的实际编号；所有 `docs/screenshots/*.webp` 引用逐条确认文件存在；所有相对链接与锚点可点开；README「它接什么」表格与 `docs/channels.md`、`quant-desk/src/quant_desk/trading/specs.py` 的通道一致（桌面端只暴露 KKTrade，兼容码 `fqgate`；`guling` 已停用仅读历史，`qmt` / `paper` 协议已定义但桌面端不可选）。
 
 **验收**：PR 里用「原文 / 实际 / 改后」三列对照列出改动。
 

@@ -6,7 +6,7 @@
 设计原则：
 - 纯数据，无运行时依赖（除 dataclasses + re）
 - 新增通道只加一个 ``TradeChannelSpec`` 实例，不改校验框架
-- ``desktop_supported`` 控制桌面端可见性（桌面端只暴露 fqgate / guling）
+- ``desktop_supported`` 控制桌面端可见性（桌面端只暴露 ``desktop_supported=True`` 的通道，当前仅 fqgate）
 """
 
 from __future__ import annotations
