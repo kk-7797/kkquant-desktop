@@ -1,0 +1,86 @@
+/**
+ * 研报审批页：只读查看审批状态与正文，不得提供“通过/驳回”假动作（两者都调归档会改坏状态）。
+ */
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { h, ref } from 'vue'
+import { flushPromises, mount } from '@vue/test-utils'
+
+const api = vi.hoisted(() => ({
+  listReports: vi.fn(),
+  getReport: vi.fn(),
+}))
+// 刻意不提供 archiveReport：页面若再引用归档接口会直接暴露
+vi.mock('@/api/modules/quant-report', () => api)
+
+import ApprovalPage from '../index.vue'
+
+const currentRow = ref<Record<string, unknown> | null>(null)
+
+const stubs = {
+  PageHeader: { props: ['title', 'description'], template: '<header class="header-stub"><slot name="actions" /></header>' },
+  PageCard: { template: '<section class="card-stub"><slot /></section>' },
+  FilterBar: { template: '<div class="filter-stub"><slot /></div>' },
+  DataTable: {
+    name: 'DataTable',
+    props: ['data', 'loading'],
+    setup(props: { data?: Array<Record<string, unknown>> }, { slots }: { slots: Record<string, (arg?: unknown) => unknown> }) {
+      return () => {
+        currentRow.value = props.data?.[0] ?? null
+        return h('div', { class: 'table-stub', 'data-count': (props.data || []).length }, slots.default?.() as never)
+      }
+    },
+  },
+  PaginationBar: { template: '<div class="pager-stub" />' },
+  StatusTag: { props: ['status', 'map'], template: '<span class="tag-stub">{{ map?.[status]?.text }}</span>' },
+  'el-table-column': {
+    setup(_: unknown, { slots }: { slots: Record<string, (arg?: unknown) => unknown> }) {
+      return () => h('div', { class: 'col-stub' }, slots.default && currentRow.value ? (slots.default({ row: currentRow.value }) as never) : [])
+    },
+  },
+  'el-select': { template: '<div class="select-stub"><slot /></div>' },
+  'el-option': true,
+  'el-form-item': { template: '<div class="form-item"><slot /></div>' },
+  'el-alert': { props: ['title'], template: '<div class="alert-stub">{{ title }}<slot /></div>' },
+  'el-drawer': { props: ['modelValue'], template: '<div v-if="modelValue" class="drawer-stub"><slot /></div>' },
+  'el-button': { template: '<button class="btn-stub" @click="$emit(\'click\')"><slot /></button>' },
+}
+
+function pageBody() {
+  return mount(ApprovalPage, { global: { stubs, directives: { loading: {} } } })
+}
+
+const ROW = { reportId: 11, title: '周度策略复盘', authorUserId: 3, status: 'PENDING', relatedTickers: '600519', contentJson: '{"summary":"正文内容"}' }
+
+describe('研报审批页（只读）', () => {
+  beforeEach(() => {
+    currentRow.value = null
+    api.listReports.mockReset().mockResolvedValue({ data: { data: { records: [ROW], total: 1 } } })
+    api.getReport.mockReset().mockResolvedValue({ data: { data: ROW } })
+  })
+
+  it('列表加载并展示状态，不再出现“通过/驳回”按钮', async () => {
+    const w = pageBody()
+    await flushPromises()
+    expect(api.listReports).toHaveBeenCalledTimes(1)
+    const table = w.findComponent({ name: 'DataTable' })
+    expect(table.props('data')).toHaveLength(1)
+    expect((table.props('data') as Array<{ title?: string }>)[0].title).toBe('周度策略复盘')
+    expect(w.text()).toContain('待审')
+    const labels = w.findAll('.btn-stub').map((b) => b.text())
+    expect(labels).not.toContain('通过')
+    expect(labels).not.toContain('驳回')
+    expect(w.text()).toContain('本页仅提供审批状态查询')
+    w.unmount()
+  })
+
+  it('查看详情展示真实研报正文，而不是一句“请在编辑器中查看”', async () => {
+    const w = pageBody()
+    await flushPromises()
+    await w.find('.btn-stub').trigger('click')
+    await flushPromises()
+    expect(api.getReport).toHaveBeenCalledWith(11)
+    expect(w.find('.drawer-stub').text()).toContain('正文内容')
+    expect(w.text()).not.toContain('请在编辑器中查看')
+    w.unmount()
+  })
+})

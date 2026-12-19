@@ -3,6 +3,7 @@
 > 适用范围：KKQuant 桌面端（Tauri2 + Vue3 + Element Plus + ECharts + Pinia）。
 > 本规范与 `src/styles/tokens.scss`、`src/config/echarts.ts`、`src/utils/tradingTheme.ts` 互为口径；令牌值以源码为准，本文约束「怎么用、什么时候用」。
 > 三主题：`dark`（默认）、`ink`（个人端黑金）、`light`；新增页面不得写死主题色值。
+> 开发态样例对照页：路由 `/design`（`src/design/DesignGallery.vue`，仅 DEV 注册，不进菜单/生产包），集中呈现令牌色板、阶梯与业务组件样例；`/design/buttons` 为按钮专项画廊。
 
 ## 1. 设计原则
 

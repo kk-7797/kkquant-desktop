@@ -30,6 +30,33 @@ export interface ReportVersion {
   rejectReason?: string
 }
 
+/** 研报模板（后端 ReportTemplateController: /quant/report-template） */
+export interface ReportTemplate {
+  templateId?: number
+  templateName?: string
+  /** 报告类型：INDUSTRY_DEEP / INDUSTRY / THEME / STRATEGY */
+  reportType?: string
+  /** 章节定义 JSON */
+  chaptersJson?: string
+  /** ENABLED / DISABLED */
+  status?: string
+  description?: string
+  createTime?: string
+  updateTime?: string
+}
+
+export const listReportTemplates = (params: { reportType?: string } = {}) =>
+  request.get('/quant/report-template/list', { params })
+
+export const getReportTemplate = (templateId: number) =>
+  request.get(`/quant/report-template/${templateId}`)
+
+export const saveReportTemplate = (data: Partial<ReportTemplate>) =>
+  request.post('/quant/report-template/save', data)
+
+export const toggleReportTemplate = (templateId: number, status: 'ENABLED' | 'DISABLED') =>
+  request.put(`/quant/report-template/${templateId}/toggle`, null, { params: { status } })
+
 export const listReports = (params: { status?: string; pageNum?: number; pageSize?: number }) =>
   request.get('/quant/report/list', { params })
 

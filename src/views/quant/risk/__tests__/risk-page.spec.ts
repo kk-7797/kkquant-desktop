@@ -42,6 +42,7 @@ const stubs = {
     props: ['title'],
     template: '<div class="alert-stub"><span class="alert-title">{{ title }}</span><slot /></div>',
   },
+  'el-empty': { props: ['description'], template: '<div class="empty-stub">{{ description }}</div>' },
   'el-result': {
     props: ['title', 'sub-title'],
     template: '<div class="result-stub">{{ title }}|{{ subTitle }}<slot name="extra" /></div>',
@@ -71,7 +72,33 @@ describe('风控监控页：挂载、切换与异常态', () => {
       data: [{ ruleName: '单票集中度', triggerValue: 0.31, threshold: 0.3 }],
     })
     api.getRiskTca.mockReset().mockResolvedValue({
-      data: { plannedFeatures: ['佣金', '滑点', '市场冲击'] },
+      data: {
+        orderCount: 1,
+        totalCost: 12.5,
+        totalCommission: 2,
+        totalSlippageCost: 3,
+        totalMarketImpact: 1,
+        totalOpportunityCost: 0.5,
+        totalImplementationShortfall: 6,
+        avgCostPerOrder: 12.5,
+        analyses: [
+          {
+            symbol: '600000',
+            action: 'BUY',
+            clientOrderId: 'ord-1',
+            orderQty: 100,
+            filledQty: 100,
+            avgFillPrice: 10.5,
+            commission: 2,
+            slippageCost: 3,
+            marketImpact: 1,
+            opportunityCost: 0.5,
+            implementationShortfall: 6,
+            totalCost: 12.5,
+            totalCostBps: 15.2,
+          },
+        ],
+      },
     })
   })
 
@@ -134,7 +161,7 @@ describe('风控监控页：挂载、切换与异常态', () => {
     wrapper.unmount()
   })
 
-  it('TCA 页展示规划项，不把未实现能力说成已上线', async () => {
+  it('TCA 页接真实汇总与逐单归因：展示指标卡和明细表，不再显示 Phase 3 占位', async () => {
     const wrapper = pageBody()
     await flushPromises()
 
@@ -142,10 +169,27 @@ describe('风控监控页：挂载、切换与异常态', () => {
     await flushPromises()
 
     expect(api.getRiskTca).toHaveBeenCalledWith({})
-    expect(wrapper.text()).toContain('TCA 交易成本分析')
-    expect(wrapper.text()).toContain('Phase 3 实现')
-    expect(wrapper.text()).toContain('佣金')
-    expect(wrapper.text()).toContain('滑点')
+    expect(wrapper.text()).toContain('委托笔数')
+    expect(wrapper.text()).toContain('总成本')
+    expect(wrapper.text()).not.toContain('Phase 3')
+    const tcaTable = wrapper
+      .findAllComponents({ name: 'DataTable' })
+      .find((t) => (t.props('data') as Array<{ symbol?: string }> | undefined)?.[0]?.symbol === '600000')
+    expect(tcaTable).toBeTruthy()
+    expect(tcaTable!.props('data')).toHaveLength(1)
+    wrapper.unmount()
+  })
+
+  it('TCA 无成交委托时展示空态而非全 0 指标卡', async () => {
+    api.getRiskTca.mockResolvedValueOnce({ data: { orderCount: 0, analyses: [] } })
+    const wrapper = pageBody()
+    await flushPromises()
+
+    await wrapper.find('.tab-tca').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('暂无已成交委托')
+    expect(wrapper.text()).not.toContain('委托笔数')
     wrapper.unmount()
   })
 

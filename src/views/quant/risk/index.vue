@@ -2,7 +2,7 @@
   <div class="risk-monitor">
     <PageHeader
       title="风控中心"
-      description="实时 P&L、回撤、敞口与风控告警监控；TCA 交易成本分析待 Phase 3 上线。"
+      description="实时 P&L、回撤、敞口、风控告警与 TCA 交易成本分析监控。"
     >
       <template #actions>
         <el-button :icon="Refresh" circle size="small" @click="loadData" :loading="loading" aria-label="刷新" />
@@ -101,11 +101,74 @@
 
       <!-- TCA -->
       <el-tab-pane label="TCA 交易成本" name="tca">
-        <el-result icon="info" title="TCA 交易成本分析" sub-title="Phase 3 实现：佣金/滑点/市场冲击/时间成本">
-          <template #extra>
-            <el-tag v-for="f in tcaData?.plannedFeatures || []" :key="f" style="margin: 4px">{{ f }}</el-tag>
-          </template>
-        </el-result>
+        <template v-if="tcaData && (tcaData.orderCount ?? 0) > 0">
+          <div class="tca-metrics">
+            <div class="tca-metric">
+              <span class="tca-metric__label">委托笔数</span>
+              <span class="tca-metric__value"><NumberCell :value="tcaData.orderCount" :decimals="0" /></span>
+            </div>
+            <div class="tca-metric">
+              <span class="tca-metric__label">总成本</span>
+              <span class="tca-metric__value"><NumberCell :value="tcaData.totalCost" :decimals="2" /></span>
+            </div>
+            <div class="tca-metric">
+              <span class="tca-metric__label">佣金</span>
+              <span class="tca-metric__value"><NumberCell :value="tcaData.totalCommission" :decimals="2" /></span>
+            </div>
+            <div class="tca-metric">
+              <span class="tca-metric__label">滑点成本</span>
+              <span class="tca-metric__value"><NumberCell :value="tcaData.totalSlippageCost" :decimals="2" /></span>
+            </div>
+            <div class="tca-metric">
+              <span class="tca-metric__label">市场冲击</span>
+              <span class="tca-metric__value"><NumberCell :value="tcaData.totalMarketImpact" :decimals="2" /></span>
+            </div>
+            <div class="tca-metric">
+              <span class="tca-metric__label">机会成本</span>
+              <span class="tca-metric__value"><NumberCell :value="tcaData.totalOpportunityCost" :decimals="2" /></span>
+            </div>
+            <div class="tca-metric">
+              <span class="tca-metric__label">实施落差</span>
+              <span class="tca-metric__value"><NumberCell :value="tcaData.totalImplementationShortfall" :decimals="2" /></span>
+            </div>
+            <div class="tca-metric">
+              <span class="tca-metric__label">平均单笔成本</span>
+              <span class="tca-metric__value"><NumberCell :value="tcaData.avgCostPerOrder" :decimals="2" /></span>
+            </div>
+          </div>
+          <DataTable :data="tcaData.analyses || []" :loading="loading" stripe>
+            <el-table-column prop="symbol" label="标的" width="110" />
+            <el-table-column prop="action" label="方向" width="80" />
+            <el-table-column prop="clientOrderId" label="委托号" min-width="160" show-overflow-tooltip />
+            <el-table-column prop="orderQty" label="委托量" width="100" align="right" />
+            <el-table-column prop="filledQty" label="成交量" width="100" align="right" />
+            <el-table-column prop="avgFillPrice" label="成交均价" width="110" align="right">
+              <template #default="{ row }"><NumberCell :value="row.avgFillPrice" :decimals="3" /></template>
+            </el-table-column>
+            <el-table-column prop="commission" label="佣金" width="100" align="right">
+              <template #default="{ row }"><NumberCell :value="row.commission" :decimals="2" /></template>
+            </el-table-column>
+            <el-table-column prop="slippageCost" label="滑点成本" width="110" align="right">
+              <template #default="{ row }"><NumberCell :value="row.slippageCost" :decimals="2" /></template>
+            </el-table-column>
+            <el-table-column prop="marketImpact" label="市场冲击" width="110" align="right">
+              <template #default="{ row }"><NumberCell :value="row.marketImpact" :decimals="2" /></template>
+            </el-table-column>
+            <el-table-column prop="opportunityCost" label="机会成本" width="110" align="right">
+              <template #default="{ row }"><NumberCell :value="row.opportunityCost" :decimals="2" /></template>
+            </el-table-column>
+            <el-table-column prop="implementationShortfall" label="实施落差" width="110" align="right">
+              <template #default="{ row }"><NumberCell :value="row.implementationShortfall" :decimals="2" /></template>
+            </el-table-column>
+            <el-table-column prop="totalCost" label="总成本" width="110" align="right">
+              <template #default="{ row }"><NumberCell :value="row.totalCost" :decimals="2" /></template>
+            </el-table-column>
+            <el-table-column prop="totalCostBps" label="成本(bp)" width="100" align="right">
+              <template #default="{ row }"><NumberCell :value="row.totalCostBps" :decimals="2" /></template>
+            </el-table-column>
+          </DataTable>
+        </template>
+        <el-empty v-else-if="!loading" description="暂无已成交委托，TCA 交易成本分析暂无可计算数据" />
       </el-tab-pane>
     </el-tabs>
     </PageCard>
@@ -156,8 +219,31 @@ interface RiskAlertRow {
   createTime?: string
   message?: string
 }
+interface RiskTcaAnalysis {
+  symbol?: string
+  action?: string
+  clientOrderId?: string
+  orderQty?: number | string | null
+  filledQty?: number | string | null
+  avgFillPrice?: number | string | null
+  commission?: number | string | null
+  slippageCost?: number | string | null
+  marketImpact?: number | string | null
+  opportunityCost?: number | string | null
+  implementationShortfall?: number | string | null
+  totalCost?: number | string | null
+  totalCostBps?: number | string | null
+}
 interface RiskTcaView {
-  plannedFeatures?: string[]
+  orderCount?: number
+  totalCost?: number | string | null
+  totalCommission?: number | string | null
+  totalSlippageCost?: number | string | null
+  totalMarketImpact?: number | string | null
+  totalOpportunityCost?: number | string | null
+  totalImplementationShortfall?: number | string | null
+  avgCostPerOrder?: number | string | null
+  analyses?: RiskTcaAnalysis[]
 }
 
 /** 回撤比率 → 百分比文本；非有限值回退占位，不补 0 */
@@ -207,4 +293,20 @@ onMounted(() => loadData())
 .risk-monitor { padding: 16px }
 .risk-load-error { margin-bottom: 12px }
 .text-danger { color: var(--el-color-danger) }
+.tca-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 12px;
+  margin-bottom: 16px;
+}
+.tca-metric {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  background: var(--el-fill-color-light);
+  border-radius: var(--kk-radius-sm);
+}
+.tca-metric__label { font-size: var(--kk-font-size-sm); color: var(--el-text-color-secondary); }
+.tca-metric__value { font-size: var(--kk-font-size-title); }
 </style>
