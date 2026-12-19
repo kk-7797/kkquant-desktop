@@ -105,43 +105,7 @@
     </p>
 
     <!-- 资金概览：首屏先回答「账户余额、持仓市值、今天浮动收益」，不再让回测数据抢位置 -->
-    <section class="wb-card wb-account">
-      <header class="wb-card-head">
-        <span class="wb-card-title">资金概览</span>
-        <span class="wb-card-hint">{{ isLive ? '实盘 · 券商只读快照' : '模拟 · 本机纸面账本' }}</span>
-      </header>
-      <div class="wb-metrics">
-        <div class="wb-metric">
-          <span class="wb-metric-value font-numeric">{{ fmtMoney(accountOverview.totalAsset) }}</span>
-          <span class="wb-metric-label">总资产</span>
-        </div>
-        <div class="wb-metric">
-          <span class="wb-metric-value font-numeric">{{ fmtMoney(accountOverview.cash) }}</span>
-          <span class="wb-metric-label">可用资金</span>
-        </div>
-        <div class="wb-metric">
-          <span class="wb-metric-value font-numeric">{{ accountOverview.marketValueText }}</span>
-          <span class="wb-metric-label">持仓市值</span>
-        </div>
-        <div class="wb-metric">
-          <span class="wb-metric-value font-numeric" :class="accountOverview.todayTone">
-            {{ accountOverview.todayText }}
-          </span>
-          <span class="wb-metric-label">今日浮动收益</span>
-        </div>
-        <div class="wb-metric">
-          <span class="wb-metric-value font-numeric" :class="accountOverview.totalPnlTone">
-            {{ accountOverview.totalPnlText }}
-          </span>
-          <span class="wb-metric-label">累计盈亏</span>
-        </div>
-        <div class="wb-metric">
-          <span class="wb-metric-value font-numeric">{{ accountOverview.positionCountText }}</span>
-          <span class="wb-metric-label">持仓数量</span>
-        </div>
-      </div>
-      <p class="wb-note">{{ accountOverview.note }}</p>
-    </section>
+    <AccountOverviewCard :overview="accountOverview" :is-live="isLive" />
 
     <!-- 本机脉搏：本机账本聚合的净值 + 今天的委托分布（单机模式只读本机，不连云端） -->
     <div class="wb-pulse">
@@ -810,6 +774,9 @@ import {
   type ConfirmCardLimits,
   type ConfirmCardView,
 } from '@/utils/confirm-card'
+import AccountOverviewCard, {
+  type AccountOverview,
+} from './components/AccountOverviewCard.vue'
 import ConfirmCard from './components/ConfirmCard.vue'
 import ConfirmPinDialog from './components/ConfirmPinDialog.vue'
 import LivePulsePanel from './components/LivePulsePanel.vue'
@@ -1139,22 +1106,6 @@ const liveRiskView = computed(() => (liveRiskReady.value ? riskView.value : null
 const liveRiskEmpty = computed(
   () => riskFallbackReason.value || '券商未返回实盘持仓，风险指标不可用（不显示模拟盘数据）'
 )
-
-interface AccountOverview {
-  totalAsset: number | null
-  cash: number | null
-  marketValue: number | null
-  marketValueText: string
-  todayPnl: number | null
-  todayText: string
-  totalPnl: number | null
-  totalPnlText: string
-  positionCount: number | null
-  positionCountText: string
-  todayTone: string
-  totalPnlTone: string
-  note: string
-}
 
 /**
  * 首屏资金概览的唯一口径：
