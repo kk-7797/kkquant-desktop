@@ -566,14 +566,7 @@ import {
 import {
   rejectReasonLabel,
 } from '@/utils/personal-workbench'
-import { resolveLiveChannel } from '@/utils/live-channel'
-import { pnlCoverageNote } from '@/utils/pnl-coverage'
-import { channelLabelText } from '@/utils/channel-label'
 import {
-  fmtMoney,
-  signClass,
-  strAt,
-  numAt,
   shortTime,
 } from '@/utils/workbench-format'
 import {
@@ -581,9 +574,7 @@ import {
   type ConfirmCardAccount,
   type ConfirmCardView,
 } from '@/utils/confirm-card'
-import AccountOverviewCard, {
-  type AccountOverview,
-} from './components/AccountOverviewCard.vue'
+import AccountOverviewCard from './components/AccountOverviewCard.vue'
 import RiskOverviewCard from './components/RiskOverviewCard.vue'
 import PositionRow from './components/PositionRow.vue'
 import StrategyRunRow from './components/StrategyRunRow.vue'
@@ -615,11 +606,7 @@ const {
   liveError,
   liveLoading,
   liveRiskReady,
-  paperSummary,
-  riskOverviewRaw,
-  riskFallbackReason,
   riskRetryState,
-  runs,
   runsError,
   advices,
   strategies,
@@ -635,6 +622,18 @@ const {
   rejectFilter,
   rejected,
   rejectError,
+  liveSnapshotTime,
+  runningRuns,
+  displayPositions,
+  displayPositionCount,
+  heroEquityText,
+  heroSub,
+  maxWeightText,
+  liveChannel,
+  liveChannelLabel,
+  liveRiskView,
+  liveRiskEmpty,
+  accountOverview,
   loadLiveAccount,
   loadRuns,
   loadRisk,
@@ -643,7 +642,6 @@ const {
   clearRiskRetry,
   scheduleRiskQuoteRetry,
   setRejectFilter,
-  liveField,
   bumpGeneration,
   currentGeneration,
 } = useWorkbenchData()
@@ -770,114 +768,6 @@ const liveChannelSummary = computed(() => {
 })
 const liveChannelReady = computed(() => liveChannelSummary.value.ready)
 const liveChannelText = computed(() => liveChannelSummary.value.text)
-const liveSnapshotTime = computed(() => {
-  const raw = liveAccount.value?.account.observedAtUtc
-  if (!raw) return '—'
-  const d = new Date(raw)
-  return Number.isNaN(d.getTime())
-    ? String(raw)
-    : d.toLocaleTimeString('zh-CN', { hour12: false, hour: '2-digit', minute: '2-digit' })
-})
-const runningRuns = computed(() =>
-  runs.value.filter((r) => {
-    if (!(r.status === 'running' || r.phase === 'waiting_open')) return false
-    // 实盘只看 live run，模拟只看 sim；否则切到实盘还显示模拟策略在跑
-    return isLive.value ? r.mode === 'live' : r.mode !== 'live'
-  })
-)
-
-const paperPositions = computed(() =>
-  Object.entries(paperSummary.value?.positions ?? {}).map(([symbol, p]) => ({
-    symbol,
-    qty: Number(p.qty ?? 0),
-    avgCost: Number.isFinite(Number(p.avg_cost)) ? Number(p.avg_cost) : null,
-  }))
-)
-const paperPositionCount = computed(() => paperPositions.value.length)
-
-
-/** 券商持仓字段各渠道命名不一，按多键名兼容；缺数量就跳过这一行 */
-const livePositions = computed(() =>
-  (liveAccount.value?.account.positions ?? [])
-    .map((raw) => {
-      const row = raw as Record<string, unknown>
-      const symbol = strAt(row, 'symbol', 'code', 'stockCode', 'secCode')
-      const qty = numAt(row, 'qty', 'quantity', 'volume', 'holdQty', 'position') ?? 0
-      return {
-        symbol: symbol || '—',
-        qty,
-        avgCost: numAt(row, 'avgCost', 'avg_cost', 'costPrice', 'cost', 'openPrice'),
-      }
-    })
-    .filter((p) => p.qty > 0 || p.symbol !== '—')
-)
-const livePositionCount = computed(
-  () => liveAccount.value?.account.positionRowCount ?? livePositions.value.length
-)
-
-const displayPositions = computed(() => (isLive.value ? livePositions.value : paperPositions.value))
-const displayPositionCount = computed(() => (isLive.value ? livePositionCount.value : paperPositionCount.value))
-
-const liveTotalAsset = computed<number | null>(() => {
-  const n = liveAccount.value?.account.totalAsset
-  return typeof n === 'number' && Number.isFinite(n) ? n : null
-})
-
-/** 新版引擎的模拟总资产（现金 + 现价市值）；没有 paper_account 的旧引擎返回 undefined */
-const paperMarketTotal = computed<number | null | undefined>(() => {
-  const paper = riskOverviewRaw.value?.paper_account
-  if (!paper) return undefined
-  const total = paper.total_asset
-  return typeof total === 'number' && Number.isFinite(total) ? total : null
-})
-
-/** 模拟盘优先按市值口径；缺现价时与资金概览一起显示「—」，不再退回成本价制造两套总资产 */
-const heroEquity = computed<number | null>(() => {
-  if (isLive.value) return liveTotalAsset.value
-  if (paperMarketTotal.value !== undefined) return paperMarketTotal.value
-  const s = paperSummary.value
-  if (!s) return null
-  const cash = Number(s.cash)
-  if (!Number.isFinite(cash)) return null
-  const holdingCost = paperPositions.value.reduce((sum, p) => sum + p.qty * (p.avgCost ?? 0), 0)
-  return cash + holdingCost
-})
-const heroEquityText = computed(() => (heroEquity.value === null ? '—' : fmtMoney(heroEquity.value)))
-const heroSub = computed(() => {
-  if (isLive.value) {
-    if (liveLoading.value) return '券商账户读取中…'
-    if (liveError.value) return liveError.value
-    const a = liveAccount.value?.account
-    if (!a) return '未读到券商账户'
-    const avail = typeof a.availableAmount === 'number' ? fmtMoney(a.availableAmount) : '—'
-    const market = typeof a.marketValue === 'number' ? fmtMoney(a.marketValue) : '—'
-    const day = typeof a.dayProfit === 'number' ? fmtMoney(a.dayProfit) : '—'
-    return `可用 ${avail} · 持仓市值 ${market} · 当日盈亏 ${day}`
-  }
-  const s = paperSummary.value
-  if (!s) return '模拟账户读取中…'
-  const base = `初始资金 ${fmtMoney(Number(s.initial_cash))} · 持仓 ${paperPositionCount.value} 只 · 交易日 ${s.trading_days ?? 0}`
-  if (paperMarketTotal.value === null) {
-    const retry = riskRetryState.value === 'retrying'
-      ? ' · 行情恢复中，正在自动重试'
-      : riskRetryState.value === 'exhausted'
-        ? ' · 行情仍未恢复，可点刷新重试'
-        : ''
-    return `${base} · 持仓市值不可用，总资产暂不可计算${retry}`
-  }
-  return base
-})
-const maxWeightText = computed(() => {
-  const fromView = riskView.value?.metrics?.find((m) => m.label.includes('集中度'))
-  if (fromView) return fromView.value
-  return risk.value.maxWeightPct === null ? '—' : `${risk.value.maxWeightPct.toFixed(1)}%`
-})
-
-/** 实盘账户（只读快照）：通道跟着正在跑的实盘 run 走，不再写死 FQGate；模拟下不发这次调用 */
-const liveChannel = computed(() => resolveLiveChannel(runs.value))
-const liveChannelLabel = computed(() => channelLabelText(liveChannel.value))
-
-
 const dateLine = computed(() => {
   const now = new Date()
   const week = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'][now.getDay()]
@@ -891,101 +781,6 @@ const dateLine = computed(() => {
 const engineHelp = computed(
   () => `${engineError.value} —— kkdate 与 kktrade 是本机引擎的上游：只启动它们、不启动 quant-desk，前端读不到行情与账户。`
 )
-/** 实盘风险只在服务端明确返回 live 快照时才出数；否则显示原因，不退回模拟口径 */
-const liveRiskView = computed(() => (liveRiskReady.value ? riskView.value : null))
-const liveRiskEmpty = computed(
-  () => riskFallbackReason.value || '券商未返回实盘持仓，风险指标不可用（不显示模拟盘数据）'
-)
-
-/**
- * 首屏资金概览的唯一口径：
- * - 实盘：券商快照的 totalAsset / availableAmount / marketValue / dayProfit / totalProfit；
- * - 模拟：风险接口的 paper_account（现金 + 本次行情快照市值），今日浮动与风险卡同源。
- * 市值缺现价时返回 null，界面显示「不可用」，不拿持仓成本冒充市值。
- */
-const accountOverview = computed<AccountOverview>(() => {
-  if (isLive.value) {
-    const totalAsset = liveField('totalAsset')
-    const cash = liveField('availableAmount')
-    const marketValue = liveField('marketValue')
-    const todayPnl = liveField('dayProfit')
-    const totalPnl = liveField('totalProfit')
-    const positionCount = liveAccount.value?.account ? livePositions.value.length : null
-    const partial = liveAccount.value?.account.partial
-    const missing = (liveAccount.value?.account.missingFields || []).join('、')
-    const notes: string[] = []
-    if (liveLoading.value) notes.push('券商账户读取中…')
-    else if (liveError.value) notes.push(liveError.value)
-    else if (!liveAccount.value?.account) notes.push('未读到券商账户')
-    else {
-      notes.push(`券商只读快照 · 快照 ${liveSnapshotTime.value} · 本页不下单`)
-      if (partial) notes.push(`快照字段不完整：${missing || '部分指标不可用'}`)
-    }
-    return {
-      totalAsset,
-      cash,
-      marketValue,
-      marketValueText: fmtMoney(marketValue),
-      todayPnl,
-      todayText: todayPnl === null ? '不可用' : fmtMoney(todayPnl),
-      totalPnl,
-      totalPnlText: fmtMoney(totalPnl),
-      positionCount,
-      positionCountText: positionCount === null ? '—' : String(positionCount),
-      todayTone: signClass(todayPnl),
-      totalPnlTone: signClass(totalPnl),
-      note: notes.join('；'),
-    }
-  }
-
-  const paper = riskOverviewRaw.value?.paper_account ?? null
-  const summary = paperSummary.value
-  const initialCash = paper?.initial_cash
-    ?? (summary && Number.isFinite(Number(summary.initial_cash)) ? Number(summary.initial_cash) : null)
-  const cash = paper?.cash
-    ?? (summary && Number.isFinite(Number(summary.cash)) ? Number(summary.cash) : null)
-  // 只有拿到完整行情快照才算市值/总资产；旧引擎没有 paper_account 时才退回 hero 成本口径
-  const totalAsset = paper ? paper.total_asset : heroEquity.value
-  const marketValue = paper?.market_value ?? null
-  const todayPnl = paper?.today_pnl ?? riskOverviewRaw.value?.today_pnl?.value ?? null
-  const totalPnl = paper
-    ? paper.total_pnl
-    : (totalAsset !== null && initialCash !== null ? totalAsset - initialCash : null)
-  const positionCount = paper?.position_count ?? (summary ? paperPositionCount.value : null)
-
-  const notes: string[] = []
-  if (!summary && !paper) notes.push('模拟账户读取中…')
-  else if (paper && !paper.quote_complete) {
-    notes.push('部分持仓缺现价：持仓市值与总资产显示「不可用」，不按成本价冒充')
-    if (paper.today_pnl !== null) notes.push('今日浮动只覆盖有现价的持仓')
-  } else if (paper) {
-    const pct = paper.today_pnl_pct
-    notes.push(`本机模拟账本 · 初始资金 ${fmtMoney(initialCash)} · 按现价估值${pct === null ? '' : ` · 今日 ${pct.toFixed(2)}%`}`)
-  } else {
-    notes.push('本机模拟账本 · 本机引擎未返回市值口径，持仓市值暂不可用')
-  }
-  if (riskFallbackReason.value) notes.push(riskFallbackReason.value)
-  // 今日盈亏剔了停牌/陈旧报价就要说：不显示，用户只会看到一个更小的数字
-  const pnlCoverage = pnlCoverageNote(riskOverviewRaw.value?.today_pnl)
-  if (pnlCoverage) notes.push(pnlCoverage)
-
-  return {
-    totalAsset,
-    cash,
-    marketValue,
-    marketValueText: paper && !paper.quote_complete ? '不可用' : fmtMoney(marketValue),
-    todayPnl,
-    todayText: todayPnl === null ? '不可用' : fmtMoney(todayPnl),
-    totalPnl,
-    totalPnlText: fmtMoney(totalPnl),
-    positionCount,
-    positionCountText: positionCount === null ? '—' : String(positionCount),
-    todayTone: signClass(todayPnl),
-    totalPnlTone: signClass(totalPnl),
-    note: notes.join('；'),
-  }
-})
-
 const strategyPrompt = '我有一个交易想法，帮我写成可回测的策略，并说明它在赌什么。'
 
 const quickPrompts = [
