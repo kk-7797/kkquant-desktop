@@ -554,38 +554,17 @@ import { useEngineStatus } from '@/composables/useEngineStatus'
 import {
   LocalApiError,
   decideLocalAdvice,
-  getLocalAdviceStats,
   getLocalAdviceReceipt,
-  getLocalChannelAccount,
   getLocalConfirmState,
   getLocalHealth,
-  getLocalPaperSummaryTyped,
-  getLocalRiskOverview,
-  getLocalTraderPosition,
-  getLocalTrust,
   listLocalAdvice,
-  listLocalRuns,
   reviseLocalAdvice,
   type LocalAdvice,
-  type LocalAdviceStats,
-  type LocalChannelAccount,
-  type LocalPaperSummary,
-  type LocalRiskOverview,
   type LocalTradeChannel,
   type LocalReceipt,
-  type LocalRun,
-  type LocalTrust,
 } from '@/api/modules/local'
 import {
-  listLibraryStrategies,
-  type LibraryStrategy,
-} from '@/api/modules/strategy-library'
-import {
-  positionRisk,
   rejectReasonLabel,
-  riskOverviewView,
-  type PositionRisk,
-  type RiskOverviewView,
 } from '@/utils/personal-workbench'
 import { resolveLiveChannel } from '@/utils/live-channel'
 import { pnlCoverageNote } from '@/utils/pnl-coverage'
@@ -595,13 +574,11 @@ import {
   signClass,
   strAt,
   numAt,
-  numOrNull,
   shortTime,
 } from '@/utils/workbench-format'
 import {
   confirmCardView,
   type ConfirmCardAccount,
-  type ConfirmCardLimits,
   type ConfirmCardView,
 } from '@/utils/confirm-card'
 import AccountOverviewCard, {
@@ -621,11 +598,55 @@ import ReceiptCard from './components/ReceiptCard.vue'
 import { useP0Alerts } from '@/composables/useP0Alerts'
 import { useCapabilitySummary } from '@/composables/useCapabilitySummary'
 import { useTradingModeStore } from '@/stores/trading-mode'
+import { useWorkbenchData } from '@/composables/useWorkbenchData'
 
 const router = useRouter()
 const route = useRoute()
 const userStore = useUserStore()
 const chatStore = useChatStore()
+
+const {
+  loading,
+  engineError,
+  todoError,
+  strategyError,
+  statsError,
+  liveAccount,
+  liveError,
+  liveLoading,
+  liveRiskReady,
+  paperSummary,
+  riskOverviewRaw,
+  riskFallbackReason,
+  riskRetryState,
+  runs,
+  runsError,
+  advices,
+  strategies,
+  localStrategyCount,
+  sharedStrategyCount,
+  stats,
+  trust,
+  risk,
+  riskView,
+  confirmAccount,
+  confirmLimits,
+  paperSymbols,
+  rejectFilter,
+  rejected,
+  rejectError,
+  loadLiveAccount,
+  loadRuns,
+  loadRisk,
+  loadSimData,
+  clearSimDataData,
+  clearRiskRetry,
+  scheduleRiskQuoteRetry,
+  setRejectFilter,
+  liveField,
+  bumpGeneration,
+  currentGeneration,
+} = useWorkbenchData()
 
 // 页末「决策与风控」折叠区（待你处理/持仓风险/策略库/复盘），首屏按钮靠它定位
 const decisionFold = ref<HTMLDetailsElement | null>(null)
@@ -681,7 +702,6 @@ const greeting = computed(() => {
   return '晚上好'
 })
 
-const loading = ref(true)
 /** P0 告警横幅（W4-1）：打断视线，不进网格；轮询 60s，同一告警只弹一次桌面通知 */
 const {
   alerts: p0Alerts,
@@ -709,13 +729,6 @@ const rejectingId = ref<string | null>(null)
 const revisingId = ref<string | null>(null)
 const reviseQty = ref<number>(0)
 const revising = ref<string | null>(null)
-const advices = ref<LocalAdvice[]>([])
-const strategies = ref<LibraryStrategy[]>([])
-/** 策略库两个来源各自条数（本机可回测 / 共享只读），卡片头部直接标出来 */
-const localStrategyCount = ref(0)
-const sharedStrategyCount = ref(0)
-const stats = ref<LocalAdviceStats | null>(null)
-const trust = ref<LocalTrust | null>(null)
 /** 头部 chips：行情/执行通道/信任（demo 首屏右上角三枚状态点） */
 const engine = useEngineStatus()
 /** 冷启动 30s 宽限期：这段时间连不上是「启动中」，不弹「引擎未连接」错误横幅 */
@@ -744,11 +757,6 @@ const traderSessions = ref(0)
 /** 实盘/模拟是全局偏好：工作台的 hero、持仓、策略卡必须跟着换口径 */
 const tradingMode = useTradingModeStore()
 const isLive = computed(() => tradingMode.isLive)
-const liveAccount = ref<LocalChannelAccount | null>(null)
-const liveError = ref('')
-const liveLoading = ref(false)
-/** 风险概览的 source 必须与当前模式一致；不一致就当不可用，不拿另一边的数字补位 */
-const liveRiskReady = ref(false)
 
 /** 实盘通道摘要：只从全局引擎单例读，不在工作台另起轮询 */
 const liveChannelSummary = computed(() => {
@@ -770,22 +778,6 @@ const liveSnapshotTime = computed(() => {
     ? String(raw)
     : d.toLocaleTimeString('zh-CN', { hour12: false, hour: '2-digit', minute: '2-digit' })
 })
-function liveField(key: 'totalAsset' | 'availableAmount' | 'marketValue' | 'dayProfit' | 'totalProfit'): number | null {
-  const v = liveAccount.value?.account[key]
-  return typeof v === 'number' && Number.isFinite(v) ? v : null
-}
-
-/** 模拟盘账户摘要：hero 权益、持仓卡共用同一份，不重复请求 */
-const paperSummary = ref<LocalPaperSummary | null>(null)
-/** 原样保留风险接口，资金概览与 hero 共用 paper_account（现金/市值/今日浮动） */
-const riskOverviewRaw = ref<LocalRiskOverview | null>(null)
-const riskFallbackReason = ref('')
-/** 行情缺现价时的自动重试状态：retrying=还在补行情，exhausted=本轮重试用完 */
-const riskRetryState = ref<'idle' | 'retrying' | 'exhausted'>('idle')
-/** 运行中的策略（/api/runs） */
-const runs = ref<LocalRun[]>([])
-const runsError = ref('')
-
 const runningRuns = computed(() =>
   runs.value.filter((r) => {
     if (!(r.status === 'running' || r.phase === 'waiting_open')) return false
@@ -885,42 +877,6 @@ const maxWeightText = computed(() => {
 const liveChannel = computed(() => resolveLiveChannel(runs.value))
 const liveChannelLabel = computed(() => channelLabelText(liveChannel.value))
 
-async function loadLiveAccount(generation = loadGeneration) {
-  if (!isLive.value) {
-    liveAccount.value = null
-    liveError.value = ''
-    return
-  }
-  liveLoading.value = true
-  liveError.value = ''
-  try {
-    const res = await getLocalChannelAccount(liveChannel.value)
-    if (generation !== loadGeneration) return
-    if (!res.ok) throw new Error(res.message || `${liveChannelLabel.value}账户不可用`)
-    liveAccount.value = res
-  } catch (e) {
-    if (generation !== loadGeneration) return
-    liveAccount.value = null
-    liveError.value = `实盘账户读取失败（${liveChannelLabel.value}）：${errorText(e)}`
-  } finally {
-    // 过期请求不得清掉新请求的 loading 态
-    if (generation === loadGeneration) liveLoading.value = false
-  }
-}
-
-/** 运行记录两种模式共用，展示时按 mode 过滤（实盘只看 live，模拟只看 sim） */
-async function loadRuns(generation = loadGeneration) {
-  const [runsRes] = await Promise.allSettled([listLocalRuns()])
-  if (generation !== loadGeneration) return
-  if (runsRes.status === 'fulfilled') {
-    runs.value = runsRes.value.items ?? []
-    runsError.value = ''
-  } else {
-    runs.value = []
-    runsError.value = errorText(runsRes.reason)
-  }
-}
-
 
 const dateLine = computed(() => {
   const now = new Date()
@@ -935,8 +891,6 @@ const dateLine = computed(() => {
 const engineHelp = computed(
   () => `${engineError.value} —— kkdate 与 kktrade 是本机引擎的上游：只启动它们、不启动 quant-desk，前端读不到行情与账户。`
 )
-const risk = ref<PositionRisk>({ source: 'none', count: 0, maxWeightPct: null, note: '尚未读取持仓' })
-const riskView = ref<RiskOverviewView | null>(null)
 /** 实盘风险只在服务端明确返回 live 快照时才出数；否则显示原因，不退回模拟口径 */
 const liveRiskView = computed(() => (liveRiskReady.value ? riskView.value : null))
 const liveRiskEmpty = computed(
@@ -1031,16 +985,6 @@ const accountOverview = computed<AccountOverview>(() => {
     note: notes.join('；'),
   }
 })
-/** 确认卡上下文：账户（模拟盘台账）+ 风控闸门配置 */
-const confirmAccount = ref<ConfirmCardAccount | null>(null)
-const confirmLimits = ref<ConfirmCardLimits | null>(null)
-/** 模拟盘台账里每个标的的持仓（确认卡按标的取） */
-const paperSymbols = ref<Record<string, { qty: number; avg_cost: number | null }>>({})
-
-const engineError = ref('')
-const todoError = ref('')
-const strategyError = ref('')
-const statsError = ref('')
 
 const strategyPrompt = '我有一个交易想法，帮我写成可回测的策略，并说明它在赌什么。'
 
@@ -1073,61 +1017,6 @@ function confirmDisabledTip(advice: LocalAdvice): string {
   return '确认后进入执行队列；执行通道离线时只进审计，不会真正提交'
 }
 
-/** 确认卡需要的账户与风控口径：读不到就当缺，不用 0 或默认值补 */
-async function loadConfirmContext(generation = loadGeneration) {
-  const [healthRes, paperRes] = await Promise.allSettled([
-    getLocalHealth(),
-    getLocalPaperSummaryTyped(),
-  ])
-  if (generation !== loadGeneration) return
-
-  if (healthRes.status === 'fulfilled') {
-    const risk = (healthRes.value.risk ?? {}) as Record<string, unknown>
-    const symbols = Array.isArray(risk.allowed_symbols) ? risk.allowed_symbols.map(String) : []
-    confirmLimits.value = {
-      max_order_value: numOrNull(risk.max_order_value),
-      max_qty: numOrNull(risk.max_qty),
-      daily_cap: numOrNull(risk.daily_cap),
-      daily_used: numOrNull(risk.used_value),
-      allowed_symbols: symbols,
-      dry_run: Boolean(risk.dry_run),
-      trader_online: Boolean(healthRes.value.trader?.online),
-    }
-  } else {
-    confirmLimits.value = null
-  }
-
-  if (paperRes.status === 'fulfilled') {
-    const paper = paperRes.value
-    paperSummary.value = paper
-    const cash = numOrNull(paper.cash)
-    const holdings = Object.entries(paper.positions ?? {})
-    const holdingValue = holdings.reduce((sum, [, p]) => {
-      const qty = numOrNull(p.qty) ?? 0
-      const cost = numOrNull(p.avg_cost) ?? 0
-      return sum + qty * cost
-    }, 0)
-    confirmAccount.value = {
-      source: 'paper',
-      cash,
-      total_value: cash === null ? null : cash + holdingValue,
-      // holding_qty/avg_cost 是"整户"信息，按标的查放在下面的 accountFor()
-      holding_qty: 0,
-      holding_avg_cost: null,
-    }
-    paperSymbols.value = Object.fromEntries(
-      holdings.map(([symbol, p]) => [symbol, {
-        qty: numOrNull(p.qty) ?? 0,
-        avg_cost: numOrNull(p.avg_cost),
-      }])
-    )
-  } else {
-    confirmAccount.value = null
-    paperSymbols.value = {}
-  }
-  confirmCache.clear()
-}
-
 function accountFor(symbol: string): ConfirmCardAccount | null {
   const base = confirmAccount.value
   if (!base) return null
@@ -1143,103 +1032,6 @@ function errorText(reason: unknown): string {
   return reason instanceof Error ? reason.message : String(reason ?? '未知错误')
 }
 
-/**
- * 持仓风险：三项出自服务端同一份持仓快照，但 source 必须与当前模式一致。
- * 后端在交易端离线时会回退到 paper；实盘视图下这种回退只能算「不可用」，
- * 不能拿模拟数字冒充券商快照。接口整体挂掉时退回前端估算，同样只读当前模式。
- */
-async function loadRisk(generation = loadGeneration) {
-  riskView.value = null
-  riskOverviewRaw.value = null
-  liveRiskReady.value = false
-  riskFallbackReason.value = ''
-
-  try {
-    const raw = await getLocalRiskOverview()
-    if (generation !== loadGeneration) return
-    riskOverviewRaw.value = raw
-    const source = String(raw?.source ?? 'none')
-    const expected = isLive.value ? 'live' : 'paper'
-    if (source !== expected) {
-      riskFallbackReason.value = isLive.value
-        ? `券商快照不可用（${source === 'none' ? raw?.live_error || '券商未返回持仓' : '服务端返回模拟盘口径'}），实盘风险指标不可用`
-        : `当前只展示模拟盘，但服务端返回 ${source} 口径，模拟风险指标不可用`
-      return
-    }
-    riskView.value = riskOverviewView(raw)
-    liveRiskReady.value = isLive.value
-    return
-  } catch (e) {
-    if (generation !== loadGeneration) return
-    riskFallbackReason.value = `指标接口不可用（${errorText(e)}），以下为前端估算`
-  }
-
-  if (isLive.value) {
-    let liveRaw: { ok?: boolean; data?: unknown } | null = null
-    let liveErrorText = ''
-    try {
-      liveRaw = await getLocalTraderPosition()
-    } catch (e) {
-      liveErrorText = errorText(e)
-    }
-    if (generation !== loadGeneration) return
-    risk.value = positionRisk(liveRaw, null, liveErrorText)
-    if (risk.value.source !== 'live') {
-      risk.value = { source: 'none', count: 0, maxWeightPct: null, note: liveErrorText || '券商未返回实盘持仓' }
-    }
-  } else {
-    let paper = null
-    try {
-      paper = await getLocalPaperSummaryTyped()
-    } catch {
-      // 模拟盘读不到就明确显示不可用，不去读券商持仓补位
-    }
-    if (generation !== loadGeneration) return
-    risk.value = positionRisk(null, paper)
-  }
-  risk.value.note = `${riskFallbackReason.value}；${risk.value.note}`
-}
-
-/**
- * 行情冷启动/策略批量扫描时，持仓报价可能先失败一次，后端会记住「行情不可用」60 秒。
- * 之前页面只在进入时取一次，失败后总资产就一直显示「—」，其实行情几十秒后就恢复了。
- * 这里在缺现价时自动重试，恢复后把总资产补上；手动刷新会重置重试计数。
- */
-const RISK_QUOTE_RETRY_MS = 10_000
-const RISK_QUOTE_RETRY_MAX = 8
-let riskRetryTimer: ReturnType<typeof setTimeout> | null = null
-let riskRetryCount = 0
-
-function clearRiskRetry() {
-  if (riskRetryTimer) {
-    clearTimeout(riskRetryTimer)
-    riskRetryTimer = null
-  }
-  riskRetryCount = 0
-}
-
-function scheduleRiskQuoteRetry(generation: number) {
-  if (generation !== loadGeneration) return
-  const paper = riskOverviewRaw.value?.paper_account
-  if (isLive.value || !paper || paper.quote_complete) {
-    riskRetryState.value = 'idle'
-    return
-  }
-  if (riskRetryCount >= RISK_QUOTE_RETRY_MAX) {
-    riskRetryState.value = 'exhausted'
-    return
-  }
-  if (riskRetryTimer) return
-  riskRetryState.value = 'retrying'
-  riskRetryTimer = setTimeout(async () => {
-    riskRetryTimer = null
-    riskRetryCount += 1
-    await loadRisk(generation)
-    if (generation !== loadGeneration) return
-    scheduleRiskQuoteRetry(generation)
-  }, RISK_QUOTE_RETRY_MS)
-}
-
 /** 拒绝记录筛选（W2-2）：三个用户原因 + 系统原因（改量作废） */
 const rejectChips: Array<{ label: string; value: string }> = [
   { label: '全部', value: '' },
@@ -1248,107 +1040,23 @@ const rejectChips: Array<{ label: string; value: string }> = [
   { label: '已自己买', value: 'already_bought' },
   { label: '改量作废', value: 'qty_adjusted' },
 ]
-const rejectFilter = ref('')
-const rejected = ref<LocalAdvice[]>([])
-const rejectError = ref('')
 
-async function loadRejected(generation = loadGeneration) {
-  rejectError.value = ''
-  try {
-    const res = await listLocalAdvice({
-      status: 'rejected',
-      ...(rejectFilter.value ? { reject_reason: rejectFilter.value } : {}),
-    })
-    if (generation !== loadGeneration) return
-    rejected.value = res.items.slice(0, 8)
-  } catch (e) {
-    if (generation !== loadGeneration) return
-    rejected.value = []
-    rejectError.value = `拒绝记录读取失败：${errorText(e)}`
-  }
-}
-
-function setRejectFilter(value: string) {
-  rejectFilter.value = value
-  void loadRejected()
-}
-
-/** 切到实盘时清掉模拟态残留，避免切换瞬间闪出另一边的数字或按钮 */
+/** 切到实盘时清掉模拟态残留：数据 ref 由 composable 清，决策流 ref 页面清 */
 function clearSimData() {
-  advices.value = []
-  strategies.value = []
-  localStrategyCount.value = 0
-  sharedStrategyCount.value = 0
-  stats.value = null
-  trust.value = null
-  rejected.value = []
-  rejectError.value = ''
+  clearSimDataData()
   receipt.value = null
   rejectingId.value = null
   revisingId.value = null
-  paperSummary.value = null
-  paperSymbols.value = {}
-  confirmAccount.value = null
-  confirmLimits.value = null
 }
 
-/** 模拟态数据：只有 !isLive 时才调用，实盘态一条都不请求 */
-async function loadSimData(generation = loadGeneration) {
-  const [todo, strat, stat, trustRes] = await Promise.allSettled([
-    listLocalAdvice({ status: 'proposed' }),
-    listLibraryStrategies(),
-    getLocalAdviceStats('week'),
-    getLocalTrust(),
-    loadConfirmContext(generation),
-    loadRejected(generation),
-  ])
-  if (generation !== loadGeneration) return
-
-  if (todo.status === 'fulfilled') {
-    advices.value = todo.value.items
-  } else {
-    advices.value = []
-    todoError.value = errorText(todo.reason)
-    engineError.value = todoError.value
-  }
-
-  if (strat.status === 'fulfilled') {
-    // 聚合两库：本机 quant-desk（可回测）+ 企业 kk-quant 共享库（只读）
-    strategies.value = strat.value.items
-    localStrategyCount.value = strat.value.localCount
-    sharedStrategyCount.value = strat.value.sharedCount
-    if (strat.value.errors.length) {
-      // 只有某一个库失败时不算整体失败：把原因挂在旁边，另一个库照常显示
-      strategyError.value = strat.value.errors.join('；')
-    }
-  } else {
-    strategies.value = []
-    localStrategyCount.value = 0
-    sharedStrategyCount.value = 0
-    strategyError.value = errorText(strat.reason)
-    engineError.value = engineError.value || strategyError.value
-  }
-
-  if (stat.status === 'fulfilled') {
-    stats.value = stat.value
-  } else {
-    stats.value = null
-    statsError.value = errorText(stat.reason)
-    engineError.value = engineError.value || statsError.value
-  }
-
-  trust.value = trustRes.status === 'fulfilled' ? trustRes.value : null
-}
-
+/** 模拟态数据：只有 !isLive 时才调用，实盘态一条都不请求（编排见 composable loadSimData） */
 /**
- * 加载代次：每次 load() 自增。切模式会重新 load，旧代次的异步结果必须丢弃，
+ * 加载编排：代次令牌由 composable 持有，旧代次的异步结果必须丢弃，
  * 否则慢响应会在切换后写回另一边的 ref（例如模拟建议串进实盘视图）。
  */
-let loadGeneration = 0
-
 async function load() {
-  const generation = ++loadGeneration
-  const fresh = () => generation === loadGeneration
+  const generation = bumpGeneration()
+  const fresh = () => generation === currentGeneration()
   clearRiskRetry()
   riskRetryState.value = 'idle'
   loading.value = true
@@ -1609,7 +1317,7 @@ watch(isLive, (live) => {
 
 // 实盘通道变化（比如换了一条通道在跑）就重新取快照，避免继续显示上一条通道的余额
 watch(liveChannel, () => {
-  if (isLive.value) void loadLiveAccount()
+  if (isLive.value) void loadLiveAccount(currentGeneration())
 })
 
 onUnmounted(() => {
