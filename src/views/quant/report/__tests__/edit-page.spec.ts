@@ -8,16 +8,23 @@ const api = vi.hoisted(() => ({
   getReport: vi.fn(),
   saveReport: vi.fn(),
   submitReport: vi.fn(),
+  createReport: vi.fn(),
 }))
 vi.mock('@/api/modules/quant-report', () => api)
 const requestMock = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }))
 vi.mock('@/api/base', () => ({ default: requestMock }))
 vi.mock('@wangeditor/editor-for-vue', () => ({
-  Editor: { name: 'Editor', template: '<div class="editor-stub" />' },
+  Editor: {
+    name: 'Editor',
+    props: ['modelValue'],
+    emits: ['update:modelValue', 'on-created'],
+    template: '<textarea class="editor-stub" :value="modelValue" @input="$emit(\'update:modelValue\', $event.target.value)" />',
+  },
   Toolbar: { name: 'Toolbar', template: '<div class="toolbar-stub" />' },
 }))
 const push = vi.hoisted(() => vi.fn())
-vi.mock('vue-router', () => ({ useRoute: () => ({ params: { reportId: 1 } }), useRouter: () => ({ push }) }))
+const routeParams = vi.hoisted(() => ({ reportId: '1' as string | undefined }))
+vi.mock('vue-router', () => ({ useRoute: () => ({ params: routeParams }), useRouter: () => ({ push }) }))
 
 const message = vi.hoisted(() => ({ warning: vi.fn(), success: vi.fn(), error: vi.fn() }))
 vi.mock('element-plus', () => ({ ElMessage: message }))
@@ -27,7 +34,7 @@ import EditPage from '../edit.vue'
 const stubs = {
   PageHeader: { props: ['title', 'description'], template: '<header class="header-stub">{{ title }}<slot name="actions" /></header>' },
   PageCard: { template: '<section class="card-stub"><slot /></section>' },
-  'el-alert': { props: ['title', 'type'], template: '<div class="alert-stub" />' },
+  'el-alert': { props: ['title', 'type'], template: '<div class="alert-stub">{{ title }}</div>' },
   'el-form': { template: '<form class="form-stub"><slot /></form>' },
   'el-form-item': { props: ['label'], template: '<div class="form-item"><slot /></div>' },
   'el-input': {
@@ -38,7 +45,7 @@ const stubs = {
   'el-select': { template: '<div class="select-stub"><slot /></div>' },
   'el-option': { props: ['label', 'value'], template: '<span />' },
   'el-tag': { props: ['closable'], template: '<span class="tag-stub"><slot /></span>' },
-  'el-button': { props: ['type', 'disabled', 'loading'], emits: ['click'], template: '<button class="btn-stub" @click="$emit(\'click\')"><slot /></button>' },
+  'el-button': { props: ['type', 'disabled', 'loading'], emits: ['click'], template: '<button class="btn-stub" :disabled="disabled" @click="$emit(\'click\')"><slot /></button>' },
 }
 
 function page() {
@@ -47,9 +54,11 @@ function page() {
 
 describe('研报编辑页', () => {
   beforeEach(() => {
+    routeParams.reportId = '1'
     api.getReport.mockReset().mockResolvedValue({ data: { data: { title: '研报 A', status: 'DRAFT', contentJson: '<p>正文</p>', relatedTickers: '600519' } } })
     api.saveReport.mockReset().mockResolvedValue({ data: { data: true } })
     api.submitReport.mockReset().mockResolvedValue({ data: { data: true } })
+    api.createReport.mockReset().mockResolvedValue({ data: { data: { reportId: 99, status: 'DRAFT' } } })
     message.warning.mockReset()
     message.success.mockReset()
     message.error.mockReset()
@@ -87,6 +96,40 @@ describe('研报编辑页', () => {
     expect(api.saveReport.mock.calls[0][1]).toEqual(expect.objectContaining({ relatedTickers: '600519' }))
     expect(api.submitReport).toHaveBeenCalledWith(1)
     expect(push).toHaveBeenCalledWith('/quant/report/detail/1')
+    w.unmount()
+  })
+
+  it('无 reportId 时为新建研报：填标题正文后先创建再提交审批', async () => {
+    routeParams.reportId = undefined
+    const w = page()
+    await flushPromises()
+    expect(w.text()).toContain('新建研报')
+    await w.findAll('input')[0].setValue('新建研报 A')
+    await w.find('.editor-stub').setValue('<p>新建正文</p>')
+    await w.findAll('.btn-stub').find((b) => b.text().includes('提交审批'))!.trigger('click')
+    await flushPromises()
+    expect(api.getReport).not.toHaveBeenCalled()
+    expect(api.createReport).toHaveBeenCalledWith(expect.objectContaining({
+      title: '新建研报 A',
+      reportType: 'INDUSTRY_DEEP',
+      contentJson: '<p>新建正文</p>',
+    }))
+    expect(api.submitReport).toHaveBeenCalledWith(99)
+    expect(push).toHaveBeenCalledWith('/quant/report/detail/99')
+    w.unmount()
+  })
+
+  it('被驳回研报可继续编辑并重新提交审批（先保存回到草稿再提交）', async () => {
+    api.getReport.mockResolvedValue({ data: { data: { title: '驳回稿', status: 'REJECTED', contentJson: '<p>旧正文</p>' } } })
+    const w = page()
+    await flushPromises()
+    expect(w.text()).toContain('当前研报已被驳回')
+    const submitBtn = w.findAll('.btn-stub').find((b) => b.text().includes('重新提交审批'))!
+    expect(submitBtn.attributes('disabled')).toBeUndefined()
+    await submitBtn.trigger('click')
+    await flushPromises()
+    expect(api.saveReport).toHaveBeenCalledTimes(1)
+    expect(api.submitReport).toHaveBeenCalledWith(1)
     w.unmount()
   })
 

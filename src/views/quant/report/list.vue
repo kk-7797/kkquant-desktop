@@ -34,7 +34,9 @@
         <el-table-column label="操作" min-width="200" fixed="right">
           <template #default="{ row }">
             <el-button size="small" @click="handleView(row)">查看</el-button>
-            <el-button size="small" type="primary" v-if="(row as ResearchReport).status === 'DRAFT'" @click="handleEdit(row)">编辑</el-button>
+            <el-button size="small" type="primary" v-if="(row as ResearchReport).status === 'DRAFT' || (row as ResearchReport).status === 'REJECTED'" @click="handleEdit(row)">
+              {{ (row as ResearchReport).status === 'REJECTED' ? '修改重提' : '编辑' }}
+            </el-button>
             <el-button size="small" type="success" v-if="(row as ResearchReport).status === 'DRAFT'" @click="handleSubmit(row)">提交</el-button>
           </template>
         </el-table-column>

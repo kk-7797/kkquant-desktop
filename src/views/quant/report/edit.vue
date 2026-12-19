@@ -1,21 +1,24 @@
 <template>
   <div class="report-edit-container">
-    <PageHeader :title="report.title || '研报编辑'" description="编辑研报正文、关联标的，提交审批">
+    <PageHeader :title="report.title || (reportId ? '研报编辑' : '新建研报')" description="编辑研报正文、关联标的，提交审批">
       <template #actions>
         <el-button size="small" @click="goDetail">版本历史</el-button>
-        <el-button type="primary" size="small" :disabled="report.status !== 'DRAFT'" @click="handleSubmit">提交审批</el-button>
+        <el-button type="primary" size="small" :disabled="!isEditable" @click="handleSubmit">
+          {{ isRejected ? '重新提交审批' : '提交审批' }}
+        </el-button>
       </template>
     </PageHeader>
 
     <PageCard>
-      <el-alert v-if="report.status && report.status !== 'DRAFT'" type="warning" :title="`当前状态: ${report.status}，仅可查看`" style="margin-bottom: 16px" />
+      <el-alert v-if="report.status === 'REJECTED'" type="warning" title="当前研报已被驳回，可修改正文或关联标的后重新提交审批" style="margin-bottom: 16px" />
+      <el-alert v-else-if="report.status && !isEditable" type="warning" :title="`当前状态: ${report.status}，仅可查看`" style="margin-bottom: 16px" />
 
       <el-form label-width="100px">
         <el-form-item label="标题">
           <el-input v-model="report.title" :disabled="!isEditable" aria-label="title" />
         </el-form-item>
         <el-form-item label="类型">
-          <el-select v-model="report.reportType" disabled aria-label="报告类型" placeholder="请选择类型">
+          <el-select v-model="report.reportType" :disabled="!!reportId" aria-label="报告类型" placeholder="请选择类型">
             <el-option v-for="opt in reportTypeOptions" :key="opt.value" :label="opt.label" :value="opt.value" />
           </el-select>
         </el-form-item>
@@ -44,7 +47,7 @@ import { ElMessage } from 'element-plus'
 import '@wangeditor/editor/dist/css/style.css'
 import { Editor, Toolbar } from '@wangeditor/editor-for-vue'
 import type { IDomEditor, IEditorConfig, IToolbarConfig } from '@wangeditor/editor'
-import { getReport, saveReport, submitReport } from '@/api/modules/quant-report'
+import { getReport, saveReport, submitReport, createReport } from '@/api/modules/quant-report'
 import request from '@/api/base'
 import { sanitizeRichText, stripHtml } from '@/utils/sanitize'
 import PageHeader from '@/components/business/PageHeader.vue'
@@ -55,11 +58,14 @@ import { unwrapApi } from '@/utils/api-response'
 const route = useRoute()
 const router = useRouter()
 const reportId = Number(route.params.reportId) || 0
-const report = ref<ResearchReport>({})
+const report = ref<ResearchReport>({ reportType: 'INDUSTRY_DEEP' })
 const contentJson = ref('')
 const tickers = ref<string[]>([])
 const newTicker = ref('')
-const isEditable = computed(() => report.value.status === 'DRAFT' || !report.value.status)
+const isCreate = computed(() => !reportId)
+let lastSavedKey = ''
+const isRejected = computed(() => report.value.status === 'REJECTED')
+const isEditable = computed(() => !report.value.status || report.value.status === 'DRAFT' || report.value.status === 'REJECTED')
 
 const reportTypeOptions = [
   { label: '行业深度', value: 'INDUSTRY_DEEP' },
@@ -105,11 +111,15 @@ const handleRemoveTicker = (t: string) => {
 
 const doAutoSave = async () => {
   if (!isEditable.value || !reportId) return
+  if (!stripHtml(contentJson.value).trim()) return
+  const snapshotKey = `${contentJson.value}||${tickers.value.join(',')}`
+  if (snapshotKey === lastSavedKey) return
   try {
     await saveReport(reportId, {
       contentJson: sanitizeRichText(contentJson.value),
       relatedTickers: tickers.value.join(','),
     })
+    lastSavedKey = snapshotKey
   } catch { /* 自动保存失败不打断编辑 */ }
 }
 
@@ -124,22 +134,43 @@ function errTextOf(e: unknown, fallback: string): string {
 }
 
 const handleSubmit = async () => {
-  if (!reportId) {
-    ElMessage.error('无效的研报ID')
+  if (!isEditable.value) return
+  if (!report.value.title || !report.value.title.trim()) {
+    ElMessage.warning('请输入研报标题')
+    return
+  }
+  if (!report.value.reportType) {
+    ElMessage.warning('请选择研报类型')
     return
   }
   if (!stripHtml(contentJson.value).trim()) {
     ElMessage.warning('请输入研报正文')
     return
   }
+  const safeContent = sanitizeRichText(contentJson.value)
+  const relatedTickers = tickers.value.join(',')
   try {
-    await saveReport(reportId, {
-      contentJson: sanitizeRichText(contentJson.value),
-      relatedTickers: tickers.value.join(','),
-    })
-    await submitReport(reportId)
-    ElMessage.success('已提交审批')
-    router.push(`/quant/report/detail/${reportId}`)
+    let targetId = reportId
+    if (isCreate.value) {
+      const createdRes = await createReport({
+        title: report.value.title.trim(),
+        reportType: report.value.reportType,
+        relatedTickers,
+        contentJson: safeContent,
+      })
+      const created = unwrapApi<ResearchReport>(createdRes)
+      if (!created?.reportId) {
+        ElMessage.error('创建研报失败：未返回研报ID')
+        return
+      }
+      targetId = created.reportId
+      report.value = { ...report.value, ...created, reportId: targetId }
+    } else {
+      await saveReport(targetId, { contentJson: safeContent, relatedTickers })
+    }
+    await submitReport(targetId)
+    ElMessage.success(isCreate.value ? '已创建并提交审批' : '已提交审批')
+    router.push(`/quant/report/detail/${targetId}`)
   } catch (e) {
     ElMessage.error('提交失败：' + errTextOf(e, '未知错误'))
   }
@@ -149,9 +180,10 @@ onMounted(async () => {
   if (reportId) {
     try {
       const res = await getReport(reportId)
-      report.value = unwrapApi<ResearchReport>(res) ?? {}
+      report.value = { ...report.value, ...(unwrapApi<ResearchReport>(res) ?? {}) }
       contentJson.value = report.value.contentJson ?? ''
-      tickers.value = report.value.relatedTickers ? report.value.relatedTickers.split(',') : []
+      tickers.value = report.value.relatedTickers ? report.value.relatedTickers.split(',').filter(Boolean) : []
+      lastSavedKey = `${contentJson.value}||${tickers.value.join(',')}`
     } catch (e) {
       ElMessage.error('研报加载失败：' + errTextOf(e, '未知错误'))
     }
