@@ -122,6 +122,20 @@ describe('AlertCenter 告警中心', () => {
     expect(w.text()).not.toContain('还没有任何告警记录')
   })
 
+  it('读取失败可点重试恢复，不必刷新整页', async () => {
+    listLocalAlerts
+      .mockRejectedValueOnce(new Error('本地引擎不可用 (500)'))
+      .mockResolvedValueOnce({ count: 1, items: [alert()] })
+    const w = mount(AlertCenter)
+    await flushPromises()
+    expect(w.find('.ac-error').text()).toContain('读取告警失败')
+
+    await w.find('.ac-retry').trigger('click')
+    await flushPromises()
+    expect(w.find('.ac-error').exists()).toBe(false)
+    expect(w.findAll('.ac-row')).toHaveLength(1)
+  })
+
   it('勾选只看未确认时隐藏已确认的行', async () => {
     listLocalAlerts.mockResolvedValue({
       count: 2,

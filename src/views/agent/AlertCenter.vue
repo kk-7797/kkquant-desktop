@@ -38,6 +38,7 @@
     <div v-if="error" class="ac-error">
       <strong>读取告警失败</strong>
       <span>{{ error }}</span>
+      <button type="button" class="ac-retry" @click="load">重试</button>
     </div>
 
     <div class="ac-tiers">
@@ -459,6 +460,17 @@ onMounted(async () => {
   display: flex;
   flex-direction: column;
   gap: 4px;
+}
+
+.ac-retry {
+  align-self: flex-start;
+  border: 1px solid var(--kk-color-danger);
+  background: transparent;
+  color: var(--kk-color-danger);
+  border-radius: var(--kk-radius-sm);
+  padding: 2px 10px;
+  font-size: var(--kk-font-size-sm);
+  cursor: pointer;
 }
 
 .ac-tiers {

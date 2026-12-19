@@ -532,6 +532,7 @@ onUnmounted(() => {
 
     <div v-if="lastError" class="rs-error">
       {{ lastError }}
+      <button @click="load">重试</button>
       <button @click="goRuns">去策略运行页排查 →</button>
     </div>
 

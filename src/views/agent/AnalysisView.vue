@@ -32,6 +32,7 @@ const teams = ref<TeamItem[]>([])
 const query = ref(market.meta.analysisQuery)
 const running = ref(false)
 const result = ref<TeamExecutionResult | null>(null)
+const teamsError = ref('')
 
 watch(
   () => market.id,
@@ -43,17 +44,21 @@ watch(
   }
 )
 
-onMounted(async () => {
+async function loadTeams() {
+  teamsError.value = ''
   try {
     const list = unwrapApi<TeamItem[]>(await listAiTeams()) || []
     teams.value = Array.isArray(list) ? list : []
     const preferred = teams.value.find((t) => /audit|strategy|trade|red|debate/i.test(t.teamCode))
     const enabled = preferred || teams.value.find((t) => t.teamCode)
-    if (enabled) teamCode.value = enabled.teamCode
+    if (enabled && !teamCode.value.trim()) teamCode.value = enabled.teamCode
   } catch (e) {
-    ElMessage.warning(`加载团队列表失败：${(e as Error)?.message || '接口异常'}`)
+    teamsError.value = (e as Error)?.message || '接口异常'
+    ElMessage.warning(`加载团队列表失败：${teamsError.value}`)
   }
-})
+}
+
+onMounted(loadTeams)
 
 /**
  * 为什么不能点「运行」。
@@ -62,9 +67,11 @@ onMounted(async () => {
  */
 const runDisabledReason = computed(() => {
   if (!teamCode.value.trim()) {
-    return teams.value.length
-      ? '先选一个 Agent Team 才能运行。'
-      : '没有可用的 Agent Team：单机模式未连接策略智能体服务，先到「设置 → AI 模型」配置，或在在线模式下使用。'
+    return teamsError.value
+      ? `团队列表加载失败（${teamsError.value}），请点上方重试，或手动输入团队编码。`
+      : teams.value.length
+        ? '先选一个 Agent Team 才能运行。'
+        : '没有可用的 Agent Team：单机模式未连接策略智能体服务，先到「设置 → AI 模型」配置，或在在线模式下使用。'
   }
   if (!query.value.trim()) return '填写要分析的标的或问题。'
   return ''
@@ -168,10 +175,14 @@ ul{margin:6px 0;padding-left:20px}</style></head><body>
         >运行多角色辩论</el-button>
         <el-button v-if="result" @click="exportReport">导出 HTML 报告</el-button>
       </el-form-item>
+      <div v-if="teamsError" class="an-teams-error">
+        <span>加载团队列表失败：{{ teamsError }}</span>
+        <el-button link type="primary" size="small" @click="loadTeams">重试</el-button>
+      </div>
       <p v-if="runDisabledReason" class="an-tip">
         {{ runDisabledReason }}
         <!-- 单机模式没有 Agent Team 时，光说明"去设置"等于让用户自己找；这里直接给两个出口 -->
-        <span v-if="!teams.length" class="an-tip-actions">
+        <span v-if="!teams.length && !teamsError" class="an-tip-actions">
           <el-button link type="primary" size="small" @click="router.push('/agent/settings').catch(() => {})">
             去设置 · AI 模型
           </el-button>
@@ -218,6 +229,18 @@ ul{margin:6px 0;padding-left:20px}</style></head><body>
   margin: 0;
   font-size: var(--kk-font-size-xl);
   color: var(--kk-text-primary);
+}
+
+.an-teams-error {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--kk-color-danger);
+  border-radius: var(--kk-radius-sm);
+  color: var(--kk-color-danger);
+  font-size: var(--kk-font-size-sm);
 }
 
 .sub {

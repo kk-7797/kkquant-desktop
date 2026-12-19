@@ -282,6 +282,7 @@ onMounted(load)
       <div class="panel-head"><span class="panel-title">模拟盘读不到</span></div>
       <div class="err-text">{{ error }}</div>
       <div class="err-tip">先确认本机引擎在跑（serve.ps1），健康页应显示「行情正常 + 执行通道就绪」。</div>
+      <el-button size="small" @click="load">重试</el-button>
     </section>
 
     <section class="panel">
