@@ -131,11 +131,12 @@
           </header>
           <div v-if="runsError" class="wb-empty error">{{ runsError }}</div>
           <ul v-else-if="runningRuns.length" class="wb-list wb-list--compact">
-            <li v-for="r in runningRuns.slice(0, 4)" :key="r.id" class="wb-strategy">
-              <span class="wb-strategy-name">{{ r.strategyName }}</span>
-              <span class="wb-strategy-origin">实盘 · {{ r.channel }}</span>
-              <span class="wb-strategy-tag ok">{{ runPhaseText(r) }}</span>
-            </li>
+            <StrategyRunRow
+              v-for="r in runningRuns.slice(0, 4)"
+              :key="r.id"
+              :run="r"
+              :origin="`实盘 · ${r.channel}`"
+            />
           </ul>
           <div v-else class="wb-empty">
             当前没有运行中的实盘策略
@@ -149,11 +150,11 @@
             <span class="wb-card-hint">只读快照 · {{ displayPositionCount }} 只</span>
           </header>
           <ul v-if="displayPositions.length" class="wb-list wb-list--compact">
-            <li v-for="p in displayPositions.slice(0, 4)" :key="p.symbol" class="wb-strategy">
-              <span class="wb-strategy-name font-numeric">{{ p.symbol }}</span>
-              <span class="wb-strategy-origin font-numeric">{{ p.qty }} 股</span>
-              <span class="wb-strategy-version font-numeric">{{ p.avgCost === null ? '成本 —' : p.avgCost.toFixed(2) }}</span>
-            </li>
+            <PositionRow
+              v-for="p in displayPositions.slice(0, 4)"
+              :key="p.symbol"
+              :position="p"
+            />
           </ul>
           <div v-else class="wb-empty">
             {{ liveLoading ? '券商账户读取中…' : (liveError || '券商未返回持仓') }}
@@ -226,11 +227,12 @@
         </header>
         <div v-if="runsError" class="wb-empty error">{{ runsError }}</div>
         <ul v-else-if="runningRuns.length" class="wb-list wb-list--compact">
-          <li v-for="r in runningRuns.slice(0, 4)" :key="r.id" class="wb-strategy">
-            <span class="wb-strategy-name">{{ r.strategyName }}</span>
-            <span class="wb-strategy-origin">模拟</span>
-            <span class="wb-strategy-tag ok">{{ runPhaseText(r) }}</span>
-          </li>
+          <StrategyRunRow
+            v-for="r in runningRuns.slice(0, 4)"
+            :key="r.id"
+            :run="r"
+            origin="模拟"
+          />
         </ul>
         <div v-else class="wb-empty">
           没有运行中的{{ isLive ? '实盘' : '模拟' }}策略
@@ -246,11 +248,11 @@
           <span class="wb-card-hint">按成本价 · {{ displayPositionCount }} 只</span>
         </header>
         <ul v-if="displayPositions.length" class="wb-list wb-list--compact">
-          <li v-for="p in displayPositions.slice(0, 4)" :key="p.symbol" class="wb-strategy">
-            <span class="wb-strategy-name font-numeric">{{ p.symbol }}</span>
-            <span class="wb-strategy-origin font-numeric">{{ p.qty }} 股</span>
-            <span class="wb-strategy-version font-numeric">{{ p.avgCost === null ? '成本 —' : p.avgCost.toFixed(2) }}</span>
-          </li>
+          <PositionRow
+            v-for="p in displayPositions.slice(0, 4)"
+            :key="p.symbol"
+            :position="p"
+          />
         </ul>
         <div v-else class="wb-empty">
           模拟盘当前空仓
@@ -712,7 +714,6 @@ import {
   numAt,
   numOrNull,
   shortTime,
-  runPhaseText,
 } from '@/utils/workbench-format'
 import {
   confirmCardView,
@@ -724,6 +725,8 @@ import AccountOverviewCard, {
   type AccountOverview,
 } from './components/AccountOverviewCard.vue'
 import RiskOverviewCard from './components/RiskOverviewCard.vue'
+import PositionRow from './components/PositionRow.vue'
+import StrategyRunRow from './components/StrategyRunRow.vue'
 import ConfirmCard from './components/ConfirmCard.vue'
 import ConfirmPinDialog from './components/ConfirmPinDialog.vue'
 import LivePulsePanel from './components/LivePulsePanel.vue'
