@@ -60,6 +60,7 @@ import {
 } from '@/utils/market-breadth'
 import { invoke, isTauri } from '@/composables/useTauri'
 import { engineContractState } from '@/utils/engine-contract'
+import { resolveRuntimeView } from '@/utils/settings-runtime'
 import { marketStatusText } from '@/utils/personal-workbench'
 import AiModelDialog from '@/components/ai-gen/AiModelDialog.vue'
 import GuestDataAdoptDialog from '@/components/business/GuestDataAdoptDialog.vue'
@@ -188,59 +189,22 @@ const engineIdle = computed(() => user.isOnline && !health.value && !runtimeLoad
 /** 引擎能力契约对照：旧运行时包（缺二期冲突拦截）要在这里显式提示，见 D-03 */
 const contract = computed(() => engineContractState(health.value))
 
-const runtimeTone = computed(() => {
-  if (!health.value) {
-    // 检测还没出结论时不能先给红：这一栏之前就是这么误报成「未连接」的
-    if (runtimeLoading.value) return 'muted'
-    if (engineIdle.value) return 'muted'
-    return healthReachable.value ? 'warn' : 'error'
-  }
-  // 引擎能应答但能力落后：这不是「就绪」，必须给 warn 让用户去更新
-  if (contract.value.stale) return 'warn'
-  // 引擎应答了、但 Python/依赖还没探测回来：这一栏还不能盖章「就绪」
-  if (!choice.value) {
-    // D-05：网页端没有 Tauri 命令，getPythonChoice 永远返回 null。
-    // 桌面端是「还在探测」，网页端是「探测不了」，不能都停在「检测中…」。
-    if (!desktopShell) return health.value.ok ? 'ok' : 'warn'
-    return 'muted'
-  }
-  return health.value.ok && choice.value.venv_ready !== false ? 'ok' : 'warn'
-})
-const runtimeLabel = computed(() => {
-  if (!health.value) {
-    if (runtimeLoading.value) return '检测中…'
-    if (runtimeTone.value === 'muted') return '按需启动'
-    return healthReachable.value ? '健康检查超时' : '未连接'
-  }
-  if (contract.value.stale) return contract.value.label
-  if (!choice.value && desktopShell) return '检测中…'
-  if (runtimeTone.value === 'muted') return '检测中…'
-  return runtimeTone.value === 'ok' ? '就绪' : '待处理'
-})
-const runtimeDetail = computed(() => {
-  if (!health.value) {
-    if (runtimeLoading.value) return '正在检测本机运行环境…'
-    if (engineIdle.value) {
-      return '在线模式下本机引擎不常驻：打开策略运行、回测等本机功能时自动拉起'
-    }
-    // 健康端点没回来、但轻量接口通：说明引擎在跑，别写「未响应」
-    return healthReachable.value
-      ? '引擎在响应（本机数据接口可用），健康检查这次没返回，稍后会自动重试'
-      : runtimeError.value || '本机引擎未响应'
-  }
-  // 能力落后优先说：这比「Python 检测到哪一步」重要，用户要先更新再谈别的
-  if (contract.value.stale) return contract.value.detail
-  // Python 信息是异步补的：还没回来时只说「在查什么」，不提前报「依赖待安装」，
-  // 也不能让左边写着「就绪」、右边写着「正在检测」（2026-11-28 走查发现的矛盾文案）
-  if (!choice.value) {
-    if (desktopShell) return '引擎已响应 · 正在检测 Python 与依赖…'
-    // 网页端没有 Tauri 命令，探测拿不到结果：把限制说清，别让人等「检测中」
-    return '网页端读不到 Python / venv 信息，请用桌面客户端查看本机运行环境'
-  }
-  const py = choice.value.current_version || 'Python 未检测'
-  const deps = choice.value.venv_ready ? '依赖已就绪' : '依赖待安装'
-  return `${py} · ${deps}`
-})
+/** 运行环境展示状态机：纯推导下沉 utils，页面只持有原始 ref 与加载器（B3-4-3a） */
+const runtimeView = computed(() =>
+  resolveRuntimeView({
+    health: health.value,
+    choice: choice.value,
+    runtimeLoading: runtimeLoading.value,
+    engineIdle: engineIdle.value,
+    healthReachable: healthReachable.value,
+    desktopShell,
+    contract: contract.value,
+    runtimeError: runtimeError.value,
+  })
+)
+const runtimeTone = computed(() => runtimeView.value.tone)
+const runtimeLabel = computed(() => runtimeView.value.label)
+const runtimeDetail = computed(() => runtimeView.value.detail)
 const market = computed(() =>
   marketStatusText(
     health.value,
