@@ -15,21 +15,31 @@
         </el-form-item>
       </FilterBar>
 
-      <DataTable :data="list" :loading="loading" stripe @refresh="load">
+      <DataTable :data="list" :loading="loading" :density="density" stripe @refresh="load">
+        <template #toolbar>
+          <TablePrefsControl
+            :columns="TABLE_COLUMNS"
+            :hidden="[...hidden]"
+            :density="density"
+            @toggle="toggleHidden"
+            @update:density="setDensity"
+            @reset="handleResetPrefs"
+          />
+        </template>
         <el-table-column prop="templateId" label="ID" width="90" />
         <el-table-column prop="templateName" label="模板名称" min-width="200" show-overflow-tooltip />
-        <el-table-column label="报告类型" width="130" align="center">
+        <el-table-column v-if="!isHidden('reportType')" label="报告类型" width="130" align="center">
           <template #default="{ row }">
             <el-tag size="small">{{ REPORT_TYPE_LABELS[row.reportType as string] || row.reportType || '—' }}</el-tag>
           </template>
         </el-table-column>
-        <el-table-column prop="description" label="说明" min-width="220" show-overflow-tooltip />
+        <el-table-column v-if="!isHidden('description')" prop="description" label="说明" min-width="220" show-overflow-tooltip />
         <el-table-column label="状态" width="100" align="center">
           <template #default="{ row }">
             <StatusTag :status="row.status" :map="TEMPLATE_STATUS_MAP" />
           </template>
         </el-table-column>
-        <el-table-column label="更新时间" width="170">
+        <el-table-column v-if="!isHidden('updateTime')" label="更新时间" width="170">
           <template #default="{ row }">{{ row.updateTime || row.createTime || '—' }}</template>
         </el-table-column>
         <el-table-column label="操作" width="200" align="center" fixed="right">
@@ -111,6 +121,8 @@ import FilterBar from '@/components/business/FilterBar.vue'
 import PageCard from '@/components/business/PageCard.vue'
 import DataTable from '@/components/business/DataTable.vue'
 import StatusTag from '@/components/business/StatusTag.vue'
+import TablePrefsControl from '@/components/business/TablePrefsControl.vue'
+import { useTablePrefs } from '@/composables/useTablePrefs'
 import { unwrapApi } from '@/utils/api-response'
 
 defineOptions({ name: 'QuantReportTemplate' })
@@ -130,6 +142,18 @@ const TEMPLATE_STATUS_MAP: Record<string, { text: string; tone: 'ok' | 'warn' | 
 const loading = ref(false)
 const list = ref<ReportTemplate[]>([])
 const typeFilter = ref('')
+
+const TABLE_COLUMNS = [
+  { key: 'reportType', label: '报告类型' },
+  { key: 'description', label: '说明' },
+  { key: 'updateTime', label: '更新时间' },
+]
+const { density, hidden, isHidden, toggleHidden, setDensity, saveFilter, filter, reset: resetTablePrefs } = useTablePrefs('quant.report-template')
+
+onMounted(() => {
+  if (typeof filter.value.reportType === 'string') typeFilter.value = filter.value.reportType
+  load()
+})
 
 const dialogVisible = ref(false)
 const saving = ref(false)
@@ -183,6 +207,7 @@ function prettyChapters(text?: string): string {
 }
 
 async function load() {
+  saveFilter({ reportType: typeFilter.value })
   loading.value = true
   try {
     const res = await listReportTemplates({ reportType: typeFilter.value || undefined, includeDisabled: true })
@@ -269,7 +294,11 @@ async function toggle(row: unknown) {
   }
 }
 
-onMounted(load)
+function handleResetPrefs() {
+  resetTablePrefs()
+  typeFilter.value = ''
+  load()
+}
 </script>
 
 <style scoped>

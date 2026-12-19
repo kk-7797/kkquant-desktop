@@ -4,6 +4,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { h, ref } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+
+vi.mock('@/api/modules/user', () => ({
+  getUserSettings: vi.fn(async () => ({ data: { data: {} } })),
+  putUserSettings: vi.fn(async () => ({ data: {} })),
+}))
 
 const api = vi.hoisted(() => ({
   listReportTemplates: vi.fn(),
@@ -24,13 +30,18 @@ const stubs = {
   FilterBar: { template: '<div class="filter-stub"><slot /></div>' },
   DataTable: {
     name: 'DataTable',
-    props: ['data', 'loading'],
-    setup(props: { data?: Array<Record<string, unknown>> }, { slots }: { slots: Record<string, (arg?: unknown) => unknown> }) {
+    props: ['data', 'loading', 'density'],
+    setup(props: { data?: Array<Record<string, unknown>>; density?: string }, { slots }: { slots: Record<string, (arg?: unknown) => unknown> }) {
       return () => {
         currentRow.value = props.data?.[0] ?? null
-        return h('div', { class: 'table-stub', 'data-count': (props.data || []).length }, slots.default?.() as never)
+        return h('div', { class: 'table-stub', 'data-count': (props.data || []).length, 'data-density': props.density }, [slots.toolbar?.(), slots.default?.()] as never)
       }
     },
+  },
+  TablePrefsControl: {
+    name: 'TablePrefsControl',
+    props: ['columns', 'hidden', 'density'],
+    template: '<div class="table-prefs" />',
   },
   StatusTag: { props: ['status', 'map'], template: '<span class="tag-stub">{{ map?.[status]?.text }}</span>' },
   'el-table-column': {
@@ -58,6 +69,7 @@ function pageBody() {
 
 describe('研报模板页', () => {
   beforeEach(() => {
+    setActivePinia(createPinia())
     currentRow.value = null
     api.listReportTemplates.mockReset().mockResolvedValue({
       data: { data: [{ templateId: 7, templateName: '周度复盘模板', reportType: 'STRATEGY', status: 'ENABLED', description: '策略周报' }] },
@@ -76,6 +88,8 @@ describe('研报模板页', () => {
     expect(table.props('data')).toHaveLength(1)
     expect((table.props('data') as Array<{ templateName?: string }>)[0].templateName).toBe('周度复盘模板')
     expect(w.text()).toContain('已启用')
+    expect(w.find('.table-prefs').exists()).toBe(true)
+    expect(table.props('density')).toBe('comfortable')
     w.unmount()
   })
 

@@ -5,6 +5,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { h, ref } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+
+vi.mock('@/api/modules/user', () => ({
+  getUserSettings: vi.fn(async () => ({ data: { data: {} } })),
+  putUserSettings: vi.fn(async () => ({ data: {} })),
+}))
 
 const api = vi.hoisted(() => ({
   listReports: vi.fn(),
@@ -29,13 +35,18 @@ const stubs = {
   FilterBar: { template: '<div class="filter-stub"><slot /></div>' },
   DataTable: {
     name: 'DataTable',
-    props: ['data', 'loading'],
-    setup(props: { data?: Array<Record<string, unknown>> }, { slots }: { slots: Record<string, (arg?: unknown) => unknown> }) {
+    props: ['data', 'loading', 'density'],
+    setup(props: { data?: Array<Record<string, unknown>>; density?: string }, { slots }: { slots: Record<string, (arg?: unknown) => unknown> }) {
       return () => {
         currentRow.value = props.data?.[0] ?? null
-        return h('div', { class: 'table-stub', 'data-count': (props.data || []).length }, slots.default?.() as never)
+        return h('div', { class: 'table-stub', 'data-count': (props.data || []).length, 'data-density': props.density }, [slots.toolbar?.(), slots.default?.()] as never)
       }
     },
+  },
+  TablePrefsControl: {
+    name: 'TablePrefsControl',
+    props: ['columns', 'hidden', 'density'],
+    template: '<div class="table-prefs" />',
   },
   PaginationBar: { template: '<div class="pager-stub" />' },
   StatusTag: { props: ['status', 'map'], template: '<span class="tag-stub">{{ map?.[status]?.text }}</span>' },
@@ -64,6 +75,7 @@ const ROW = { reportId: 11, title: '周度策略复盘', authorUserId: 3, status
 
 describe('研报审批页', () => {
   beforeEach(() => {
+    setActivePinia(createPinia())
     currentRow.value = null
     api.listReports.mockReset().mockResolvedValue({ data: { data: { records: [ROW], total: 1 } } })
     api.getReport.mockReset().mockResolvedValue({ data: { data: ROW } })
@@ -82,6 +94,8 @@ describe('研报审批页', () => {
     const table = w.findComponent({ name: 'DataTable' })
     expect(table.props('data')).toHaveLength(1)
     expect(w.text()).toContain('待审')
+    expect(w.find('.table-prefs').exists()).toBe(true)
+    expect(table.props('density')).toBe('comfortable')
     await w.find('.btn-stub').trigger('click')
     await flushPromises()
     const labels = w.findAll('.btn-stub').map((b) => b.text())

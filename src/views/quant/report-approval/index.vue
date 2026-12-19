@@ -23,17 +23,27 @@
         </el-form-item>
       </FilterBar>
 
-      <DataTable :data="list" :loading="loading" stripe @refresh="load">
+      <DataTable :data="list" :loading="loading" :density="density" stripe @refresh="load">
+        <template #toolbar>
+          <TablePrefsControl
+            :columns="TABLE_COLUMNS"
+            :hidden="[...hidden]"
+            :density="density"
+            @toggle="toggleHidden"
+            @update:density="setDensity"
+            @reset="handleResetPrefs"
+          />
+        </template>
         <el-table-column prop="reportId" label="ID" width="90" />
         <el-table-column prop="title" label="标题" min-width="220" show-overflow-tooltip />
-        <el-table-column prop="authorUserId" label="作者ID" width="100" />
-        <el-table-column prop="relatedTickers" label="关联标的" min-width="160" show-overflow-tooltip />
+        <el-table-column v-if="!isHidden('authorUserId')" prop="authorUserId" label="作者ID" width="100" />
+        <el-table-column v-if="!isHidden('relatedTickers')" prop="relatedTickers" label="关联标的" min-width="160" show-overflow-tooltip />
         <el-table-column label="状态" width="110" align="center">
           <template #default="{ row }">
             <StatusTag :status="row.status" :map="APPROVAL_STATUS_MAP" />
           </template>
         </el-table-column>
-        <el-table-column prop="publishedAt" label="发布时间" width="170" />
+        <el-table-column v-if="!isHidden('publishedAt')" prop="publishedAt" label="发布时间" width="170" />
         <el-table-column label="操作" width="100" align="center" fixed="right">
           <template #default="{ row }">
             <el-button link type="primary" size="small" @click="openDetail(row)">查看</el-button>
@@ -79,6 +89,8 @@ import PageCard from '@/components/business/PageCard.vue'
 import DataTable from '@/components/business/DataTable.vue'
 import PaginationBar from '@/components/business/PaginationBar.vue'
 import StatusTag from '@/components/business/StatusTag.vue'
+import TablePrefsControl from '@/components/business/TablePrefsControl.vue'
+import { useTablePrefs } from '@/composables/useTablePrefs'
 import { unwrapApi } from '@/utils/api-response'
 
 defineOptions({ name: 'QuantReportApproval' })
@@ -103,6 +115,18 @@ const list = ref<ResearchReport[]>([])
 const total = ref(0)
 const statusFilter = ref('')
 const query = reactive({ pageNum: 1, pageSize: 15 })
+
+const TABLE_COLUMNS = [
+  { key: 'authorUserId', label: '作者ID' },
+  { key: 'relatedTickers', label: '关联标的' },
+  { key: 'publishedAt', label: '发布时间' },
+]
+const { density, hidden, isHidden, toggleHidden, setDensity, saveFilter, filter, reset: resetTablePrefs } = useTablePrefs('quant.report-approval')
+
+onMounted(() => {
+  if (typeof filter.value.status === 'string') statusFilter.value = filter.value.status
+  load()
+})
 
 const detailVisible = ref(false)
 const detailLoading = ref(false)
@@ -162,6 +186,7 @@ function errTextOf(e: unknown, fallback: string): string {
 }
 
 async function load() {
+  saveFilter({ status: statusFilter.value })
   loading.value = true
   try {
     const res = await listReports({ status: statusFilter.value || undefined, pageNum: query.pageNum, pageSize: query.pageSize })
@@ -193,7 +218,12 @@ async function openDetail(row: unknown) {
   }
 }
 
-onMounted(load)
+function handleResetPrefs() {
+  resetTablePrefs()
+  statusFilter.value = ''
+  query.pageNum = 1
+  load()
+}
 </script>
 
 <style scoped>
