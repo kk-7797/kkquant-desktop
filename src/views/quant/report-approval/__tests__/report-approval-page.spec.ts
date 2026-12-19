@@ -46,7 +46,7 @@ const stubs = {
 }
 
 function pageBody() {
-  return mount(ApprovalPage, { global: { stubs, directives: { loading: {} } } })
+  return mount(ApprovalPage, { global: { stubs: stubs as never, directives: { loading: {} } } })
 }
 
 const ROW = { reportId: 11, title: '周度策略复盘', authorUserId: 3, status: 'PENDING', relatedTickers: '600519', contentJson: '{"summary":"正文内容"}' }

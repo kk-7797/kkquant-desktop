@@ -53,7 +53,7 @@ const stubs = {
 }
 
 function pageBody() {
-  return mount(TemplatePage, { global: { stubs, directives: { loading: {} } } })
+  return mount(TemplatePage, { global: { stubs: stubs as never, directives: { loading: {} } } })
 }
 
 describe('研报模板页', () => {
