@@ -796,6 +796,15 @@ import { resolveLiveChannel } from '@/utils/live-channel'
 import { pnlCoverageNote } from '@/utils/pnl-coverage'
 import { channelLabelText } from '@/utils/channel-label'
 import {
+  fmtMoney,
+  signClass,
+  strAt,
+  numAt,
+  numOrNull,
+  shortTime,
+  runPhaseText,
+} from '@/utils/workbench-format'
+import {
   confirmCardView,
   type ConfirmCardAccount,
   type ConfirmCardLimits,
@@ -991,20 +1000,6 @@ const paperPositions = computed(() =>
 )
 const paperPositionCount = computed(() => paperPositions.value.length)
 
-function strAt(row: Record<string, unknown>, ...keys: string[]): string {
-  for (const k of keys) {
-    const v = row[k]
-    if (v !== null && v !== undefined && String(v).trim() !== '') return String(v)
-  }
-  return ''
-}
-function numAt(row: Record<string, unknown>, ...keys: string[]): number | null {
-  for (const k of keys) {
-    const n = Number(row[k])
-    if (Number.isFinite(n)) return n
-  }
-  return null
-}
 
 /** 券商持仓字段各渠道命名不一，按多键名兼容；缺数量就跳过这一行 */
 const livePositions = computed(() =>
@@ -1082,23 +1077,6 @@ const maxWeightText = computed(() => {
   if (fromView) return fromView.value
   return risk.value.maxWeightPct === null ? '—' : `${risk.value.maxWeightPct.toFixed(1)}%`
 })
-
-function fmtMoney(v: number | null | undefined): string {
-  if (v === null || v === undefined || !Number.isFinite(Number(v))) return '—'
-  return `¥ ${Number(v).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
-}
-
-/** 涨跌语义色：正数走 finance-up，负数走 finance-down（跟表格与曲线同一套口径）；0 不借占位灰 */
-function signClass(v: number | null | undefined): string {
-  if (v === null || v === undefined || !Number.isFinite(Number(v))) return 'muted'
-  return Number(v) > 0 ? 'up' : Number(v) < 0 ? 'down' : 'flat'
-}
-function runPhaseText(r: LocalRun): string {
-  if (r.phase === 'waiting_open') return '等开盘'
-  if (r.status === 'running') return '运行中'
-  if (r.status === 'error') return '异常'
-  return '已停止'
-}
 
 /** 实盘账户（只读快照）：通道跟着正在跑的实盘 run 走，不再写死 FQGate；模拟下不发这次调用 */
 const liveChannel = computed(() => resolveLiveChannel(runs.value))
@@ -1300,11 +1278,6 @@ function cardView(advice: LocalAdvice): ConfirmCardView {
   return created
 }
 
-function numOrNull(value: unknown): number | null {
-  const n = typeof value === 'string' ? Number(value) : value
-  return typeof n === 'number' && Number.isFinite(n) ? n : null
-}
-
 /** 确认按钮为什么不可点：缺字段 / 风控会拒，都写清楚 */
 function confirmDisabledTip(advice: LocalAdvice): string {
   const card = cardView(advice)
@@ -1491,12 +1464,6 @@ const rejectChips: Array<{ label: string; value: string }> = [
 const rejectFilter = ref('')
 const rejected = ref<LocalAdvice[]>([])
 const rejectError = ref('')
-
-function shortTime(iso?: string | null): string {
-  if (!iso) return '—'
-  const m = iso.match(/T?(\d{2}:\d{2})/)
-  return m ? m[1] : iso
-}
 
 async function loadRejected(generation = loadGeneration) {
   rejectError.value = ''
