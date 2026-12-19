@@ -70,59 +70,26 @@
         <span>只展示券商只读快照与实盘运行；本页不下单，所有委托由策略运行经风控闸门发出。</span>
       </div>
 
-      <div class="wb-demo-grid">
-        <section class="wb-card">
-          <header class="wb-card-head">
-            <span class="wb-card-title">实盘策略运行</span>
-            <span class="wb-card-hint">{{ runningRuns.length ? `${runningRuns.length} 个在跑` : '本机引擎' }}</span>
-          </header>
-          <div v-if="runsError" class="wb-empty error">{{ runsError }}</div>
-          <ul v-else-if="runningRuns.length" class="wb-list wb-list--compact">
-            <StrategyRunRow
-              v-for="r in runningRuns.slice(0, 4)"
-              :key="r.id"
-              :run="r"
-              :origin="`实盘 · ${r.channel}`"
-            />
-          </ul>
-          <div v-else class="wb-empty">
-            当前没有运行中的实盘策略
-            <el-button link type="primary" @click="go('/agent/runs')">去策略运行</el-button>
-          </div>
-        </section>
-
-        <section class="wb-card">
-          <header class="wb-card-head">
-            <span class="wb-card-title">券商持仓</span>
-            <span class="wb-card-hint">只读快照 · {{ displayPositionCount }} 只</span>
-          </header>
-          <ul v-if="displayPositions.length" class="wb-list wb-list--compact">
-            <PositionRow
-              v-for="p in displayPositions.slice(0, 4)"
-              :key="p.symbol"
-              :position="p"
-            />
-          </ul>
-          <div v-else class="wb-empty">
-            {{ liveLoading ? '券商账户读取中…' : (liveError || '券商未返回持仓') }}
-          </div>
-        </section>
-
-        <section class="wb-card">
-          <header class="wb-card-head">
-            <span class="wb-card-title">实盘通道</span>
-            <span class="wb-strategy-tag" :class="liveChannelReady ? 'ok' : 'warn'">{{ liveChannelText }}</span>
-          </header>
-          <div class="wb-health"><span>本机引擎</span><b :class="engineOnline ? 'ok' : 'muted'">{{ engineOnline ? '已连接' : engineWarming ? '启动中' : '未连接' }}</b></div>
-          <div class="wb-health"><span>行情源</span><b class="font-numeric" :class="marketOnline ? 'ok' : 'muted'">{{ marketOnline ? 'kkdate 在线' : '不可用' }}</b></div>
-          <div class="wb-health wb-health--link" :title="capsChipHint" @click="openDataCapabilities">
-            <span>数据能力</span>
-            <b class="font-numeric" :class="capsChipTone">{{ capsChipText }}</b>
-          </div>
-          <div class="wb-health"><span>执行会话</span><b class="font-numeric">{{ traderSessions ? traderSessions + ' 会话' : '未连接' }}</b></div>
-          <div class="wb-health"><span>快照时间</span><b class="font-numeric">{{ liveSnapshotTime }}</b></div>
-        </section>
-      </div>
+      <LiveOverviewGrid
+        :runs="runningRuns"
+        :runs-error="runsError"
+        :positions="displayPositions"
+        :position-count="displayPositionCount"
+        :live-loading="liveLoading"
+        :live-error="liveError"
+        :channel-ready="liveChannelReady"
+        :channel-text="liveChannelText"
+        :engine-online="engineOnline"
+        :engine-warming="engineWarming"
+        :market-online="marketOnline"
+        :caps-text="capsChipText"
+        :caps-tone="capsChipTone"
+        :caps-hint="capsChipHint"
+        :trader-sessions="traderSessions"
+        :snapshot-time="liveSnapshotTime"
+        @go-runs="go('/agent/runs')"
+        @open-caps="openDataCapabilities"
+      />
 
       <section class="wb-card">
         <header class="wb-card-head">
@@ -166,62 +133,23 @@
     <!-- 模拟视图：纸面账本 / 模拟运行 / 本机回测 / 模拟建议 -->
     <template v-else>
     <!-- demo 三卡：策略运行 / 持仓 / 引擎健康 -->
-    <div class="wb-demo-grid">
-      <section class="wb-card">
-        <header class="wb-card-head">
-          <span class="wb-card-title">策略运行</span>
-          <span class="wb-card-hint">{{ runningRuns.length ? `${runningRuns.length} 个在跑` : '本机引擎' }}</span>
-        </header>
-        <div v-if="runsError" class="wb-empty error">{{ runsError }}</div>
-        <ul v-else-if="runningRuns.length" class="wb-list wb-list--compact">
-          <StrategyRunRow
-            v-for="r in runningRuns.slice(0, 4)"
-            :key="r.id"
-            :run="r"
-            origin="模拟"
-          />
-        </ul>
-        <div v-else class="wb-empty">
-          没有运行中的{{ isLive ? '实盘' : '模拟' }}策略
-          <el-button link type="primary" @click="router.push('/agent/runs').catch(() => {})">
-            去策略运行
-          </el-button>
-        </div>
-      </section>
-
-      <section class="wb-card">
-        <header class="wb-card-head">
-          <span class="wb-card-title">持仓</span>
-          <span class="wb-card-hint">按成本价 · {{ displayPositionCount }} 只</span>
-        </header>
-        <ul v-if="displayPositions.length" class="wb-list wb-list--compact">
-          <PositionRow
-            v-for="p in displayPositions.slice(0, 4)"
-            :key="p.symbol"
-            :position="p"
-          />
-        </ul>
-        <div v-else class="wb-empty">
-          模拟盘当前空仓
-        </div>
-      </section>
-
-      <section class="wb-card">
-        <header class="wb-card-head">
-          <span class="wb-card-title">引擎健康</span>
-          <span class="wb-strategy-tag" :class="engineOnline ? 'ok' : 'warn'">
-            {{ engineOnline ? '运行中' : engineIdle ? '待启动' : engineWarming ? '启动中' : '未连接' }}
-          </span>
-        </header>
-        <div class="wb-health"><span>行情源</span><b class="font-numeric" :class="marketOnline ? 'ok' : 'muted'">{{ marketOnline ? 'kkdate 在线' : '不可用' }}</b></div>
-        <div class="wb-health wb-health--link" :title="capsChipHint" @click="openDataCapabilities">
-          <span>数据能力</span>
-          <b class="font-numeric" :class="capsChipTone">{{ capsChipText }}</b>
-        </div>
-        <div class="wb-health"><span>执行通道</span><b class="font-numeric">{{ traderSessions ? traderSessions + ' 会话' : '未连接' }}</b></div>
-        <div class="wb-health"><span>信任等级</span><b class="font-numeric">{{ trust ? trust.current_level : '—' }}</b></div>
-      </section>
-    </div>
+    <SimOverviewGrid
+      :runs="runningRuns"
+      :runs-error="runsError"
+      :positions="displayPositions"
+      :position-count="displayPositionCount"
+      :engine-online="engineOnline"
+      :engine-idle="engineIdle"
+      :engine-warming="engineWarming"
+      :market-online="marketOnline"
+      :caps-text="capsChipText"
+      :caps-tone="capsChipTone"
+      :caps-hint="capsChipHint"
+      :trader-sessions="traderSessions"
+      :trust-level="trust ? trust.current_level : null"
+      @go-runs="router.push('/agent/runs').catch(() => {})"
+      @open-caps="openDataCapabilities"
+    />
 
 
     <!-- demo 之外的决策区折叠在底部：待你处理/持仓风险/策略库/复盘仍在，不丢功能 -->
@@ -530,12 +458,12 @@ import {
 } from '@/utils/confirm-card'
 import AccountOverviewCard from './components/AccountOverviewCard.vue'
 import RiskOverviewCard from './components/RiskOverviewCard.vue'
-import PositionRow from './components/PositionRow.vue'
-import StrategyRunRow from './components/StrategyRunRow.vue'
 import StrategyLibraryCard from './components/StrategyLibraryCard.vue'
 import AdviceReviewCard from './components/AdviceReviewCard.vue'
 import AlertsBanner from './components/AlertsBanner.vue'
 import HeroBar from './components/HeroBar.vue'
+import LiveOverviewGrid from './components/LiveOverviewGrid.vue'
+import SimOverviewGrid from './components/SimOverviewGrid.vue'
 import ConfirmCard from './components/ConfirmCard.vue'
 import ConfirmPinDialog from './components/ConfirmPinDialog.vue'
 import LivePulsePanel from './components/LivePulsePanel.vue'
