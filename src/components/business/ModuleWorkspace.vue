@@ -8,7 +8,7 @@
       <h2 class="ws-title">{{ title }}</h2>
       <p class="ws-desc">{{ description }}</p>
       <el-alert type="info" :closable="false" show-icon class="ws-alert">
-        该模块前端页面已就绪，等待后端接口对接后将自动启用完整功能。
+        该模块尚未在桌面端提供页面，当前仅保留地址兜底；后续开放后会自动启用。
       </el-alert>
       <ul v-if="features.length" class="ws-features">
         <li v-for="f in features" :key="f">
@@ -32,7 +32,7 @@ const props = withDefaults(
     description?: string
     features?: string[]
   }>(),
-  { subtitle: '模块建设中', description: '此模块的基础框架已完成，功能将在后端接口就绪后开放。', features: () => [] }
+  { subtitle: '模块建设中', description: '该模块尚未在桌面端开放，后续版本会逐步补齐。', features: () => [] }
 )
 
 const route = useRoute()

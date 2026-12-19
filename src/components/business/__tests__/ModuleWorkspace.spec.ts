@@ -52,7 +52,7 @@ describe('ModuleWorkspace 模块建设占位页', () => {
   it('subtitle 透传到 TitleArea；默认描述文案展示，无 features 列表', () => {
     const wrapper = mountWorkspace({ subtitle: '模块建设中' })
     expect(wrapper.findComponent({ name: 'TitleArea' }).props('subtitle')).toBe('模块建设中')
-    expect(wrapper.find('.ws-desc').text()).toContain('基础框架已完成')
+    expect(wrapper.find('.ws-desc').text()).toContain('尚未在桌面端开放')
     expect(wrapper.find('.ws-features').exists()).toBe(false)
     wrapper.unmount()
   })
