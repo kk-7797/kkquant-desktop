@@ -24,9 +24,11 @@
           <template #header><span>客户端偏好</span></template>
           <el-form label-width="96px" label-position="left">
             <el-form-item label="主题">
-              <el-radio-group :model-value="app.theme" @update:model-value="onThemeChange">
-                <el-radio-button value="light">亮色</el-radio-button>
+              <el-radio-group :model-value="app.themeMode" @update:model-value="onThemeChange">
+                <el-radio-button value="ink">黑金</el-radio-button>
+                <el-radio-button value="system">跟随系统</el-radio-button>
                 <el-radio-button value="dark">暗色</el-radio-button>
+                <el-radio-button value="light">亮色</el-radio-button>
               </el-radio-group>
             </el-form-item>
 
@@ -158,8 +160,10 @@ const initials = computed(() => {
 })
 const displayName = computed(() => userStore.nickname || userStore.username || '交易员')
 
-function onThemeChange(theme: string | number | boolean | undefined) {
-  if (theme === 'light' || theme === 'dark') app.setTheme(theme)
+function onThemeChange(mode: string | number | boolean | undefined) {
+  if (mode === 'light' || mode === 'dark' || mode === 'ink' || mode === 'system') {
+    app.setThemeMode(mode)
+  }
 }
 function onSidebarToggle(expanded: string | number | boolean) {
   if (Boolean(expanded) === app.sidebarCollapsed) app.toggleSidebar()
