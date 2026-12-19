@@ -87,8 +87,8 @@ let autoSaveTimer: ReturnType<typeof setInterval> | null = null
 const handleAddTicker = async () => {
   if (!newTicker.value) return
   try {
-    const res = await request.get('/quant/information-barrier/check', { params: { resourceType: 'TICKER', resourceId: newTicker.value } })
-    if (res.data?.data === false) {
+    const res = await request.get('/quant/information-barrier/report-banned-check', { params: { thscode: newTicker.value } })
+    if (res.data?.data === true) {
       ElMessage.error(`标的 ${newTicker.value} 已加入禁投池，无法关联`)
       return
     }

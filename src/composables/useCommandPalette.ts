@@ -1,6 +1,7 @@
 import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
 import { useRouter } from 'vue-router'
 import { useUserStore } from '@/stores/user'
+import { filterImplementedMenus } from '@/router/dynamic'
 
 export interface CommandItem {
   id: string
@@ -115,9 +116,12 @@ function matchCommand(cmd: CommandItem, q: string): ScoredHit | null {
 type MenuNode = Record<string, unknown> & { children?: MenuNode[] }
 
 function flattenMenus(nodes: MenuNode[], result: CommandItem[] = [], parentTitle = ''): CommandItem[] {
+  nodes = filterImplementedMenus(
+    nodes as unknown as Parameters<typeof filterImplementedMenus>[0]
+  ) as unknown as MenuNode[]
   for (const node of nodes || []) {
     if (!node) continue
-    const title = (node.title as string) || (node.name as string) || ''
+    const title = (node.title as string) || (node.name as string) || (node.menuName as string) || ''
     const path = (node.path as string) || ''
     const menuType = (node.menuType as string) || ''
     const isLeaf = !node.children?.length || menuType === 'C'

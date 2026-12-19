@@ -47,6 +47,7 @@ import { ref, computed, nextTick } from 'vue'
 import { useRouter } from 'vue-router'
 import { useUserStore } from '@/stores/user'
 import type { SysMenu } from '@/router/dynamic'
+import { filterImplementedMenus } from '@/router/dynamic'
 import type { InputInstance } from 'element-plus'
 
 const visible = ref(false)
@@ -63,7 +64,7 @@ const flatMenus = computed<SysMenu[]>(() => {
       if (m.children?.length) flatten(m.children)
     }
   }
-  flatten(userStore.menuTree)
+  flatten(filterImplementedMenus(userStore.menuTree))
   return result
 })
 

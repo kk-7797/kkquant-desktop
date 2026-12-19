@@ -56,8 +56,26 @@ vi.mock('@/stores/trading-mode', () => ({
 
 import { ACTIVITY_CONFIGS } from '@/config/activities'
 
+const VIEW_OF: Record<string, string> = {
+  '/quant/strategy': 'quant/strategy/index',
+  '/quant/backtest': 'quant/backtest/index',
+  '/quant/research': 'quant/research/index',
+  'screener': 'quant/screener/index',
+  '/quant/instance': 'quant/instance/index',
+  '/quant/sim-trading/instance': 'quant/sim-trading/instance/index',
+}
+
 function mkMenu(menuId: number, parentId: number, path: string, menuName: string, children: SysMenu[] = []): SysMenu {
-  return { menuId, parentId, path, menuName, menuType: children.length ? 'M' : 'C', visible: '0', children }
+  return {
+    menuId,
+    parentId,
+    path,
+    menuName,
+    menuType: children.length ? 'M' : 'C',
+    visible: '0',
+    component: children.length ? undefined : VIEW_OF[path],
+    children,
+  }
 }
 
 const QUANT_TREE: SysMenu[] = [
@@ -157,6 +175,34 @@ describe('useActivityNav', () => {
       mockMenuLoaded = true
       mockActiveActivity = 'research'
       mockMenuTree = [mkMenu(1, 0, '/other', '其他', [mkMenu(2, 1, '/other/x', 'X')])]
+      const { currentSubMenus } = useActivityNav()
+      expect(currentSubMenus.value).toEqual([])
+    })
+
+    it('桌面端没有视图组件的菜单不进侧栏，空目录一并隐藏', () => {
+      mockMenuLoaded = true
+      mockActiveActivity = 'research'
+      mockMenuTree = [mkMenu(1100, 0, '/quant', '量化交易', [
+        mkMenu(1183, 1100, '#', '研究分析', [
+          mkMenu(1119, 1183, '/quant/research', '投研工作台'),
+          mkMenu(115360, 1183, 'limitup-lab', '首板涨停研究'),
+          mkMenu(115218, 1183, 'forum', '策略论坛'),
+        ]),
+      ])]
+      const { currentSubMenus } = useActivityNav()
+      expect(currentSubMenus.value.map((m) => m.menuId)).toEqual([1119])
+    })
+
+    it('子菜单全部无视图时目录也不显示', () => {
+      mockMenuLoaded = true
+      mockActiveActivity = 'research'
+      mockMenuTree = [mkMenu(1100, 0, '/quant', '量化交易', [
+        mkMenu(1183, 1100, '#', '研究分析', [
+          mkMenu(1190, 1183, '#', '未建设子目录', [
+            mkMenu(115218, 1190, 'forum', '策略论坛'),
+          ]),
+        ]),
+      ])]
       const { currentSubMenus } = useActivityNav()
       expect(currentSubMenus.value).toEqual([])
     })

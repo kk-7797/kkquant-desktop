@@ -9,7 +9,7 @@ import { ACTIVITY_CONFIGS, ACTIVITY_MAP, PERSONAL_ACTIVITY_CONFIGS, SIMPLE_ACTIV
 import type { ActivityConfig } from '@/config/activities'
 import { QUANT_ROOT_ID } from '@/config/business'
 import type { SysMenu } from '@/router/dynamic'
-import { resolveMenuPaths } from '@/router/dynamic'
+import { resolveMenuPaths, filterImplementedMenus } from '@/router/dynamic'
 import { isTauri } from '@/composables/useTauri'
 
 function findNodeById(menus: SysMenu[], menuId: number): SysMenu | undefined {
@@ -89,7 +89,8 @@ export function useActivityNav() {
     const config = ACTIVITY_MAP[app.activeActivity]
     if (!config?.menuGroupId) return []
     const group = findNodeById(resolvedMenuTree.value, config.menuGroupId)
-    return group?.children ?? []
+    // 桌面端没有对应视图组件的菜单不再出现在侧栏（点了只会进占位页）
+    return filterImplementedMenus(group?.children ?? [])
   })
 
   function setActive(id: string) {

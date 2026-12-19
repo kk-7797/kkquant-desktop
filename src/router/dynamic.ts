@@ -88,3 +88,29 @@ export function extractPerms(menus: SysMenu[]): string[] {
 export function buildMenuItems(menus: SysMenu[]): SysMenu[] {
   return menus.filter((m) => m.menuType === 'M' || m.menuType === 'C')
 }
+
+/** 桌面端是否真的存在该菜单对应的页面组件（与 generateRoutes 用同一份 glob 表） */
+export function hasDesktopView(menu: SysMenu): boolean {
+  if (menu.menuType !== 'C') return false
+  const comp = menu.component?.trim()
+  if (!comp) return false
+  return Boolean(modules[`../views/${comp}.vue`])
+}
+
+/**
+ * 剔除桌面端没有视图组件的菜单，避免侧栏/搜索/命令面板把用户带进
+ * ModuleWorkspace 占位页；目录下的子菜单全部被剔除时目录自身也一并隐藏。
+ * 路由注册不走这里（仍保留占位兜底，深链接不会 404），只影响导航入口展示。
+ */
+export function filterImplementedMenus(menus: SysMenu[]): SysMenu[] {
+  const kept: SysMenu[] = []
+  for (const m of menus) {
+    if (m.menuType === 'M') {
+      const children = filterImplementedMenus(m.children ?? [])
+      if (children.length) kept.push({ ...m, children })
+    } else if (hasDesktopView(m)) {
+      kept.push(m)
+    }
+  }
+  return kept
+}

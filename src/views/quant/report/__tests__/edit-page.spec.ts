@@ -10,7 +10,8 @@ const api = vi.hoisted(() => ({
   submitReport: vi.fn(),
 }))
 vi.mock('@/api/modules/quant-report', () => api)
-vi.mock('@/api/base', () => ({ default: { get: vi.fn(), post: vi.fn() } }))
+const requestMock = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }))
+vi.mock('@/api/base', () => ({ default: requestMock }))
 vi.mock('@wangeditor/editor-for-vue', () => ({
   Editor: { name: 'Editor', template: '<div class="editor-stub" />' },
   Toolbar: { name: 'Toolbar', template: '<div class="toolbar-stub" />' },
@@ -51,7 +52,10 @@ describe('研报编辑页', () => {
     api.submitReport.mockReset().mockResolvedValue({ data: { data: true } })
     message.warning.mockReset()
     message.success.mockReset()
+    message.error.mockReset()
     push.mockReset()
+    requestMock.get.mockReset().mockResolvedValue({ data: { data: false } })
+    requestMock.post.mockReset()
   })
 
   it('挂载回填标题与关联标的', async () => {
@@ -83,6 +87,34 @@ describe('研报编辑页', () => {
     expect(api.saveReport.mock.calls[0][1]).toEqual(expect.objectContaining({ relatedTickers: '600519' }))
     expect(api.submitReport).toHaveBeenCalledWith(1)
     expect(push).toHaveBeenCalledWith('/quant/report/detail/1')
+    w.unmount()
+  })
+
+  it('添加关联标的时调用后端存在的禁投池判定端点，命中禁投则不加入', async () => {
+    requestMock.get.mockResolvedValue({ data: { data: true } })
+    const w = page()
+    await flushPromises()
+    const tickerInput = w.findAll('input')[1]
+    await tickerInput.setValue('600000')
+    await w.findAll('.btn-stub').find((b) => b.text() === '添加')!.trigger('click')
+    await flushPromises()
+    expect(requestMock.get).toHaveBeenCalledWith(
+      '/quant/information-barrier/report-banned-check',
+      { params: { thscode: '600000' } },
+    )
+    expect(message.error).toHaveBeenCalledWith(expect.stringContaining('禁投池'))
+    expect(w.findAll('.tag-stub').map((t) => t.text())).not.toContain('600000')
+    w.unmount()
+  })
+
+  it('未命中禁投池时允许加入关联标的', async () => {
+    const w = page()
+    await flushPromises()
+    const tickerInput = w.findAll('input')[1]
+    await tickerInput.setValue('600000')
+    await w.findAll('.btn-stub').find((b) => b.text() === '添加')!.trigger('click')
+    await flushPromises()
+    expect(w.findAll('.tag-stub').map((t) => t.text())).toContain('600000')
     w.unmount()
   })
 })
