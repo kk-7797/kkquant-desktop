@@ -45,7 +45,7 @@ export interface ReportTemplate {
   updateTime?: string
 }
 
-export const listReportTemplates = (params: { reportType?: string } = {}) =>
+export const listReportTemplates = (params: { reportType?: string; includeDisabled?: boolean } = {}) =>
   request.get('/quant/report-template/list', { params })
 
 export const getReportTemplate = (templateId: number) =>
@@ -80,3 +80,11 @@ export const getReportVersion = (reportId: number, versionNo: number) =>
 
 export const archiveReport = (reportId: number) =>
   request.post(`/quant/report/${reportId}/archive`)
+
+/** 审批通过（需 quant:workflow:approve 权限）：APPROVING 走审批流回写 PUBLISHED，PENDING 兼容直发 */
+export const approveReport = (reportId: number, opinion?: string) =>
+  request.post(`/quant/report/${reportId}/approve`, null, { params: { opinion } })
+
+/** 驳回研报：APPROVING 走审批流回写 REJECTED，PENDING 兼容直驳，作者可修改后重新提交 */
+export const rejectReport = (reportId: number, opinion?: string) =>
+  request.post(`/quant/report/${reportId}/reject`, null, { params: { opinion } })

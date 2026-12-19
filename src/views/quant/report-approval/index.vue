@@ -1,6 +1,6 @@
 <template>
   <div class="report-approval-page">
-    <PageHeader title="研报审批" description="查看研报审批状态与正文；审批结论（通过/驳回）由审批流引擎在待办中处理，本页不改写审批状态。" />
+    <PageHeader title="研报审批" description="查看研报审批状态与正文，对待审/审批中的研报执行通过或驳回。" />
 
     <PageCard>
       <el-alert
@@ -8,7 +8,7 @@
         type="info"
         :closable="false"
         show-icon
-        title="本页仅提供审批状态查询：提交审批在「研报管理」中发起，结论由对应审批流任务回写，避免绕过审批流直接改状态。"
+        title="审批需具备审批流权限：通过后研报发布（PUBLISHED），驳回后置为已驳回（REJECTED）由作者修改重提；提交审批在「研报管理」中发起。"
       />
       <FilterBar :model="{ statusFilter }">
         <el-form-item label="状态">
@@ -50,6 +50,18 @@
           <span class="meta-author">作者ID: {{ current.authorUserId ?? '—' }}</span>
           <span class="meta-time">{{ current.publishedAt || '—' }}</span>
         </div>
+        <div v-if="canDecide" class="decision-box">
+          <el-input
+            v-model="opinion"
+            type="textarea"
+            :rows="2"
+            placeholder="审批意见（驳回时请填写原因）"
+          />
+          <div class="decision-actions">
+            <el-button type="success" size="small" :loading="deciding" @click="decide('approve')">通过</el-button>
+            <el-button type="danger" size="small" :loading="deciding" @click="decide('reject')">驳回</el-button>
+          </div>
+        </div>
         <pre class="detail-body">{{ detailBody }}</pre>
       </div>
     </el-drawer>
@@ -59,7 +71,8 @@
 <script setup lang="ts">
 import { computed, ref, reactive, onMounted } from 'vue'
 import ElMessage from 'element-plus/es/components/message/index'
-import { listReports, getReport, type ResearchReport } from '@/api/modules/quant-report'
+import { ElMessageBox } from 'element-plus'
+import { listReports, getReport, approveReport, rejectReport, type ResearchReport } from '@/api/modules/quant-report'
 import PageHeader from '@/components/business/PageHeader.vue'
 import FilterBar from '@/components/business/FilterBar.vue'
 import PageCard from '@/components/business/PageCard.vue'
@@ -93,7 +106,44 @@ const query = reactive({ pageNum: 1, pageSize: 15 })
 
 const detailVisible = ref(false)
 const detailLoading = ref(false)
+const deciding = ref(false)
+const opinion = ref('')
 const current = ref<ResearchReport | null>(null)
+
+const canDecide = computed(() => ['PENDING', 'APPROVING'].includes(current.value?.status ?? ''))
+
+async function decide(action: 'approve' | 'reject') {
+  if (!current.value?.reportId || deciding.value) return
+  const text = opinion.value.trim()
+  if (action === 'reject' && !text) {
+    ElMessage.warning('驳回请填写审批意见')
+    return
+  }
+  try {
+    await ElMessageBox.confirm(
+      action === 'approve' ? '确认通过该研报并发布？' : '确认驳回该研报？',
+      action === 'approve' ? '通过研报' : '驳回研报',
+      { type: 'warning', confirmButtonText: '确定', cancelButtonText: '取消' }
+    )
+  } catch {
+    return
+  }
+  deciding.value = true
+  try {
+    const res = action === 'approve'
+      ? await approveReport(current.value.reportId, text || undefined)
+      : await rejectReport(current.value.reportId, text)
+    const updated = unwrapApi<ResearchReport>(res)
+    if (updated) current.value = updated
+    opinion.value = ''
+    ElMessage.success(action === 'approve' ? '已通过并发布' : '已驳回')
+    await load()
+  } catch (e) {
+    ElMessage.error('审批操作失败：' + errTextOf(e, '未知错误'))
+  } finally {
+    deciding.value = false
+  }
+}
 
 const detailBody = computed(() => {
   const raw = (current.value?.contentJson ?? '').trim()
@@ -152,6 +202,8 @@ onMounted(load)
 .detail-meta { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; }
 .meta-author { font-size: var(--kk-font-size-body); color: var(--el-text-color-secondary); }
 .meta-time { font-size: var(--kk-font-size-body); color: var(--el-text-color-secondary); }
+.decision-box { margin-bottom: 12px; display: flex; flex-direction: column; gap: 8px; }
+.decision-actions { display: flex; gap: 8px; }
 .detail-body {
   white-space: pre-wrap;
   word-break: break-word;

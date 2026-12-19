@@ -34,9 +34,11 @@
             <el-button link :type="row.status === 1 ? 'warning' : 'success'" size="small" @click="toggle(row)">
               {{ row.status === 1 ? '停用' : '启用' }}
             </el-button>
-            <el-tooltip content="后端未提供删除接口" placement="top">
-              <el-button link type="danger" size="small" disabled>删除</el-button>
-            </el-tooltip>
+            <el-popconfirm title="确认删除该风控规则？历史触发记录会保留" @confirm="remove(row)">
+              <template #reference>
+                <el-button link type="danger" size="small">删除</el-button>
+              </template>
+            </el-popconfirm>
           </template>
         </el-table-column>
       </DataTable>
@@ -121,7 +123,7 @@ import { ref, reactive, onMounted } from 'vue'
 import { Plus } from '@element-plus/icons-vue'
 import ElMessage from 'element-plus/es/components/message/index'
 import {
-  listRiskRules, addRiskRule, updateRiskRule, toggleRiskRule,
+  listRiskRules, addRiskRule, updateRiskRule, toggleRiskRule, deleteRiskRule,
   listRiskTriggers, banUserIm, unbanUserIm
 } from '@/api/modules/im'
 import TitleArea from '@/components/business/TitleArea.vue'
@@ -207,6 +209,16 @@ async function toggle(row: any) {
     ElMessage.success('已更新')
     await loadRules()
   } catch { /* ignore */ }
+}
+async function remove(row: any) {
+  if (row.ruleId == null) return
+  try {
+    await deleteRiskRule(row.ruleId)
+    ElMessage.success('已删除')
+    await loadRules()
+  } catch (e) {
+    ElMessage.error('删除失败：' + (e instanceof Error && e.message ? e.message : '未知错误'))
+  }
 }
 async function doBan() {
   if (!banForm.userId) { ElMessage.warning('请输入用户ID'); return }

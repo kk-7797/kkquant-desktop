@@ -12,6 +12,8 @@ import {
   getReportTemplate,
   saveReportTemplate,
   toggleReportTemplate,
+  approveReport,
+  rejectReport,
 } from './quant-report'
 
 beforeEach(() => {
@@ -40,5 +42,17 @@ describe('研报模板 API（/quant/report-template）', () => {
     toggleReportTemplate(7, 'DISABLED')
     expect(mocks.put.mock.calls[0][0]).toBe('/quant/report-template/7/toggle')
     expect(mocks.put.mock.calls[0][2].params).toEqual({ status: 'DISABLED' })
+  })
+})
+
+describe('研报审批 API（/quant/report）', () => {
+  it('通过走 POST /{id}/approve 并透传 opinion', () => {
+    approveReport(11, '同意发布')
+    expect(mocks.post).toHaveBeenCalledWith('/quant/report/11/approve', null, { params: { opinion: '同意发布' } })
+  })
+
+  it('驳回走 POST /{id}/reject 并透传 opinion', () => {
+    rejectReport(11, '口径需补充')
+    expect(mocks.post).toHaveBeenCalledWith('/quant/report/11/reject', null, { params: { opinion: '口径需补充' } })
   })
 })

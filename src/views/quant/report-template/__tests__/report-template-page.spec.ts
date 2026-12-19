@@ -71,7 +71,7 @@ describe('研报模板页', () => {
     const w = pageBody()
     await flushPromises()
     expect(api.listReportTemplates).toHaveBeenCalledTimes(1)
-    expect(api.listReportTemplates).toHaveBeenCalledWith({ reportType: undefined })
+    expect(api.listReportTemplates).toHaveBeenCalledWith({ reportType: undefined, includeDisabled: true })
     const table = w.findComponent({ name: 'DataTable' })
     expect(table.props('data')).toHaveLength(1)
     expect((table.props('data') as Array<{ templateName?: string }>)[0].templateName).toBe('周度复盘模板')
@@ -87,6 +87,21 @@ describe('研报模板页', () => {
     await w.find('.confirm-stub').trigger('click')
     await flushPromises()
     expect(api.toggleReportTemplate).toHaveBeenCalledWith(7, 'DISABLED')
+    w.unmount()
+  })
+
+  it('停用后的模板仍出现在列表中，可再次点击启用恢复', async () => {
+    api.listReportTemplates.mockResolvedValue({
+      data: { data: [{ templateId: 7, templateName: '周度复盘模板', reportType: 'STRATEGY', status: 'DISABLED', description: '策略周报' }] },
+    })
+    const w = pageBody()
+    await flushPromises()
+    expect(w.text()).toContain('已停用')
+    const btn = w.findAll('.btn-stub').find((b) => b.text().includes('启用'))!
+    await btn.trigger('click')
+    await w.find('.confirm-stub').trigger('click')
+    await flushPromises()
+    expect(api.toggleReportTemplate).toHaveBeenCalledWith(7, 'ENABLED')
     w.unmount()
   })
 

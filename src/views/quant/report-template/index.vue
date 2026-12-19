@@ -185,7 +185,7 @@ function prettyChapters(text?: string): string {
 async function load() {
   loading.value = true
   try {
-    const res = await listReportTemplates({ reportType: typeFilter.value || undefined })
+    const res = await listReportTemplates({ reportType: typeFilter.value || undefined, includeDisabled: true })
     list.value = unwrapApi<ReportTemplate[]>(res) ?? []
   } catch (e) {
     list.value = []

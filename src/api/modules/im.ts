@@ -68,6 +68,9 @@ export const updateRiskRule = (rule: ImRiskRuleForm) =>
 export const toggleRiskRule = (ruleId: number, status: number) =>
   request.put(`/admin/im/risk/rules/${ruleId}/status`, null, { params: { status } })
 
+export const deleteRiskRule = (ruleId: number) =>
+  request.delete(`/admin/im/risk/rules/${ruleId}`)
+
 export const listRiskTriggers = (params: { pageNum?: number; pageSize?: number; userId?: number }) =>
   request.get('/admin/im/risk/trigger/list', { params })
 
