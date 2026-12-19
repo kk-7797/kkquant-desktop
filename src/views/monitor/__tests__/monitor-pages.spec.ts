@@ -18,8 +18,21 @@ const api = vi.hoisted(() => ({
   deleteLogininfor: vi.fn(),
   cleanLogininfor: vi.fn(),
   getServerMonitor: vi.fn(),
+  getDbMonitor: vi.fn(),
+  getCacheMonitor: vi.fn(),
+  clearCache: vi.fn(),
+  getService: vi.fn(),
 }))
 vi.mock('@/api/modules/monitor', () => api)
+
+const marketApi = vi.hoisted(() => ({
+  getMarketHealth: vi.fn(),
+  getMarketSnapshot: vi.fn(),
+  getMarketIngestStats: vi.fn(),
+  triggerMarketSync: vi.fn(),
+  extractMarketSnapshotList: (res: any) => res?.data?.data?.items ?? [],
+}))
+vi.mock('@/api/modules/market', () => marketApi)
 
 const flowApi = vi.hoisted(() => ({
   listOrderLogs: vi.fn(),
@@ -41,6 +54,11 @@ import LogininforMonitor from '../logininfor/index.vue'
 import ServerMonitor from '../server/index.vue'
 import OrderFlowMonitor from '../order-flow/index.vue'
 import PrometheusMonitor from '../prometheus/index.vue'
+import PerformanceMonitor from '../performance/index.vue'
+import CacheMonitor from '../cache/index.vue'
+import RegistryMonitor from '../registry/index.vue'
+import MarketCenterMonitor from '../market-center/index.vue'
+import RealtimeQuoteMonitor from '../realtime-quote/index.vue'
 
 const stubs = {
   PageHeader: { props: ['title'], template: '<header class="header-stub">{{ title }}</header>' },
@@ -69,6 +87,11 @@ const stubs = {
   'el-row': { template: '<div class="row-stub"><slot /></div>' },
   'el-col': { props: ['span'], template: '<div class="col-stub"><slot /></div>' },
   'el-progress': { props: ['percentage'], template: '<div class="progress-stub" />' },
+  'el-alert': { props: ['title'], template: '<div class="alert-stub">{{ title }}</div>' },
+  'el-empty': { props: ['description'], template: '<div class="empty-stub">{{ description }}</div>' },
+  'el-descriptions': { template: '<div class="desc-stub"><slot /></div>' },
+  'el-descriptions-item': { props: ['label'], template: '<div class="desc-item"><slot /></div>' },
+  'el-dialog': { template: '<div class="dialog-stub"><slot /></div>' },
   'el-table': { props: ['data'], template: '<div class="el-table-stub" :data-count="(data || []).length"><slot /></div>' },
   'el-switch': true,
   FilterBar: { template: '<div class="filter-stub"><slot /></div>' },
@@ -193,6 +216,93 @@ describe('监控页加载失败可重试', () => {
     await flushPromises()
     expect(w.find('.state-stub').exists()).toBe(false)
     expect(w.find('pre.metrics').text()).toContain('jvm_memory_used_bytes 1024')
+    w.unmount()
+  })
+
+  it('性能监控：任一子接口失败不再抛出未处理异常，重试成功后恢复指标', async () => {
+    api.getServerMonitor.mockResolvedValue({ data: { data: { cpu: { systemCpuLoad: '12.5', osName: 'node-perf' }, jvm: { heapUsage: '30' }, disk: [] } } })
+    api.getDbMonitor.mockResolvedValue({ data: { data: { pool: { usageRate: '10' } } } })
+    api.getCacheMonitor
+      .mockRejectedValueOnce(new Error('redis down'))
+      .mockResolvedValueOnce({ data: { data: { redis_version: '7.2.4', used_memory_human: '2M' } } })
+    const w = mountPage(PerformanceMonitor)
+    await flushPromises()
+    expect(w.find('.state-stub').attributes('data-type')).toBe('error')
+    expect(w.text()).toContain('性能监控加载失败：redis down')
+
+    await w.find('.state-stub .btn-stub').trigger('click')
+    await flushPromises()
+    expect(w.find('.state-stub').exists()).toBe(false)
+    expect(w.text()).toContain('7.2.4')
+    w.unmount()
+  })
+
+  it('缓存监控：失败显示错误块并隐藏指标卡，重试成功后恢复', async () => {
+    api.getCacheMonitor
+      .mockRejectedValueOnce(new Error('redis refused'))
+      .mockResolvedValueOnce({ data: { data: { redis_version: '7.2.4', used_memory_human: '2M' } } })
+    const w = mountPage(CacheMonitor)
+    await flushPromises()
+    expect(w.find('.state-stub').attributes('data-type')).toBe('error')
+    expect(w.text()).toContain('缓存监控加载失败：redis refused')
+    expect(w.find('.desc-stub').exists()).toBe(false)
+
+    await w.find('.state-stub .btn-stub').trigger('click')
+    await flushPromises()
+    expect(w.find('.state-stub').exists()).toBe(false)
+    expect(w.text()).toContain('7.2.4')
+    w.unmount()
+  })
+
+  it('注册中心：失败时以错误块替代空表，重试成功后恢复服务列表', async () => {
+    api.listServices
+      .mockRejectedValueOnce(new Error('nacos 503'))
+      .mockResolvedValueOnce({ data: { data: [{ id: 'svc-1', name: 'quant-engine', instances: 2, healthStatus: 'UP' }] } })
+    const w = mountPage(RegistryMonitor)
+    await flushPromises()
+    expect(w.find('.state-stub').attributes('data-type')).toBe('error')
+    expect(w.text()).toContain('服务注册中心加载失败：nacos 503')
+    expect(w.find('.table-stub').exists()).toBe(false)
+
+    await w.find('.state-stub .btn-stub').trigger('click')
+    await flushPromises()
+    expect(w.find('.state-stub').exists()).toBe(false)
+    expect(w.find('.table-stub').attributes('data-count')).toBe('1')
+    w.unmount()
+  })
+
+  it('行情数据中心：健康接口失败展示错误块，重试成功后恢复数据源', async () => {
+    marketApi.getMarketHealth
+      .mockRejectedValueOnce(new Error('market down'))
+      .mockResolvedValueOnce({ data: { data: { sources: [{ source: 'ks', connected: true }] } } })
+    marketApi.getMarketSnapshot.mockResolvedValue({ data: { data: { items: [] } } })
+    const w = mountPage(MarketCenterMonitor)
+    await flushPromises()
+    expect(w.find('.state-stub').attributes('data-type')).toBe('error')
+    expect(w.text()).toContain('行情数据中心加载失败：market down')
+
+    await w.find('.state-stub .btn-stub').trigger('click')
+    await flushPromises()
+    expect(w.find('.state-stub').exists()).toBe(false)
+    expect(w.text()).toContain('ks')
+    w.unmount()
+  })
+
+  it('实时行情监控：健康接口失败展示错误块，重试成功后恢复行情源', async () => {
+    marketApi.getMarketHealth
+      .mockRejectedValueOnce(new Error('quote timeout'))
+      .mockResolvedValueOnce({ data: { data: { sources: [{ source: 'ks', connected: true }] } } })
+    marketApi.getMarketSnapshot.mockResolvedValue({ data: { data: { items: [] } } })
+    marketApi.getMarketIngestStats.mockResolvedValue({ data: { data: { ingested: 10 } } })
+    const w = mountPage(RealtimeQuoteMonitor)
+    await flushPromises()
+    expect(w.find('.state-stub').attributes('data-type')).toBe('error')
+    expect(w.text()).toContain('实时行情监控加载失败：quote timeout')
+
+    await w.find('.state-stub .btn-stub').trigger('click')
+    await flushPromises()
+    expect(w.find('.state-stub').exists()).toBe(false)
+    expect(w.text()).toContain('ks')
     w.unmount()
   })
 })

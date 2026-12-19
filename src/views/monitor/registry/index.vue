@@ -10,9 +10,10 @@
         </div>
       </template>
 
-      <el-alert v-if="errorMsg" type="warning" :closable="false" :title="errorMsg" style="margin-bottom: 12px" />
-
-      <DataTable :data="list" :loading="loading" stripe @refresh="load">
+      <StateBlock v-if="errorMsg" type="error" :title="`服务注册中心加载失败：${errorMsg}`">
+        <el-button type="primary" @click="load">重试</el-button>
+      </StateBlock>
+      <DataTable v-else :data="list" :loading="loading" stripe @refresh="load">
         <el-table-column prop="name" label="服务名称" min-width="220" show-overflow-tooltip />
         <el-table-column prop="instances" label="实例数" width="100" />
         <el-table-column prop="healthStatus" label="健康状态" width="130">
@@ -52,6 +53,7 @@ import { Refresh } from '@element-plus/icons-vue'
 import ElMessage from 'element-plus/es/components/message/index'
 import { listServices, getService, offlineService } from '@/api/modules/monitor'
 import TitleArea from '@/components/business/TitleArea.vue'
+import StateBlock from '@/components/common/StateBlock.vue'
 import DataTable from '@/components/business/DataTable.vue'
 
 defineOptions({ name: 'MonitorRegistry' })
@@ -93,14 +95,18 @@ async function viewDetail(row: any) {
     const res = await getService(row.id)
     detail.value = (res as any)?.data?.data || row
     detailVisible.value = true
-  } catch { /* ignore */ }
+  } catch (e: any) {
+    ElMessage.error(e?.message || '服务详情加载失败')
+  }
 }
 async function offline(row: any) {
   try {
     await offlineService(row.id)
     ElMessage.success('已触发下线')
     await load()
-  } catch { /* ignore */ }
+  } catch (e: any) {
+    ElMessage.error(e?.message || '服务下线失败')
+  }
 }
 onMounted(load)
 </script>

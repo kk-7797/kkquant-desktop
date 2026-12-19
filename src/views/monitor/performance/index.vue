@@ -6,6 +6,11 @@
       <el-button :icon="Refresh" :loading="loading" @click="load">刷新</el-button>
     </div>
 
+    <StateBlock v-if="loadError" type="error" :title="`性能监控加载失败：${loadError}`">
+      <el-button type="primary" @click="load">重试</el-button>
+    </StateBlock>
+
+    <template v-else>
     <el-row :gutter="16">
       <el-col :span="8">
         <el-card shadow="never">
@@ -61,6 +66,7 @@
         </el-card>
       </el-col>
     </el-row>
+    </template>
   </div>
 </template>
 
@@ -71,10 +77,12 @@ import ElMessage from 'element-plus/es/components/message/index'
 import { ElMessageBox } from 'element-plus'
 import { getServerMonitor, getDbMonitor, getCacheMonitor, clearCache as clearCacheApi } from '@/api/modules/monitor'
 import TitleArea from '@/components/business/TitleArea.vue'
+import StateBlock from '@/components/common/StateBlock.vue'
 
 defineOptions({ name: 'MonitorPerformance' })
 
 const loading = ref(false)
+const loadError = ref('')
 const server = reactive<any>({ cpu: {}, jvm: {}, disk: [] })
 const db = reactive<any>({ pool: {} })
 const cache = reactive<any>({})
@@ -88,8 +96,17 @@ function toPct(v: any) {
 const jvmColor = '#409eff'
 const dbColor = '#e6a23c'
 
+function errTextOf(e: unknown, fallback: string): string {
+  if (e instanceof Error && e.message) return e.message
+  const resp = (e as { response?: { data?: { msg?: string } } })?.response?.data
+  if (resp?.msg) return resp.msg
+  if (typeof e === 'string' && e) return e
+  return fallback
+}
+
 async function load() {
   loading.value = true
+  loadError.value = ''
   try {
     const [s, d, c] = await Promise.all([getServerMonitor(), getDbMonitor(), getCacheMonitor()])
     const sd = (s as any)?.data?.data || {}
@@ -98,6 +115,8 @@ async function load() {
     server.disk = sd.disk || []
     Object.assign(db.pool, (d as any)?.data?.data?.pool || {})
     Object.assign(cache, (c as any)?.data?.data || {})
+  } catch (e) {
+    loadError.value = errTextOf(e, '未知错误')
   } finally { loading.value = false }
 }
 async function clearCache() {

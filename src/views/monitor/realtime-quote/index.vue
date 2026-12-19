@@ -7,6 +7,11 @@
       </template>
     </TitleArea>
 
+    <StateBlock v-if="healthError" type="error" :title="`实时行情监控加载失败：${healthError}`">
+      <el-button type="primary" @click="loadAll">重试</el-button>
+    </StateBlock>
+
+    <template v-else>
     <el-card shadow="never" class="section-card">
       <template #header>行情源健康</template>
       <el-row :gutter="16">
@@ -92,6 +97,7 @@
         </el-card>
       </el-col>
     </el-row>
+    </template>
   </div>
 </template>
 
@@ -99,6 +105,7 @@
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { ElMessage } from 'element-plus'
 import TitleArea from '@/components/business/TitleArea.vue'
+import StateBlock from '@/components/common/StateBlock.vue'
 import { formatTime } from '@/utils/relay-ui'
 import {
   extractMarketSnapshotList,
@@ -114,6 +121,7 @@ const snapLoading = ref(false)
 const syncing = ref(false)
 const auto = ref(false)
 const healthRaw = ref<any>(null)
+const healthError = ref('')
 const snapshot = ref<MarketSnapshotItem[]>([])
 const snapSymbols = ref('SH600519,SZ000858')
 const ingest = ref<any>({})
@@ -136,8 +144,10 @@ async function loadHealth() {
   try {
     const res: any = await getMarketHealth()
     healthRaw.value = res?.data?.data ?? {}
+    healthError.value = ''
   } catch (e: any) {
-    ElMessage.error(e?.response?.data?.msg || e?.message || '行情健康加载失败')
+    healthRaw.value = null
+    healthError.value = e?.response?.data?.msg || e?.message || '行情健康加载失败'
   }
 }
 

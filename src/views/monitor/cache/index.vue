@@ -6,9 +6,12 @@
       </template>
     </TitleArea>
 
-    <el-alert v-if="errorMsg" type="error" :title="errorMsg" show-icon class="err-alert" />
+    <StateBlock v-if="errorMsg" type="error" :title="`缓存监控加载失败：${errorMsg}`">
+      <el-button type="primary" @click="load">重试</el-button>
+    </StateBlock>
 
-    <el-row :gutter="16" class="stat-row" v-else>
+    <template v-else>
+    <el-row :gutter="16" class="stat-row">
       <el-col :span="8" v-for="s in stats" :key="s.label">
         <el-card shadow="hover" class="stat-card">
           <div class="stat-label">{{ s.label }}</div>
@@ -25,6 +28,7 @@
         </el-descriptions-item>
       </el-descriptions>
     </el-card>
+    </template>
   </div>
 </template>
 
@@ -32,6 +36,7 @@
 import { ref, computed, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
 import TitleArea from '@/components/business/TitleArea.vue'
+import StateBlock from '@/components/common/StateBlock.vue'
 import { getCacheMonitor, clearCache } from '@/api/modules/monitor'
 
 const loading = ref(false)
