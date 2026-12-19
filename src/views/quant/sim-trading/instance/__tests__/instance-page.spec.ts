@@ -1,6 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { nextTick } from 'vue'
+import { createPinia, setActivePinia } from 'pinia'
+
+vi.mock('@/api/modules/user', () => ({
+  getUserSettings: vi.fn(async () => ({ data: { data: {} } })),
+  putUserSettings: vi.fn(async () => ({ data: {} })),
+}))
 
 const api = vi.hoisted(() => ({
   listInstances: vi.fn(),
@@ -32,9 +38,14 @@ const stubs = {
   },
   DataTable: {
     name: 'DataTable',
-    props: ['data', 'loading'],
+    props: ['data', 'loading', 'density'],
     emits: ['refresh'],
-    template: '<div class="table-stub" :data-count="data.length"><slot /></div>',
+    template: '<div class="table-stub" :data-count="data.length" :data-density="density"><slot name="toolbar" /><slot /></div>',
+  },
+  TablePrefsControl: {
+    name: 'TablePrefsControl',
+    props: ['columns', 'hidden', 'density'],
+    template: '<div class="table-prefs" />',
   },
   'el-table-column': true,
   'el-tag': {
@@ -89,6 +100,7 @@ function vmOf(wrapper: ReturnType<typeof pageBody>) {
 
 describe('模拟交易实例页：列表、创建与动作异常', () => {
   beforeEach(() => {
+    setActivePinia(createPinia())
     api.listInstances.mockReset().mockResolvedValue({
       data: { data: { records: [{ instanceId: 'sim-1', strategyId: 7, status: 'RUNNING', initialCapital: 100000 }], total: 1 } },
     })
@@ -113,6 +125,8 @@ describe('模拟交易实例页：列表、创建与动作异常', () => {
     })
     expect(wrapper.find('.table-stub').attributes('data-count')).toBe('1')
     expect(wrapper.find('.pager-stub').text()).toBe('1')
+    expect(wrapper.find('.table-prefs').exists()).toBe(true)
+    expect(wrapper.find('.table-stub').attributes('data-density')).toBe('comfortable')
     wrapper.unmount()
   })
 

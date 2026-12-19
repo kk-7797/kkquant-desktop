@@ -1,5 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+
+vi.mock('@/api/modules/user', () => ({
+  getUserSettings: vi.fn(async () => ({ data: { data: {} } })),
+  putUserSettings: vi.fn(async () => ({ data: {} })),
+}))
 
 const api = vi.hoisted(() => ({
   queryPerformance: vi.fn(),
@@ -34,9 +40,14 @@ const stubs = {
   },
   DataTable: {
     name: 'DataTable',
-    props: ['data', 'loading'],
+    props: ['data', 'loading', 'density'],
     emits: ['refresh'],
-    template: '<div class="table-stub" :data-count="(data || []).length"><slot /></div>',
+    template: '<div class="table-stub" :data-count="(data || []).length" :data-density="density"><slot name="toolbar" /><slot /></div>',
+  },
+  TablePrefsControl: {
+    name: 'TablePrefsControl',
+    props: ['columns', 'hidden', 'density'],
+    template: '<div class="table-prefs" />',
   },
   NumberCell: { props: ['value'], template: '<span class="number-cell-stub" />' },
   PnlText: { props: ['value', 'mode'], template: '<span class="pnl-stub" />' },
@@ -70,6 +81,7 @@ function pageBody() {
 
 describe('模拟绩效页：汇总、明细与异常态', () => {
   beforeEach(() => {
+    setActivePinia(createPinia())
     api.queryPerformance.mockReset().mockResolvedValue({
       data: { data: { records: [{ id: 1, strategyId: 7, totalPnlAmount: 1234.5 }], total: 1 } },
     })
@@ -108,6 +120,8 @@ describe('模拟绩效页：汇总、明细与异常态', () => {
     expect(api.queryPerformance).toHaveBeenCalledWith(7, {})
     expect(api.queryPerformanceSummary).toHaveBeenCalledWith(7)
     expect(wrapper.find('.table-stub').attributes('data-count')).toBe('1')
+    expect(wrapper.find('.table-prefs').exists()).toBe(true)
+    expect(wrapper.find('.table-stub').attributes('data-density')).toBe('comfortable')
     expect(wrapper.find('.pager-stub').text()).toBe('1')
     // 六张汇总卡 + 一张绩效明细卡
     expect(wrapper.findAll('.card-stub')).toHaveLength(7)

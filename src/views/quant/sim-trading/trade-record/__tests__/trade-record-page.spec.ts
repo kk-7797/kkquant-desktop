@@ -1,5 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+
+vi.mock('@/api/modules/user', () => ({
+  getUserSettings: vi.fn(async () => ({ data: { data: {} } })),
+  putUserSettings: vi.fn(async () => ({ data: {} })),
+}))
 
 const api = vi.hoisted(() => ({ queryTradeRecords: vi.fn() }))
 
@@ -21,9 +27,14 @@ const stubs = {
   PageCard: { props: ['title'], template: '<section class="card-stub"><slot /></section>' },
   DataTable: {
     name: 'DataTable',
-    props: ['data', 'loading'],
+    props: ['data', 'loading', 'density'],
     emits: ['refresh'],
-    template: '<div class="table-stub" :data-count="(data || []).length"><slot /></div>',
+    template: '<div class="table-stub" :data-count="(data || []).length" :data-density="density"><slot name="toolbar" /><slot /></div>',
+  },
+  TablePrefsControl: {
+    name: 'TablePrefsControl',
+    props: ['columns', 'hidden', 'density'],
+    template: '<div class="table-prefs" />',
   },
   InstanceSelect: {
     name: 'InstanceSelect',
@@ -65,6 +76,7 @@ function pageBody() {
 
 describe('模拟成交记录页：查询、重置与异常态', () => {
   beforeEach(() => {
+    setActivePinia(createPinia())
     api.queryTradeRecords.mockReset().mockResolvedValue({
       data: { data: { records: [{ id: 1, symbol: '600000', returnRate: 0.1234 }], total: 1 } },
     })
@@ -84,6 +96,8 @@ describe('模拟成交记录页：查询、重置与异常态', () => {
       pageSize: 15,
     })
     expect(wrapper.find('.table-stub').attributes('data-count')).toBe('1')
+    expect(wrapper.find('.table-prefs').exists()).toBe(true)
+    expect(wrapper.find('.table-stub').attributes('data-density')).toBe('comfortable')
     expect(wrapper.find('.pager-stub').text()).toBe('1')
     wrapper.unmount()
   })

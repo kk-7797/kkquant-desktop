@@ -37,26 +37,36 @@
         <el-button link type="primary" @click="load">重试</el-button>
       </el-alert>
 
-      <DataTable :data="list" :loading="loading" stripe @refresh="load">
+      <DataTable :data="list" :loading="loading" :density="density" stripe @refresh="load">
+        <template #toolbar>
+          <TablePrefsControl
+            :columns="TABLE_COLUMNS"
+            :hidden="[...hidden]"
+            :density="density"
+            @toggle="toggleHidden"
+            @update:density="setDensity"
+            @reset="handleResetPrefs"
+          />
+        </template>
         <el-table-column prop="id" label="ID" width="80" />
-        <el-table-column prop="instanceId" label="实例ID" width="200" show-overflow-tooltip />
-        <el-table-column prop="strategyId" label="策略ID" width="90" align="center" />
+        <el-table-column v-if="!isHidden('instanceId')" prop="instanceId" label="实例ID" width="200" show-overflow-tooltip />
+        <el-table-column v-if="!isHidden('strategyId')" prop="strategyId" label="策略ID" width="90" align="center" />
         <el-table-column prop="symbol" label="标的" width="110" />
         <el-table-column prop="buyPrice" label="买入价" width="100" align="right">
           <template #default="{ row }"><NumberCell :value="row.buyPrice" /></template>
         </el-table-column>
-        <el-table-column prop="buyTime" label="买入时间" width="180" />
+        <el-table-column v-if="!isHidden('buyTime')" prop="buyTime" label="买入时间" width="180" />
         <el-table-column prop="sellPrice" label="卖出价" width="100" align="right">
           <template #default="{ row }"><NumberCell :value="row.sellPrice" /></template>
         </el-table-column>
-        <el-table-column prop="sellTime" label="卖出时间" width="180" />
+        <el-table-column v-if="!isHidden('sellTime')" prop="sellTime" label="卖出时间" width="180" />
         <el-table-column prop="quantity" label="数量" width="90" align="right">
           <template #default="{ row }"><NumberCell :value="row.quantity" /></template>
         </el-table-column>
-        <el-table-column prop="holdingDuration" label="持有时长" width="110" align="right">
+        <el-table-column v-if="!isHidden('holdingDuration')" prop="holdingDuration" label="持有时长" width="110" align="right">
           <template #default="{ row }"><NumberCell :value="row.holdingDuration" /></template>
         </el-table-column>
-        <el-table-column prop="returnRate" label="收益率" width="100" align="right">
+        <el-table-column v-if="!isHidden('returnRate')" prop="returnRate" label="收益率" width="100" align="right">
           <template #default="{ row }">
             <PnlText :value="row.returnRate == null ? null : row.returnRate * 100" mode="rate" />
           </template>
@@ -81,6 +91,8 @@ import PaginationBar from '@/components/business/PaginationBar.vue'
 import InstanceSelect from '@/components/business/InstanceSelect.vue'
 import PnlText from '@/components/business/PnlText.vue'
 import NumberCell from '@/components/business/NumberCell.vue'
+import TablePrefsControl from '@/components/business/TablePrefsControl.vue'
+import { useTablePrefs } from '@/composables/useTablePrefs'
 import { unwrapApi } from '@/utils/api-response'
 
 defineOptions({ name: 'QuantSimTradeRecord' })
@@ -104,7 +116,18 @@ const query = reactive({
   strategyId: '',
 })
 
+const TABLE_COLUMNS = [
+  { key: 'instanceId', label: '实例ID' },
+  { key: 'strategyId', label: '策略ID' },
+  { key: 'buyTime', label: '买入时间' },
+  { key: 'sellTime', label: '卖出时间' },
+  { key: 'holdingDuration', label: '持有时长' },
+  { key: 'returnRate', label: '收益率' },
+]
+const { density, hidden, isHidden, toggleHidden, setDensity, saveFilter, filter, reset: resetTablePrefs } = useTablePrefs('quant.sim-trade-record')
+
 async function load() {
+  saveFilter({ symbol: query.symbol, instanceId: query.instanceId, strategyId: query.strategyId, dateRange: dateRange.value })
   loading.value = true
   loadError.value = ''
   try {
@@ -138,7 +161,19 @@ function reset() {
   load()
 }
 
-onMounted(load)
+function handleResetPrefs() {
+  resetTablePrefs()
+  reset()
+}
+
+onMounted(() => {
+  const f = filter.value
+  if (typeof f.symbol === 'string') query.symbol = f.symbol
+  if (typeof f.instanceId === 'string') query.instanceId = f.instanceId
+  if (typeof f.strategyId === 'string') query.strategyId = f.strategyId
+  if (Array.isArray(f.dateRange) && f.dateRange.length === 2) dateRange.value = [f.dateRange[0], f.dateRange[1]]
+  load()
+})
 </script>
 
 <style scoped>

@@ -21,9 +21,19 @@
 
     <PageCard title="持仓列表">
       <el-empty v-if="!list.length" description="暂无持仓数据" />
-      <DataTable v-else :data="list" stripe>
+      <DataTable v-else :data="list" :density="density" stripe>
+        <template #toolbar>
+          <TablePrefsControl
+            :columns="TABLE_COLUMNS"
+            :hidden="[...hidden]"
+            :density="density"
+            @toggle="toggleHidden"
+            @update:density="setDensity"
+            @reset="handleResetPrefs"
+          />
+        </template>
         <el-table-column prop="id" label="ID" width="80" />
-        <el-table-column prop="instanceId" label="实例ID" width="220" show-overflow-tooltip />
+        <el-table-column v-if="!isHidden('instanceId')" prop="instanceId" label="实例ID" width="220" show-overflow-tooltip />
         <el-table-column prop="symbol" label="标的" width="120" />
         <el-table-column prop="quantity" label="数量" width="120" align="right">
           <template #default="{ row }"><NumberCell :value="row.quantity" /></template>
@@ -31,9 +41,9 @@
         <el-table-column prop="costPrice" label="成本价" width="120" align="right">
           <template #default="{ row }"><NumberCell :value="row.costPrice" /></template>
         </el-table-column>
-        <el-table-column prop="openedAt" label="开仓时间" width="180" />
-        <el-table-column prop="lastAddedAt" label="最近加仓" width="180" />
-        <el-table-column prop="openSignalCode" label="开仓信号" min-width="160" show-overflow-tooltip />
+        <el-table-column v-if="!isHidden('openedAt')" prop="openedAt" label="开仓时间" width="180" />
+        <el-table-column v-if="!isHidden('lastAddedAt')" prop="lastAddedAt" label="最近加仓" width="180" />
+        <el-table-column v-if="!isHidden('openSignalCode')" prop="openSignalCode" label="开仓信号" min-width="160" show-overflow-tooltip />
       </DataTable>
     </PageCard>
   </div>
@@ -48,6 +58,8 @@ import PageCard from '@/components/business/PageCard.vue'
 import DataTable from '@/components/business/DataTable.vue'
 import InstanceSelect from '@/components/business/InstanceSelect.vue'
 import NumberCell from '@/components/business/NumberCell.vue'
+import TablePrefsControl from '@/components/business/TablePrefsControl.vue'
+import { useTablePrefs } from '@/composables/useTablePrefs'
 import { unwrapApi } from '@/utils/api-response'
 
 defineOptions({ name: 'QuantSimPosition' })
@@ -57,7 +69,16 @@ const loadError = ref('')
 const list = ref<SimPositionVO[]>([])
 const instanceId = ref<string | undefined>(undefined)
 
+const TABLE_COLUMNS = [
+  { key: 'instanceId', label: '实例ID' },
+  { key: 'openedAt', label: '开仓时间' },
+  { key: 'lastAddedAt', label: '最近加仓' },
+  { key: 'openSignalCode', label: '开仓信号' },
+]
+const { density, hidden, isHidden, toggleHidden, setDensity, saveFilter, filter, reset: resetTablePrefs } = useTablePrefs('quant.sim-position')
+
 async function load() {
+  saveFilter({ instanceId: instanceId.value })
   loading.value = true
   loadError.value = ''
   try {
@@ -69,7 +90,16 @@ async function load() {
   } finally { loading.value = false }
 }
 
-onMounted(() => { load() })
+function handleResetPrefs() {
+  resetTablePrefs()
+  instanceId.value = undefined
+  load()
+}
+
+onMounted(() => {
+  if (typeof filter.value.instanceId === 'string') instanceId.value = filter.value.instanceId
+  load()
+})
 </script>
 
 <style scoped>

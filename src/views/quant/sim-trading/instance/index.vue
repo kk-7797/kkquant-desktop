@@ -20,10 +20,20 @@
       >
         <el-button link type="primary" @click="load">重试</el-button>
       </el-alert>
-      <DataTable :data="list" :loading="loading" stripe @refresh="load">
+      <DataTable :data="list" :loading="loading" :density="density" stripe @refresh="load">
+        <template #toolbar>
+          <TablePrefsControl
+            :columns="TABLE_COLUMNS"
+            :hidden="[...hidden]"
+            :density="density"
+            @toggle="toggleHidden"
+            @update:density="setDensity"
+            @reset="handleResetPrefs"
+          />
+        </template>
         <el-table-column prop="instanceId" label="实例ID" width="200" show-overflow-tooltip />
-        <el-table-column prop="strategyId" label="策略ID" width="100" align="center" />
-        <el-table-column prop="initialCapital" label="初始资金" width="130" align="right">
+        <el-table-column v-if="!isHidden('strategyId')" prop="strategyId" label="策略ID" width="100" align="center" />
+        <el-table-column v-if="!isHidden('initialCapital')" prop="initialCapital" label="初始资金" width="130" align="right">
           <template #default="{ row }"><NumberCell :value="row.initialCapital" /></template>
         </el-table-column>
         <el-table-column prop="status" label="状态" width="100" align="center">
@@ -31,8 +41,8 @@
             <StatusTag :status="row.status" :map="INSTANCE_STATUS_MAP" />
           </template>
         </el-table-column>
-        <el-table-column prop="channel" label="通道" width="110" />
-        <el-table-column prop="startedAt" label="启动时间" width="180" />
+        <el-table-column v-if="!isHidden('channel')" prop="channel" label="通道" width="110" />
+        <el-table-column v-if="!isHidden('startedAt')" prop="startedAt" label="启动时间" width="180" />
         <el-table-column label="操作" width="280" align="center" fixed="right">
           <template #default="{ row }">
             <el-button link type="success" size="small" :disabled="row.status === 'RUNNING'" @click="doAction(row, 'start')">启动</el-button>
@@ -90,6 +100,8 @@ import DataTable from '@/components/business/DataTable.vue'
 import PaginationBar from '@/components/business/PaginationBar.vue'
 import StatusTag from '@/components/business/StatusTag.vue'
 import NumberCell from '@/components/business/NumberCell.vue'
+import TablePrefsControl from '@/components/business/TablePrefsControl.vue'
+import { useTablePrefs } from '@/composables/useTablePrefs'
 import { unwrapApi } from '@/utils/api-response'
 
 defineOptions({ name: 'QuantSimInstance' })
@@ -107,6 +119,14 @@ const loadError = ref('')
 const list = ref<SimInstanceVO[]>([])
 const total = ref(0)
 const query = reactive({ pageNum: 1, pageSize: 15, status: '', strategyId: undefined as number | undefined })
+
+const TABLE_COLUMNS = [
+  { key: 'strategyId', label: '策略ID' },
+  { key: 'initialCapital', label: '初始资金' },
+  { key: 'channel', label: '通道' },
+  { key: 'startedAt', label: '启动时间' },
+]
+const { density, hidden, isHidden, toggleHidden, setDensity, reset: resetTablePrefs } = useTablePrefs('quant.sim-instance')
 
 const dialogVisible = ref(false)
 const saving = ref(false)
@@ -168,6 +188,11 @@ async function doAction(row: unknown, act: string) {
   } catch (e) {
     ElMessage.error(e instanceof Error ? e.message || '操作失败，请稍后重试' : '操作失败，请稍后重试')
   }
+}
+
+function handleResetPrefs() {
+  resetTablePrefs()
+  load()
 }
 
 onMounted(load)

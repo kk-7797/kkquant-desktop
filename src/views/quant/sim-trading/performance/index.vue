@@ -33,9 +33,19 @@
     </el-row>
 
     <PageCard v-if="strategyId" title="绩效明细">
-      <DataTable :data="list" :loading="loading" stripe @refresh="load">
+      <DataTable :data="list" :loading="loading" :density="density" stripe @refresh="load">
+        <template #toolbar>
+          <TablePrefsControl
+            :columns="TABLE_COLUMNS"
+            :hidden="[...hidden]"
+            :density="density"
+            @toggle="toggleHidden"
+            @update:density="setDensity"
+            @reset="handleResetPrefs"
+          />
+        </template>
         <el-table-column prop="id" label="ID" width="80" />
-        <el-table-column prop="strategyId" label="策略ID" width="100" align="center" />
+        <el-table-column v-if="!isHidden('strategyId')" prop="strategyId" label="策略ID" width="100" align="center" />
         <el-table-column prop="totalClosedTrades" label="平仓笔数" width="110" align="center">
           <template #default="{ row }"><NumberCell :value="row.totalClosedTrades" /></template>
         </el-table-column>
@@ -47,25 +57,25 @@
             <PnlText :value="row.returnRate == null ? null : row.returnRate * 100" mode="rate" />
           </template>
         </el-table-column>
-        <el-table-column prop="winRatio" label="胜率" width="100" align="right">
+        <el-table-column v-if="!isHidden('winRatio')" prop="winRatio" label="胜率" width="100" align="right">
           <template #default="{ row }">
             <NumberCell :value="row.winRatio" :formatter="percentText" />
           </template>
         </el-table-column>
-        <el-table-column prop="maxDrawdown" label="最大回撤" width="110" align="right">
+        <el-table-column v-if="!isHidden('maxDrawdown')" prop="maxDrawdown" label="最大回撤" width="110" align="right">
           <template #default="{ row }">
             <NumberCell :value="row.maxDrawdown" :formatter="percentText" />
           </template>
         </el-table-column>
-        <el-table-column prop="sharpeRatio" label="夏普" width="100" align="right">
+        <el-table-column v-if="!isHidden('sharpeRatio')" prop="sharpeRatio" label="夏普" width="100" align="right">
           <template #default="{ row }"><NumberCell :value="row.sharpeRatio" /></template>
         </el-table-column>
-        <el-table-column prop="annualizedReturn" label="年化" width="100" align="right">
+        <el-table-column v-if="!isHidden('annualizedReturn')" prop="annualizedReturn" label="年化" width="100" align="right">
           <template #default="{ row }">
             <PnlText :value="row.annualizedReturn == null ? null : row.annualizedReturn * 100" mode="rate" />
           </template>
         </el-table-column>
-        <el-table-column prop="statisticTime" label="统计时间" width="180" />
+        <el-table-column v-if="!isHidden('statisticTime')" prop="statisticTime" label="统计时间" width="180" />
       </DataTable>
       <PaginationBar v-model:current-page="query.pageNum" v-model:page-size="query.pageSize" :total="total" @change="load" />
     </PageCard>
@@ -73,7 +83,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive } from 'vue'
+import { ref, reactive, onMounted } from 'vue'
 import {
   queryPerformance,
   queryPerformanceSummary,
@@ -88,6 +98,8 @@ import StatCard from '@/components/business/StatCard.vue'
 import StrategySelect from '@/components/business/StrategySelect.vue'
 import PnlText from '@/components/business/PnlText.vue'
 import NumberCell from '@/components/business/NumberCell.vue'
+import TablePrefsControl from '@/components/business/TablePrefsControl.vue'
+import { useTablePrefs } from '@/composables/useTablePrefs'
 import StateBlock from '@/components/common/StateBlock.vue'
 import { unwrapApi } from '@/utils/api-response'
 
@@ -118,6 +130,16 @@ const strategyId = ref<string | undefined>(undefined)
 const query = reactive({ pageNum: 1, pageSize: 15 })
 const summaryCards = ref<SummaryCard[]>([])
 
+const TABLE_COLUMNS = [
+  { key: 'strategyId', label: '策略ID' },
+  { key: 'winRatio', label: '胜率' },
+  { key: 'maxDrawdown', label: '最大回撤' },
+  { key: 'sharpeRatio', label: '夏普' },
+  { key: 'annualizedReturn', label: '年化' },
+  { key: 'statisticTime', label: '统计时间' },
+]
+const { density, hidden, isHidden, toggleHidden, setDensity, saveFilter, filter, reset: resetTablePrefs } = useTablePrefs('quant.sim-performance')
+
 function signTone(v: number | null | undefined): 'up' | 'down' | 'neutral' {
   if (v == null || !Number.isFinite(v)) return 'neutral'
   return v > 0 ? 'up' : v < 0 ? 'down' : 'neutral'
@@ -128,6 +150,7 @@ function percentText(v: number | string): string {
 }
 
 async function load() {
+  saveFilter({ strategyId: strategyId.value })
   if (!strategyId.value) return
   const sid = Number(strategyId.value)
   if (!Number.isFinite(sid)) return
@@ -161,6 +184,21 @@ async function load() {
     summaryLoading.value = false
   }
 }
+
+function handleResetPrefs() {
+  resetTablePrefs()
+  strategyId.value = undefined
+  list.value = []
+  total.value = 0
+  summaryCards.value = []
+}
+
+onMounted(() => {
+  if (typeof filter.value.strategyId === 'string' && filter.value.strategyId) {
+    strategyId.value = filter.value.strategyId
+    load()
+  }
+})
 </script>
 
 <style scoped>

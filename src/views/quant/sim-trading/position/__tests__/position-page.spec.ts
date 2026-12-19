@@ -1,5 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+
+vi.mock('@/api/modules/user', () => ({
+  getUserSettings: vi.fn(async () => ({ data: { data: {} } })),
+  putUserSettings: vi.fn(async () => ({ data: {} })),
+}))
 
 const api = vi.hoisted(() => ({ queryPositions: vi.fn() }))
 
@@ -20,8 +26,13 @@ const stubs = {
   PageCard: { props: ['title'], template: '<section class="card-stub"><slot /></section>' },
   DataTable: {
     name: 'DataTable',
-    props: ['data'],
-    template: '<div class="table-stub" :data-count="(data || []).length" />',
+    props: ['data', 'density'],
+    template: '<div class="table-stub" :data-count="(data || []).length" :data-density="density"><slot name="toolbar" /></div>',
+  },
+  TablePrefsControl: {
+    name: 'TablePrefsControl',
+    props: ['columns', 'hidden', 'density'],
+    template: '<div class="table-prefs" />',
   },
   InstanceSelect: {
     name: 'InstanceSelect',
@@ -49,6 +60,7 @@ function pageBody() {
 
 describe('模拟持仓页：挂载、空态与异常态', () => {
   beforeEach(() => {
+    setActivePinia(createPinia())
     api.queryPositions.mockReset().mockResolvedValue({ data: { data: [] } })
   })
 
@@ -70,6 +82,8 @@ describe('模拟持仓页：挂载、空态与异常态', () => {
     const wrapper = pageBody()
     await flushPromises()
     expect(wrapper.find('.table-stub').attributes('data-count')).toBe('1')
+    expect(wrapper.find('.table-prefs').exists()).toBe(true)
+    expect(wrapper.find('.table-stub').attributes('data-density')).toBe('comfortable')
 
     await wrapper.findComponent({ name: 'InstanceSelect' }).vm.$emit('update:modelValue', 'sim-9')
     await wrapper.find('.btn-stub').trigger('click')
