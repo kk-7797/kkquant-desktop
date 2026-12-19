@@ -76,6 +76,7 @@ const listLocalAlerts = vi.fn()
 const ackLocalAlert = vi.fn()
 const listLocalRuns = vi.fn()
 const listLocalStrategyBacktests = vi.fn()
+const listLibraryStrategies = vi.fn()
 
 vi.mock('@/api/modules/local', () => ({
   LocalApiError: class LocalApiError extends Error {},
@@ -101,6 +102,10 @@ vi.mock('@/api/modules/local', () => ({
     Promise.resolve({ hasData: false, points: [], metrics: {} }),
   getLocalPulseOrderDist: () =>
     Promise.resolve({ days: 1, total: 0, bySymbol: [] }),
+}))
+
+vi.mock('@/api/modules/strategy-library', () => ({
+  listLibraryStrategies: (...a: unknown[]) => listLibraryStrategies(...a),
 }))
 
 import Workbench from '@/views/agent/Workbench.vue'
@@ -205,6 +210,7 @@ beforeEach(() => {
   })
   listLocalAdvice.mockResolvedValue({ count: 0, items: [] })
   listLocalStrategies.mockResolvedValue({ count: 0, items: [] })
+  listLibraryStrategies.mockResolvedValue({ items: [], localCount: 0, sharedCount: 0, errors: [] })
   listLocalAlerts.mockResolvedValue({ count: 0, items: [] })
   ackLocalAlert.mockResolvedValue({ acked: true })
   listLocalRuns.mockResolvedValue({ count: 0, items: [] })
@@ -824,6 +830,76 @@ describe('Workbench 模拟/实盘互斥视图', () => {
     expect(text).toContain('实盘视图')
     expect(text).not.toContain('待你处理')
     expect(text).not.toContain('全平') // 模拟建议卡没有串进来
+    wrapper.unmount()
+  })
+})
+
+describe('B3-4-2 加载分支安全网', () => {
+  it('策略库某一库失败时，错误文案与本机/共享计数如实展示，不整体崩空', async () => {
+    listLibraryStrategies.mockResolvedValue({
+      items: [
+        { key: 'local:s1', name: '双均线', status: 'draft', version: 1, origin: 'local' },
+      ],
+      localCount: 1,
+      sharedCount: 0,
+      errors: ['共享库读取失败：MCP 超时'],
+    })
+
+    const wrapper = mount(Workbench, { global: { stubs } })
+    await flushPromises()
+    const text = wrapper.text()
+
+    expect(text).toContain('本机 1')
+    expect(text).toContain('共享库读取失败：MCP 超时')
+    wrapper.unmount()
+  })
+
+  it('建议统计接口失败时，复盘卡落到错误态，不崩也不显示旧数字', async () => {
+    getLocalAdviceStats.mockRejectedValue(new Error('统计接口不可用'))
+
+    const wrapper = mount(Workbench, { global: { stubs } })
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('统计接口不可用')
+    wrapper.unmount()
+  })
+
+  it('P0 横幅点「确认」按单条归档调用 ack 接口', async () => {
+    listLocalAlerts.mockResolvedValue({
+      count: 1,
+      items: [{
+        id: 'al1',
+        rule_id: 'r1',
+        symbol: '600519',
+        level: 'P0',
+        message: '行情网关离线',
+        triggered_at: '2026-11-09T09:00:00',
+        trigger_value: '',
+        delivered_channels: '',
+        ack_at: null,
+        repeat_count: 1,
+      }],
+    })
+
+    const wrapper = mount(Workbench, { global: { stubs } })
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('行情网关离线')
+    await button(wrapper, '确认').trigger('click')
+    await flushPromises()
+    expect(ackLocalAlert).toHaveBeenCalledWith('al1')
+    wrapper.unmount()
+  })
+
+  it('健康接口拒绝时，行情口径落「不可用」，不显示 kkdate 在线', async () => {
+    getLocalHealth.mockRejectedValue(new Error('本机引擎未响应'))
+
+    const wrapper = mount(Workbench, { global: { stubs } })
+    await flushPromises()
+
+    const text = wrapper.text()
+    expect(text).not.toContain('kkdate 在线')
+    expect(text).toContain('不可用')
     wrapper.unmount()
   })
 })
