@@ -900,7 +900,9 @@ onMounted(() => {
       :title="`未与服务端同步：${fallbackReason}（当前显示本机数据，网页端的改动在这里看不到）`"
       class="note"
     />
-    <el-alert v-if="lastError" type="warning" :closable="false" show-icon :title="lastError" class="note" />
+    <el-alert v-if="lastError" type="warning" :closable="false" show-icon :title="lastError" class="note">
+      <el-button size="small" plain @click="load">重试</el-button>
+    </el-alert>
 
     <el-alert
       v-if="outbox && (outbox.pending > 0 || outbox.failed > 0 || outbox.blocked > 0 || outbox.skipped > 0)"

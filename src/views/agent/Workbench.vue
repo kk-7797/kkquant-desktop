@@ -38,7 +38,9 @@
       show-icon
       title="本机量化引擎未连接"
       :description="engineHelp"
-    />
+    >
+      <el-button size="small" @click="load()">重试连接</el-button>
+    </el-alert>
 
     <!-- P0 告警横幅：打断，不藏在卡片里。已恢复的行情告警不进横幅（记录仍在告警中心） -->
     <AlertsBanner

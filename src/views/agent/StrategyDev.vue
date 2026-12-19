@@ -1014,7 +1014,9 @@ onMounted(load)
       :title="ONLINE_STRATEGY_NOTE"
     />
 
-    <el-alert v-if="lastError && !userStore.isOnline" type="warning" :closable="false" show-icon :title="lastError" />
+    <el-alert v-if="lastError && !userStore.isOnline" type="warning" :closable="false" show-icon :title="lastError">
+      <el-button size="small" plain @click="load">重试</el-button>
+    </el-alert>
 
     <el-alert
       v-if="!userStore.isOnline && (duplicateNames.length || demoCount)"
@@ -1228,7 +1230,9 @@ onMounted(load)
         :closable="false"
         show-icon
         :title="sharedError"
-      />
+      >
+        <el-button size="small" plain @click="load">重试</el-button>
+      </el-alert>
       <el-table
         v-else
         v-loading="loading"
