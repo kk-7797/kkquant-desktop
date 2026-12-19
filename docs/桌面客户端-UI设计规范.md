@@ -139,7 +139,7 @@ ECharts 不认 CSS 变量，图表 series 色从 JS 色板取：
 - 数值列右对齐、等宽数字（`--kk-font-family-numeric`）；金额/收益率/成交量走 `NumberCell`，盈亏涨跌走 `PnlText`，状态走 `StatusTag`，标的走 `TickerCell`。
 - 缺值统一显示 `—`（`NumberCell` / `PlaceholderText`），不补 0、不显示空串。
 - 窄窗口收起次要列（通道、账号、明细时间等），主列保留；收起逻辑与 `narrow` 响应式分支写在列 `v-if` 上，详情在抽屉/弹窗内保留。
-- 列显隐、表格密度、常用筛选的偏好持久化属 B3-5，落地前页面不自行写死列配置。
+- 列显隐、表格密度、常用筛选偏好走 `useTablePrefs(<namespace>)`（B3-5）：偏好键 `ui.table.<ns>.hidden/.density/.filter`，经设置白名单落本机缓存并账号同步；解析失败回退默认（全显 / 舒适密度 / 空筛选），不补伪造条件。页面在自身表格上接入该 composable，不自行写死列配置与本地存储。
 
 ## 4. 页面模板
 
