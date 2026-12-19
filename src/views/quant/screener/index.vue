@@ -48,8 +48,19 @@
       <DataTable
         :data="resultList"
         :loading="loading"
+        :density="density"
         @selection-change="onSelectionChange"
       >
+        <template #toolbar>
+          <TablePrefsControl
+            :columns="TABLE_COLUMNS"
+            :hidden="[...hidden]"
+            :density="density"
+            @toggle="toggleHidden"
+            @update:density="setDensity"
+            @reset="handleResetPrefs"
+          />
+        </template>
         <el-table-column type="selection" width="48" />
         <el-table-column type="index" label="序号" width="60" />
         <el-table-column label="标的" min-width="180">
@@ -57,22 +68,22 @@
             <TickerCell :code="row.thscode" :name="row.snapshot?.name" />
           </template>
         </el-table-column>
-        <el-table-column label="最新价" min-width="110" align="right">
+        <el-table-column v-if="!isHidden('price')" label="最新价" min-width="110" align="right">
           <template #default="{ row }">
             <NumberCell :value="row.snapshot?.price" />
           </template>
         </el-table-column>
-        <el-table-column label="涨跌幅" min-width="110" align="right">
+        <el-table-column v-if="!isHidden('changePct')" label="涨跌幅" min-width="110" align="right">
           <template #default="{ row }">
             <PnlText :value="row.snapshot?.changePct" mode="rate" />
           </template>
         </el-table-column>
-        <el-table-column label="PE" min-width="100" align="right">
+        <el-table-column v-if="!isHidden('pe')" label="PE" min-width="100" align="right">
           <template #default="{ row }">
             <NumberCell :value="row.snapshot?.pe" />
           </template>
         </el-table-column>
-        <el-table-column label="PB" min-width="100" align="right">
+        <el-table-column v-if="!isHidden('pb')" label="PB" min-width="100" align="right">
           <template #default="{ row }">
             <NumberCell :value="row.snapshot?.pb" />
           </template>
@@ -105,7 +116,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive } from 'vue'
+import { ref, reactive, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
 import PageHeader from '@/components/business/PageHeader.vue'
 import SearchArea from '@/components/business/SearchArea.vue'
@@ -115,6 +126,8 @@ import PaginationBar from '@/components/business/PaginationBar.vue'
 import TickerCell from '@/components/business/TickerCell.vue'
 import NumberCell from '@/components/business/NumberCell.vue'
 import PnlText from '@/components/business/PnlText.vue'
+import TablePrefsControl from '@/components/business/TablePrefsControl.vue'
+import { useTablePrefs } from '@/composables/useTablePrefs'
 import { screen, saveScreenerTemplate } from '@/api/modules/quant-screener'
 import { listStockPools, importFromScreen } from '@/api/modules/quant-stock-pool'
 import type { StockPool } from '@/api/modules/quant-stock-pool'
@@ -149,11 +162,37 @@ const conditions = reactive({
   marketCapMax: undefined as number | undefined,
 })
 
+const TABLE_COLUMNS = [
+  { key: 'price', label: '最新价' },
+  { key: 'changePct', label: '涨跌幅' },
+  { key: 'pe', label: 'PE' },
+  { key: 'pb', label: 'PB' },
+]
+const { density, hidden, isHidden, toggleHidden, setDensity, saveFilter, filter, reset: resetTablePrefs } = useTablePrefs('quant.screener')
+
+onMounted(() => {
+  const f = filter.value
+  if (typeof f.keyword === 'string') conditions.keyword = f.keyword
+  if (typeof f.industry === 'string') conditions.industry = f.industry
+  if (typeof f.peMin === 'number' || f.peMin == null) conditions.peMin = f.peMin as number | undefined
+  if (typeof f.peMax === 'number' || f.peMax == null) conditions.peMax = f.peMax as number | undefined
+  if (typeof f.marketCapMin === 'number' || f.marketCapMin == null) conditions.marketCapMin = f.marketCapMin as number | undefined
+  if (typeof f.marketCapMax === 'number' || f.marketCapMax == null) conditions.marketCapMax = f.marketCapMax as number | undefined
+})
+
 const poolDialogVisible = ref(false)
 const poolList = ref<StockPool[]>([])
 const selectedPoolId = ref<number>()
 
 const handleScreen = async () => {
+  saveFilter({
+    keyword: conditions.keyword || '',
+    industry: conditions.industry || '',
+    peMin: conditions.peMin,
+    peMax: conditions.peMax,
+    marketCapMin: conditions.marketCapMin,
+    marketCapMax: conditions.marketCapMax,
+  })
   loading.value = true
   try {
     const res = await screen(conditions, { pageNum: pageNum.value, pageSize: pageSize.value })
@@ -179,6 +218,20 @@ const onSelectionChange = (rows: ScreenerRow[]) => {
 }
 
 const handleReset = () => {
+  conditions.keyword = ''
+  conditions.industry = ''
+  conditions.peMin = undefined
+  conditions.peMax = undefined
+  conditions.marketCapMin = undefined
+  conditions.marketCapMax = undefined
+  pageNum.value = 1
+  resultList.value = []
+  selectedRows.value = []
+  saveFilter({ keyword: '', industry: '', peMin: undefined, peMax: undefined, marketCapMin: undefined, marketCapMax: undefined })
+}
+
+function handleResetPrefs() {
+  resetTablePrefs()
   conditions.keyword = ''
   conditions.industry = ''
   conditions.peMin = undefined

@@ -3,6 +3,12 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+
+vi.mock('@/api/modules/user', () => ({
+  getUserSettings: vi.fn(async () => ({ data: { data: {} } })),
+  putUserSettings: vi.fn(async () => ({ data: {} })),
+}))
 
 const screener = vi.hoisted(() => ({
   screen: vi.fn(),
@@ -35,10 +41,15 @@ function stubs(initialSelection: Array<{ thscode: string }> = []) {
       template: '<div class="search-stub"><slot /><button class="btn-stub" @click="$emit(\'search\')">筛选</button></div>',
     },
     PageCard: { props: ['title', 'description'], template: '<section class="card-stub"><slot name="actions" /><slot /></section>' },
+    TablePrefsControl: {
+      name: 'TablePrefsControl',
+      props: ['columns', 'hidden', 'density'],
+      template: '<div class="table-prefs" />',
+    },
     DataTable: {
-      props: ['data', 'loading'],
+      props: ['data', 'loading', 'density'],
       emits: ['selection-change', 'refresh'],
-      template: '<div class="table-stub" :data-count="(data || []).length"><slot /></div>',
+      template: '<div class="table-stub" :data-count="(data || []).length" :data-density="density"><slot name="toolbar" /><slot /></div>',
       mounted() {
         ;(this as unknown as { $emit: (e: string, v: unknown) => void }).$emit('selection-change', initialSelection)
       },
@@ -68,6 +79,7 @@ function page(selection: Array<{ thscode: string }> = []) {
 
 describe('标的筛选器页', () => {
   beforeEach(() => {
+    setActivePinia(createPinia())
     screener.screen.mockReset().mockResolvedValue({ data: { data: { records: rows, total: 2 } } })
     screener.saveScreenerTemplate.mockReset().mockResolvedValue({ data: { data: true } })
     pool.listStockPools.mockReset().mockResolvedValue({ data: { data: [{ poolId: 1, poolName: '自选' }] } })
@@ -82,6 +94,14 @@ describe('标的筛选器页', () => {
     await flushPromises()
     expect(screener.screen).toHaveBeenCalledTimes(1)
     expect(w.find('.table-stub').attributes('data-count')).toBe('2')
+    w.unmount()
+  })
+
+  it('渲染表格偏好控件，默认舒适密度', async () => {
+    const w = page()
+    await flushPromises()
+    expect(w.find('.table-prefs').exists()).toBe(true)
+    expect(w.find('.table-stub').attributes('data-density')).toBe('comfortable')
     w.unmount()
   })
 
