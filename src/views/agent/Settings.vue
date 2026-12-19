@@ -23,7 +23,7 @@ import { unwrapApi } from '@/utils/api-response'
 import { SPONSOR_CARDS } from '@/constants/sponsor'
 import { syncMcpMode, mcpClient } from '@/agent/runtime'
 import { hasRealLogin } from '@/agent/auth-bridge'
-import { advancedSectionHint, describeCloudLoadError, mcpFailureHint, mcpSuccessLabel, type CloudLoadError } from '@/utils/settings-advanced'
+import { advancedSectionHint, describeCloudLoadError, mcpFailureHint, mcpSuccessLabel, tokenScopeText, type CloudLoadError } from '@/utils/settings-advanced'
 import { getBaseURL } from '@/api/base'
 import { getLocalHealth, getLocalTrust, getPythonChoice, purgeAllLocalData, type LocalHealth, type PythonChoiceInfo } from '@/api/modules/local'
 import { startMarketApp } from '@/api/modules/market-app'
@@ -874,11 +874,6 @@ async function rotateToken(row: AgentTokenRow) {
   }
 }
 
-function scopeText(row: AgentTokenRow) {
-  const names = Array.isArray(row.scopeNames) ? row.scopeNames.join('/') : ''
-  return row.tradeEnabled ? `${names}（含交易）` : names || '—'
-}
-
 // ── 同步与提醒（F09）─────────────────────────────────────────
 // 开关点了先落本机并即时生效，再整体 PUT 云端；保存失败不回滚（6.2.9.9），
 // 只把状态标成「云端未同步」，用户再点一次就是重试。
@@ -1678,7 +1673,7 @@ onMounted(() => {
                 <el-table-column prop="name" label="名称" min-width="120" />
                 <el-table-column prop="tokenPrefix" label="前缀" min-width="130" />
                 <el-table-column label="权限" min-width="110">
-                  <template #default="{ row }">{{ scopeText(row as AgentTokenRow) }}</template>
+                  <template #default="{ row }">{{ tokenScopeText(row as AgentTokenRow) }}</template>
                 </el-table-column>
                 <el-table-column label="状态" width="86">
                   <template #default="{ row }">

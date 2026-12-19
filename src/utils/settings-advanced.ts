@@ -24,6 +24,21 @@ export function mcpSuccessLabel(count: number): string {
   return `${count} 个工具可用`
 }
 
+/** 接入令牌行的权限范围展示所需的最小结构 */
+export interface TokenScopeView {
+  scopeNames: string[]
+  tradeEnabled: boolean
+}
+
+/**
+ * 令牌 scope 行文案：多个权限名用「/」拼接；开通交易权限时追加「（含交易）」；
+ * 无 scope 且未开通交易时兜底显示占位符，避免空白一格。
+ */
+export function tokenScopeText(token: TokenScopeView): string {
+  const names = Array.isArray(token.scopeNames) ? token.scopeNames.join('/') : ''
+  return token.tradeEnabled ? `${names}（含交易）` : names || '—'
+}
+
 /** 云端区块（渠道健康 / 接入令牌）读不到数据时给用户看的东西 */
 export interface CloudLoadError {
   /** 一句话结论 */

@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from 'vitest'
 
-import { advancedSectionHint, describeCloudLoadError, mcpFailureHint, mcpSuccessLabel } from '@/utils/settings-advanced'
+import { advancedSectionHint, describeCloudLoadError, mcpFailureHint, mcpSuccessLabel, tokenScopeText } from '@/utils/settings-advanced'
 
 describe('高级设置副标题', () => {
   it('已登录在线模式：列出这块能配的东西', () => {
@@ -74,5 +74,23 @@ describe('MCP 自检结论', () => {
 
   it('成功文案带工具个数', () => {
     expect(mcpSuccessLabel(12)).toBe('12 个工具可用')
+  })
+})
+
+describe('令牌 scope 文案', () => {
+  it('多个权限名用斜杠拼接', () => {
+    expect(tokenScopeText({ scopeNames: ['read', 'trade'], tradeEnabled: false })).toBe('read/trade')
+  })
+
+  it('开通交易权限时追加「含交易」', () => {
+    expect(tokenScopeText({ scopeNames: ['read'], tradeEnabled: true })).toBe('read（含交易）')
+  })
+
+  it('无 scope 且未开通交易时兜底占位符', () => {
+    expect(tokenScopeText({ scopeNames: [], tradeEnabled: false })).toBe('—')
+  })
+
+  it('未传 scopeNames 也不抛错', () => {
+    expect(tokenScopeText({ scopeNames: undefined as unknown as string[], tradeEnabled: false })).toBe('—')
   })
 })
