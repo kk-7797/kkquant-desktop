@@ -18,6 +18,12 @@
 
     <PageCard title="策略源码（自检 / 编译 / 保存）" class="studio-card">
       <el-form label-width="90px">
+        <el-form-item label="策略名称">
+          <el-input v-model="strategyName" placeholder="必填，如 双均线策略" style="width:220px" />
+        </el-form-item>
+        <el-form-item label="策略编码">
+          <el-input v-model="strategyCode" placeholder="必填，租户内唯一，如 MA_CROSS" style="width:220px" />
+        </el-form-item>
         <el-form-item label="策略ID">
           <el-input v-model="strategyId" placeholder="可选，存在则更新" style="width:220px" />
         </el-form-item>
@@ -58,9 +64,11 @@
 
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
+import { useRoute } from 'vue-router'
 import { Refresh } from '@element-plus/icons-vue'
 import ElMessage from 'element-plus/es/components/message/index'
 import { devEngineHealth, selfCheckStrategy, compileStrategy, saveStrategy, backtestHistory, backtestDetail } from '@/api/modules/quant-tools'
+import { getStrategy } from '@/api/modules/quant'
 import PageHeader from '@/components/business/PageHeader.vue'
 import PageCard from '@/components/business/PageCard.vue'
 import DataTable from '@/components/business/DataTable.vue'
@@ -83,9 +91,13 @@ const engineHealthy = ref(false)
 const healthMsg = ref('')
 const healthLast = ref('')
 
+const strategyName = ref('')
+const strategyCode = ref('')
 const strategyId = ref('')
 const className = ref('')
 const source = ref('')
+const strategyVersion = ref<number | undefined>(undefined)
+const route = useRoute()
 const checking = ref(false)
 const compiling = ref(false)
 const saving = ref(false)
@@ -155,14 +167,39 @@ async function doCompile() {
   }
 }
 
+async function loadStrategy(id: number) {
+  const r = await getStrategy(id)
+  const data = ((r as { data?: { data?: Record<string, unknown> } })?.data?.data) ?? {}
+  strategyId.value = String(data.strategyId ?? id)
+  strategyName.value = typeof data.strategyName === 'string' ? data.strategyName : ''
+  strategyCode.value = typeof data.strategyCode === 'string' ? data.strategyCode : ''
+  className.value = typeof data.pythonClass === 'string' ? data.pythonClass : ''
+  source.value = typeof data.strategySource === 'string' ? data.strategySource : ''
+  strategyVersion.value = typeof data.version === 'number' ? data.version : undefined
+}
+
 async function doSave() {
+  if (!strategyName.value.trim()) { ElMessage.warning('请输入策略名称'); return }
+  if (!strategyCode.value.trim()) { ElMessage.warning('请输入策略编码'); return }
   if (!source.value) { ElMessage.warning('请输入源码'); return }
   saving.value = true
   try {
-    const r = await saveStrategy({ strategyId: strategyId.value || undefined, code: strategyId.value, source: source.value })
-    const savedId = (r as { data?: { data?: unknown } })?.data?.data
-    ElMessage.success('已保存，strategyId=' + (savedId ?? '新'))
+    const payload: Record<string, unknown> = {
+      strategyName: strategyName.value.trim(),
+      strategyCode: strategyCode.value.trim(),
+      strategySource: source.value,
+    }
+    if (strategyId.value.trim()) payload.strategyId = Number(strategyId.value.trim())
+    if (className.value.trim()) payload.pythonClass = className.value.trim()
+    if (strategyVersion.value != null) payload.version = strategyVersion.value
+    const r = await saveStrategy(payload)
+    const rawSaved = (r as { data?: { data?: unknown } })?.data?.data
+    const savedId = typeof rawSaved === 'number' ? rawSaved : Number(rawSaved)
+    ElMessage.success('已保存，strategyId=' + (Number.isFinite(savedId) && savedId > 0 ? savedId : '新'))
     resultData.value = ((r as { data?: unknown })?.data ?? {}) as Record<string, unknown>
+    if (Number.isFinite(savedId) && savedId > 0) {
+      try { await loadStrategy(savedId) } catch { strategyVersion.value = undefined }
+    }
   } catch (e: unknown) {
     ElMessage.error('保存失败：' + errTextOf(e, ''))
   } finally {
@@ -200,7 +237,14 @@ async function viewDetail(row: HistoryRow) {
   detailVisible.value = true
 }
 
-onMounted(() => { loadHealth(); loadHistory() })
+onMounted(() => {
+  loadHealth()
+  loadHistory()
+  const queryId = Number(route.query.strategyId)
+  if (Number.isFinite(queryId) && queryId > 0) {
+    loadStrategy(queryId).catch((e: unknown) => ElMessage.error('加载策略失败：' + errTextOf(e, '')))
+  }
+})
 </script>
 
 <style scoped>

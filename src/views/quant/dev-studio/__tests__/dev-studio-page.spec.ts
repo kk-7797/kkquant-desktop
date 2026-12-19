@@ -18,6 +18,12 @@ const api = vi.hoisted(() => ({
 
 vi.mock('@/api/modules/quant-tools', () => api)
 
+const strategyApi = vi.hoisted(() => ({ getStrategy: vi.fn() }))
+vi.mock('@/api/modules/quant', () => strategyApi)
+
+const routeQuery = vi.hoisted(() => ({ strategyId: undefined as string | undefined }))
+vi.mock('vue-router', () => ({ useRoute: () => ({ query: routeQuery }) }))
+
 const message = vi.hoisted(() => ({ warning: vi.fn(), success: vi.fn(), error: vi.fn() }))
 vi.mock('element-plus/es/components/message/index', () => ({ default: message }))
 
@@ -53,6 +59,8 @@ function page() {
 
 describe('量化开发工作台', () => {
   beforeEach(() => {
+    routeQuery.strategyId = undefined
+    strategyApi.getStrategy.mockReset().mockResolvedValue({ data: { data: { strategyId: 42, strategyName: '示例', strategyCode: 'DEMO', pythonClass: 'Demo', strategySource: 'class Demo: pass', version: 1 } } })
     api.devEngineHealth.mockReset().mockResolvedValue({
       data: { data: { connected: true, healthy: true, message: '引擎在线', checkedAt: '2026-12-07 09:30' } },
     })
@@ -99,8 +107,8 @@ describe('量化开发工作台', () => {
     await flushPromises()
 
     const inputs = wrapper.findAll('.input-stub')
-    await inputs[2].setValue('class Demo: pass') // 0=策略ID, 1=类名, 2=源码
-    await inputs[1].setValue('Demo')
+    await inputs[4].setValue('class Demo: pass') // 0=名称, 1=编码, 2=策略ID, 3=类名, 4=源码
+    await inputs[3].setValue('Demo')
     await wrapper.findAll('.btn-stub').find((b) => b.text() === '编译')!.trigger('click')
     await flushPromises()
 
@@ -109,18 +117,60 @@ describe('量化开发工作台', () => {
     wrapper.unmount()
   })
 
-  it('保存策略：strategyId 为空时不传该字段，成功后提示新 id', async () => {
+  it('保存策略：按后端字段提交 strategyName / strategyCode / strategySource，新建不传 strategyId', async () => {
     const wrapper = page()
     await flushPromises()
 
-    await wrapper.findAll('.input-stub')[2].setValue('class Demo: pass')
+    const inputs = wrapper.findAll('.input-stub')
+    await inputs[0].setValue('双均线')
+    await inputs[1].setValue('MA_CROSS')
+    await inputs[3].setValue('DualMa')
+    await inputs[4].setValue('class DualMa: pass')
     await wrapper.findAll('.btn-stub').find((b) => b.text() === '保存策略')!.trigger('click')
     await flushPromises()
 
     const payload = api.saveStrategy.mock.calls[0][0]
-    expect(payload.source).toBe('class Demo: pass')
+    expect(payload).toMatchObject({
+      strategyName: '双均线',
+      strategyCode: 'MA_CROSS',
+      pythonClass: 'DualMa',
+      strategySource: 'class DualMa: pass',
+    })
     expect(payload.strategyId).toBeUndefined()
+    expect(payload.source).toBeUndefined()
     expect(message.success).toHaveBeenCalledWith('已保存，strategyId=42')
+    expect(strategyApi.getStrategy).toHaveBeenCalledWith(42)
+    wrapper.unmount()
+  })
+
+  it('缺少策略名称或编码时拦截保存，不打后端', async () => {
+    const wrapper = page()
+    await flushPromises()
+    await wrapper.findAll('.input-stub')[4].setValue('class Demo: pass')
+    await wrapper.findAll('.btn-stub').find((b) => b.text() === '保存策略')!.trigger('click')
+    expect(message.warning).toHaveBeenCalledWith('请输入策略名称')
+    expect(api.saveStrategy).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('从策略管理页带 strategyId 进入时加载原策略并携带乐观锁 version 更新', async () => {
+    routeQuery.strategyId = '9'
+    strategyApi.getStrategy.mockResolvedValue({
+      data: { data: { strategyId: 9, strategyName: '旧策略', strategyCode: 'OLD', pythonClass: 'OldCls', strategySource: 'class OldCls: pass', version: 3 } },
+    })
+    const wrapper = page()
+    await flushPromises()
+    expect(strategyApi.getStrategy).toHaveBeenCalledWith(9)
+    const inputs = wrapper.findAll('.input-stub')
+    expect((inputs[0].element as HTMLInputElement).value).toBe('旧策略')
+    expect((inputs[1].element as HTMLInputElement).value).toBe('OLD')
+    expect((inputs[4].element as HTMLInputElement).value).toBe('class OldCls: pass')
+    await wrapper.findAll('.btn-stub').find((b) => b.text() === '保存策略')!.trigger('click')
+    await flushPromises()
+    const payload = api.saveStrategy.mock.calls[0][0]
+    expect(payload.strategyId).toBe(9)
+    expect(payload.version).toBe(3)
+    expect(payload.strategySource).toBe('class OldCls: pass')
     wrapper.unmount()
   })
 
