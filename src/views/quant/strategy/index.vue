@@ -116,56 +116,14 @@
           </div>
         </el-tab-pane>
 
-        <el-tab-pane label="执行计划" name="schedule">
-          <div class="schedule-config">
-            <div class="schedule-row">
-              <div class="schedule-item">
-                <div class="schedule-label">任务分组</div>
-                <el-select v-model="scheduleForm.jobGroup" placeholder="选择分组" style="width:160px" clearable aria-label="选择分组">
-                  <el-option label="默认分组" value="DEFAULT" />
-                  <el-option label="日频策略" value="DAILY" />
-                  <el-option label="分钟策略" value="MINUTE" />
-                  <el-option label="事件驱动" value="EVENT" />
-                </el-select>
-              </div>
-              <div class="schedule-item">
-                <div class="schedule-label">Cron</div>
-                <el-input v-model="scheduleForm.cronExpression" placeholder="如: 0 30 15 * * ?" style="width:200px" clearable aria-label="如: 0 30 15 * * ?" />
-              </div>
-              <div class="schedule-item">
-                <div class="schedule-label">最近触发</div>
-                <span class="cron-hint">{{ nextRunTime || '未配置' }}</span>
-              </div>
-            </div>
-            <div class="schedule-row">
-              <div class="schedule-item">
-                <div class="schedule-label">并发</div>
-                <el-radio-group v-model="scheduleForm.concurrent">
-                  <el-radio value="0">允许</el-radio>
-                  <el-radio value="1">禁止</el-radio>
-                </el-radio-group>
-              </div>
-              <div class="schedule-item">
-                <div class="schedule-label">超时</div>
-                <el-input-number v-model="scheduleForm.timeout" :min="0" :step="60" style="width:120px" aria-label="超时" />
-              </div>
-              <div class="schedule-item">
-                <div class="schedule-label">重试</div>
-                <el-input-number v-model="scheduleForm.retryCount" :min="0" :max="5" style="width:100px" aria-label="重试次数" />
-              </div>
-            </div>
-            <div class="schedule-actions">
-              <el-button type="primary" :loading="savingSchedule" @click="handleSaveSchedule">
-                <el-icon aria-hidden="true"><Setting /></el-icon> 保存调度
-              </el-button>
-              <el-button type="success" :loading="triggering" @click="handleTriggerNow">
-                <el-icon aria-hidden="true"><VideoPlay /></el-icon> 立即执行
-              </el-button>
-              <el-button v-if="linkedJobId" type="danger" plain :loading="removingSchedule" @click="handleRemoveSchedule">
-                <el-icon aria-hidden="true"><Delete /></el-icon> 取消调度
-              </el-button>
-            </div>
-          </div>
+        <el-tab-pane label="回测记录" name="schedule">
+          <el-alert
+            type="info"
+            :closable="false"
+            show-icon
+            class="schedule-unavailable"
+            title="策略定时调度暂未接入后端任务执行器。当前页面不再写入无效的调度任务，如需运行请在「实例管理」中启动策略实例。"
+          />
           <div class="recent-backtest">
             <div class="section-title">最近回测记录</div>
             <el-table :data="recentBacktests" v-loading="backtestLoading" stripe size="small">
@@ -203,12 +161,11 @@
 import { ref, reactive, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Refresh, EditPen, Setting, VideoPlay, Delete } from '@element-plus/icons-vue'
+import { Refresh, EditPen } from '@element-plus/icons-vue'
 import {
   getStrategyList, getStrategy, deleteStrategy, publishStrategy, deprecateStrategy,
   getBacktestList, type QuantStrategy, type QuantBacktestTask
 } from '@/api/modules/quant'
-import { getJobPage, addJob, updateJob, deleteJob, triggerJob, type SysJob } from '@/api/modules/scheduler'
 import StateBlock from '@/components/common/StateBlock.vue'
 import PageHeader from '@/components/business/PageHeader.vue'
 import StatusTag from '@/components/business/StatusTag.vue'
@@ -262,48 +219,8 @@ function goBacktest(row: QuantStrategy) {
 const detailVisible = ref(false)
 const activeDetailTab = ref('info')
 const detail = ref<QuantStrategy>({})
-const scheduleForm = reactive({ jobGroup: 'DAILY', cronExpression: '', concurrent: '0', timeout: 3600, retryCount: 1 })
-const savingSchedule = ref(false)
-const triggering = ref(false)
-const removingSchedule = ref(false)
-const linkedJobId = ref<number | null>(null)
 const recentBacktests = ref<QuantBacktestTask[]>([])
 const backtestLoading = ref(false)
-const nextRunTime = ref('')
-
-function parseCronNextRun(cron: string): string {
-  if (!cron) return ''
-  try {
-    const m = cron.match(/(\d+)\s+(\d+)\s+(\d+)/)
-    if (!m) return '按配置的cron触发'
-    const [, sec, min, hour] = m.map(Number)
-    const next = new Date()
-    next.setHours(hour || 0, min || 0, sec || 0, 0)
-    if (next <= new Date()) next.setDate(next.getDate() + 1)
-    return next.toLocaleString('zh-CN')
-  } catch { return '按配置的cron触发' }
-}
-
-async function loadLinkedJob(sid: number) {
-  try {
-    const res = await getJobPage({ jobGroup: 'QUANT', pageSize: 100 })
-    const jobs: SysJob[] = res.data?.data?.records || []
-    const linked = jobs.find(j => j.invokeTarget?.includes(`strategyId=${sid}`))
-    if (linked) {
-      linkedJobId.value = linked.jobId!
-      scheduleForm.jobGroup = linked.jobGroup || 'DAILY'
-      scheduleForm.cronExpression = linked.cronExpression || ''
-      scheduleForm.concurrent = linked.concurrent || '0'
-      scheduleForm.timeout = linked.timeout || 3600
-      scheduleForm.retryCount = linked.retryCount || 1
-      nextRunTime.value = parseCronNextRun(scheduleForm.cronExpression)
-    } else {
-      linkedJobId.value = null
-      scheduleForm.cronExpression = ''
-      nextRunTime.value = ''
-    }
-  } catch { linkedJobId.value = null }
-}
 
 async function loadRecentBacktests(sid: number) {
   backtestLoading.value = true
@@ -321,56 +238,8 @@ async function handleView(row: QuantStrategy) {
   } catch { detail.value = row }
   activeDetailTab.value = 'info'
   detailVisible.value = true
-  if (row.strategyId) { loadLinkedJob(row.strategyId); loadRecentBacktests(row.strategyId) }
+  if (row.strategyId) loadRecentBacktests(row.strategyId)
 }
-
-async function handleSaveSchedule() {
-  if (!detail.value.strategyId || !scheduleForm.cronExpression) { ElMessage.warning('请填写 Cron 表达式'); return }
-  savingSchedule.value = true
-  try {
-    const jobData: Partial<SysJob> = {
-      jobName: `量化策略_${detail.value.strategyName}`,
-      jobGroup: scheduleForm.jobGroup, invokeTarget: `quantStrategyRun(${detail.value.strategyId})`,
-      jobType: 'JAVA', cronExpression: scheduleForm.cronExpression,
-      concurrent: scheduleForm.concurrent, timeout: scheduleForm.timeout,
-      retryCount: scheduleForm.retryCount, misfirePolicy: 'DO_NOTHING',
-      remark: `关联策略 ${detail.value.strategyId}`
-    }
-    if (linkedJobId.value) { await updateJob({ ...jobData, jobId: linkedJobId.value } as SysJob); ElMessage.success('已更新') }
-    else { await addJob(jobData as SysJob); ElMessage.success('已保存') }
-    nextRunTime.value = parseCronNextRun(scheduleForm.cronExpression)
-  } catch (e: unknown) { ElMessage.error(e instanceof Error ? e.message : '保存失败') }
-  finally { savingSchedule.value = false }
-}
-
-async function handleTriggerNow() {
-  if (!detail.value.strategyId) return
-  triggering.value = true
-  try {
-    if (linkedJobId.value) { await triggerJob(linkedJobId.value); ElMessage.success('已触发') }
-    else {
-      const { submitBacktest } = await import('@/api/modules/quant')
-      await submitBacktest({ strategyId: detail.value.strategyId as number, startDate: getDefaultStartDate(), endDate: getDefaultEndDate(), initialCapital: 1000000 })
-      ElMessage.success('回测已提交')
-      loadRecentBacktests(detail.value.strategyId!)
-    }
-  } catch (e: unknown) { ElMessage.error(e instanceof Error ? e.message : '执行失败') }
-  finally { triggering.value = false }
-}
-
-async function handleRemoveSchedule() {
-  if (!linkedJobId.value) return
-  try {
-    await ElMessageBox.confirm('确认取消调度？', '提示', { type: 'warning' })
-    await deleteJob(linkedJobId.value)
-    linkedJobId.value = null
-    scheduleForm.cronExpression = ''
-    nextRunTime.value = ''
-    ElMessage.success('已取消')
-  } catch { /* ignore */ }
-}
-function getDefaultStartDate(): string { const d = new Date(); d.setMonth(d.getMonth() - 1); return d.toISOString().slice(0, 10) }
-function getDefaultEndDate(): string { return new Date().toISOString().slice(0, 10) }
 const parsedParams = computed(() => {
   if (!detail.value.paramsSchema) return null
   try { return typeof detail.value.paramsSchema === 'string' ? JSON.parse(detail.value.paramsSchema) : detail.value.paramsSchema }
@@ -414,12 +283,7 @@ onMounted(() => { loadData() })
 .param-name { font-size: var(--kk-font-size-sm); color: var(--kk-brand); font-weight: 600; margin-bottom: 4px; font-family: monospace; }
 .param-value { font-size: var(--kk-font-size-base); color: var(--el-text-color-primary); font-weight: 600; margin-bottom: 2px; }
 .param-type { font-size: var(--kk-font-size-xs); color: var(--el-text-color-secondary); }
-.schedule-config { background: var(--el-bg-color-page); border: 1px solid var(--el-border-color-light); border-radius: var(--kk-radius-card-sm); padding: 16px 20px; margin-bottom: 16px; }
-.schedule-row { display: flex; align-items: center; flex-wrap: wrap; gap: 16px; margin-bottom: 12px; }
-.schedule-item { display: flex; align-items: center; gap: 8px; }
-.schedule-label { font-size: var(--kk-font-size-body); color: var(--kk-text-secondary); white-space: nowrap; min-width: 64px; }
-.cron-hint { font-size: var(--kk-font-size-sm); color: var(--el-text-color-secondary); font-style: italic; }
-.schedule-actions { display: flex; gap: 10px; flex-wrap: wrap; padding-top: 4px; }
+.schedule-unavailable { margin-bottom: 16px; }
 .recent-backtest { margin-top: 4px; }
 .version-timeline-note { margin: 12px 0 0; font-size: var(--kk-font-size-sm); color: var(--kk-text-secondary); }
 </style>

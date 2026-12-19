@@ -14,15 +14,6 @@ const api = vi.hoisted(() => ({
 }))
 vi.mock('@/api/modules/quant', () => api)
 
-const sched = vi.hoisted(() => ({
-  getJobPage: vi.fn(),
-  addJob: vi.fn(),
-  updateJob: vi.fn(),
-  deleteJob: vi.fn(),
-  triggerJob: vi.fn(),
-}))
-vi.mock('@/api/modules/scheduler', () => sched)
-
 const message = vi.hoisted(() => ({ warning: vi.fn(), success: vi.fn(), error: vi.fn() }))
 const confirm = vi.hoisted(() => vi.fn())
 vi.mock('element-plus', () => ({ ElMessage: message, ElMessageBox: { confirm } }))
@@ -45,7 +36,7 @@ const row = {
 
 const stubs = {
   PageHeader: { props: ['title', 'description'], template: '<header class="header-stub">{{ title }}<slot name="actions" /></header>' },
-  SearchArea: { props: ['model'], template: '<div class="search-stub"><slot /></slot></div>' },
+  SearchArea: { props: ['model'], template: '<div class="search-stub"><slot /></div>' },
   DataTable: {
     props: ['data', 'loading'],
     template: '<div class="table-stub" :data-count="(data || []).length"><slot /></div>',
@@ -54,6 +45,7 @@ const stubs = {
   StatusTag: { props: ['status', 'map'], template: '<span class="tag-stub" :data-status="status">{{ status }}</span>' },
   StateBlock: { props: ['type', 'title'], template: '<div class="state-stub" />' },
   StrategyPerfChart: { props: ['strategyId', 'backtests'], template: '<div class="perf-stub" />' },
+  'el-alert': { props: ['title'], template: '<div class="alert-stub">{{ title }}</div>' },
   'el-drawer': { props: ['modelValue', 'title'], template: '<div class="drawer-stub"><slot /><slot name="footer" /></div>' },
   'el-tabs': { template: '<div class="tabs-stub"><slot /></div>' },
   'el-tab-pane': { props: ['label'], template: '<div class="tab-pane-stub"><slot /></div>' },
@@ -88,7 +80,6 @@ describe('策略管理页', () => {
     api.deprecateStrategy.mockReset().mockResolvedValue({ data: { data: true } })
     api.deleteStrategy.mockReset().mockResolvedValue({ data: { data: true } })
     api.getBacktestList.mockReset().mockResolvedValue({ data: { data: { records: [] } } })
-    sched.getJobPage.mockReset().mockResolvedValue({ data: { data: { records: [] } } })
     message.warning.mockReset(); message.success.mockReset(); message.error.mockReset()
     confirm.mockReset().mockResolvedValue(true)
     push.mockReset()
@@ -110,15 +101,16 @@ describe('策略管理页', () => {
     w.unmount()
   })
 
-  it('点详情拉取策略、关联调度与最近回测记录并打开抽屉', async () => {
+  it('点详情拉取策略与最近回测记录并打开抽屉，不再展示无效调度操作', async () => {
     const w = page()
     await flushPromises()
     await w.findAll('.btn-stub').find((b) => b.text().includes('详情'))!.trigger('click')
     await flushPromises()
     expect(api.getStrategy).toHaveBeenCalledWith(7)
-    expect(sched.getJobPage).toHaveBeenCalled()
     expect(api.getBacktestList).toHaveBeenCalled()
     expect(w.find('.drawer-stub').exists()).toBe(true)
+    expect(w.find('.schedule-unavailable').text()).toContain('暂未接入后端任务执行器')
+    expect(w.findAll('.btn-stub').some((b) => b.text().includes('保存调度'))).toBe(false)
     w.unmount()
   })
 
