@@ -3,7 +3,11 @@
     <PageHeader
       title="因子研究"
       description="本机纯计算：IC/IR、分层回测、滚动样本外；横截面按多标的同日排序检验；多因子同标的横评。只用历史数据，不撮合、不下单"
-    />
+    >
+      <template #actions>
+        <el-button size="small" @click="openLibrary">因子库</el-button>
+      </template>
+    </PageHeader>
 
     <div class="factor-mode">
       <el-radio-group v-model="mode" aria-label="检验模式" @change="onModeChange">
@@ -237,25 +241,211 @@
         />
       </template>
     </div>
+
+    <el-drawer v-model="libraryVisible" title="因子库（在线持久化）" size="72%">
+      <div class="factor-library-toolbar">
+        <el-button type="primary" size="small" @click="openCreateFactor">新建因子</el-button>
+        <el-button size="small" @click="openImportDialog">导入模型特征</el-button>
+        <el-button size="small" :loading="libraryLoading" @click="loadLibrary">刷新列表</el-button>
+        <span class="factor-mode-hint">新建因子默认进入 draft，需经治理评估与管理员复核才会变为 ACTIVE；因子运行由后端执行器异步计算。</span>
+      </div>
+
+      <el-alert
+        v-if="libraryError"
+        type="error"
+        :closable="false"
+        show-icon
+        :title="libraryError"
+        class="factor-alert"
+      />
+
+      <el-alert
+        v-if="importResult"
+        type="success"
+        :closable="false"
+        show-icon
+        :title="importResultText"
+        class="factor-alert"
+      />
+
+      <el-alert
+        v-if="fissionResult"
+        type="success"
+        :closable="false"
+        show-icon
+        :title="fissionResultText"
+        class="factor-alert"
+      />
+
+      <el-table v-loading="libraryLoading" :data="libraryFactors" size="small" max-height="360" empty-text="暂无持久化因子">
+        <el-table-column prop="id" label="ID" width="70" />
+        <el-table-column prop="factorCode" label="因子编码" min-width="150" />
+        <el-table-column prop="factorName" label="名称" min-width="130" show-overflow-tooltip />
+        <el-table-column prop="factorType" label="类型" width="130" />
+        <el-table-column prop="version" label="版本" width="70" />
+        <el-table-column prop="status" label="状态" width="120" />
+        <el-table-column prop="createTime" label="创建时间" width="170" />
+        <el-table-column label="操作" width="250" fixed="right">
+          <template #default="{ row }">
+            <el-button size="small" link type="primary" @click="openRunDialog(row)">提交运行</el-button>
+            <el-button size="small" link @click="openRuns(row)">运行历史</el-button>
+            <el-button size="small" link @click="openFissionDialog(row)">裂变</el-button>
+          </template>
+        </el-table-column>
+      </el-table>
+
+      <FactorGovernancePanel @changed="loadLibrary" />
+
+      <el-dialog v-model="importVisible" title="从模型特征导入因子" width="520px" append-to-body>
+        <el-form label-width="110px">
+          <el-form-item label="模型 ID" required>
+            <el-input v-model="importForm.model" placeholder="engine_model_id，如 m-board60" aria-label="模型 ID" />
+          </el-form-item>
+          <el-form-item label="模型版本">
+            <el-input v-model="importForm.version" placeholder="可选，默认最新版本" aria-label="模型版本" />
+          </el-form-item>
+          <el-form-item label="最多导入">
+            <el-input-number v-model="importForm.topN" :min="1" :max="60" aria-label="最多导入" />
+          </el-form-item>
+        </el-form>
+        <p class="factor-note">只导入引擎声明可复算的特征为 draft 因子；不可复算与已存在的特征会在结果中列出，不静默丢弃。</p>
+        <template #footer>
+          <el-button @click="importVisible = false">取消</el-button>
+          <el-button type="primary" :loading="importSubmitting" @click="submitImportModelFeatures">导入</el-button>
+        </template>
+      </el-dialog>
+
+      <el-dialog v-model="fissionVisible" :title="`因子裂变 — ${fissionTarget?.factorCode || ''}`" width="520px" append-to-body>
+        <el-form label-width="110px">
+          <el-form-item label="最多变体数">
+            <el-input-number v-model="fissionForm.maxVariants" :min="1" :max="200" aria-label="最多变体数" />
+          </el-form-item>
+        </el-form>
+        <p class="factor-note">由引擎生成可复算变体并登记为 draft；无算子的变体（如 zscore）在 skipped 中带原因返回，不落库。</p>
+        <template #footer>
+          <el-button @click="fissionVisible = false">取消</el-button>
+          <el-button type="primary" :loading="fissionSubmitting" @click="submitFission">开始裂变</el-button>
+        </template>
+      </el-dialog>
+
+      <el-dialog v-model="createFormVisible" title="新建因子" width="560px" append-to-body>
+        <el-form label-width="100px">
+          <el-form-item label="因子编码" required>
+            <el-input v-model="createFactorForm.factorCode" placeholder="小写字母开头，如 my_momentum_20" aria-label="因子编码" />
+          </el-form-item>
+          <el-form-item label="因子名称">
+            <el-input v-model="createFactorForm.factorName" placeholder="默认与编码一致" aria-label="因子名称" />
+          </el-form-item>
+          <el-form-item label="因子类型">
+            <el-radio-group v-model="createFactorForm.factorType" aria-label="因子类型">
+              <el-radio value="VALUE">价值</el-radio>
+              <el-radio value="MOMENTUM">动量</el-radio>
+              <el-radio value="QUALITY">质量</el-radio>
+              <el-radio value="VOLATILITY">波动</el-radio>
+              <el-radio value="TECHNICAL">技术</el-radio>
+            </el-radio-group>
+          </el-form-item>
+          <el-form-item label="版本">
+            <el-input v-model="createFactorForm.version" aria-label="版本" />
+          </el-form-item>
+          <el-form-item label="说明">
+            <el-input v-model="createFactorForm.description" type="textarea" :rows="2" aria-label="说明" />
+          </el-form-item>
+          <el-form-item label="公式 JSON">
+            <el-input v-model="createFactorForm.formulaJson" type="textarea" :rows="4" placeholder="可选，因子计算公式定义 JSON" aria-label="公式 JSON" />
+          </el-form-item>
+        </el-form>
+        <template #footer>
+          <el-button @click="createFormVisible = false">取消</el-button>
+          <el-button type="primary" :loading="createSubmitting" @click="submitCreateFactor">创建</el-button>
+        </template>
+      </el-dialog>
+
+      <el-dialog v-model="runDialogVisible" :title="`提交因子运行 — ${runTarget?.factorCode || ''}`" width="520px" append-to-body>
+        <el-form label-width="90px">
+          <el-form-item label="标的池" required>
+            <el-input
+              v-model="runForm.universe"
+              placeholder="pool:600519,600036 或 index:000300"
+              aria-label="标的池"
+            />
+          </el-form-item>
+          <el-form-item label="开始日期">
+            <el-input v-model="runForm.startDate" placeholder="YYYY-MM-DD（可选）" aria-label="开始日期" />
+          </el-form-item>
+          <el-form-item label="结束日期">
+            <el-input v-model="runForm.endDate" placeholder="YYYY-MM-DD（可选）" aria-label="结束日期" />
+          </el-form-item>
+        </el-form>
+        <p class="factor-note">提交后写入 QUEUED，由后端执行器异步计算并回填 IC / IR / 分档收益。</p>
+        <template #footer>
+          <el-button @click="runDialogVisible = false">取消</el-button>
+          <el-button type="primary" :loading="runSubmitting" @click="submitFactorRun">提交</el-button>
+        </template>
+      </el-dialog>
+
+      <el-dialog v-model="runsVisible" :title="`运行历史 — ${runsTarget?.factorCode || ''}`" width="860px" append-to-body>
+        <div class="factor-library-toolbar">
+          <el-button size="small" :loading="runsLoading" @click="loadRuns">刷新</el-button>
+          <span v-if="runsError" class="factor-error">{{ runsError }}</span>
+        </div>
+        <el-table v-loading="runsLoading" :data="runsList" size="small" max-height="400" empty-text="暂无运行记录">
+          <el-table-column prop="id" label="ID" width="70" />
+          <el-table-column prop="status" label="状态" width="95" />
+          <el-table-column prop="universe" label="标的池" min-width="180" show-overflow-tooltip />
+          <el-table-column prop="startDate" label="开始" width="110" />
+          <el-table-column prop="endDate" label="结束" width="110" />
+          <el-table-column label="IC 均值" width="100" align="right">
+            <template #default="{ row }">{{ fmt(row.icMean) }}</template>
+          </el-table-column>
+          <el-table-column label="IR" width="90" align="right">
+            <template #default="{ row }">{{ fmt(row.ir) }}</template>
+          </el-table-column>
+          <el-table-column label="Top 组" width="100" align="right">
+            <template #default="{ row }">{{ pct(row.topGroupReturn) }}</template>
+          </el-table-column>
+          <el-table-column label="Bottom 组" width="100" align="right">
+            <template #default="{ row }">{{ pct(row.bottomGroupReturn) }}</template>
+          </el-table-column>
+          <el-table-column label="失败原因" min-width="180" show-overflow-tooltip>
+            <template #default="{ row }">{{ row.failReason || '—' }}</template>
+          </el-table-column>
+          <el-table-column prop="createTime" label="提交时间" width="170" />
+        </el-table>
+      </el-dialog>
+    </el-drawer>
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed, h, onMounted, ref } from 'vue'
+import { ElMessage } from 'element-plus'
 import PageHeader from '@/components/business/PageHeader.vue'
 import SearchArea from '@/components/business/SearchArea.vue'
 import StatCard from '@/components/business/StatCard.vue'
+import FactorGovernancePanel from '@/views/quant/factor/components/FactorGovernancePanel.vue'
 import {
+  createPersistedFactor,
+  fissionFactor,
+  importModelFeatures,
   isFactorError,
   listFactors,
+  listPersistedFactorRuns,
+  listPersistedFactors,
   runCrossSectionReport,
   runFactorCompare,
   runFactorReport,
+  submitPersistedFactorRun,
   type CrossSectionQuery,
   type FactorCompareQuery,
+  type FactorFissionResult,
+  type FactorImportResult,
   type FactorQuery,
+  type FactorRunRecord,
   type FactorSpec,
+  type PersistedFactor,
 } from '@/api/modules/factor'
+import { unwrapApi } from '@/utils/api-response'
 
 interface IcSummary {
   ic?: number
@@ -521,11 +711,236 @@ function reset() {
   engineError.value = ''
 }
 
+// ==================== 在线因子库（持久化 + 运行历史） ====================
+const libraryVisible = ref(false)
+const libraryLoading = ref(false)
+const libraryError = ref('')
+const libraryFactors = ref<PersistedFactor[]>([])
+
+const createFormVisible = ref(false)
+const createSubmitting = ref(false)
+const createFactorForm = ref({
+  factorCode: '',
+  factorName: '',
+  factorType: 'MOMENTUM',
+  version: '1.0',
+  description: '',
+  formulaJson: '',
+})
+
+const runDialogVisible = ref(false)
+const runSubmitting = ref(false)
+const runTarget = ref<PersistedFactor | null>(null)
+const runForm = ref({ universe: '', startDate: '', endDate: '' })
+
+const runsVisible = ref(false)
+const runsLoading = ref(false)
+const runsError = ref('')
+const runsTarget = ref<PersistedFactor | null>(null)
+const runsList = ref<FactorRunRecord[]>([])
+
+const importVisible = ref(false)
+const importSubmitting = ref(false)
+const importForm = ref({ model: '', version: '', topN: 12 })
+const importResult = ref<FactorImportResult | null>(null)
+const importResultText = computed(() => {
+  const r = importResult.value
+  if (!r) return ''
+  const created = (r.created || []).join('、') || '无'
+  const skipped = (r.skipped || []).length ? `；跳过 ${r.skipped!.length} 个：${r.skipped!.join('；')}` : ''
+  const unported = r.unportedCount != null ? `；引擎未迁移 ${r.unportedCount} 个` : ''
+  return `模型 ${r.model || '—'}（版本 ${r.version ?? '—'}）扫描 ${r.scanned ?? 0} 个特征，新建 ${r.created?.length ?? 0} 个 draft：${created}${skipped}${unported}`
+})
+
+const fissionVisible = ref(false)
+const fissionSubmitting = ref(false)
+const fissionTarget = ref<PersistedFactor | null>(null)
+const fissionForm = ref({ maxVariants: 40 })
+const fissionResult = ref<FactorFissionResult | null>(null)
+const fissionResultText = computed(() => {
+  const r = fissionResult.value
+  if (!r) return ''
+  const created = (r.created || []).join('、') || '无'
+  const skipped = (r.skipped || []).length ? `；跳过 ${r.skipped!.length} 个：${r.skipped!.join('；')}` : ''
+  const warnings = (r.warnings || []).length ? `；提醒：${r.warnings!.join('；')}` : ''
+  return `由 ${r.base || '—'} 裂变：引擎给出 ${r.variantCount ?? '—'} 个变体，新建 ${r.created?.length ?? 0} 个 draft：${created}${skipped}${warnings}`
+})
+
+function openImportDialog() {
+  importForm.value = { model: '', version: '', topN: 12 }
+  importVisible.value = true
+}
+
+async function submitImportModelFeatures() {
+  const model = importForm.value.model.trim()
+  if (!model) {
+    ElMessage.error('请输入模型 ID')
+    return
+  }
+  importSubmitting.value = true
+  try {
+    const res = await importModelFeatures(model, importForm.value.version.trim() || undefined, importForm.value.topN)
+    importResult.value = unwrapApi<FactorImportResult>(res)
+    ElMessage.success(`模型特征导入完成：新建 ${importResult.value?.created?.length ?? 0} 个 draft`)
+    importVisible.value = false
+    await loadLibrary()
+  } catch (e: unknown) {
+    ElMessage.error(errTextOf(e, '导入模型特征失败'))
+  } finally {
+    importSubmitting.value = false
+  }
+}
+
+function openFissionDialog(factor: PersistedFactor) {
+  fissionTarget.value = factor
+  fissionForm.value = { maxVariants: 40 }
+  fissionVisible.value = true
+}
+
+async function submitFission() {
+  if (!fissionTarget.value?.id) return
+  fissionSubmitting.value = true
+  try {
+    const res = await fissionFactor(fissionTarget.value.id, fissionForm.value.maxVariants)
+    fissionResult.value = unwrapApi<FactorFissionResult>(res)
+    ElMessage.success(`裂变完成：新建 ${fissionResult.value?.created?.length ?? 0} 个 draft`)
+    fissionVisible.value = false
+    await loadLibrary()
+  } catch (e: unknown) {
+    ElMessage.error(errTextOf(e, '因子裂变失败'))
+  } finally {
+    fissionSubmitting.value = false
+  }
+}
+
+async function loadLibrary() {
+  libraryLoading.value = true
+  libraryError.value = ''
+  try {
+    const res = await listPersistedFactors()
+    libraryFactors.value = unwrapApi<PersistedFactor[]>(res) || []
+  } catch (e: unknown) {
+    libraryFactors.value = []
+    libraryError.value = errTextOf(e, '读取因子库失败')
+  } finally {
+    libraryLoading.value = false
+  }
+}
+
+function openLibrary() {
+  libraryVisible.value = true
+  loadLibrary()
+}
+
+function resetCreateForm() {
+  createFactorForm.value = {
+    factorCode: '',
+    factorName: '',
+    factorType: 'MOMENTUM',
+    version: '1.0',
+    description: '',
+    formulaJson: '',
+  }
+}
+
+function openCreateFactor() {
+  resetCreateForm()
+  createFormVisible.value = true
+}
+
+async function submitCreateFactor() {
+  const code = createFactorForm.value.factorCode.trim()
+  if (!code) {
+    ElMessage.error('请输入因子编码')
+    return
+  }
+  const formulaJson = createFactorForm.value.formulaJson.trim()
+  if (formulaJson) {
+    try {
+      JSON.parse(formulaJson)
+    } catch {
+      ElMessage.error('公式 JSON 格式不正确')
+      return
+    }
+  }
+  createSubmitting.value = true
+  try {
+    await createPersistedFactor({
+      factorCode: code,
+      factorName: createFactorForm.value.factorName.trim() || code,
+      factorType: createFactorForm.value.factorType,
+      version: createFactorForm.value.version.trim() || '1.0',
+      description: createFactorForm.value.description.trim() || undefined,
+      formulaJson: formulaJson || undefined,
+    })
+    ElMessage.success('因子已创建（draft）')
+    createFormVisible.value = false
+    await loadLibrary()
+  } catch (e: unknown) {
+    ElMessage.error(errTextOf(e, '创建因子失败'))
+  } finally {
+    createSubmitting.value = false
+  }
+}
+
+function openRunDialog(factor: PersistedFactor) {
+  runTarget.value = factor
+  runForm.value = { universe: '', startDate: '', endDate: '' }
+  runDialogVisible.value = true
+}
+
+async function submitFactorRun() {
+  if (!runTarget.value?.id) return
+  const universe = runForm.value.universe.trim()
+  if (!universe) {
+    ElMessage.error('请输入标的池（pool:... 或 index:...）')
+    return
+  }
+  runSubmitting.value = true
+  try {
+    const res = await submitPersistedFactorRun(runTarget.value.id, {
+      universe,
+      startDate: runForm.value.startDate.trim() || undefined,
+      endDate: runForm.value.endDate.trim() || undefined,
+    })
+    const run = unwrapApi<FactorRunRecord>(res)
+    ElMessage.success(`运行已提交${run?.id ? `（#${run.id}）` : ''}，状态：${run?.status || 'QUEUED'}`)
+    runDialogVisible.value = false
+    await openRuns(runTarget.value)
+  } catch (e: unknown) {
+    ElMessage.error(errTextOf(e, '提交因子运行失败'))
+  } finally {
+    runSubmitting.value = false
+  }
+}
+
+async function loadRuns() {
+  if (!runsTarget.value?.id) return
+  runsLoading.value = true
+  runsError.value = ''
+  try {
+    const res = await listPersistedFactorRuns(runsTarget.value.id, 20)
+    runsList.value = unwrapApi<FactorRunRecord[]>(res) || []
+  } catch (e: unknown) {
+    runsList.value = []
+    runsError.value = errTextOf(e, '读取运行历史失败')
+  } finally {
+    runsLoading.value = false
+  }
+}
+
+async function openRuns(factor: PersistedFactor) {
+  runsTarget.value = factor
+  runsVisible.value = true
+  await loadRuns()
+}
+
 onMounted(loadFactors)
 </script>
 
 <style scoped>
 .factor-page { padding: 16px; }
+.factor-library-toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
 .factor-mode { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 12px 0; }
 .factor-mode-hint { font-size: var(--kk-font-size-sm, 12px); color: var(--kk-text-tertiary); }
 .factor-alert { margin: 12px 0; }

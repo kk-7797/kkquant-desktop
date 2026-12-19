@@ -130,8 +130,37 @@ async def test_quote_snapshots_preserves_prev_close():
     assert rows == [{
         "symbol": "USZA300750", "market": "USZA", "code": "300750",
         "name": "USZA300750", "price": 10.5, "prev_close": 10.0,
+        "change": 0.5, "pctChg": 5.0,
         "volume": 100000.0, "amount": 1050000.0,
+        "turnoverRate": None, "ts": None,
     }]
+
+
+@pytest.mark.parametrize("prev_close", ["0", "", None])
+@pytest.mark.asyncio
+async def test_quote_snapshot_without_prev_close_keeps_change_none(prev_close):
+    """缺昨收（新股/异常行）时涨跌额/幅保持 None，不能拿 0 当昨收算出 +inf%。"""
+    class _NoPrev:
+        async def quote(self, securities, market_group: str = "cn"):
+            return {"records": [[{"5": "USHA600519", "10": "10.5", "6": prev_close, "55": "贵州茅台"}]]}
+
+    rows = await MarketService(_NoPrev()).quote_snapshots(["USHA600519"])
+    assert rows[0]["change"] is None
+    assert rows[0]["pctChg"] is None
+    assert rows[0]["turnoverRate"] is None
+
+
+@pytest.mark.asyncio
+async def test_quote_snapshot_parses_timestamp_and_optional_turnover():
+    class _WithMeta:
+        async def quote(self, securities, market_group: str = "cn"):
+            return {"records": [[{
+                "5": "USHA600519", "10": "10.5", "6": "10.0", "55": "贵州茅台",
+                "ts": "2026-12-19T02:30:00+00:00", "turnoverRate": "0.42",
+            }]]}
+
+    rows = await MarketService(_WithMeta()).quote_snapshots(["USHA600519"])
+    assert rows[0]["ts"] == 1797647400000
 
 
 @pytest.mark.asyncio

@@ -26,6 +26,14 @@ export interface QuantStrategy {
   pythonClass?: string
   status?: string  // DRAFT / PUBLISHED / DEPRECATED
   currentVersion?: string
+  /** 在跑策略实例数（后端 StrategyService 列表/详情回填的实时聚合） */
+  runningInstanceCount?: number
+  /** 最近一条 DONE 回测总收益率（比率，0.12 = 12%；无数据为 null/undefined） */
+  lastBacktestReturn?: number | null
+  /** 最近一条 DONE 回测夏普比率 */
+  lastBacktestSharpe?: number | null
+  /** 最近一条 DONE 回测最大回撤（比率，0.08 = 8%） */
+  lastBacktestMaxDrawdown?: number | null
   createBy?: string
   createTime?: string
   updateBy?: string
@@ -60,6 +68,44 @@ export const publishStrategy = (strategyId: number) =>
 
 export const deprecateStrategy = (strategyId: number) =>
   request.put(`/quant/strategy/deprecate/${strategyId}`)
+
+/** 复制策略：后端生成当前用户名下 DRAFT/v1 副本，返回新 strategyId */
+export const cloneStrategy = (strategyId: number) =>
+  request.post(`/quant/strategy/${strategyId}/clone`)
+
+/** 策略版本快照（列表不含源码/节点/参数大字段，详情接口才返回） */
+export interface QuantStrategyVersion {
+  id: number
+  strategyId: number
+  versionNo: number
+  action: string
+  status?: string
+  strategyName?: string
+  strategyCode?: string
+  strategyType?: string
+  market?: string
+  symbolScope?: string
+  frequency?: string
+  riskLevel?: string
+  pythonClass?: string
+  description?: string
+  allowLimitUpBuy?: number
+  currentVersion?: string
+  changeSummary?: string
+  operatorUserId?: number
+  createTime?: string
+  strategySource?: string
+  strategyJson?: string
+  paramsSchema?: string
+}
+
+/** 策略版本历史列表（倒序，最新在前） */
+export const getStrategyVersions = (strategyId: number) =>
+  request.get(`/quant/strategy/${strategyId}/versions`)
+
+/** 单个策略版本快照详情（含源码/节点 JSON/参数结构） */
+export const getStrategyVersion = (strategyId: number, versionId: number) =>
+  request.get(`/quant/strategy/${strategyId}/versions/${versionId}`)
 
 // ==================== 本地成交回执补传 ====================
 
@@ -130,7 +176,15 @@ export const getBacktestList = (params: { pageNum?: number; pageSize?: number; s
 export const getBacktest = (taskId: number) =>
   request.get(`/quant/backtest/${taskId}`)
 
-export const submitBacktest = (data: { strategyId: number; startDate: string; endDate: string; initialCapital?: number }) =>
+export const submitBacktest = (data: {
+  strategyId: number
+  startDate: string
+  endDate: string
+  initialCapital?: number
+  commission?: number
+  slippage?: number
+  benchmark?: string
+}) =>
   request.post('/quant/backtest/submit', data)
 
 export const getBacktestSignals = (taskId: number) =>
@@ -138,6 +192,75 @@ export const getBacktestSignals = (taskId: number) =>
 
 export const getBacktestEquity = (taskId: number) =>
   request.get(`/quant/backtest/${taskId}/equity`)
+
+/** 在线参数网格扫描（云端 gRPC 引擎）：只回整张网格，不排序/不标最优 */
+export interface BacktestSweepCell {
+  params: Record<string, number>
+  status: 'ok' | 'invalid' | 'error'
+  reason?: string | null
+  return_pct?: number | null
+  max_drawdown_pct?: number | null
+  sharpe_ratio?: number | null
+  win_rate?: number | null
+  final_value?: number | null
+}
+
+export interface BacktestSweepSummary {
+  cells: number
+  ok: number
+  invalid: number
+  error: number
+  positive_share: number | null
+  return_min: number | null
+  return_max: number | null
+  complete: boolean
+}
+
+export interface BacktestSweepResult {
+  jobId: number
+  strategyId: number
+  strategyName?: string
+  strategyVersion?: string
+  count: number
+  grid: Record<string, number[]>
+  cells: BacktestSweepCell[]
+  summary: BacktestSweepSummary
+  note?: string
+}
+
+export interface BacktestSweepJob {
+  jobId: number
+  strategyId: number
+  status: 'QUEUED' | 'RUNNING' | 'DONE' | 'FAILED' | string
+  totalCells: number
+  completedCells: number
+  errorMessage?: string | null
+  /** DONE 后为 BacktestSweepResult 的 JSON 字符串 */
+  resultJson?: string | null
+  startTime?: string | null
+  finishTime?: string | null
+}
+
+export interface BacktestSweepReq {
+  strategyId: number
+  startDate: string
+  endDate: string
+  initialCapital?: number
+  commission?: number
+  slippage?: number
+  benchmark?: string
+  /** 参数网格：{参数名: [数值取值...]}，展开后最多 20 格 */
+  grid: Record<string, number[]>
+  /** 可选基线参数覆盖（不传则沿用策略 paramsSchema 默认值） */
+  baseParams?: Record<string, unknown>
+  maxCells?: number
+}
+
+export const startBacktestSweep = (data: BacktestSweepReq) =>
+  request.post('/quant/backtest/sweep', data)
+
+export const getBacktestSweep = (jobId: number) =>
+  request.get(`/quant/backtest/sweep/${jobId}`)
 
 // ==================== Phase 2: 向量化回测（B7） ====================
 

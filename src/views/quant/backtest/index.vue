@@ -27,6 +27,7 @@
     <DataTable :data="tableData" :loading="loading" :density="density" stripe @refresh="loadData">
       <template #toolbar>
         <el-button v-permission="['quant:backtest:submit']" type="primary" :icon="Plus" @click="handleAdd">启动回测</el-button>
+        <el-button v-permission="['quant:backtest:submit']" :icon="DataAnalysis" @click="openSweep">参数扫描</el-button>
         <el-button :icon="Refresh" @click="loadData">刷新</el-button>
         <TablePrefsControl
           :columns="TABLE_COLUMNS"
@@ -313,6 +314,8 @@
       </el-tabs>
     </el-dialog>
 
+    <BacktestSweepDrawer v-model="sweepVisible" :strategy-options="strategyOptions" />
+
     <!-- 信号/净值 JSON 旧入口 -->
     <el-dialog v-model="jsonVisible" :title="jsonTitle" width="700px">
       <ResultFields :data="jsonData" empty-text="暂无记录" />
@@ -324,7 +327,7 @@
 import { ref, reactive, computed, onMounted, onUnmounted, shallowReactive, nextTick } from 'vue'
 import { useRoute } from 'vue-router'
 import { ElMessage, type FormInstance } from 'element-plus'
-import { Plus, Refresh, Loading, VideoPlay } from '@element-plus/icons-vue'
+import { Plus, Refresh, Loading, VideoPlay, DataAnalysis } from '@element-plus/icons-vue'
 import '@/config/echarts'
 import { LineChart } from 'echarts/charts'
 import { GridComponent, TooltipComponent, LegendComponent, MarkLineComponent } from 'echarts/components'
@@ -345,8 +348,10 @@ import TablePrefsControl from '@/components/business/TablePrefsControl.vue'
 import { useTablePrefs } from '@/composables/useTablePrefs'
 import type { Tone } from '@/utils/personal-workbench'
 import { fromCloudBacktestMetrics } from '@/utils/backtestMetrics'
+import { unwrapApi } from '@/utils/api-response'
 import BacktestCharts from './BacktestCharts.vue'
 import BacktestMetricsGrid from './components/BacktestMetricsGrid.vue'
+import BacktestSweepDrawer from './components/BacktestSweepDrawer.vue'
 import SignalTable from './components/SignalTable.vue'
 import BacktestAnalytics from '@/components/quant/BacktestAnalytics.vue'
 import { useTray } from '@/composables/useTray'
@@ -592,6 +597,7 @@ function handleResetPrefs() {
 
 // 启动回测
 const dialogVisible = ref(false)
+const sweepVisible = ref(false)
 const submitting = ref(false)
 const formRef = ref<FormInstance>()
 const form = reactive({
@@ -635,6 +641,11 @@ async function loadStrategyOptions() {
     const page = res.data?.data || res.data
     strategyOptions.value = page?.records || []
   } catch { /* ignore */ }
+}
+
+function openSweep() {
+  if (strategyOptions.value.length === 0) loadStrategyOptions()
+  sweepVisible.value = true
 }
 
 function handleAdd() {
@@ -698,9 +709,19 @@ async function handleSubmit() {
     return
   }
 
-  btLog('SUBMIT', `提交回测: 策略${form.strategyId}, ${form.startDate}~${form.endDate}`)
+  btLog('SUBMIT', `提交回测: 策略${form.strategyId}, ${form.startDate}~${form.endDate}, 基准${form.benchmark || '默认'}`)
   try {
-    const res = await submitBacktest(form as any)
+    // 只发后端 BacktestReq 认识的字段，避免把 UI 私有字段（backtestType/llmPrompt/note）混进契约
+    const payload = {
+      strategyId: Number(form.strategyId),
+      startDate: form.startDate,
+      endDate: form.endDate,
+      initialCapital: form.initialCapital,
+      commission: form.commission,
+      slippage: form.slippage,
+      benchmark: form.benchmark
+    }
+    const res = await submitBacktest(payload)
     const newTaskId = res?.data?.data?.taskId ?? res?.data?.data
     if (newTaskId) {
       currentTaskId.value = newTaskId
@@ -763,111 +784,96 @@ const canonicalMetrics = computed(() => fromCloudBacktestMetrics(detail.value.re
 const equityChartData = ref<{ date: string; equity: number; nav?: number; benchmark?: number | null }[]>([])
 const equityLoading = ref(false)
 
-const equityChartOption = computed(() => {
-  const hasBenchmark = equityChartData.value.some(d => d.benchmark != null)
+/**
+ * 把策略净值与基准净值都归一到「起点 = 1」，两者才在同一量纲上。
+ * - 优先用后端给的 nav（已是 1 起点）；老记录只有 equity 时按首个非零值折算
+ * - benchmark 有些记录叫 benchmark_nav，统一成 benchmark；同样按首个非零值折算
+ */
+function normalizeEquityPoints(points: { date: string; equity: number; nav?: number; benchmark?: number | null }[]) {
+  const stratBase = points
+    .map(d => (d.nav != null ? Number(d.nav) : Number(d.equity)))
+    .find(v => Number.isFinite(v) && v !== 0)
+  const benchBase = points
+    .map(d => (d.benchmark != null ? Number(d.benchmark) : NaN))
+    .find(v => Number.isFinite(v) && v !== 0)
+  return points.map(d => {
+    const s = d.nav != null ? Number(d.nav) : Number(d.equity)
+    const b = d.benchmark != null ? Number(d.benchmark) : null
+    return {
+      date: d.date,
+      strategyNav: stratBase && Number.isFinite(s) ? s / stratBase : null,
+      benchmarkNav: benchBase && b != null && Number.isFinite(b) ? b / benchBase : null
+    }
+  })
+}
+
+function buildEquityChartOption(
+  points: { date: string; equity: number; nav?: number; benchmark?: number | null }[],
+  seriesName: string,
+  color: string
+) {
+  const data = normalizeEquityPoints(points)
+  const hasBenchmark = data.some(d => d.benchmarkNav != null)
   return {
     backgroundColor: 'transparent',
     tooltip: {
       trigger: 'axis',
       formatter: (params: any[]) => {
         let html = `${params[0].name}<br/>`
+        let strategy: number | null = null
+        let benchmark: number | null = null
         params.forEach(p => {
           if (p.value != null) {
-            html += `<span style="color:${p.color}">●</span> ${p.seriesName}: ${Number(p.value).toFixed(4)}<br/>`
+            const val = Number(p.value)
+            if (p.seriesName === '基准净值') benchmark = val
+            else strategy = val
+            html += `<span style="color:${p.color}">●</span> ${p.seriesName}: ${val.toFixed(4)}<br/>`
           }
         })
+        if (strategy != null && benchmark != null) {
+          html += `超额收益: ${((strategy - benchmark) * 100).toFixed(2)}%<br/>`
+        }
         return html
       }
     },
-    legend: hasBenchmark ? { top: 0, textStyle: { color: '#909399', fontSize: 12 }, itemWidth: 14, data: ['策略净值', '基准净值'] } : undefined,
+    legend: hasBenchmark ? { top: 0, textStyle: { color: '#909399', fontSize: 12 }, itemWidth: 14, data: [seriesName, '基准净值'] } : undefined,
     grid: { top: hasBenchmark ? 36 : 16, right: 24, bottom: 32, left: 56, containLabel: false },
-    xAxis: { type: 'category', data: equityChartData.value.map(d => d.date), boundaryGap: false, axisLine: { lineStyle: { color: '#E4E7ED' } }, axisLabel: { fontSize: 11, color: '#909399' } },
+    xAxis: { type: 'category', data: data.map(d => d.date), boundaryGap: false, axisLine: { lineStyle: { color: '#E4E7ED' } }, axisLabel: { fontSize: 11, color: '#909399' } },
     yAxis: { type: 'value', scale: true, splitLine: { lineStyle: { color: '#F5F7FA', type: 'dashed' } }, axisLabel: { fontSize: 11, color: '#909399' } },
     series: [
       {
-        name: '策略净值', type: 'line', data: equityChartData.value.map(d => d.nav ?? d.equity), smooth: true, lineStyle: { width: 2 }, itemStyle: { color: '#4D6BFE' },
-        areaStyle: { color: { type: 'linear', x: 0, y: 0, x2: 0, y2: 1, colorStops: [{ offset: 0, color: 'rgba(77,107,254,0.18)' }, { offset: 1, color: 'rgba(77,107,254,0.01)' }] } },
-        markLine: { silent: true, lineStyle: { color: '#67c23a', type: 'dashed' }, data: [{ type: 'average', name: '均值' }] }
+        name: seriesName, type: 'line', data: data.map(d => d.strategyNav), smooth: true, lineStyle: { width: 2, color }, itemStyle: { color },
+        areaStyle: {
+          color: {
+            type: 'linear', x: 0, y: 0, x2: 0, y2: 1,
+            colorStops: color === '#67c23a'
+              ? [{ offset: 0, color: 'rgba(103,194,58,0.18)' }, { offset: 1, color: 'rgba(103,194,58,0.01)' }]
+              : [{ offset: 0, color: 'rgba(77,107,254,0.18)' }, { offset: 1, color: 'rgba(77,107,254,0.01)' }]
+          }
+        },
+        ...(color === '#4D6BFE' ? { markLine: { silent: true, lineStyle: { color: '#67c23a', type: 'dashed' }, data: [{ type: 'average', name: '均值' }] } } : {})
       },
       ...(hasBenchmark ? [{
-        name: '基准净值', type: 'line', data: equityChartData.value.map(d => d.benchmark), smooth: true, showSymbol: false,
+        name: '基准净值', type: 'line', data: data.map(d => d.benchmarkNav), smooth: true, showSymbol: false,
         lineStyle: { width: 1.5, type: 'dashed', color: '#E6A23C' }, itemStyle: { color: '#E6A23C' }
       }] : [])
     ]
   }
-})
+}
+
+const equityChartOption = computed(() => buildEquityChartOption(equityChartData.value, '策略净值', '#4D6BFE'))
 
 /** 详情页实时净值图表（RUNNING 时追加绘制） */
 const detailEquityChartOption = computed(() => {
   const liveData = detail.value.taskId ? liveEquityMap[detail.value.taskId] : []
-  const allData = [...equityChartData.value, ...liveData]
-  const hasBenchmark = allData.some(d => d.benchmark != null)
-  return {
-    backgroundColor: 'transparent',
-    tooltip: {
-      trigger: 'axis',
-      formatter: (params: any[]) => {
-        let html = `${params[0].name}<br/>`
-        params.forEach(p => {
-          if (p.value != null) {
-            html += `<span style="color:${p.color}">●</span> ${p.seriesName}: ${Number(p.value).toFixed(4)}<br/>`
-          }
-        })
-        return html
-      }
-    },
-    legend: hasBenchmark ? { top: 0, textStyle: { color: '#909399', fontSize: 12 }, itemWidth: 14, data: ['实时净值', '基准净值'] } : undefined,
-    grid: { top: hasBenchmark ? 36 : 16, right: 24, bottom: 32, left: 56, containLabel: false },
-    xAxis: { type: 'category', data: allData.map(d => d.date), boundaryGap: false, axisLine: { lineStyle: { color: '#E4E7ED' } }, axisLabel: { fontSize: 11, color: '#909399' } },
-    yAxis: { type: 'value', scale: true, splitLine: { lineStyle: { color: '#F5F7FA', type: 'dashed' } }, axisLabel: { fontSize: 11, color: '#909399' } },
-    series: [
-      {
-        name: '实时净值', type: 'line', data: allData.map(d => d.nav ?? d.equity), smooth: true, lineStyle: { width: 2, color: '#67c23a' }, itemStyle: { color: '#67c23a' },
-        areaStyle: { color: { type: 'linear', x: 0, y: 0, x2: 0, y2: 1, colorStops: [{ offset: 0, color: 'rgba(103,194,58,0.18)' }, { offset: 1, color: 'rgba(103,194,58,0.01)' }] } }
-      },
-      ...(hasBenchmark ? [{
-        name: '基准净值', type: 'line', data: allData.map(d => d.benchmark), smooth: true, showSymbol: false,
-        lineStyle: { width: 1.5, type: 'dashed', color: '#E6A23C' }, itemStyle: { color: '#E6A23C' }
-      }] : [])
-    ]
-  }
+  return buildEquityChartOption([...equityChartData.value, ...liveData], '实时净值', '#67c23a')
 })
 
 /** 抽屉右栏实时净值图表（用 currentTaskId 代替 detail.taskId） */
 const drawerEquityChartOption = computed(() => {
   const tid = currentTaskId.value
   const liveData = tid ? liveEquityMap[tid] : []
-  const allData = [...equityChartData.value, ...liveData]
-  const hasBenchmark = allData.some(d => d.benchmark != null)
-  return {
-    backgroundColor: 'transparent',
-    tooltip: {
-      trigger: 'axis',
-      formatter: (params: any[]) => {
-        let html = `${params[0].name}<br/>`
-        params.forEach(p => {
-          if (p.value != null) {
-            html += `<span style="color:${p.color}">●</span> ${p.seriesName}: ${Number(p.value).toFixed(4)}<br/>`
-          }
-        })
-        return html
-      }
-    },
-    legend: hasBenchmark ? { top: 0, textStyle: { color: '#909399', fontSize: 12 }, itemWidth: 14, data: ['实时净值', '基准净值'] } : undefined,
-    grid: { top: hasBenchmark ? 36 : 16, right: 24, bottom: 32, left: 56, containLabel: false },
-    xAxis: { type: 'category', data: allData.map(d => d.date), boundaryGap: false, axisLine: { lineStyle: { color: '#E4E7ED' } }, axisLabel: { fontSize: 11, color: '#909399' } },
-    yAxis: { type: 'value', scale: true, splitLine: { lineStyle: { color: '#F5F7FA', type: 'dashed' } }, axisLabel: { fontSize: 11, color: '#909399' } },
-    series: [
-      {
-        name: '实时净值', type: 'line', data: allData.map(d => d.nav ?? d.equity), smooth: true, lineStyle: { width: 2, color: '#67c23a' }, itemStyle: { color: '#67c23a' },
-        areaStyle: { color: { type: 'linear', x: 0, y: 0, x2: 0, y2: 1, colorStops: [{ offset: 0, color: 'rgba(103,194,58,0.18)' }, { offset: 1, color: 'rgba(103,194,58,0.01)' }] } }
-      },
-      ...(hasBenchmark ? [{
-        name: '基准净值', type: 'line', data: allData.map(d => d.benchmark), smooth: true, showSymbol: false,
-        lineStyle: { width: 1.5, type: 'dashed', color: '#E6A23C' }, itemStyle: { color: '#E6A23C' }
-      }] : [])
-    ]
-  }
+  return buildEquityChartOption([...equityChartData.value, ...liveData], '实时净值', '#67c23a')
 })
 
 /** 信号表格（静态数据 + 实时追加） */
@@ -906,8 +912,8 @@ async function loadDetailData(taskId: number) {
     getBacktestSignals(taskId)
   ])
 
-  if (eqRes.status === 'fulfilled' && eqRes.value?.data) {
-    const raw = eqRes.value.data
+  if (eqRes.status === 'fulfilled') {
+    const raw = unwrapApi<unknown>(eqRes.value)
     if (Array.isArray(raw)) {
       equityChartData.value = raw.map((item: Record<string, unknown>) => ({
         date: String(item.date ?? item.time ?? item.x ?? ''),
@@ -915,18 +921,19 @@ async function loadDetailData(taskId: number) {
         nav: item.nav != null ? Number(item.nav) : undefined,
         benchmark: item.benchmark != null ? Number(item.benchmark) : (item.benchmark_nav != null ? Number(item.benchmark_nav) : null)
       }))
-    } else if (typeof raw === 'object') {
-      const keys = Object.keys(raw)
+    } else if (raw && typeof raw === 'object') {
+      const obj = raw as Record<string, unknown>
+      const keys = Object.keys(obj)
       const firstKey = keys.find(k => k !== 'dates')
-      if (firstKey && Array.isArray(raw[firstKey])) {
-        equityChartData.value = (raw[firstKey] as number[]).map((v, i) => ({ date: (raw.dates as string[])?.[i] ?? i.toString(), equity: v }))
+      if (firstKey && Array.isArray(obj[firstKey])) {
+        equityChartData.value = (obj[firstKey] as number[]).map((v, i) => ({ date: (obj.dates as string[])?.[i] ?? i.toString(), equity: v }))
       }
     }
   }
   equityLoading.value = false
 
-  if (sigRes.status === 'fulfilled' && sigRes.value?.data) {
-    const raw = sigRes.value.data
+  if (sigRes.status === 'fulfilled') {
+    const raw = unwrapApi<unknown>(sigRes.value)
     if (Array.isArray(raw)) {
       signalRows.value = raw.map((item: Record<string, unknown>) => ({ date: item.date ?? item.time ?? '', symbol: item.symbol ?? item.code ?? '-', action: item.action ?? item.signal ?? '-', price: item.price ?? item.value, quantity: item.quantity ?? item.amount ?? '-', reason: item.reason ?? item.note ?? '' }))
       signalCounts[taskId] = raw.length

@@ -1,69 +1,24 @@
 <template>
   <OnlineWorkbench v-if="userStore.isOnline" />
   <div v-else class="workbench">
-    <!-- 首屏 hero：对齐 demo，一句日期 + 一枚大额权益 + 三项迷你指标 -->
-    <section class="wb-hero">
-      <div class="wb-hero-main">
-        <div class="wb-hero-kicker">
-          {{ dateLine }} ·
-          <b class="wb-scope-tag" :class="isLive ? 'is-live' : 'is-sim'">
-            {{ isLive ? `实盘 · ${liveChannelLabel} 快照` : '模拟盘 · 纸面账本' }}
-          </b>
-        </div>
-        <div class="wb-hero-label">账户总资产</div>
-        <div class="wb-hero-kpi font-numeric">
-          {{ heroEquityText }}
-        </div>
-        <div class="wb-hero-sub">
-          {{ heroSub }}
-        </div>
-      </div>
-      <div class="wb-hero-side">
-        <div class="wb-mini">
-          <span>持仓</span>
-          <b class="font-numeric">{{ displayPositionCount }}</b>
-        </div>
-        <div class="wb-mini">
-          <span>最大单只</span>
-          <b class="font-numeric">{{ maxWeightText }}</b>
-        </div>
-        <div class="wb-mini">
-          <span>信任</span>
-          <b class="font-numeric">{{ trust ? trust.current_level : '—' }}</b>
-        </div>
-      </div>
-      <div class="wb-hero-actions">
-        <!-- 左侧导航的「待确认」红色徽标数就是这里：首屏必须给一个能点到底部清单的入口，
-             否则徽标说有 5 条、页面上却只剩一张 hero 卡，用户会以为丢了（2026-12-01 反馈）。
-             实盘视图不加载模拟建议，这里连带不渲染，避免模拟文案串进实盘。 -->
-        <el-button
-          v-if="!isLive && advices.length"
-          size="small"
-          @click="jumpToDecisions"
-        >
-          待你处理 ({{ advices.length }})
-        </el-button>
-        <el-button
-          size="small"
-          :icon="Refresh"
-          :loading="loading"
-          @click="load"
-        >
-          刷新
-        </el-button>
-        <el-button size="small" @click="router.push('/agent/alerts').catch(() => {})">
-          告警中心{{ visibleP0.length ? ` (${visibleP0.length})` : '' }}
-        </el-button>
-        <el-button
-          size="small"
-          type="primary"
-          :icon="ChatDotRound"
-          @click="focusAgent('帮我梳理一下当前账户与策略的整体情况，并给出今天优先要做的事')"
-        >
-          和策略智能体对话
-        </el-button>
-      </div>
-    </section>
+    <!-- 首屏 hero：日期 + 总资产 + 三项迷你指标 + 动作入口（展示组件，口径在父层/composable） -->
+    <HeroBar
+      :date-line="dateLine"
+      :is-live="isLive"
+      :channel-label="liveChannelLabel"
+      :equity-text="heroEquityText"
+      :sub="heroSub"
+      :position-count="displayPositionCount"
+      :max-weight="maxWeightText"
+      :trust-level="trust ? trust.current_level : null"
+      :advice-count="advices.length"
+      :loading="loading"
+      :p0-count="visibleP0.length"
+      @decide="jumpToDecisions"
+      @refresh="load"
+      @goto-alerts="router.push('/agent/alerts').catch(() => {})"
+      @chat="focusAgent"
+    />
 
     <el-alert
       v-if="engineWarming"
@@ -547,7 +502,6 @@
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { ChatDotRound, Refresh } from '@element-plus/icons-vue'
 import { useUserStore } from '@/stores/user'
 import { useChatStore } from '@/stores/chat'
 import { useEngineStatus } from '@/composables/useEngineStatus'
@@ -581,6 +535,7 @@ import StrategyRunRow from './components/StrategyRunRow.vue'
 import StrategyLibraryCard from './components/StrategyLibraryCard.vue'
 import AdviceReviewCard from './components/AdviceReviewCard.vue'
 import AlertsBanner from './components/AlertsBanner.vue'
+import HeroBar from './components/HeroBar.vue'
 import ConfirmCard from './components/ConfirmCard.vue'
 import ConfirmPinDialog from './components/ConfirmPinDialog.vue'
 import LivePulsePanel from './components/LivePulsePanel.vue'

@@ -27,18 +27,54 @@
     </el-row>
 
     <el-card shadow="never" class="section-card">
-      <template #header>近期快照</template>
-      <el-table :data="snapshot" v-loading="snapLoading" stripe height="300">
-        <el-table-column label="标的" prop="symbol" min-width="140" />
-        <el-table-column label="最新价" prop="lastPrice" width="120" />
-        <el-table-column label="涨跌幅%" width="120">
+      <template #header>
+        <div class="snap-header">
+          <span>近期快照</span>
+          <div class="snap-query">
+            <el-input
+              v-model="snapSymbols"
+              size="small"
+              placeholder="标的代码，逗号分隔，如 SH600519,SZ000858"
+              style="width: 280px"
+              aria-label="快照标的"
+              @keyup.enter="loadSnapshot"
+            />
+            <el-button size="small" :loading="snapLoading" @click="loadSnapshot">查询</el-button>
+          </div>
+        </div>
+      </template>
+      <el-table :data="snapshot" v-loading="snapLoading" stripe height="300" empty-text="输入标的代码查询实时快照">
+        <el-table-column label="代码" prop="symbol" min-width="110" />
+        <el-table-column label="名称" prop="name" min-width="100" />
+        <el-table-column label="最新价" width="100" align="right">
+          <template #default="{ row }">{{ row.latestPrice ?? '-' }}</template>
+        </el-table-column>
+        <el-table-column label="昨收" width="100" align="right">
+          <template #default="{ row }">{{ row.prevClose ?? '-' }}</template>
+        </el-table-column>
+        <el-table-column label="涨跌额" width="100" align="right">
+          <template #default="{ row }">{{ row.change ?? '-' }}</template>
+        </el-table-column>
+        <el-table-column label="涨跌幅%" width="110" align="right">
           <template #default="{ row }">
-            <span :style="{ color: Number(row.changePercent) >= 0 ? 'var(--el-color-danger)' : 'var(--el-color-success)' }">
-              {{ row.changePercent ?? '-' }}
+            <span :style="{ color: Number(row.pctChg) >= 0 ? 'var(--el-color-danger)' : 'var(--el-color-success)' }">
+              {{ row.pctChg ?? '-' }}
             </span>
           </template>
         </el-table-column>
-        <el-table-column label="成交量" prop="volume" min-width="140" />
+        <el-table-column label="成交量" width="130" align="right">
+          <template #default="{ row }">{{ row.volume ?? '-' }}</template>
+        </el-table-column>
+        <el-table-column label="成交额" width="130" align="right">
+          <template #default="{ row }">{{ row.amount ?? '-' }}</template>
+        </el-table-column>
+        <el-table-column label="换手率%" width="100" align="right">
+          <template #default="{ row }">{{ row.turnoverRate ?? '-' }}</template>
+        </el-table-column>
+        <el-table-column label="时间" width="160">
+          <template #default="{ row }">{{ formatTime(row.ts) }}</template>
+        </el-table-column>
+        <el-table-column label="来源" prop="source" width="100" />
       </el-table>
     </el-card>
   </div>
@@ -49,14 +85,21 @@ import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { ElMessage } from 'element-plus'
 import TitleArea from '@/components/business/TitleArea.vue'
 import { formatTime } from '@/utils/relay-ui'
-import { getMarketHealth, getMarketSnapshot, triggerMarketSync } from '@/api/modules/market'
+import {
+  extractMarketSnapshotList,
+  getMarketHealth,
+  getMarketSnapshot,
+  triggerMarketSync,
+  type MarketSnapshotItem,
+} from '@/api/modules/market'
 
 const loading = ref(false)
 const snapLoading = ref(false)
 const syncing = ref(false)
 const auto = ref(false)
 const healthRaw = ref<any>(null)
-const snapshot = ref<any[]>([])
+const snapshot = ref<MarketSnapshotItem[]>([])
+const snapSymbols = ref('SH600519,SZ000858')
 let timer: number | undefined
 
 const sources = computed(() => {
@@ -88,13 +131,18 @@ async function loadHealth() {
   }
 }
 async function loadSnapshot() {
+  const symbols = snapSymbols.value.trim()
+  if (!symbols) {
+    snapshot.value = []
+    return
+  }
   snapLoading.value = true
   try {
-    const res: any = await getMarketSnapshot()
-    const body = res?.data?.data ?? res?.data ?? []
-    snapshot.value = Array.isArray(body) ? body : (body?.records ?? [])
-  } catch {
-    /* 快照非关键 */
+    const res = await getMarketSnapshot(symbols)
+    snapshot.value = extractMarketSnapshotList(res)
+  } catch (e: any) {
+    snapshot.value = []
+    ElMessage.error(e?.response?.data?.msg || e?.message || '行情快照加载失败')
   } finally {
     snapLoading.value = false
   }
@@ -135,6 +183,17 @@ onUnmounted(() => timer && clearInterval(timer))
 }
 .auto {
   margin-left: 12px;
+}
+.snap-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+.snap-query {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 .src-card {
   border-radius: var(--kk-radius-sm);

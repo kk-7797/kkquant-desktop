@@ -1,7 +1,7 @@
 /**
- * 投资组合页：列表 + 净值/Brinson 两块图表 + 构建组合弹窗。
- * 审计表 6 第 3 条要求"持仓类页面一条冒烟 + 一条关键交互"，这里锁住
- * 组合选中后必须同时拉净值与归因、以及权重和不为 1 时不允许提交。
+ * 投资组合页：列表 + 净值/超额曲线 + 构建组合弹窗。
+ * 锁住组合选中后按后端契约拉净值、创建提交后端实体字段、
+ * 以及权重和不为 1 时不允许提交。
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
@@ -17,7 +17,7 @@ vi.mock('echarts/components', () => ({
 }))
 vi.mock('echarts/renderers', () => ({ CanvasRenderer: {} }))
 
-const message = vi.hoisted(() => ({ success: vi.fn() }))
+const message = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }))
 vi.mock('element-plus', () => ({ ElMessage: message }))
 
 import PortfolioPage from '../index.vue'
@@ -59,20 +59,31 @@ const stubs = {
     template: '<input class="num-stub" :value="modelValue" @input="$emit(\'update:modelValue\', Number($event.target.value))" />',
   },
   'el-text': { template: '<span class="text-stub"><slot /></span>' },
+  'el-alert': { props: ['title'], template: '<div class="alert-stub">{{ title }}</div>' },
 }
 
 function page() {
   return mount(PortfolioPage, { global: { stubs, directives: { loading: {} } } })
 }
 
-const listRow = { id: 7, name: '核心组合', benchmark: '000300.SH', nav: 1.12, dailyReturn: 0.8, createTime: '2026-11-01' }
+const listRow = { portfolioId: 7, portfolioName: '核心组合', benchmark: '000300.SH', status: 'ACTIVE', holdingsJson: '[{"symbol":"600519","weight":1}]', createTime: '2026-11-01' }
+const normalizedRow = { id: 7, name: '核心组合', benchmark: '000300.SH', status: 'ACTIVE', holdingsJson: '[{"symbol":"600519","weight":1}]', createTime: '2026-11-01' }
 
 describe('投资组合页', () => {
   beforeEach(() => {
-    request.get.mockReset().mockResolvedValue({ data: { data: [listRow] } })
-    request.post.mockReset().mockResolvedValue({ data: { data: {} } })
+    request.get.mockReset().mockImplementation((url: string) => {
+      if (url === '/quant/portfolio/list') return Promise.resolve({ data: { data: [listRow] } })
+      if (url === '/quant/portfolio/7/nav') {
+        return Promise.resolve({ data: { data: [{ tradeDate: '2026-11-01', nav: 1.0, excessReturn: 0.01 }, { tradeDate: '2026-11-02', nav: 1.02, excessReturn: 0.02 }] } })
+      }
+      return Promise.resolve({ data: { data: [] } })
+    })
+    request.post.mockReset().mockResolvedValue({ data: { data: { portfolioId: 9 } } })
     chart.setOption.mockReset()
+    chart.dispose.mockReset()
+    ;(chart as unknown as { clear: () => void }).clear = vi.fn()
     message.success.mockReset()
+    message.error.mockReset()
   })
 
   it('挂载即拉组合列表并渲染行数', async () => {
@@ -84,29 +95,56 @@ describe('投资组合页', () => {
     wrapper.unmount()
   })
 
-  it('选中组合后同时拉净值与 Brinson 归因', async () => {
+  it('选中组合后按后端真实字段拉净值并渲染曲线，不再发送无效 Brinson 请求', async () => {
     const wrapper = page()
     await flushPromises()
 
     const table = wrapper.findComponent({ name: 'DataTable' })
-    // findComponent 的返回类型是 WrapperLike，运行时确有 vm；断言里显式收窄，避免 vue-tsc 报 TS2339。
     ;(table as unknown as { vm: { $emit: (event: string, payload: unknown) => void } }).vm.$emit(
       'current-change',
-      listRow,
+      normalizedRow,
     )
     await flushPromises()
 
     const urls = request.get.mock.calls.map((c) => c[0])
     expect(urls).toContain('/quant/portfolio/7/nav')
-    expect(request.post).toHaveBeenCalledWith(
-      '/quant/attribution/brinson',
-      expect.objectContaining({ portfolioId: 7 }),
+    expect(request.post).not.toHaveBeenCalled()
+    expect(chart.setOption).toHaveBeenCalledWith(
+      expect.objectContaining({
+        series: expect.arrayContaining([
+          expect.objectContaining({ name: '组合净值', data: [1, 1.02] }),
+        ]),
+      }),
+      true,
     )
-    expect(chart.setOption).toHaveBeenCalled()
     wrapper.unmount()
   })
 
-  it('权重和不为 1 时确定按钮禁用，凑够 1 才提交', async () => {
+  it('重复标的在前端拦截，不提交创建请求', async () => {
+    const wrapper = page()
+    await flushPromises()
+    await wrapper.findAll('.btn-stub').find((b) => b.text() === '构建组合')!.trigger('click')
+    await flushPromises()
+    await wrapper.findAll('.btn-stub').find((b) => b.text() === '添加持仓')!.trigger('click')
+    await flushPromises()
+    const inputs = wrapper.findAll('.input-stub')
+    await inputs[0].setValue('重复组合')
+    await inputs[1].setValue('600519')
+    await inputs[2].setValue('600519')
+    const nums = wrapper.findAll('.num-stub')
+    await nums[0].setValue('0.5')
+    await nums[1].setValue('0.5')
+    await flushPromises()
+    const submit = wrapper.findAll('.btn-stub').find((b) => b.text() === '确定')!
+    expect(submit.attributes('disabled')).toBeUndefined()
+    await submit.trigger('click')
+    await flushPromises()
+    expect(message.error).toHaveBeenCalledWith('持仓存在重复标的：600519')
+    expect(request.post).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('权重和不为 1 时确定按钮禁用，凑够 1 且填写标的后按后端字段提交', async () => {
     const wrapper = page()
     await flushPromises()
 
@@ -117,6 +155,9 @@ describe('投资组合页', () => {
     const submit = () => wrapper.findAll('.btn-stub').find((b) => b.text() === '确定')!
     expect(submit().attributes('disabled')).toBeDefined()
 
+    const inputs = wrapper.findAll('.input-stub')
+    await inputs[inputs.length - 2].setValue('稳健组合')
+    await inputs[inputs.length - 1].setValue('600519')
     await wrapper.find('.num-stub').setValue('1')
     await flushPromises()
     expect(submit().attributes('disabled')).toBeUndefined()
@@ -125,7 +166,12 @@ describe('投资组合页', () => {
     await flushPromises()
     expect(request.post).toHaveBeenCalledWith(
       '/quant/portfolio/create',
-      expect.objectContaining({ holdings: [{ symbol: '', weight: 1 }] }),
+      expect.objectContaining({
+        portfolioName: '稳健组合',
+        benchmark: '000300.SH',
+        status: 'ACTIVE',
+        holdingsJson: '[{"symbol":"600519","weight":1}]',
+      }),
     )
     expect(message.success).toHaveBeenCalledWith('组合创建成功')
     wrapper.unmount()

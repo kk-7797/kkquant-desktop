@@ -131,6 +131,7 @@ from .routers import factor as factor_router
 from .routers import local_pulse as local_pulse_router
 from .routers import local_sync as local_sync_router
 from .routers import market as market_router
+from .routers import risk as risk_router
 from .routers import strategy as strategy_router
 from .routers import strategy_plaza as strategy_plaza_router
 
@@ -2434,6 +2435,9 @@ def create_app() -> FastAPI:
 
     # P2: 建议/复盘/确认/信号/告警/记忆/信任已抽到 routers/advice.py（纯移动）
     app.include_router(advice_router.router)
+
+    # 本机 TCA：基于已成交信号的佣金/滑点拆解（未记录项返回 null）
+    app.include_router(risk_router.router)
 
 
     # 策略主体（产品线/版本/状态机/回测/衰减）与资金分配已拆到 api/routers/strategy.py（C2 第六刀）

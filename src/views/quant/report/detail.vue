@@ -34,12 +34,25 @@
       </el-form>
       <ResultFields v-if="versionData" :data="versionData" empty-text="暂无版本对比结果" />
 
-      <el-divider content-position="left">审批进度</el-divider>
-      <el-steps :active="approvalActive" finish-status="success">
-        <el-step title="提交" />
-        <el-step title="审批中" />
-        <el-step title="发布" />
-      </el-steps>
+      <el-divider content-position="left">审批记录</el-divider>
+      <div v-if="trailLoading" class="trail-loading">审批记录加载中…</div>
+      <el-timeline v-else-if="trailEvents.length" class="approval-trail">
+        <el-timeline-item
+          v-for="ev in trailEvents"
+          :key="ev.eventId"
+          :timestamp="ev.time || '—'"
+          :type="trailType(ev.action)"
+          placement="top"
+        >
+          <div class="trail-title">{{ ev.title || ev.action || '审批记录' }}</div>
+          <div v-if="ev.operatorUserId != null || ev.delegateFromUserId != null" class="trail-meta">
+            <span v-if="ev.operatorUserId != null">操作人 #{{ ev.operatorUserId }}</span>
+            <span v-if="ev.delegateFromUserId != null">（由 #{{ ev.delegateFromUserId }} 委托）</span>
+          </div>
+          <div v-if="ev.opinion" class="trail-opinion">意见：{{ ev.opinion }}</div>
+        </el-timeline-item>
+      </el-timeline>
+      <StateBlock v-else type="empty" title="暂无审批记录" />
     </PageCard>
 
     <el-result v-else icon="warning" title="无权限" sub-title="您无权查看此研报">
@@ -54,10 +67,10 @@
 import { ref, computed, onMounted } from 'vue'
 import { useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { getReport, listReportVersions } from '@/api/modules/quant-report'
+import { getReport, listReportVersions, listReportApprovalTrail } from '@/api/modules/quant-report'
 import request from '@/api/base'
 import { sanitizeRichText } from '@/utils/sanitize'
-import type { ResearchReport, ReportVersion } from '@/api/modules/quant-report'
+import type { ResearchReport, ReportVersion, ReportApprovalEvent } from '@/api/modules/quant-report'
 import PageCard from '@/components/business/PageCard.vue'
 import StatusTag from '@/components/business/StatusTag.vue'
 import ResultFields from '@/components/business/ResultFields.vue'
@@ -72,7 +85,16 @@ const versionA = ref<number | undefined>(undefined)
 const versionB = ref<number | undefined>(undefined)
 const versionData = ref<Record<string, unknown> | null>(null)
 const accessDenied = ref(false)
-const approvalActive = ref(0)
+const trailEvents = ref<ReportApprovalEvent[]>([])
+const trailLoading = ref(false)
+
+function trailType(action?: string): 'primary' | 'success' | 'warning' | 'danger' | 'info' {
+  if (action === 'APPROVED' || action === 'CREATED' || action === 'SUBMITTED') return 'primary'
+  if (action === 'ARCHIVED') return 'success'
+  if (action === 'REJECTED') return 'danger'
+  if (action === 'DELEGATED') return 'warning'
+  return 'info'
+}
 
 const DETAIL_STATUS_MAP: Record<string, { text: string; tone: 'ok' | 'warn' | 'error' | 'muted' }> = {
   DRAFT: { text: '草稿', tone: 'muted' },
@@ -106,18 +128,30 @@ const handleCompareVersions = async () => {
 
 onMounted(async () => {
   if (!reportId) return
+  let loaded = false
   try {
     const res = await getReport(reportId)
     report.value = unwrapApi<ResearchReport>(res) ?? {}
     const vRes = await listReportVersions(reportId)
     versions.value = unwrapApi<ReportVersion[]>(vRes) || []
-    if (report.value.status === 'PUBLISHED') approvalActive.value = 3
-    else if (report.value.status === 'APPROVING') approvalActive.value = 1
-    else if (report.value.status === 'PENDING') approvalActive.value = 1
+    loaded = true
   } catch (e) {
     const status = (e as { response?: { status?: number } })?.response?.status
     if (status === 403) accessDenied.value = true
     else ElMessage.error('研报详情加载失败：' + errTextOf(e, '未知错误'))
+  }
+  if (loaded && !accessDenied.value) {
+    trailLoading.value = true
+    try {
+      const tRes = await listReportApprovalTrail(reportId)
+      trailEvents.value = unwrapApi<ReportApprovalEvent[]>(tRes) || []
+    } catch (e) {
+      // 审批轨迹是补充信息：加载失败不把正文打空，给出可读提示
+      trailEvents.value = []
+      ElMessage.warning('审批记录加载失败：' + errTextOf(e, '未知错误'))
+    } finally {
+      trailLoading.value = false
+    }
   }
 })
 </script>
@@ -129,4 +163,8 @@ onMounted(async () => {
 .report-body--html :deep(table) { border-collapse: collapse; }
 .report-body--html :deep(td),
 .report-body--html :deep(th) { border: 1px solid var(--kk-border-divider); padding: 4px 8px; }
+.trail-loading { color: var(--kk-text-secondary); font-size: var(--kk-font-size-caption); padding: 8px 0; }
+.trail-title { font-weight: 600; color: var(--kk-text-primary); }
+.trail-meta { font-size: var(--kk-font-size-caption); color: var(--kk-text-secondary); margin-top: 2px; }
+.trail-opinion { margin-top: 4px; white-space: pre-wrap; word-break: break-word; color: var(--kk-text-primary); }
 </style>

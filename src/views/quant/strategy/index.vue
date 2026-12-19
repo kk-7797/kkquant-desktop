@@ -58,6 +58,21 @@
           <StatusTag :status="row.status" :map="STATUS_MAP" />
         </template>
       </el-table-column>
+      <el-table-column v-if="!isHidden('runningInstanceCount')" label="在跑实例" width="100" align="center">
+        <template #default="{ row }">
+          <span v-if="typeof row.runningInstanceCount === 'number'">{{ row.runningInstanceCount }}</span>
+          <span v-else class="text-muted">—</span>
+        </template>
+      </el-table-column>
+      <el-table-column v-if="!isHidden('lastBacktestReturn')" label="最近回测收益" width="130" align="right">
+        <template #default="{ row }">{{ fmtRatioPct(row.lastBacktestReturn) }}</template>
+      </el-table-column>
+      <el-table-column v-if="!isHidden('lastBacktestSharpe')" label="夏普" width="90" align="right">
+        <template #default="{ row }">{{ fmtRatioNum(row.lastBacktestSharpe) }}</template>
+      </el-table-column>
+      <el-table-column v-if="!isHidden('lastBacktestMaxDrawdown')" label="最大回撤" width="110" align="right">
+        <template #default="{ row }">{{ fmtRatioPct(row.lastBacktestMaxDrawdown) }}</template>
+      </el-table-column>
       <el-table-column v-if="!isHidden('createTime')" label="创建时间" prop="createTime" width="160" />
       <el-table-column label="操作" width="300" align="center" fixed="right">
         <template #default="{ row }">
@@ -98,13 +113,17 @@
               <div class="meta-item"><span class="m-label">编码</span><span class="m-val mono">{{ detail.strategyCode || '—' }}</span></div>
               <div class="meta-item"><span class="m-label">版本</span><span class="m-val version-badge">v{{ detail.currentVersion || '—' }}</span></div>
               <div class="meta-item"><span class="m-label">类型</span><span class="m-val">{{ detail.strategyType || '—' }}</span></div>
+              <div class="meta-item"><span class="m-label">在跑实例</span><span class="m-val">{{ typeof detail.runningInstanceCount === 'number' ? detail.runningInstanceCount : '—' }}</span></div>
+              <div class="meta-item"><span class="m-label">最近回测收益</span><span class="m-val">{{ fmtRatioPct(detail.lastBacktestReturn) }}</span></div>
+              <div class="meta-item"><span class="m-label">最近回测夏普</span><span class="m-val">{{ fmtRatioNum(detail.lastBacktestSharpe) }}</span></div>
+              <div class="meta-item"><span class="m-label">最近回测回撤</span><span class="m-val">{{ fmtRatioPct(detail.lastBacktestMaxDrawdown) }}</span></div>
               <div class="meta-item"><span class="m-label">市场</span><span class="m-val">{{ detail.market || '—' }}</span></div>
               <div class="meta-item"><span class="m-label">频率</span><span class="m-val">{{ detail.frequency || '—' }}</span></div>
               <div class="meta-item"><span class="m-label">Python类</span><span class="m-val mono">{{ detail.pythonClass || '—' }}</span></div>
               <div class="meta-item"><span class="m-label">创建时间</span><span class="m-val">{{ detail.createTime || '—' }}</span></div>
               <div class="meta-item"><span class="m-label">更新时间</span><span class="m-val">{{ detail.updateTime || '—' }}</span></div>
             </div>
-            <p class="version-timeline-note">版本历史：后端暂未提供版本记录接口，当前仅展示当前版本；复制策略入口待后端克隆接口就绪后补充。</p>
+            <p class="version-timeline-note">编辑 / 复制 / 发布 / 下线策略时会自动生成版本快照，可在「版本历史」页签查看。</p>
           </div>
           <div v-if="detail.strategySource" class="source-section">
             <div class="section-title">策略源码</div>
@@ -158,9 +177,72 @@
             :backtests="recentBacktests"
           />
         </el-tab-pane>
+
+        <el-tab-pane label="版本历史" name="versions">
+          <div class="version-history">
+            <div class="version-toolbar">
+              <div class="section-title">版本快照</div>
+              <el-button size="small" :loading="versionsLoading" @click="loadVersions(detail.strategyId!)">刷新</el-button>
+            </div>
+            <StateBlock
+              v-if="!versionsLoading && versions.length === 0"
+              type="empty"
+              title="暂无版本快照"
+              description="创建 / 编辑 / 复制 / 发布 / 下线策略时会自动记录快照"
+            />
+            <div v-else v-loading="versionsLoading" class="version-list">
+              <div v-for="v in versions" :key="v.id" class="version-item" :data-version-no="v.versionNo">
+                <div class="version-head">
+                  <span class="version-badge">v{{ v.versionNo }}</span>
+                  <span class="version-action">{{ actionLabel(v.action) }}</span>
+                  <StatusTag v-if="v.status" :status="v.status" :map="STATUS_MAP" />
+                  <span class="version-time">{{ v.createTime || '—' }}</span>
+                </div>
+                <div class="version-summary">{{ v.changeSummary || '—' }}</div>
+                <div class="version-meta">
+                  策略版本 {{ v.currentVersion || '—' }} · {{ v.strategyName || detail.strategyName || '—' }}
+                </div>
+                <el-button link type="primary" size="small" @click="openVersion(v)">查看快照</el-button>
+              </div>
+            </div>
+            <div v-if="selectedVersion" class="version-snapshot">
+              <div class="version-toolbar">
+                <div class="section-title">
+                  快照内容 — v{{ selectedVersion.versionNo }}（{{ actionLabel(selectedVersion.action) }}）
+                </div>
+                <el-button link @click="selectedVersion = null">收起</el-button>
+              </div>
+              <div class="version-meta">
+                编码 {{ selectedVersion.strategyCode || '—' }} · 类型 {{ selectedVersion.strategyType || '—' }} ·
+                市场 {{ selectedVersion.market || '—' }} · 频率 {{ selectedVersion.frequency || '—' }} ·
+                Python类 {{ selectedVersion.pythonClass || '—' }}
+              </div>
+              <div v-if="selectedVersion.description" class="desc-section">
+                <div class="section-title">策略描述</div>
+                <div class="desc-text">{{ selectedVersion.description }}</div>
+              </div>
+              <div v-if="selectedVersion.strategySource" class="source-section">
+                <div class="section-title">策略源码</div>
+                <pre class="code-preview">{{ selectedVersion.strategySource }}</pre>
+              </div>
+              <div v-if="selectedVersion.paramsSchema" class="params-section">
+                <div class="section-title">参数结构</div>
+                <pre class="code-preview">{{ selectedVersion.paramsSchema }}</pre>
+              </div>
+              <p v-if="!selectedVersion.strategySource && !selectedVersion.paramsSchema && !selectedVersion.description" class="version-meta">
+                该快照未保存源码、参数结构或描述（可能为内置策略或空快照）。
+              </p>
+            </div>
+          </div>
+        </el-tab-pane>
+
+        <el-tab-pane label="网格引擎" name="grid">
+          <GridEnginePanel :strategy-id="detail.strategyId" />
+        </el-tab-pane>
       </el-tabs>
       <template #footer>
         <el-button @click="detailVisible = false">关闭</el-button>
+        <el-button v-permission="['quant:strategy:add']" @click="handleClone(detail)">复制策略</el-button>
         <el-button v-permission="['quant:devstudio:save']" type="primary" @click="goDevStudio(detail)">前往工作台编辑</el-button>
       </template>
     </el-drawer>
@@ -173,8 +255,9 @@ import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Refresh, EditPen } from '@element-plus/icons-vue'
 import {
-  getStrategyList, getStrategy, deleteStrategy, publishStrategy, deprecateStrategy,
-  getBacktestList, type QuantStrategy, type QuantBacktestTask
+  getStrategyList, getStrategy, deleteStrategy, publishStrategy, deprecateStrategy, cloneStrategy,
+  getStrategyVersions, getStrategyVersion,
+  getBacktestList, type QuantStrategy, type QuantStrategyVersion, type QuantBacktestTask
 } from '@/api/modules/quant'
 import StateBlock from '@/components/common/StateBlock.vue'
 import PageHeader from '@/components/business/PageHeader.vue'
@@ -183,6 +266,7 @@ import TablePrefsControl from '@/components/business/TablePrefsControl.vue'
 import { useTablePrefs } from '@/composables/useTablePrefs'
 import type { Tone } from '@/utils/personal-workbench'
 import StrategyPerfChart from './components/StrategyPerfChart.vue'
+import GridEnginePanel from './components/GridEnginePanel.vue'
 
 const router = useRouter()
 const loading = ref(false)
@@ -196,8 +280,23 @@ const TABLE_COLUMNS = [
   { key: 'strategyType', label: '类型' },
   { key: 'strategySource', label: '来源' },
   { key: 'currentVersion', label: '版本' },
+  { key: 'runningInstanceCount', label: '在跑实例' },
+  { key: 'lastBacktestReturn', label: '最近回测收益' },
+  { key: 'lastBacktestSharpe', label: '夏普' },
+  { key: 'lastBacktestMaxDrawdown', label: '最大回撤' },
   { key: 'createTime', label: '创建时间' },
 ]
+
+/** 比率 → 百分比展示；缺失保持 —，不补 0。 */
+function fmtRatioPct(v: number | null | undefined): string {
+  if (typeof v !== 'number' || !Number.isFinite(v)) return '—'
+  return `${(v * 100).toFixed(2)}%`
+}
+
+function fmtRatioNum(v: number | null | undefined): string {
+  if (typeof v !== 'number' || !Number.isFinite(v)) return '—'
+  return v.toFixed(2)
+}
 const { density, hidden, isHidden, toggleHidden, setDensity, saveFilter, filter, reset: resetTablePrefs } = useTablePrefs('quant.strategy')
 
 /** 共享策略状态映射：文案与色阶统一走 StatusTag，未知状态回退原始状态词 */
@@ -259,6 +358,47 @@ const activeDetailTab = ref('info')
 const detail = ref<QuantStrategy>({})
 const recentBacktests = ref<QuantBacktestTask[]>([])
 const backtestLoading = ref(false)
+const versions = ref<QuantStrategyVersion[]>([])
+const versionsLoading = ref(false)
+const selectedVersion = ref<QuantStrategyVersion | null>(null)
+
+const VERSION_ACTION_LABELS: Record<string, string> = {
+  CREATE: '创建策略',
+  EDIT: '编辑策略',
+  CLONE: '复制策略',
+  PUBLISH: '发布策略',
+  DEPRECATE: '下线策略',
+  DEPLOY: '部署策略',
+  SYNC: '本机转存同步',
+}
+function actionLabel(action?: string): string {
+  if (!action) return '—'
+  return VERSION_ACTION_LABELS[action] || action
+}
+
+async function loadVersions(sid: number) {
+  versionsLoading.value = true
+  try {
+    const res = await getStrategyVersions(sid)
+    const list = res.data?.data ?? res.data
+    versions.value = Array.isArray(list) ? list : []
+  } catch {
+    versions.value = []
+  } finally {
+    versionsLoading.value = false
+  }
+}
+
+async function openVersion(v: QuantStrategyVersion) {
+  const sid = detail.value.strategyId ?? v.strategyId
+  if (!sid) return
+  try {
+    const res = await getStrategyVersion(sid, v.id)
+    selectedVersion.value = res.data?.data ?? res.data ?? v
+  } catch (e: unknown) {
+    ElMessage.error(e instanceof Error ? e.message : '加载版本快照失败')
+  }
+}
 
 async function loadRecentBacktests(sid: number) {
   backtestLoading.value = true
@@ -275,14 +415,35 @@ async function handleView(row: QuantStrategy) {
     detail.value = res.data?.data || res.data || row
   } catch { detail.value = row }
   activeDetailTab.value = 'info'
+  selectedVersion.value = null
   detailVisible.value = true
-  if (row.strategyId) loadRecentBacktests(row.strategyId)
+  if (row.strategyId) {
+    loadRecentBacktests(row.strategyId)
+    loadVersions(row.strategyId)
+  }
 }
 const parsedParams = computed(() => {
   if (!detail.value.paramsSchema) return null
   try { return typeof detail.value.paramsSchema === 'string' ? JSON.parse(detail.value.paramsSchema) : detail.value.paramsSchema }
   catch { return null }
 })
+async function handleClone(row: QuantStrategy) {
+  if (!row.strategyId) return
+  try {
+    await ElMessageBox.confirm(`确定复制「${row.strategyName}」为新的草稿策略？`, '提示', { type: 'info' })
+  } catch {
+    return
+  }
+  try {
+    const res = await cloneStrategy(row.strategyId)
+    const newId = res.data?.data ?? res.data
+    ElMessage.success(newId ? `已复制为草稿策略 #${newId}` : '复制成功')
+    detailVisible.value = false
+    loadData()
+  } catch (e: unknown) {
+    ElMessage.error(e instanceof Error ? e.message : '复制策略失败')
+  }
+}
 async function handlePublish(row: QuantStrategy) {
   await ElMessageBox.confirm(`确定发布「${row.strategyName}」？`, '提示', { type: 'warning' })
   try { await publishStrategy(row.strategyId!); ElMessage.success('发布成功'); loadData() }
@@ -328,4 +489,15 @@ onMounted(() => {
 .schedule-unavailable { margin-bottom: 16px; }
 .recent-backtest { margin-top: 4px; }
 .version-timeline-note { margin: 12px 0 0; font-size: var(--kk-font-size-sm); color: var(--kk-text-secondary); }
+.version-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.version-toolbar .section-title { margin-bottom: 0; flex: 1; }
+.version-list { display: flex; flex-direction: column; gap: 10px; margin-top: 12px; }
+.version-item { border: 1px solid var(--el-border-color-light); border-radius: var(--kk-radius-control); padding: 10px 14px; background: var(--el-bg-color-page); }
+.version-head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 4px; }
+.version-action { font-size: var(--kk-font-size-body); font-weight: 600; color: var(--el-text-color-primary); }
+.version-time { margin-left: auto; font-size: var(--kk-font-size-xs); color: var(--kk-text-secondary); }
+.version-summary { font-size: var(--kk-font-size-body); color: var(--el-text-color-regular); margin-bottom: 2px; }
+.version-meta { font-size: var(--kk-font-size-xs); color: var(--kk-text-secondary); margin-bottom: 4px; }
+.version-snapshot { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--el-border-color-light); }
+.version-snapshot .section-title { margin-top: 10px; }
 </style>

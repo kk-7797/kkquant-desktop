@@ -13,6 +13,20 @@ const mocks = vi.hoisted(() => ({
   runFactorReport: vi.fn(),
   runCrossSectionReport: vi.fn(),
   runFactorCompare: vi.fn(),
+  listPersistedFactors: vi.fn(),
+  createPersistedFactor: vi.fn(),
+  submitPersistedFactorRun: vi.fn(),
+  listPersistedFactorRuns: vi.fn(),
+  importModelFeatures: vi.fn(),
+  fissionFactor: vi.fn(),
+  enqueueDraftFactorRuns: vi.fn(),
+  evaluateDraftFactors: vi.fn(),
+  listPendingFactors: vi.fn(),
+  listActiveFactorStats: vi.fn(),
+  syncActiveFactorsToEngine: vi.fn(),
+  deprecateStaleFactors: vi.fn(),
+  approveFactor: vi.fn(),
+  rejectFactor: vi.fn(),
 }))
 
 vi.mock('@/api/modules/factor', async (importOriginal) => {
@@ -23,13 +37,38 @@ vi.mock('@/api/modules/factor', async (importOriginal) => {
     runFactorReport: (...a: unknown[]) => mocks.runFactorReport(...a),
     runCrossSectionReport: (...a: unknown[]) => mocks.runCrossSectionReport(...a),
     runFactorCompare: (...a: unknown[]) => mocks.runFactorCompare(...a),
+    listPersistedFactors: (...a: unknown[]) => mocks.listPersistedFactors(...a),
+    createPersistedFactor: (...a: unknown[]) => mocks.createPersistedFactor(...a),
+    submitPersistedFactorRun: (...a: unknown[]) => mocks.submitPersistedFactorRun(...a),
+    listPersistedFactorRuns: (...a: unknown[]) => mocks.listPersistedFactorRuns(...a),
+    importModelFeatures: (...a: unknown[]) => mocks.importModelFeatures(...a),
+    fissionFactor: (...a: unknown[]) => mocks.fissionFactor(...a),
+    enqueueDraftFactorRuns: (...a: unknown[]) => mocks.enqueueDraftFactorRuns(...a),
+    evaluateDraftFactors: (...a: unknown[]) => mocks.evaluateDraftFactors(...a),
+    listPendingFactors: (...a: unknown[]) => mocks.listPendingFactors(...a),
+    listActiveFactorStats: (...a: unknown[]) => mocks.listActiveFactorStats(...a),
+    syncActiveFactorsToEngine: (...a: unknown[]) => mocks.syncActiveFactorsToEngine(...a),
+    deprecateStaleFactors: (...a: unknown[]) => mocks.deprecateStaleFactors(...a),
+    approveFactor: (...a: unknown[]) => mocks.approveFactor(...a),
+    rejectFactor: (...a: unknown[]) => mocks.rejectFactor(...a),
   }
 })
 
 import FactorView from '@/views/quant/factor/index.vue'
 
 function mountPage() {
-  return mount(FactorView, { global: { plugins: [ElementPlus] } })
+  return mount(FactorView, {
+    global: {
+      plugins: [ElementPlus],
+      stubs: {
+        ElDrawer: { props: ['modelValue'], template: '<div v-if="modelValue" class="drawer-stub"><slot /></div>' },
+        ElDialog: {
+          props: ['modelValue'],
+          template: '<div v-if="modelValue" class="dialog-stub"><slot /><slot name="footer" /></div>',
+        },
+      },
+    },
+  })
 }
 
 async function search(wrapper: ReturnType<typeof mountPage>) {
@@ -101,6 +140,64 @@ beforeEach(() => {
       monotone_increasing: false,
     },
   })
+  mocks.listPersistedFactors.mockResolvedValue({
+    data: {
+      data: [
+        { id: 5, factorCode: 'my_momentum_20', factorName: '动量20', factorType: 'MOMENTUM', version: '1.0', status: 'draft', createTime: '2026-12-19 10:00:00' },
+      ],
+    },
+  })
+  mocks.createPersistedFactor.mockResolvedValue({ data: { data: { id: 6, factorCode: 'new_factor', status: 'draft' } } })
+  mocks.submitPersistedFactorRun.mockResolvedValue({ data: { data: { id: 11, status: 'QUEUED' } } })
+  mocks.listPersistedFactorRuns.mockResolvedValue({
+    data: {
+      data: [
+        { id: 11, factorId: 5, universe: 'pool:600519,600036', status: 'DONE', icMean: 0.12, ir: 1.5, topGroupReturn: 0.08, bottomGroupReturn: -0.02 },
+      ],
+    },
+  })
+  mocks.importModelFeatures.mockResolvedValue({
+    data: {
+      data: {
+        model: 'm-board60', version: 'v3', scanned: 2,
+        created: ['rsi_14'], skipped: ['ma_gap（不可复算：缺算子）'], unportedCount: 1,
+      },
+    },
+  })
+  mocks.fissionFactor.mockResolvedValue({
+    data: {
+      data: {
+        base: 'my_momentum_20', variantCount: 2,
+        created: ['my_momentum_10', 'abs_my_momentum_20'],
+        skipped: ['zscore_my_momentum_20（无 zscore 算子）'], warnings: [],
+      },
+    },
+  })
+  mocks.enqueueDraftFactorRuns.mockResolvedValue({
+    data: { data: { universe: 'index:000300.SH', range: '2025-11-14~2026-12-19', queued: [5], queuedCount: 1, skipped: [] } },
+  })
+  mocks.evaluateDraftFactors.mockResolvedValue({
+    data: {
+      data: {
+        scanned: 3,
+        promotedCount: 1,
+        promoted: [{ factorId: 5, factorCode: 'my_momentum_20', icMean: 0.12, icPValue: 0.01, days: 260 }],
+        notPromoted: [{ factorCode: 'weak_factor', reason: '|IC| 低于门槛 0.03' }],
+      },
+    },
+  })
+  mocks.listPendingFactors.mockResolvedValue({
+    data: { data: [{ id: 5, factorCode: 'my_momentum_20', factorType: 'MOMENTUM', status: 'pending_review', description: '待复核' }] },
+  })
+  mocks.listActiveFactorStats.mockResolvedValue({
+    data: { data: [{ factorId: 7, factorCode: 'value_bp', factorType: 'VALUE', icMean: 0.05, ir: 1.2, days: 250, icPValue: 0.02, finishAt: '2026-12-19 04:00:00' }] },
+  })
+  mocks.syncActiveFactorsToEngine.mockResolvedValue({ data: { data: { count: 1, ok: true } } })
+  mocks.deprecateStaleFactors.mockResolvedValue({
+    data: { data: { windowDays: 60, minRuns: 3, scanned: 1, deprecated: [], deprecatedCount: 0 } },
+  })
+  mocks.approveFactor.mockResolvedValue({ data: { data: { id: 5, status: 'ACTIVE' } } })
+  mocks.rejectFactor.mockResolvedValue({ data: { data: { id: 5, status: 'rejected' } } })
 })
 
 describe('因子研究页', () => {
@@ -207,5 +304,146 @@ describe('因子研究页', () => {
     const text = wrapper.text()
     expect(text).toContain('引擎连接失败')
     expect(text).not.toContain('多因子横评 · 同一标的同一区间')
+  })
+
+  it('因子库：打开加载持久化因子，新建因子按后端字段提交并刷新', async () => {
+    const wrapper = mountPage()
+    await flushPromises()
+
+    await wrapper.findAll('button').find((b) => b.text() === '因子库')!.trigger('click')
+    await flushPromises()
+    expect(mocks.listPersistedFactors).toHaveBeenCalledTimes(1)
+    expect(wrapper.text()).toContain('my_momentum_20')
+
+    await wrapper.findAll('button').find((b) => b.text() === '新建因子')!.trigger('click')
+    await flushPromises()
+    await wrapper.find('input[aria-label="因子编码"]').setValue('new_factor')
+    await wrapper.find('input[aria-label="因子名称"]').setValue('新因子')
+    await wrapper.findAll('button').filter((b) => b.text() === '创建').at(-1)!.trigger('click')
+    await flushPromises()
+
+    expect(mocks.createPersistedFactor).toHaveBeenCalledWith(
+      expect.objectContaining({ factorCode: 'new_factor', factorName: '新因子', factorType: 'MOMENTUM', version: '1.0' }),
+    )
+    expect(mocks.listPersistedFactors).toHaveBeenCalledTimes(2)
+    wrapper.unmount()
+  })
+
+  it('因子库：提交运行后显示入队消息并加载运行历史', async () => {
+    const wrapper = mountPage()
+    await flushPromises()
+
+    await wrapper.findAll('button').find((b) => b.text() === '因子库')!.trigger('click')
+    await flushPromises()
+
+    await wrapper.findAll('button').find((b) => b.text() === '提交运行')!.trigger('click')
+    await flushPromises()
+    await wrapper.find('input[aria-label="标的池"]').setValue('pool:600519,600036')
+    await wrapper.findAll('button').filter((b) => b.text() === '提交').at(-1)!.trigger('click')
+    await flushPromises()
+
+    expect(mocks.submitPersistedFactorRun).toHaveBeenCalledWith(5, {
+      universe: 'pool:600519,600036',
+      startDate: undefined,
+      endDate: undefined,
+    })
+    expect(mocks.listPersistedFactorRuns).toHaveBeenCalledWith(5, 20)
+    expect(wrapper.text()).toContain('运行历史')
+    expect(wrapper.text()).toContain('0.1200')
+    expect(wrapper.text()).toContain('DONE')
+    wrapper.unmount()
+  })
+
+  it('因子库：导入模型特征按 model/version/topN 提交，展示新建与跳过明细', async () => {
+    const wrapper = mountPage()
+    await flushPromises()
+    await wrapper.findAll('button').find((b) => b.text() === '因子库')!.trigger('click')
+    await flushPromises()
+
+    await wrapper.findAll('button').find((b) => b.text() === '导入模型特征')!.trigger('click')
+    await flushPromises()
+    await wrapper.find('input[aria-label="模型 ID"]').setValue('m-board60')
+    await wrapper.find('input[aria-label="模型版本"]').setValue('v3')
+    await wrapper.findAll('button').filter((b) => b.text() === '导入').at(-1)!.trigger('click')
+    await flushPromises()
+
+    expect(mocks.importModelFeatures).toHaveBeenCalledWith('m-board60', 'v3', 12)
+    const text = wrapper.text()
+    expect(text).toContain('模型 m-board60（版本 v3）扫描 2 个特征')
+    expect(text).toContain('rsi_14')
+    expect(text).toContain('ma_gap（不可复算：缺算子）')
+    expect(text).toContain('引擎未迁移 1 个')
+    expect(mocks.listPersistedFactors).toHaveBeenCalledTimes(2)
+    wrapper.unmount()
+  })
+
+  it('因子库：行内裂变按最多变体数提交，展示新建与跳过变体', async () => {
+    const wrapper = mountPage()
+    await flushPromises()
+    await wrapper.findAll('button').find((b) => b.text() === '因子库')!.trigger('click')
+    await flushPromises()
+
+    await wrapper.findAll('button').find((b) => b.text() === '裂变')!.trigger('click')
+    await flushPromises()
+    await wrapper.find('input[aria-label="最多变体数"]').setValue('12')
+    await wrapper.findAll('button').find((b) => b.text() === '开始裂变')!.trigger('click')
+    await flushPromises()
+
+    expect(mocks.fissionFactor).toHaveBeenCalledWith(5, 12)
+    const text = wrapper.text()
+    expect(text).toContain('由 my_momentum_20 裂变：引擎给出 2 个变体')
+    expect(text).toContain('my_momentum_10')
+    expect(text).toContain('zscore_my_momentum_20（无 zscore 算子）')
+    wrapper.unmount()
+  })
+
+  it('因子治理：排程、门槛评估、复核通过/驳回、同步与下架均接真实接口', async () => {
+    const wrapper = mountPage()
+    await flushPromises()
+    await wrapper.findAll('button').find((b) => b.text() === '因子库')!.trigger('click')
+    await flushPromises()
+
+    expect(mocks.listPendingFactors).toHaveBeenCalledTimes(1)
+    expect(mocks.listActiveFactorStats).toHaveBeenCalledTimes(1)
+    expect(wrapper.text()).toContain('value_bp')
+
+    await wrapper.findAll('button').find((b) => b.text() === '排程运行')!.trigger('click')
+    await flushPromises()
+    expect(mocks.enqueueDraftFactorRuns).toHaveBeenCalledWith({ limit: 5, universe: undefined })
+    expect(wrapper.text()).toContain('已排程 1 个')
+
+    await wrapper.findAll('button').find((b) => b.text() === '门槛评估')!.trigger('click')
+    await flushPromises()
+    expect(mocks.evaluateDraftFactors).toHaveBeenCalledWith({
+      maxPerDay: 5, minAbsIc: 0.03, maxP: 0.05, minDays: 250,
+    })
+    expect(wrapper.text()).toContain('扫描 3 个 draft，晋级待复核 1 个')
+    expect(wrapper.text()).toContain('|IC| 低于门槛 0.03')
+
+    await wrapper.findAll('button').find((b) => b.text() === '通过')!.trigger('click')
+    await flushPromises()
+    expect(mocks.approveFactor).toHaveBeenCalledWith(5)
+
+    await wrapper.findAll('button').find((b) => b.text() === '驳回')!.trigger('click')
+    await flushPromises()
+    // 未填写原因时不提交
+    await wrapper.findAll('button').find((b) => b.text() === '确认驳回')!.trigger('click')
+    await flushPromises()
+    expect(mocks.rejectFactor).not.toHaveBeenCalled()
+    await wrapper.find('textarea[aria-label="驳回原因"]').setValue('样本外失效')
+    await wrapper.findAll('button').find((b) => b.text() === '确认驳回')!.trigger('click')
+    await flushPromises()
+    expect(mocks.rejectFactor).toHaveBeenCalledWith(5, '样本外失效')
+
+    await wrapper.findAll('button').find((b) => b.text() === '同步 ACTIVE 到引擎')!.trigger('click')
+    await flushPromises()
+    expect(mocks.syncActiveFactorsToEngine).toHaveBeenCalledTimes(1)
+    expect(wrapper.text()).toContain('已同步 1 个 ACTIVE 因子到引擎')
+
+    await wrapper.findAll('button').find((b) => b.text() === '下架长期失效')!.trigger('click')
+    await flushPromises()
+    expect(mocks.deprecateStaleFactors).toHaveBeenCalledTimes(1)
+    expect(wrapper.text()).toContain('检查 1 个 ACTIVE，下架 0 个')
+    wrapper.unmount()
   })
 })

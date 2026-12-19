@@ -46,6 +46,21 @@ describe('backtestMetrics 口径', () => {
     expect(m.totalReturnPct).toBe(0.8)
   })
 
+  it('基准收益按比率折算，超额收益 = 策略 − 基准；基准缺失时保持 null 不补 0', () => {
+    const m = fromCloudBacktestMetrics({ totalReturn: 0.1234, benchmarkReturn: 0.05 })!
+    expect(m.benchmarkReturnPct).toBeCloseTo(5, 4)
+    expect(m.excessReturnPct).toBeCloseTo(7.34, 4)
+
+    const missing = fromCloudBacktestMetrics({ totalReturn: 0.1234, benchmarkReturn: null })!
+    expect(missing.benchmarkReturnPct).toBeNull()
+    expect(missing.excessReturnPct).toBeNull()
+  })
+
+  it('显式 excessReturn 优先，不被简单相减覆盖', () => {
+    const m = fromCloudBacktestMetrics({ totalReturn: 0.1, benchmarkReturn: 0.04, excessReturn: 0.05 })!
+    expect(m.excessReturnPct).toBeCloseTo(5, 4)
+  })
+
   it('坏数据返回 null，不抛异常', () => {
     expect(fromCloudBacktestMetrics('')).toBeNull()
     expect(fromCloudBacktestMetrics('not-json')).toBeNull()

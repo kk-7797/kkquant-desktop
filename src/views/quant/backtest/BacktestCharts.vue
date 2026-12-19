@@ -9,6 +9,9 @@
       <v-chart :option="equityDrawdownOption" autoresize style="width:100%;height:360px" />
     </div>
 
+    <!-- ①-b 基准收益对比：策略/基准各自按起点归一化为累计收益率，并标出超额 -->
+    <BacktestReturnChart :curve="equityData" mode="compare" />
+
     <!-- ② 月度收益热力图 -->
     <div class="chart-section">
       <div class="chart-title">
@@ -48,6 +51,7 @@ import '@/config/echarts'
 import VChart from 'vue-echarts'
 import StateBlock from '@/components/common/StateBlock.vue'
 import TermBubble from '@/components/common/TermBubble.vue'
+import BacktestReturnChart from '@/components/agent/BacktestReturnChart.vue'
 import { FINANCE_COLORS, hexToRgba } from '@/utils/tradingTheme'
 
 // ── Props ─────────────────────────────────────────────────────

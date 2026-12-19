@@ -9,11 +9,11 @@
 export interface SweepCellLike {
   params: Record<string, number>
   status: 'ok' | 'invalid' | 'error'
-  reason?: string | null
-  return_pct?: number
-  max_drawdown_pct?: number
-  sharpe_ratio?: number | null
-  win_rate?: number
+  reason?: string | null | undefined
+  return_pct?: number | null | undefined
+  max_drawdown_pct?: number | null | undefined
+  sharpe_ratio?: number | null | undefined
+  win_rate?: number | null | undefined
 }
 
 export interface SweepSummaryLike {

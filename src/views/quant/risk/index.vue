@@ -136,6 +136,7 @@
               <span class="tca-metric__value"><NumberCell :value="tcaData.avgCostPerOrder" :decimals="2" /></span>
             </div>
           </div>
+          <p v-if="tcaData.note" class="tca-note">{{ tcaData.note }}</p>
           <DataTable :data="tcaData.analyses || []" :loading="loading" stripe>
             <el-table-column prop="symbol" label="标的" width="110" />
             <el-table-column prop="action" label="方向" width="80" />
@@ -244,6 +245,7 @@ interface RiskTcaView {
   totalImplementationShortfall?: number | string | null
   avgCostPerOrder?: number | string | null
   analyses?: RiskTcaAnalysis[]
+  note?: string
 }
 
 /** 回撤比率 → 百分比文本；非有限值回退占位，不补 0 */
@@ -309,4 +311,5 @@ onMounted(() => loadData())
 }
 .tca-metric__label { font-size: var(--kk-font-size-sm); color: var(--el-text-color-secondary); }
 .tca-metric__value { font-size: var(--kk-font-size-title); }
+.tca-note { margin: 0 0 12px; font-size: var(--kk-font-size-sm); color: var(--el-text-color-secondary); }
 </style>

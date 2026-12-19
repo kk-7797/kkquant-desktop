@@ -45,6 +45,7 @@ _Q_LAST = "10"
 _Q_VOLUME = "13"
 _Q_AMOUNT = "19"
 _Q_NAME = "55"
+_Q_TS = "ts"
 
 _MARKET_TO_PREFIX = {
     "XSHG": "USHA", "SH": "USHA", "USHA": "USHA",
@@ -299,6 +300,7 @@ class KKDateClient:
                 _Q_VOLUME: _cell(_num(item.get("volume"))),
                 _Q_AMOUNT: _cell(_num(item.get("transaction_amount"))),
                 _Q_NAME: _cell(str(item.get("name") or "")),
+                _Q_TS: _cell(item.get("timestamp") or ""),
             })
         return {"code": 0, "message": "ok",
                 "data": {"records": [rows], "source": payload.get("source"),

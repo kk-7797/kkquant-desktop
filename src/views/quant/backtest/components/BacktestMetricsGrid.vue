@@ -13,6 +13,18 @@
       </div>
     </div>
     <div class="metric-card">
+      <div class="metric-label">基准收益</div>
+      <div class="metric-value" :style="{ color: pnlColor(canonical?.benchmarkReturnPct) }">
+        <PlaceholderText :value="pctText(canonical?.benchmarkReturnPct)" kind="metric" reason="未配置基准或基准行情缺失" />
+      </div>
+    </div>
+    <div class="metric-card">
+      <div class="metric-label">超额收益</div>
+      <div class="metric-value" :style="{ color: pnlColor(canonical?.excessReturnPct) }">
+        <PlaceholderText :value="pctText(canonical?.excessReturnPct)" kind="metric" reason="缺少策略或基准收益，算不出超额" />
+      </div>
+    </div>
+    <div class="metric-card">
       <div class="metric-label">夏普比率</div>
       <div class="metric-value"><PlaceholderText :value="numText(canonical?.sharpeRatio)" kind="metric" reason="净值无波动时夏普无定义" /></div>
     </div>
@@ -125,7 +137,7 @@ const rawNum = (k: string) => num(props.raw?.[k])
 
 const hasAny = computed(() => {
   const c = props.canonical
-  if (c && [c.totalReturnPct, c.annualReturnPct, c.sharpeRatio, c.maxDrawdownPct, c.winRatePct].some(v => v !== null)) return true
+  if (c && [c.totalReturnPct, c.annualReturnPct, c.benchmarkReturnPct, c.excessReturnPct, c.sharpeRatio, c.maxDrawdownPct, c.winRatePct].some(v => v !== null)) return true
   return props.raw != null && Object.keys(props.raw).length > 0
 })
 </script>

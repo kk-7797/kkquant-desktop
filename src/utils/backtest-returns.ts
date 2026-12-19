@@ -12,7 +12,7 @@
 export interface EquityPointLike {
   date?: string
   equity: number
-  benchmark: number
+  benchmark?: number | null
 }
 
 /** 累计收益率（%）：以序列里第一个有限的非零值为基准；没有可用基准时返回空数组 */

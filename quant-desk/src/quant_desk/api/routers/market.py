@@ -23,6 +23,10 @@ class QuoteRequest(BaseModel):
     market_group: str = "cn"
 
 
+class SnapshotRequest(BaseModel):
+    symbols: list[str] = Field(..., min_length=1, max_length=100)
+
+
 class KlinesRequest(BaseModel):
     market: str = "USHA"
     code: str
@@ -126,6 +130,42 @@ async def market_quote(req: QuoteRequest, request: Request) -> dict[str, Any]:
     if isinstance(data, dict):
         data["_source"] = source
     return data
+
+
+@router.post("/api/market/snapshot")
+async def market_snapshot(req: SnapshotRequest, request: Request) -> dict[str, Any]:
+    """本机行情快照：字段对齐在线 ``MarketSnapshotVO``，缺失保持 None，不补 0。
+
+    涨跌额 / 涨跌幅在引擎侧按最新价与昨收计算；kkdate 快照暂无换手率字段时
+    保持 None（前端显示 -），不用成交量或臆测股本折算。
+    """
+    market: MarketService = _state(request, "market")
+    symbols = [str(s).strip() for s in req.symbols if str(s).strip()]
+    if not symbols:
+        raise HTTPException(400, "symbols 不能为空")
+    try:
+        snaps = await market.quote_snapshots(symbols, strict=True)
+    except MarketUnavailable as exc:
+        raise HTTPException(503, str(exc)) from exc
+    prefix_map = {"USHA": "SH", "USZA": "SZ", "USHB": "BJ"}
+    items = []
+    for snap in snaps:
+        market_code = str(snap.get("market") or "")
+        symbol = f"{prefix_map.get(market_code, market_code)}{snap.get('code') or ''}"
+        items.append({
+            "symbol": symbol,
+            "name": snap.get("name") or "",
+            "latestPrice": snap.get("price"),
+            "prevClose": snap.get("prev_close"),
+            "change": snap.get("change"),
+            "pctChg": snap.get("pctChg"),
+            "volume": snap.get("volume"),
+            "amount": snap.get("amount"),
+            "turnoverRate": snap.get("turnoverRate"),
+            "ts": snap.get("ts"),
+            "source": "kkdate",
+        })
+    return {"items": items, "count": len(items), "source": "kkdate"}
 
 
 @router.post("/api/market/klines")

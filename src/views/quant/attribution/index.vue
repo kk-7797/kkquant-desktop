@@ -17,18 +17,10 @@
         <el-tab-pane label="研究员排名" name="ranking">
           <DataTable :data="rankingList" border stripe>
             <el-table-column type="index" label="排名" width="60" />
-            <el-table-column prop="researcherName" label="研究员" width="120" />
-            <el-table-column prop="totalScore" label="综合得分" width="100" align="right" sortable>
-              <template #default="{ row }"><NumberCell :value="row.totalScore" /></template>
-            </el-table-column>
-            <el-table-column prop="accuracyScore" label="预测准确率" width="120" align="right">
-              <template #default="{ row }"><NumberCell :value="row.accuracyScore" /></template>
-            </el-table-column>
-            <el-table-column prop="depthScore" label="深度评分" width="100" align="right">
-              <template #default="{ row }"><NumberCell :value="row.depthScore" /></template>
-            </el-table-column>
-            <el-table-column prop="citationCount" label="引用次数" width="100" align="right">
-              <template #default="{ row }"><NumberCell :value="row.citationCount" /></template>
+            <el-table-column prop="researcherId" label="研究员ID" width="120" />
+            <el-table-column prop="reportCount" label="已发布研报数" width="130" align="right" />
+            <el-table-column prop="score" label="综合得分" width="120" align="right" sortable>
+              <template #default="{ row }"><NumberCell :value="row.score" /></template>
             </el-table-column>
             <el-table-column label="操作" min-width="100">
               <template #default="{ row }">
@@ -46,30 +38,29 @@
               </el-select>
             </el-form-item>
           </el-form>
-          <ChartCard title="组合净值对比" :empty="selectedPortfolios.length < 2" empty-text="至少选择两个组合进行对比">
+          <ChartCard title="组合净值对比" :empty="selectedPortfolios.length < 2 || compareEmpty" :empty-text="selectedPortfolios.length < 2 ? '至少选择两个组合进行对比' : '所选组合暂无净值记录'">
             <div ref="compareChartRef" style="height: 100%" />
           </ChartCard>
         </el-tab-pane>
 
         <el-tab-pane label="归因差异矩阵" name="diff">
-          <ChartCard title="配置 / 选择 / 交互效应热力图">
+          <ChartCard :title="diffTitle">
             <div ref="diffChartRef" style="height: 100%" />
           </ChartCard>
         </el-tab-pane>
       </el-tabs>
     </PageCard>
 
-    <el-dialog v-model="reportDialogVisible" title="研报质量评分" width="700px">
-      <DataTable :data="reportQualityList" border>
-        <el-table-column prop="title" label="标题" min-width="200" />
-        <el-table-column prop="accuracyScore" label="准确率" width="100" align="right">
-          <template #default="{ row }"><NumberCell :value="row.accuracyScore" /></template>
-        </el-table-column>
-        <el-table-column prop="depthScore" label="深度" width="100" align="right">
-          <template #default="{ row }"><NumberCell :value="row.depthScore" /></template>
-        </el-table-column>
-        <el-table-column prop="citationCount" label="引用数" width="80" align="right">
-          <template #default="{ row }"><NumberCell :value="row.citationCount" /></template>
+    <el-dialog v-model="reportDialogVisible" title="研报列表与质量分" width="760px">
+      <DataTable :data="reportQualityList" border stripe>
+        <el-table-column prop="reportId" label="ID" width="80" />
+        <el-table-column prop="title" label="标题" min-width="200" show-overflow-tooltip />
+        <el-table-column prop="reportType" label="类型" width="120" />
+        <el-table-column prop="status" label="状态" width="100" />
+        <el-table-column prop="versionNo" label="版本" width="70" align="center" />
+        <el-table-column prop="publishedAt" label="发布时间" width="170" />
+        <el-table-column prop="qualityScore" label="质量分" width="90" align="right">
+          <template #default="{ row }"><NumberCell :value="row.qualityScore" /></template>
         </el-table-column>
       </DataTable>
     </el-dialog>
@@ -94,11 +85,8 @@ echarts.use([LineChart, HeatmapChart, GridComponent, TooltipComponent, LegendCom
 
 interface RankingRow {
   researcherId: number | string
-  researcherName: string
-  totalScore: number
-  accuracyScore: number
-  depthScore: number
-  citationCount: number
+  reportCount: number
+  score: number
 }
 
 interface PortfolioOption {
@@ -106,24 +94,43 @@ interface PortfolioOption {
   name: string
 }
 
+interface RawPortfolioOption {
+  portfolioId?: number
+  portfolioName?: string
+  id?: number
+  name?: string
+}
+
 interface ReportQualityRow {
+  reportId?: number
   title: string
-  accuracyScore: number
-  depthScore: number
-  citationCount: number
+  reportType?: string
+  status?: string
+  versionNo?: number
+  publishedAt?: string
+  qualityScore?: number
+}
+
+interface CompareSeries {
+  portfolioId?: number
+  name?: string
+  values?: number[]
 }
 
 interface CompareData {
   names?: string[]
   dates?: string[]
-  series?: Record<string, unknown>[]
+  series?: CompareSeries[]
 }
 
 interface DiffData {
   portfolios?: string[]
   effects?: string[]
-  matrix?: [string, string, number][]
+  matrix?: Array<Array<number | string>> | number[][]
 }
+
+const compareEmpty = ref(false)
+const diffTitle = ref('归因差异矩阵')
 
 const activeTab = ref('ranking')
 const period = ref('QUARTERLY')
@@ -158,21 +165,33 @@ const handleViewReports = async (row: unknown) => {
 }
 
 const loadCompare = async () => {
+  compareEmpty.value = selectedPortfolios.value.length < 2
   if (selectedPortfolios.value.length < 2) return
   try {
     const res = await request.post('/quant/attribution/portfolio-compare', { portfolioIds: selectedPortfolios.value })
     const cmpData = unwrapApi<CompareData>(res) || {}
+    const selected = new Set(selectedPortfolios.value)
+    const series = (cmpData.series || [])
+      .filter((s) => s.portfolioId == null || selected.has(s.portfolioId))
+      .map((s) => ({ name: s.name || `组合#${s.portfolioId ?? ''}`, type: 'line', data: s.values || [] }))
+    const hasData = series.length > 0 && (cmpData.dates || []).length > 0
+    compareEmpty.value = !hasData
+    if (!hasData) {
+      compareChart?.clear()
+      return
+    }
     await nextTick()
     if (!compareChart && compareChartRef.value) compareChart = echarts.init(compareChartRef.value)
     compareChart?.setOption({
       tooltip: { trigger: 'axis' },
-      legend: { data: cmpData.names || [] },
+      legend: { data: series.map((s) => s.name) },
       xAxis: { type: 'category', data: cmpData.dates || [] },
       yAxis: { type: 'value' },
-      series: (cmpData.series || []).map((s) => ({ ...s, type: 'line' })),
-    })
+      series,
+    }, true)
   } catch {
-    compareChart?.setOption({ series: [] })
+    compareEmpty.value = true
+    compareChart?.clear()
   }
 }
 
@@ -180,17 +199,47 @@ const loadDiff = async () => {
   try {
     const res = await request.get('/quant/attribution/diff-matrix', { params: { period: period.value } })
     const diffData = unwrapApi<DiffData>(res) || {}
+    const portfolios = diffData.portfolios || []
+    const effects = diffData.effects || []
+    const rawMatrix = diffData.matrix || []
+    let xAxisData: string[] = portfolios
+    let yAxisData: string[] = effects
+    let points: [number, number, number][] = []
+    let squareMatrix = false
+    const firstRow = rawMatrix[0]
+    if (Array.isArray(firstRow) && firstRow.length > 0 && typeof firstRow[0] === 'number') {
+      // 后端当前返回「研究员 × 研究员」研报数差异方阵（effects 仅占位 reportCountDiff）
+      squareMatrix = true
+      xAxisData = portfolios
+      yAxisData = portfolios
+      points = []
+      ;(rawMatrix as number[][]).forEach((row, y) => {
+        row.forEach((value, x) => points.push([x, y, Number(value) || 0]))
+      })
+      diffTitle.value = '研究员研报数差异热力图（当前后端口径）'
+    } else {
+      diffTitle.value = effects.length ? `归因差异矩阵（${effects.join(' / ')}）` : '归因差异矩阵'
+      points = (rawMatrix as Array<Array<number | string>>).map((item) => [
+        Number(item[0]) || 0,
+        Number(item[1]) || 0,
+        Number(item[2]) || 0,
+      ])
+    }
+    const values = points.map((p) => p[2])
+    const maxAbs = values.length ? Math.max(...values.map((v) => Math.abs(v)), 0.0001) : 1
     await nextTick()
     if (!diffChart && diffChartRef.value) diffChart = echarts.init(diffChartRef.value)
     diffChart?.setOption({
       tooltip: { position: 'top' },
-      visualMap: { min: -0.05, max: 0.05, calculable: true, orient: 'horizontal', left: 'center', bottom: 0 },
-      xAxis: { type: 'category', data: diffData.portfolios || [] },
-      yAxis: { type: 'category', data: diffData.effects || [] },
-      series: [{ type: 'heatmap', data: diffData.matrix || [], label: { show: true } }],
-    })
+      visualMap: squareMatrix
+        ? { min: 0, max: maxAbs, calculable: true, orient: 'horizontal', left: 'center', bottom: 0 }
+        : { min: -maxAbs, max: maxAbs, calculable: true, orient: 'horizontal', left: 'center', bottom: 0 },
+      xAxis: { type: 'category', data: xAxisData },
+      yAxis: { type: 'category', data: yAxisData },
+      series: [{ type: 'heatmap', data: points, label: { show: true } }],
+    }, true)
   } catch {
-    diffChart?.setOption({ series: [] })
+    diffChart?.clear()
   }
 }
 
@@ -203,7 +252,10 @@ onMounted(async () => {
   loadRanking()
   try {
     const pRes = await request.get('/quant/portfolio/list')
-    portfolioOptions.value = unwrapApi<PortfolioOption[]>(pRes) || []
+    const raw = unwrapApi<RawPortfolioOption[]>(pRes) || []
+    portfolioOptions.value = raw
+      .map((p) => ({ id: Number(p.portfolioId ?? p.id), name: String(p.portfolioName ?? p.name ?? '') }))
+      .filter((p) => Number.isFinite(p.id) && p.id > 0)
   } catch {
     portfolioOptions.value = []
   }

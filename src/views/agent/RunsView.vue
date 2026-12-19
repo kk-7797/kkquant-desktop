@@ -41,7 +41,17 @@ import {
 import StateBlock from '@/components/common/StateBlock.vue'
 import OnlineRunsPanel from './components/OnlineRunsPanel.vue'
 import StrategyDataReqEditor from './components/StrategyDataReqEditor.vue'
+import LiveFundsCard from './components/LiveFundsCard.vue'
 import { channelLabelText } from '@/utils/channel-label'
+import {
+  crossSymbolsOf,
+  modeMeta,
+  moneyText,
+  roundMoney,
+  statusMeta,
+  strategySymbolOf,
+  symbolText
+} from '@/utils/runs-view'
 import { ensureLicenseFeature } from '@/license/gate'
 import { strategyDisplayName, rememberStrategyNames } from '@/utils/strategy-name'
 import { checkRunTarget } from '@/config/runTarget'
@@ -185,15 +195,6 @@ async function loadLiveFunds(channel = 'fqgate') {
   }
 }
 
-function liveFundsText(v: number | null | undefined): string {
-  if (v === null || v === undefined) return '—'
-  return v.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-}
-
-/** 金额保留两位小数：券商可用资金可能是 0.01 这类小数，不能用 floor 抹成 0 */
-function roundMoney(v: number): number {
-  return Math.round(v * 100) / 100
-}
 
 /** 切换运行模式/通道就重新取资金：实盘看到的就是通道此刻的可用资金 */
 watch(
@@ -365,37 +366,15 @@ const selectedChannel = computed(() =>
   channels.value.find((c) => c.code === form.value.channel)
 )
 
-function modeMeta(mode: string): { label: string; tag: 'success' | 'danger' } {
-  return mode === 'live'
-    ? { label: '实盘', tag: 'danger' }
-    : { label: '模拟', tag: 'success' }
-}
-
 /** el-table 插槽的 row 是 DefaultRow，入口处统一收窄 */
 function asRun(row: unknown): LocalRun {
   return row as LocalRun
-}
-
-function statusMeta(status: string): { label: string; tag: 'success' | 'info' | 'danger' } {
-  if (status === 'running') return { label: '运行中', tag: 'success' }
-  if (status === 'error') return { label: '异常', tag: 'danger' }
-  return { label: '已停止', tag: 'info' }
 }
 
 /** sim 走本地账本；live 显示通道名（fqgate / guling-trader 白名单内才有值） */
 function channelText(run: LocalRun): string {
   if (run.mode !== 'live') return '本地模拟盘'
   return channelLabelText(run.channel)
-}
-
-/** 金额展示：0 表示账户还没分配额度 */
-function moneyText(v: number | undefined): string {
-  const n = Number(v ?? 0)
-  return n > 0
-    // 两位小数与工作台/账户台账一致：这里曾是 maximumFractionDigits:0，同一笔 100,000
-    // 在运行列表里没有小数、到工作台又变成 100,000.00。
-    ? n.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-    : '未分配'
 }
 
 async function load() {
@@ -547,28 +526,6 @@ function accountLabel(slot: number | undefined): string {
   return a ? `${a.name || '账户 ' + a.slot}（slot ${slot}）` : `slot ${slot}`
 }
 
-/** 策略自带标的：假设里的 symbol 优先，其次 params.symbol / code；没有就返回空 */
-function strategySymbolOf(row?: LocalStrategy | null): string {
-  const params = (row?.params || {}) as Record<string, unknown>
-  const assumptions = (params.assumptions as Record<string, unknown> | undefined) || {}
-  const raw = assumptions.symbol ?? params.symbol ?? params.code
-  return raw === undefined || raw === null ? '' : String(raw).trim()
-}
-
-/** 横截面策略的标的池：契约里已有 2 只以上就带出；否则留空走整池自动选股 */
-function crossSymbolsOf(row?: LocalStrategy | null): string {
-  const m = (row?.data_requirements || {}) as {
-    crossSection?: boolean
-    universe?: { symbols?: unknown }
-  }
-  if (!m.crossSection) return ''
-  const symbols = Array.isArray(m.universe?.symbols)
-    ? m.universe!.symbols.map((s) => String(s).trim()).filter(Boolean)
-    : []
-  return symbols.length >= 2 ? symbols.join(',') : ''
-}
-
-/** 留空时的口径：不是"策略自带"，而是引擎开盘自动选股 */
 const symbolWillAuto = computed(() => !form.value.symbols.trim())
 
 function onStrategyChange(id: string) {
@@ -577,13 +534,6 @@ function onStrategyChange(id: string) {
   // 横截面策略不能只带出一只；池子为空就交给整池自动选股
   const cross = Boolean((row.data_requirements as { crossSection?: boolean } | undefined)?.crossSection)
   form.value.symbols = cross ? crossSymbolsOf(row) : strategySymbolOf(row)
-}
-
-/** 列表/详情里的标的文案：空标的不是"策略自带"，而是"自动选股" */
-function symbolText(row: LocalRun): string {
-  const joined = (row.symbols || []).join('、')
-  if (joined) return joined
-  return row.symbolsSource === 'auto' ? '自动选股' : '策略自带'
 }
 
 function openStart() {
@@ -1425,42 +1375,15 @@ onUnmounted(() => {
 
         <!-- 标签不再拼通道名：通道已经在卡片头部的账户名/登录标签里，拼进来会挤成三行 -->
         <el-form-item v-if="form.mode === 'live'" label="实盘资金">
-          <div class="live-funds">
-            <div class="lf-head">
-              <span class="lf-name">
-                {{ liveFunds?.account?.accountName || `${channelLabelText(form.channel)} 账户（未读取）` }}
-              </span>
-              <span class="lf-tag" :class="{ off: liveFunds?.account?.loggedIn !== true }">
-                {{ liveFunds?.account?.loggedIn === true ? `${channelLabelText(form.channel)} 已登录` : `${channelLabelText(form.channel)} 未登录` }}
-              </span>
-              <el-button size="small" :loading="liveFundsLoading" @click="loadLiveFunds(form.channel || 'fqgate')">
-                刷新资金
-              </el-button>
-            </div>
-            <div class="lf-grid">
-              <div class="lf-cell">
-                <label>可用资金</label>
-                <b>{{ liveFundsText(liveAvailable) }}</b>
-              </div>
-              <div class="lf-cell">
-                <label>总资产</label>
-                <b>{{ liveFundsText(liveFunds?.account?.totalAsset) }}</b>
-              </div>
-              <div class="lf-cell">
-                <label>持仓市值</label>
-                <b>{{ liveFundsText(liveFunds?.account?.marketValue) }}</b>
-              </div>
-            </div>
-            <div v-if="liveFundsError" class="lf-warn">{{ liveFundsError }}</div>
-            <div v-else-if="liveFunds?.account?.partial" class="lf-warn">
-              部分字段券商未提供（{{ (liveFunds?.account?.missingFields || []).join('、') || '见 warnings' }}）
-            </div>
-            <div class="lf-note">
-              本次运行额度已按该可用资金自动填入（只读；要改额度请在该端出入金后点「刷新资金」）。
-              实盘下单额度以{{ channelLabelText(form.channel) }} 可用资金为准（{{ liveFundsAt ? '快照 ' + liveFundsAt.slice(0, 19).replace('T', ' ') : '尚未同步' }}），
-              启动时引擎会再回读一次核验。
-            </div>
-          </div>
+          <LiveFundsCard
+            :account="liveFunds"
+            :available="liveAvailable"
+            :loading="liveFundsLoading"
+            :error="liveFundsError"
+            :at="liveFundsAt"
+            :channel="form.channel"
+            @refresh="loadLiveFunds(form.channel || 'fqgate')"
+          />
         </el-form-item>
 
         <template v-if="form.mode === 'live'">
@@ -1854,80 +1777,6 @@ onUnmounted(() => {
       color: var(--el-text-color-secondary);
     }
   }
-}
-
-/* 实盘资金卡：券商账户名 + 可用资金/总资产/持仓市值 + 同步时间 */
-.live-funds {
-  width: 100%;
-  padding: 10px 12px;
-  border: 1px solid var(--kk-border);
-  border-radius: var(--kk-radius-md);
-  background: var(--kk-bg-card);
-}
-
-.lf-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 8px;
-
-  .lf-name {
-    font-size: var(--kk-font-size-body);
-    font-weight: 600;
-    color: var(--kk-text-primary);
-  }
-
-  .lf-tag {
-    padding: 0 6px;
-    border: 1px solid var(--kk-a-brand-340);
-    border-radius: var(--kk-radius-xs);
-    color: var(--kk-brand);
-    font-size: var(--kk-font-size-xs);
-    line-height: 18px;
-
-    &.off {
-      border-color: var(--kk-border);
-      color: var(--kk-text-muted);
-    }
-  }
-}
-
-.lf-grid {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 18px;
-}
-
-.lf-cell {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 110px;
-
-  label {
-    font-size: var(--kk-font-size-dense-sm);
-    color: var(--kk-text-muted);
-  }
-
-  b {
-    font-size: var(--kk-font-size-md);
-    font-weight: 600;
-    color: var(--kk-text-primary);
-    font-family: var(--kk-font-family-numeric);
-  }
-}
-
-.lf-warn {
-  margin-top: 8px;
-  color: var(--el-color-warning);
-  font-size: var(--kk-font-size-sm);
-}
-
-.lf-note {
-  margin-top: 8px;
-  font-size: var(--kk-font-size-dense-sm);
-  line-height: 1.5;
-  color: var(--kk-text-muted);
 }
 
 /* 实盘额度：只读展示券商可用资金 */

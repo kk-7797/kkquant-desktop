@@ -30,6 +30,21 @@ export interface ReportVersion {
   rejectReason?: string
 }
 
+export interface ReportApprovalEvent {
+  eventId?: string
+  eventType?: 'WORKFLOW' | 'AUDIT' | string
+  action?: string
+  title?: string
+  operatorUserId?: number | null
+  opinion?: string | null
+  time?: string | null
+  source?: string
+  nodeCode?: string | null
+  nodeName?: string | null
+  nodeMode?: string | null
+  delegateFromUserId?: number | null
+}
+
 /** 研报模板（后端 ReportTemplateController: /quant/report-template） */
 export interface ReportTemplate {
   templateId?: number
@@ -77,6 +92,10 @@ export const listReportVersions = (reportId: number) =>
 
 export const getReportVersion = (reportId: number, versionNo: number) =>
   request.get(`/quant/report/${reportId}/versions/${versionNo}`)
+
+/** 审批轨迹（创建/提交/节点审批/驳回/归档，按时间升序） */
+export const listReportApprovalTrail = (reportId: number) =>
+  request.get(`/quant/report/${reportId}/approval-trail`)
 
 export const archiveReport = (reportId: number) =>
   request.post(`/quant/report/${reportId}/archive`)

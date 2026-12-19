@@ -7,6 +7,7 @@ import { useRouter } from 'vue-router'
 import BacktestReport from '@/components/agent/BacktestReport.vue'
 import BacktestMarketChart from '@/components/agent/BacktestMarketChart.vue'
 import BacktestAnalytics from '@/components/quant/BacktestAnalytics.vue'
+import SweepHeatmap from '@/components/quant/SweepHeatmap.vue'
 import type { EquityLike, FillLike } from '@/utils/backtestAnalytics'
 import RunTargetSwitch from '@/components/business/RunTargetSwitch.vue'
 import {
@@ -953,6 +954,7 @@ onMounted(async () => {
         <div v-if="sweepIncompleteNote(sweep.summary)" class="robust-warn">
           {{ sweepIncompleteNote(sweep.summary) }}
         </div>
+        <SweepHeatmap :cells="sweep.cells" :grid="sweep.grid" />
         <el-table :data="sweepRows" size="small" max-height="260" style="width: 100%">
           <el-table-column label="参数" min-width="150">
             <template #default="{ row }">{{ row.paramsText }}</template>

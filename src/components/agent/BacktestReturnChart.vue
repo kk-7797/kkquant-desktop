@@ -13,13 +13,18 @@ import { LineChart } from 'echarts/charts'
 import { GridComponent, TooltipComponent, LegendComponent, DataZoomComponent, MarkLineComponent } from 'echarts/components'
 import { CanvasRenderer } from 'echarts/renderers'
 import VChart from 'vue-echarts'
-import type { EquityPoint } from '@kk/agent-core'
 import { buildReturnSeries, excessReturn, formatPct, lastFinite } from '@/utils/backtest-returns'
+
+interface ReturnCurvePoint {
+  date: string
+  equity: number
+  benchmark?: number | null
+}
 
 use([LineChart, GridComponent, TooltipComponent, LegendComponent, DataZoomComponent, MarkLineComponent, CanvasRenderer])
 
 const props = defineProps<{
-  curve: EquityPoint[]
+  curve: ReturnCurvePoint[]
   mode: 'strategy' | 'compare'
   benchmarkName?: string
 }>()
@@ -116,7 +121,7 @@ const option = computed(() => {
     <VChart v-if="hasData" class="rc-chart" :option="option" autoresize />
     <div v-else class="rc-empty">
       <template v-if="mode === 'compare'">
-        这条回测没有行情价序列（老记录没存 price_curve），算不出「同期买入持有」基准。重跑一次本地回测就能对比。
+        这条回测没有基准净值序列（未配置基准或基准行情缺失），算不出「同期买入持有」基准与超额收益。
       </template>
       <template v-else>净值起点是 0，算不出收益率。</template>
     </div>

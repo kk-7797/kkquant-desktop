@@ -76,6 +76,7 @@ describe('风控监控页：挂载、切换与异常态', () => {
         orderCount: 1,
         totalCost: 12.5,
         totalCommission: 2,
+        note: '本机 TCA 未记录市场冲击与机会成本，相关字段返回 null，不补 0。',
         totalSlippageCost: 3,
         totalMarketImpact: 1,
         totalOpportunityCost: 0.5,
@@ -177,6 +178,7 @@ describe('风控监控页：挂载、切换与异常态', () => {
       .find((t) => (t.props('data') as Array<{ symbol?: string }> | undefined)?.[0]?.symbol === '600000')
     expect(tcaTable).toBeTruthy()
     expect(tcaTable!.props('data')).toHaveLength(1)
+    expect(wrapper.find('.tca-note').text()).toContain('不补 0')
     wrapper.unmount()
   })
 

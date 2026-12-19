@@ -14,6 +14,8 @@ const api = vi.hoisted(() => ({
   getBacktestList: vi.fn(),
   getBacktest: vi.fn(),
   submitBacktest: vi.fn(),
+  startBacktestSweep: vi.fn(),
+  getBacktestSweep: vi.fn(),
   getBacktestSignals: vi.fn(),
   getBacktestEquity: vi.fn(),
   getStrategyList: vi.fn(),
@@ -69,8 +71,13 @@ const stubs = {
     props: ['data', 'loading', 'density'],
     template: '<div class="table-stub" :data-count="(data || []).length" :data-density="density"><slot name="toolbar" /><slot /></div>',
   },
-  BacktestCharts: { template: '<div class="charts-stub" />' },
+  BacktestCharts: {
+    props: ['equityData'],
+    template: '<div class="charts-stub" :data-points="(equityData || []).length" />',
+  },
   BacktestAnalytics: { template: '<div class="analytics-stub" />' },
+  BacktestSweepDrawer: { props: ['modelValue'], template: '<div v-if="modelValue" class="sweep-drawer-stub" />' },
+  SignalTable: { props: ['rows'], template: '<div class="signal-stub" :data-count="(rows || []).length" />' },
   StateBlock: { template: '<div class="state-stub" />' },
   PlaceholderText: { template: '<span class="placeholder-stub" />' },
   'el-card': { template: '<section class="card-stub"><slot /></section>' },
@@ -83,7 +90,10 @@ const stubs = {
   },
   'el-select': { props: ['modelValue'], template: '<div class="select-stub"><slot /></div>' },
   'el-option': true,
-  'el-table-column': true,
+  'el-table-column': {
+    template:
+      '<div class="col-stub"><slot :row="{ taskId: 12, strategyId: 4, status: \'DONE\', startDate: \'2026-02-01\', endDate: \'2026-07-31\', initialCapital: 1000000 }" /></div>',
+  },
   'el-tag': { template: '<span class="tag-stub"><slot /></span>' },
   'el-progress': true,
   'el-button': { template: '<button class="btn-stub" @click="$emit(\'click\')"><slot /></button>' },
@@ -167,6 +177,18 @@ describe('回测任务页', () => {
     wrapper.unmount()
   })
 
+  it('参数扫描入口先取策略下拉，再打开扫描抽屉', async () => {
+    const wrapper = page()
+    await flushPromises()
+
+    await wrapper.findAll('.btn-stub').find((b) => b.text() === '参数扫描')!.trigger('click')
+    await flushPromises()
+
+    expect(api.getStrategyList).toHaveBeenCalled()
+    expect(wrapper.find('.sweep-drawer-stub').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
   it('启动回测先取策略下拉，再打开弹窗', async () => {
     const wrapper = page()
     await flushPromises()
@@ -177,6 +199,32 @@ describe('回测任务页', () => {
     expect(api.getStrategyList).toHaveBeenCalledTimes(1)
     expect(api.getStrategyList.mock.calls[0][0]).toMatchObject({ pageNum: 1 })
     expect(wrapper.find('.drawer-stub').text()).toContain('启动回测')
+    wrapper.unmount()
+  })
+
+  it('打开详情会解包网关响应并加载净值/信号，净值曲线带基准', async () => {
+    api.getBacktestEquity.mockResolvedValue({
+      data: {
+        code: 0,
+        data: [
+          { date: '2026-01-02', equity: 1000000, nav: 1, benchmark: 1 },
+          { date: '2026-06-30', equity: 1120000, nav: 1.12, benchmark: 1.05 },
+        ],
+      },
+    })
+    api.getBacktestSignals.mockResolvedValue({
+      data: { code: 0, data: [{ date: '2026-03-01', symbol: 'SH600519', action: 'BUY', price: 10, quantity: 100, reason: '金叉' }] },
+    })
+    const wrapper = page()
+    await flushPromises()
+
+    await wrapper.findAll('.btn-stub').find((b) => b.text() === '详情')!.trigger('click')
+    await flushPromises()
+
+    expect(api.getBacktestEquity).toHaveBeenCalledWith(12)
+    expect(api.getBacktestSignals).toHaveBeenCalledWith(12)
+    expect(wrapper.find('.charts-stub').attributes('data-points')).toBe('2')
+    expect(wrapper.find('.signal-stub').attributes('data-count')).toBe('1')
     wrapper.unmount()
   })
 

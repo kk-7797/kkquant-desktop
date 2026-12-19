@@ -11,6 +11,9 @@ const api = vi.hoisted(() => ({
   deleteStrategy: vi.fn(),
   publishStrategy: vi.fn(),
   deprecateStrategy: vi.fn(),
+  cloneStrategy: vi.fn(),
+  getStrategyVersions: vi.fn(),
+  getStrategyVersion: vi.fn(),
   getBacktestList: vi.fn(),
 }))
 vi.mock('@/api/modules/quant', () => api)
@@ -32,7 +35,23 @@ const row = {
   strategySource: 'def run(): pass',
   status: 'DRAFT',
   currentVersion: '3',
+  runningInstanceCount: 2,
+  lastBacktestReturn: 0.1234,
+  lastBacktestSharpe: 1.5,
+  lastBacktestMaxDrawdown: 0.085,
   createTime: '2026-12-18 10:00',
+}
+
+const versionRow = {
+  id: 11,
+  strategyId: 7,
+  versionNo: 2,
+  action: 'EDIT',
+  status: 'DRAFT',
+  strategyName: '双均线',
+  currentVersion: '3',
+  changeSummary: '修改：策略源码',
+  createTime: '2026-12-19 10:00:00',
 }
 
 const stubs = {
@@ -46,6 +65,7 @@ const stubs = {
   StatusTag: { props: ['status', 'map'], template: '<span class="tag-stub" :data-status="status">{{ status }}</span>' },
   StateBlock: { props: ['type', 'title'], template: '<div class="state-stub" />' },
   StrategyPerfChart: { props: ['strategyId', 'backtests'], template: '<div class="perf-stub" />' },
+  GridEnginePanel: { props: ['strategyId'], template: '<div class="grid-engine-stub" :data-strategy-id="strategyId" />' },
   'el-alert': { props: ['title'], template: '<div class="alert-stub">{{ title }}</div>' },
   'el-drawer': { props: ['modelValue', 'title'], template: '<div class="drawer-stub"><slot /><slot name="footer" /></div>' },
   'el-tabs': { template: '<div class="tabs-stub"><slot /></div>' },
@@ -81,6 +101,9 @@ describe('策略管理页', () => {
     api.publishStrategy.mockReset().mockResolvedValue({ data: { data: true } })
     api.deprecateStrategy.mockReset().mockResolvedValue({ data: { data: true } })
     api.deleteStrategy.mockReset().mockResolvedValue({ data: { data: true } })
+    api.cloneStrategy.mockReset().mockResolvedValue({ data: { data: 8 } })
+    api.getStrategyVersions.mockReset().mockResolvedValue({ data: { data: [versionRow] } })
+    api.getStrategyVersion.mockReset().mockResolvedValue({ data: { data: { ...versionRow, strategySource: 'def v2(): pass', paramsSchema: '{"n":1}' } } })
     api.getBacktestList.mockReset().mockResolvedValue({ data: { data: { records: [] } } })
     message.warning.mockReset(); message.success.mockReset(); message.error.mockReset()
     confirm.mockReset().mockResolvedValue(true)
@@ -92,6 +115,10 @@ describe('策略管理页', () => {
     await flushPromises()
     expect(api.getStrategyList).toHaveBeenCalled()
     expect(w.find('.table-stub').attributes('data-count')).toBe('1')
+    expect(w.text()).toContain('2')
+    expect(w.text()).toContain('12.34%')
+    expect(w.text()).toContain('1.50')
+    expect(w.text()).toContain('8.50%')
     w.unmount()
   })
 
@@ -111,8 +138,25 @@ describe('策略管理页', () => {
     expect(api.getStrategy).toHaveBeenCalledWith(7)
     expect(api.getBacktestList).toHaveBeenCalled()
     expect(w.find('.drawer-stub').exists()).toBe(true)
+    expect(w.find('.grid-engine-stub').attributes('data-strategy-id')).toBe('7')
     expect(w.find('.schedule-unavailable').text()).toContain('暂未接入后端任务执行器')
     expect(w.findAll('.btn-stub').some((b) => b.text().includes('保存调度'))).toBe(false)
+    w.unmount()
+  })
+
+  it('详情加载版本历史并查看历史快照源码', async () => {
+    const w = page()
+    await flushPromises()
+    await w.findAll('.btn-stub').find((b) => b.text().includes('详情'))!.trigger('click')
+    await flushPromises()
+    expect(api.getStrategyVersions).toHaveBeenCalledWith(7)
+    expect(w.find('.version-item').text()).toContain('v2')
+    expect(w.find('.version-item').text()).toContain('编辑策略')
+    expect(w.find('.version-item').text()).toContain('修改：策略源码')
+    await w.findAll('.btn-stub').find((b) => b.text() === '查看快照')!.trigger('click')
+    await flushPromises()
+    expect(api.getStrategyVersion).toHaveBeenCalledWith(7, 11)
+    expect(w.find('.version-snapshot').text()).toContain('def v2(): pass')
     w.unmount()
   })
 
@@ -121,6 +165,20 @@ describe('策略管理页', () => {
     await flushPromises()
     expect(w.find('.table-prefs').exists()).toBe(true)
     expect(w.find('.table-stub').attributes('data-density')).toBe('comfortable')
+    w.unmount()
+  })
+
+  it('详情可复制为草稿副本，确认后调用 clone 并刷新列表', async () => {
+    const w = page()
+    await flushPromises()
+    await w.findAll('.btn-stub').find((b) => b.text().includes('详情'))!.trigger('click')
+    await flushPromises()
+    await w.findAll('.btn-stub').find((b) => b.text() === '复制策略')!.trigger('click')
+    await flushPromises()
+    expect(confirm).toHaveBeenCalled()
+    expect(api.cloneStrategy).toHaveBeenCalledWith(7)
+    expect(message.success).toHaveBeenCalledWith('已复制为草稿策略 #8')
+    expect(api.getStrategyList).toHaveBeenCalledTimes(2)
     w.unmount()
   })
 

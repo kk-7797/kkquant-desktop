@@ -325,14 +325,42 @@ def _quote_snapshot(row: dict[str, Any]) -> dict[str, Any] | None:
     price = num("10")
     if price <= 0:
         return None
+    prev_close = num("6")
+    has_prev = prev_close > 0
+    change = round(price - prev_close, 4) if has_prev else None
+    pct_chg = round((price / prev_close - 1) * 100, 4) if has_prev else None
     return {
         "symbol": full,
         "market": match.group(1),
         "code": match.group(2),
         "name": str(_field(row.get("55")) or "").strip(),
         "price": price,
-        "prev_close": num("6"),
+        "prev_close": prev_close,
+        "change": change,
+        "pctChg": pct_chg,
         "volume": num_opt("13"),
         "amount": num_opt("19"),
+        # kkdate Quote 尚无流通股本/换手率字段：缺失保持 None，不拿成交量估算换手。
+        "turnoverRate": num_opt("turnoverRate"),
+        "ts": _ts_ms(_field(row.get("ts"))),
     }
+
+
+def _ts_ms(value: Any) -> int | None:
+    """上游时间戳（ISO 字符串或秒/毫秒数字）归一为毫秒；认不出留 None。"""
+    if isinstance(value, bool) or value is None:
+        return None
+    if isinstance(value, (int, float)):
+        if value <= 0:
+            return None
+        return int(value if value > 1e12 else value * 1000)
+    text = str(value).strip()
+    if not text:
+        return None
+    try:
+        from datetime import datetime
+
+        return int(datetime.fromisoformat(text.replace("Z", "+00:00")).timestamp() * 1000)
+    except ValueError:
+        return None
 

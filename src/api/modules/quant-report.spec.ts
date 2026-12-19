@@ -14,6 +14,7 @@ import {
   toggleReportTemplate,
   approveReport,
   rejectReport,
+  listReportApprovalTrail,
 } from './quant-report'
 
 beforeEach(() => {
@@ -54,5 +55,10 @@ describe('研报审批 API（/quant/report）', () => {
   it('驳回走 POST /{id}/reject 并透传 opinion', () => {
     rejectReport(11, '口径需补充')
     expect(mocks.post).toHaveBeenCalledWith('/quant/report/11/reject', null, { params: { opinion: '口径需补充' } })
+  })
+
+  it('审批轨迹走 GET /{id}/approval-trail', () => {
+    listReportApprovalTrail(11)
+    expect(mocks.get).toHaveBeenCalledWith('/quant/report/11/approval-trail')
   })
 })

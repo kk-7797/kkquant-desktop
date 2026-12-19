@@ -1,6 +1,6 @@
 <template>
   <div class="portfolio-container">
-    <PageHeader title="投资组合" description="查看构建组合的净值、基准对比与 Brinson 归因。">
+    <PageHeader title="投资组合" description="查看构建组合的净值与超额收益。">
       <template #actions>
         <el-button type="primary" size="small" @click="handleCreate">构建组合</el-button>
       </template>
@@ -10,23 +10,14 @@
       <DataTable :data="portfolioList" :loading="loading" border stripe @current-change="handleSelectPortfolio">
         <el-table-column prop="name" label="组合名称" min-width="150" />
         <el-table-column prop="benchmark" label="基准" width="120" />
-        <el-table-column prop="nav" label="最新净值" width="120" align="right">
-          <template #default="{ row }"><NumberCell :value="row.nav" /></template>
-        </el-table-column>
-        <el-table-column prop="dailyReturn" label="日收益" width="100" align="right">
-          <template #default="{ row }"><NumberCell :value="row.dailyReturn" /></template>
-        </el-table-column>
+        <el-table-column prop="status" label="状态" width="100" />
         <el-table-column prop="createTime" label="创建时间" width="180" />
       </DataTable>
     </PageCard>
 
-    <ChartCard v-if="selectedPortfolio" :title="`净值曲线 — ${selectedPortfolio.name}`" style="margin-top: 16px">
+    <ChartCard v-if="selectedPortfolio" :title="`净值曲线 — ${selectedPortfolio.name}`" :empty="navEmpty" :empty-text="'该组合暂无净值记录'" style="margin-top: 16px">
       <template #actions>
-        <el-select v-model="benchmark" size="small" style="width: 120px" @change="loadNav" aria-label="基准">
-          <el-option label="沪深300" value="000300.SH" />
-          <el-option label="中证500" value="000905.SH" />
-        </el-select>
-        <el-select v-model="period" size="small" style="width: 100px; margin-left: 8px" @change="loadNav" aria-label="period">
+        <el-select v-model="period" size="small" style="width: 100px" @change="loadNav" aria-label="period">
           <el-option label="日" value="D" />
           <el-option label="周" value="W" />
           <el-option label="月" value="M" />
@@ -37,9 +28,14 @@
       <div ref="navChartRef" style="height: 100%" />
     </ChartCard>
 
-    <ChartCard v-if="selectedPortfolio" title="Brinson 归因分析" style="margin-top: 16px">
-      <div ref="brinsonChartRef" style="height: 100%" />
-    </ChartCard>
+    <PageCard v-if="selectedPortfolio" title="Brinson 归因分析" style="margin-top: 16px">
+      <el-alert
+        type="info"
+        :closable="false"
+        show-icon
+        title="Brinson 归因需要组合与基准的行业权重及区间收益明细（/quant/attribution/brinson），组合净值记录暂不包含行业与收益分解，当前无法按组合自动计算。"
+      />
+    </PageCard>
 
     <el-dialog v-model="createDialogVisible" title="构建组合" width="600px">
       <el-form label-width="100px">
@@ -76,7 +72,7 @@
 import { ref, computed, onMounted, onUnmounted, nextTick } from 'vue'
 import { ElMessage } from 'element-plus'
 import * as echarts from 'echarts/core'
-import { LineChart, BarChart } from 'echarts/charts'
+import { LineChart } from 'echarts/charts'
 import { GridComponent, TooltipComponent, LegendComponent, DataZoomComponent } from 'echarts/components'
 import { CanvasRenderer } from 'echarts/renderers'
 import request from '@/api/base'
@@ -84,17 +80,27 @@ import PageHeader from '@/components/business/PageHeader.vue'
 import PageCard from '@/components/business/PageCard.vue'
 import ChartCard from '@/components/business/ChartCard.vue'
 import DataTable from '@/components/business/DataTable.vue'
-import NumberCell from '@/components/business/NumberCell.vue'
 import { unwrapApi } from '@/utils/api-response'
 
-echarts.use([LineChart, BarChart, GridComponent, TooltipComponent, LegendComponent, DataZoomComponent, CanvasRenderer])
+echarts.use([LineChart, GridComponent, TooltipComponent, LegendComponent, DataZoomComponent, CanvasRenderer])
 
 interface Portfolio {
   id?: number
   name?: string
   benchmark?: string
-  nav?: number
-  dailyReturn?: number
+  status?: string
+  holdingsJson?: string
+  createTime?: string
+}
+
+interface RawPortfolio {
+  portfolioId?: number
+  portfolioName?: string
+  id?: number
+  name?: string
+  benchmark?: string
+  status?: string
+  holdingsJson?: string
   createTime?: string
 }
 
@@ -103,28 +109,19 @@ interface Holding {
   weight: number
 }
 
-interface NavData {
-  dates?: string[]
-  nav?: number[]
-  benchmarkNav?: number[]
-  excess?: number[]
-}
-
-interface BrinsonData {
-  allocation?: number
-  selection?: number
-  interaction?: number
+interface PortfolioNavRecord {
+  tradeDate?: string
+  nav?: number | string
+  excessReturn?: number | string
 }
 
 const loading = ref(false)
 const portfolioList = ref<Portfolio[]>([])
 const selectedPortfolio = ref<Portfolio | null>(null)
-const benchmark = ref('000300.SH')
 const period = ref('D')
+const navEmpty = ref(false)
 const navChartRef = ref<HTMLElement>()
-const brinsonChartRef = ref<HTMLElement>()
 let navChart: echarts.ECharts | null = null
-let brinsonChart: echarts.ECharts | null = null
 
 const createDialogVisible = ref(false)
 const createForm = ref<{ name: string; benchmark: string; holdings: Holding[] }>({
@@ -138,7 +135,17 @@ const loadList = async () => {
   loading.value = true
   try {
     const res = await request.get('/quant/portfolio/list')
-    portfolioList.value = unwrapApi<Portfolio[]>(res) || []
+    const raw = unwrapApi<RawPortfolio[]>(res) || []
+    portfolioList.value = raw
+      .map((p) => ({
+        id: Number(p.portfolioId ?? p.id),
+        name: p.portfolioName ?? p.name ?? `组合#${p.portfolioId ?? p.id ?? ''}`,
+        benchmark: p.benchmark,
+        status: p.status,
+        holdingsJson: p.holdingsJson,
+        createTime: p.createTime,
+      }))
+      .filter((p) => Number.isFinite(p.id) && (p.id as number) > 0)
   } catch {
     portfolioList.value = []
   } finally {
@@ -150,54 +157,35 @@ const handleSelectPortfolio = (row: Portfolio | null) => {
   selectedPortfolio.value = row
   if (row) {
     loadNav()
-    loadBrinson()
   }
 }
 
 const loadNav = async () => {
   if (!selectedPortfolio.value?.id) return
   try {
-    const res = await request.get(`/quant/portfolio/${selectedPortfolio.value.id}/nav`, {
-      params: { benchmark: benchmark.value, period: period.value },
-    })
-    const navData = unwrapApi<NavData>(res) || {}
+    const res = await request.get(`/quant/portfolio/${selectedPortfolio.value.id}/nav`)
+    const records = unwrapApi<PortfolioNavRecord[]>(res) || []
+    navEmpty.value = records.length === 0
+    if (!records.length) {
+      navChart?.clear()
+      return
+    }
     await nextTick()
     if (!navChart && navChartRef.value) navChart = echarts.init(navChartRef.value)
     navChart?.setOption({
       tooltip: { trigger: 'axis' },
-      legend: { data: ['组合净值', '基准净值', '超额收益'] },
-      xAxis: { type: 'category', data: navData.dates || [] },
+      legend: { data: ['组合净值', '超额收益'] },
+      xAxis: { type: 'category', data: records.map((r) => r.tradeDate || '') },
       yAxis: { type: 'value' },
       dataZoom: [{ type: 'inside' }],
       series: [
-        { name: '组合净值', type: 'line', data: navData.nav || [] },
-        { name: '基准净值', type: 'line', data: navData.benchmarkNav || [] },
-        { name: '超额收益', type: 'line', data: navData.excess || [] },
+        { name: '组合净值', type: 'line', data: records.map((r) => Number(r.nav ?? 0)) },
+        { name: '超额收益', type: 'line', data: records.map((r) => Number(r.excessReturn ?? 0)) },
       ],
-    })
+    }, true)
   } catch {
-    navChart?.setOption({ series: [] })
-  }
-}
-
-const loadBrinson = async () => {
-  if (!selectedPortfolio.value?.id) return
-  try {
-    const res = await request.post('/quant/attribution/brinson', {
-      portfolioId: selectedPortfolio.value.id,
-      period: period.value,
-    })
-    const brinsonData = unwrapApi<BrinsonData>(res) || {}
-    await nextTick()
-    if (!brinsonChart && brinsonChartRef.value) brinsonChart = echarts.init(brinsonChartRef.value)
-    brinsonChart?.setOption({
-      tooltip: { trigger: 'axis' },
-      xAxis: { type: 'category', data: ['配置效应', '选择效应', '交互效应'] },
-      yAxis: { type: 'value' },
-      series: [{ type: 'bar', data: [brinsonData.allocation || 0, brinsonData.selection || 0, brinsonData.interaction || 0] }],
-    })
-  } catch {
-    brinsonChart?.setOption({ series: [] })
+    navEmpty.value = true
+    navChart?.clear()
   }
 }
 
@@ -207,19 +195,63 @@ const handleCreate = () => {
 }
 
 const submitCreate = async () => {
-  await request.post('/quant/portfolio/create', createForm.value)
-  ElMessage.success('组合创建成功')
-  createDialogVisible.value = false
-  loadList()
+  const name = createForm.value.name.trim()
+  if (!name) {
+    ElMessage.error('请输入组合名称')
+    return
+  }
+  if (name.length < 2 || name.length > 128) {
+    ElMessage.error('组合名称长度需在 2-128 个字符之间')
+    return
+  }
+  const holdings = createForm.value.holdings.filter((h) => h.symbol.trim())
+  if (!holdings.length) {
+    ElMessage.error('请至少填写一个持仓标的')
+    return
+  }
+  const normalized = holdings.map((h) => ({ symbol: h.symbol.trim().toUpperCase(), weight: Number(h.weight) }))
+  const seen = new Set<string>()
+  for (let i = 0; i < normalized.length; i++) {
+    const h = normalized[i]
+    if (h.symbol.length > 32) {
+      ElMessage.error(`第 ${i + 1} 个标的代码过长`)
+      return
+    }
+    if (seen.has(h.symbol)) {
+      ElMessage.error(`持仓存在重复标的：${h.symbol}`)
+      return
+    }
+    seen.add(h.symbol)
+    if (!Number.isFinite(h.weight) || h.weight <= 0 || h.weight > 1) {
+      ElMessage.error(`标的 ${h.symbol} 的权重须在 (0, 1] 之间`)
+      return
+    }
+  }
+  const sum = normalized.reduce((s, h) => s + h.weight, 0)
+  if (Math.abs(sum - 1) > 0.0001) {
+    ElMessage.error(`持仓权重和必须等于 1（当前 ${sum}）`)
+    return
+  }
+  try {
+    await request.post('/quant/portfolio/create', {
+      portfolioName: name,
+      benchmark: createForm.value.benchmark,
+      holdingsJson: JSON.stringify(normalized),
+      status: 'ACTIVE',
+    })
+    ElMessage.success('组合创建成功')
+    createDialogVisible.value = false
+    loadList()
+  } catch (e: unknown) {
+    ElMessage.error(e instanceof Error ? e.message : '组合创建失败')
+  }
 }
 
 onMounted(loadList)
 
 onUnmounted(() => {
   navChart?.dispose?.()
-  brinsonChart?.dispose?.()
   navChart = null
-  brinsonChart = null
 })
 </script>
 

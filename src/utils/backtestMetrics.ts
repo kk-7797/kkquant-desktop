@@ -25,6 +25,10 @@ export interface BacktestMetrics {
   annualVolatilityPct: number | null
   /** 月度胜率，百分数 */
   monthlyWinRatePct: number | null
+  /** 基准同期收益，百分数；没有基准行情时为 null（不补 0） */
+  benchmarkReturnPct: number | null
+  /** 超额收益（策略 − 基准），百分数；任一侧缺失时为 null */
+  excessReturnPct: number | null
   sharpeRatio: number | null
   calmarRatio: number | null
   profitLossRatio: number | null
@@ -44,6 +48,10 @@ export interface LocalBacktestLike {
   calmar_ratio?: number | null
   profit_loss_ratio?: number | null
   annualized_return?: number | null
+  benchmark_return?: number | null
+  benchmark_return_pct?: number | null
+  excess_return?: number | null
+  excess_return_pct?: number | null
   bars?: number | null
   trades?: { total?: number | null; win_rate?: number | null } | null
 }
@@ -68,13 +76,19 @@ export function fmtPct(pct: number | null | undefined, digits = 2): string {
 /** 本机回测指标：字段本身就是百分数，直接映射，不做任何换算。 */
 export function fromLocalBacktest(r: LocalBacktestLike | null | undefined): BacktestMetrics | null {
   if (!r) return null
+  const totalReturnPct = num(r.return_pct)
+  const benchmarkReturnPct = num(r.benchmark_return_pct) ?? num(r.benchmark_return)
+  const excessReturnPct = num(r.excess_return_pct) ?? num(r.excess_return)
+    ?? (totalReturnPct !== null && benchmarkReturnPct !== null ? totalReturnPct - benchmarkReturnPct : null)
   return {
-    totalReturnPct: num(r.return_pct),
+    totalReturnPct,
     annualReturnPct: num(r.annualized_return),
     maxDrawdownPct: num(r.max_drawdown_pct),
     winRatePct: num(r.trades?.win_rate),
     annualVolatilityPct: null,
     monthlyWinRatePct: null,
+    benchmarkReturnPct,
+    excessReturnPct,
     sharpeRatio: num(r.sharpe_ratio),
     calmarRatio: num(r.calmar_ratio),
     profitLossRatio: num(r.profit_loss_ratio),
@@ -141,6 +155,11 @@ export function fromCloudBacktestMetrics(raw: unknown): BacktestMetrics | null {
     ?? pickRatio('annualVolatility', 'annual_volatility')
   const monthlyWinRatePct = pickPct('monthlyWinRatePct', 'monthly_win_rate_pct')
     ?? pickRatio('monthlyWinRate', 'monthly_win_rate')
+  const benchmarkReturnPct = pickPct('benchmarkReturnPct', 'benchmark_return_pct')
+    ?? pickRatio('benchmarkReturn', 'benchmark_return')
+  const excessReturnPct = pickPct('excessReturnPct', 'excess_return_pct')
+    ?? pickRatio('excessReturn', 'excess_return')
+    ?? (totalReturnPct !== null && benchmarkReturnPct !== null ? totalReturnPct - benchmarkReturnPct : null)
 
   return {
     totalReturnPct,
@@ -149,6 +168,8 @@ export function fromCloudBacktestMetrics(raw: unknown): BacktestMetrics | null {
     winRatePct,
     annualVolatilityPct,
     monthlyWinRatePct,
+    benchmarkReturnPct,
+    excessReturnPct,
     sharpeRatio: pickPct('sharpeRatio', 'sharpe_ratio', 'sharpe'),
     calmarRatio: pickPct('calmarRatio', 'calmar_ratio', 'calmar'),
     profitLossRatio: pickPct('profitLossRatio', 'profit_loss_ratio'),
