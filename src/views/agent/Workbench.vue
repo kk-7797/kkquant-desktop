@@ -486,61 +486,7 @@
       </section>
 
       <!-- 2. 持仓风险 -->
-      <section class="wb-card">
-        <header class="wb-card-head">
-          <span class="wb-card-title">持仓风险</span>
-          <span class="wb-card-hint">本机持仓</span>
-        </header>
-
-        <!-- W1-4：三项指标由 quant-desk `/api/risk/overview` 用同一份持仓快照算，
-             前端只负责展示口径；今日盈亏在行情不可用时显示「不可用」，不补 0。 -->
-        <div
-          v-if="riskView"
-          class="wb-metrics"
-        >
-          <div
-            v-for="m in riskView.metrics"
-            :key="m.label"
-            class="wb-metric"
-          >
-            <span
-              class="wb-metric-value"
-              :class="'tone-' + m.tone"
-            >{{ m.value }}</span>
-            <span class="wb-metric-label">{{ m.label }}</span>
-          </div>
-        </div>
-        <div
-          v-else
-          class="wb-metrics"
-        >
-          <div class="wb-metric">
-            <span class="wb-metric-value">{{ risk.source === 'none' ? '不可用' : risk.count }}</span>
-            <span class="wb-metric-label">持仓只数</span>
-          </div>
-          <div class="wb-metric">
-            <span class="wb-metric-value">{{ risk.maxWeightPct === null ? '—' : risk.maxWeightPct + '%' }}</span>
-            <span class="wb-metric-label">最大单只占比</span>
-          </div>
-          <div class="wb-metric">
-            <!-- none 是「读不到」，不是「没有」：写成「无」等于告诉用户持仓被清零了 -->
-            <span class="wb-metric-value">{{ risk.source === 'paper' ? '模拟盘' : '不可用' }}</span>
-            <span class="wb-metric-label">数据来源</span>
-          </div>
-        </div>
-        <p class="wb-note">
-          {{ riskView ? riskView.note : risk.note }}
-        </p>
-        <p
-          v-if="riskView && riskView.metrics.some((m) => m.hint)"
-          class="wb-note wb-note--hints"
-        >
-          <span
-            v-for="m in riskView.metrics"
-            :key="m.label"
-          >{{ m.label }}：{{ m.hint }}</span>
-        </p>
-      </section>
+      <RiskOverviewCard :view="riskView" :fallback="risk" />
 
       <!-- 3. 策略库 -->
       <section class="wb-card">
@@ -777,6 +723,7 @@ import {
 import AccountOverviewCard, {
   type AccountOverview,
 } from './components/AccountOverviewCard.vue'
+import RiskOverviewCard from './components/RiskOverviewCard.vue'
 import ConfirmCard from './components/ConfirmCard.vue'
 import ConfirmPinDialog from './components/ConfirmPinDialog.vue'
 import LivePulsePanel from './components/LivePulsePanel.vue'
