@@ -11,7 +11,10 @@
     </div>
 
     <PageCard>
-      <DataTable :data="list" :loading="loading" stripe @refresh="load">
+      <StateBlock v-if="loadError" type="error" :title="`服务列表加载失败：${loadError}`">
+        <el-button type="primary" @click="load">重试</el-button>
+      </StateBlock>
+      <DataTable v-else :data="list" :loading="loading" stripe @refresh="load">
         <el-table-column label="服务ID" prop="id" min-width="200" show-overflow-tooltip />
         <el-table-column label="服务名" prop="name" min-width="200" show-overflow-tooltip />
         <el-table-column label="实例数" prop="instances" width="110" />
@@ -37,6 +40,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import PageHeader from '@/components/business/PageHeader.vue'
 import PageCard from '@/components/business/PageCard.vue'
 import DataTable from '@/components/business/DataTable.vue'
+import StateBlock from '@/components/common/StateBlock.vue'
 import StatCard from '@/components/business/StatCard.vue'
 import StatusTag from '@/components/business/StatusTag.vue'
 import { listServices, offlineService } from '@/api/modules/monitor'
@@ -60,6 +64,7 @@ const HEALTH_MAP: Record<string, { text: string; tone: 'ok' | 'warn' | 'error' |
 }
 
 const loading = ref(false)
+const loadError = ref('')
 const list = ref<ServiceRow[]>([])
 
 const totalServices = computed(() => list.value.length)
@@ -77,13 +82,15 @@ function errTextOf(e: unknown, fallback: string): string {
 
 async function load() {
   loading.value = true
+  loadError.value = ''
   try {
     const res = await listServices()
     const body = unwrapApi<ServiceRow[] | ServicePage>(res)
     list.value = Array.isArray(body) ? body : body?.records || body?.list || []
   } catch (e) {
     list.value = []
-    ElMessage.error('服务列表加载失败：' + errTextOf(e, '未知错误'))
+    loadError.value = errTextOf(e, '未知错误')
+    ElMessage.error('服务列表加载失败：' + loadError.value)
   } finally {
     loading.value = false
   }

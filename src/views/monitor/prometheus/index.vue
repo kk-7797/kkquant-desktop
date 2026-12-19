@@ -13,7 +13,10 @@
           <el-tag size="small" type="info">{{ lineCount }} 行</el-tag>
         </div>
       </template>
-      <pre class="metrics" v-loading="loading">{{ metrics }}</pre>
+      <StateBlock v-if="loadError" type="error" :title="`Prometheus 指标加载失败：${loadError}`">
+        <el-button type="primary" @click="load">重试</el-button>
+      </StateBlock>
+      <pre v-else class="metrics" v-loading="loading">{{ metrics }}</pre>
     </el-card>
   </div>
 </template>
@@ -22,9 +25,11 @@
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { ElMessage } from 'element-plus'
 import TitleArea from '@/components/business/TitleArea.vue'
+import StateBlock from '@/components/common/StateBlock.vue'
 import request from '@/api/base'
 
 const loading = ref(false)
+const loadError = ref('')
 const metrics = ref('')
 const autoRefresh = ref(false)
 let timer: number | undefined
@@ -33,11 +38,13 @@ const lineCount = computed(() => (metrics.value ? metrics.value.split('\n').filt
 
 async function load() {
   loading.value = true
+  loadError.value = ''
   try {
     const res: any = await request.get('/actuator/prometheus', { responseType: 'text' })
     metrics.value = typeof res?.data === 'string' ? res.data : String(res?.data ?? '')
   } catch (e: any) {
-    ElMessage.error(e?.response?.data?.msg || e?.message || '指标拉取失败')
+    loadError.value = e?.response?.data?.msg || e?.message || '指标拉取失败'
+    ElMessage.error(loadError.value)
   } finally {
     loading.value = false
   }

@@ -6,6 +6,11 @@
       <el-button :icon="Refresh" :loading="loading" @click="load">刷新</el-button>
     </div>
 
+    <StateBlock v-if="loadError" type="error" :title="`服务器监控加载失败：${loadError}`">
+      <el-button type="primary" @click="load">重试</el-button>
+    </StateBlock>
+
+    <template v-else>
     <el-row :gutter="16">
       <el-col :span="8">
         <el-card shadow="never" class="metric-card">
@@ -73,6 +78,7 @@
         </el-table-column>
       </el-table>
     </el-card>
+    </template>
   </div>
 </template>
 
@@ -81,10 +87,12 @@ import { ref, reactive, onMounted } from 'vue'
 import { Refresh } from '@element-plus/icons-vue'
 import { getServerMonitor } from '@/api/modules/monitor'
 import TitleArea from '@/components/business/TitleArea.vue'
+import StateBlock from '@/components/common/StateBlock.vue'
 
 defineOptions({ name: 'MonitorServer' })
 
 const loading = ref(false)
+const loadError = ref('')
 const cpu = reactive<any>({})
 const jvm = reactive<any>({})
 const os = reactive<any>({})
@@ -97,8 +105,17 @@ function toPct(v: any) {
 }
 const jvmColor = '#409eff'
 
+function errTextOf(e: unknown, fallback: string): string {
+  if (e instanceof Error && e.message) return e.message
+  const resp = (e as { response?: { data?: { msg?: string } } })?.response?.data
+  if (resp?.msg) return resp.msg
+  if (typeof e === 'string' && e) return e
+  return fallback
+}
+
 async function load() {
   loading.value = true
+  loadError.value = ''
   try {
     const res = await getServerMonitor()
     const data = (res as any)?.data?.data || {}
@@ -106,6 +123,8 @@ async function load() {
     Object.assign(jvm, data.jvm || {})
     Object.assign(os, data.os || {})
     disks.value = data.disk || []
+  } catch (e) {
+    loadError.value = errTextOf(e, '未知错误')
   } finally { loading.value = false }
 }
 onMounted(load)

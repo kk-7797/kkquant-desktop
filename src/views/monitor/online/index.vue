@@ -20,7 +20,10 @@
           </div>
         </div>
       </template>
-      <DataTable :data="list" :loading="loading" stripe @refresh="load">
+      <StateBlock v-if="loadError" type="error" :title="`在线用户加载失败：${loadError}`">
+        <el-button type="primary" @click="load">重试</el-button>
+      </StateBlock>
+      <DataTable v-else :data="list" :loading="loading" stripe @refresh="load">
         <el-table-column prop="userName" label="用户名" width="160" />
         <el-table-column prop="ipaddr" label="IP 地址" width="150" />
         <el-table-column prop="loginLocation" label="登录地点" width="160" show-overflow-tooltip />
@@ -47,19 +50,28 @@ import { Search, Refresh } from '@element-plus/icons-vue'
 import ElMessage from 'element-plus/es/components/message/index'
 import { listOnline, forceLogout, countOnline } from '@/api/modules/monitor'
 import TitleArea from '@/components/business/TitleArea.vue'
+import StateBlock from '@/components/common/StateBlock.vue'
 import DataTable from '@/components/business/DataTable.vue'
 import StatCard from '@/components/business/StatCard.vue'
 
 defineOptions({ name: 'MonitorOnline' })
 
 const loading = ref(false)
+const loadError = ref('')
 const list = ref<any[]>([])
 const onlineCount = ref(0)
 const filter = reactive({ username: '', ipaddr: '' })
 const uniqueIpCount = computed(() => new Set(list.value.map((row) => row?.ipaddr).filter(Boolean)).size)
 
+function errTextOf(e: unknown, fallback: string): string {
+  if (e instanceof Error && e.message) return e.message
+  if (typeof e === 'string' && e) return e
+  return fallback
+}
+
 async function load() {
   loading.value = true
+  loadError.value = ''
   try {
     const [listRes, countRes] = await Promise.all([
       listOnline({ username: filter.username || undefined, ipaddr: filter.ipaddr || undefined, pageNum: 1, pageSize: 100 }),
@@ -68,6 +80,10 @@ async function load() {
     list.value = (listRes as any)?.data?.data || []
     const c = (countRes as any)?.data?.data
     onlineCount.value = typeof c === 'number' ? c : (c?.count ?? list.value.length)
+  } catch (e) {
+    list.value = []
+    onlineCount.value = 0
+    loadError.value = errTextOf(e, '未知错误')
   } finally { loading.value = false }
 }
 async function kick(row: any) {
@@ -75,7 +91,9 @@ async function kick(row: any) {
     await forceLogout(row.tokenId || row.userName)
     ElMessage.success('已强制下线')
     await load()
-  } catch { /* ignore */ }
+  } catch (e) {
+    ElMessage.error('强制下线失败：' + errTextOf(e, '未知错误'))
+  }
 }
 
 onMounted(load)

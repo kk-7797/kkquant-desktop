@@ -33,7 +33,10 @@
         <el-button :icon="Refresh" @click="reset">重置</el-button>
       </div>
 
-      <DataTable :data="list" :loading="loading" stripe @refresh="load" @selection-change="(rows:any[]) => selection = rows">
+      <StateBlock v-if="loadError" type="error" :title="`登录日志加载失败：${loadError}`">
+        <el-button type="primary" @click="load">重试</el-button>
+      </StateBlock>
+      <DataTable v-else :data="list" :loading="loading" stripe @refresh="load" @selection-change="(rows:any[]) => selection = rows">
         <el-table-column type="selection" width="45" />
         <el-table-column prop="infoId" label="ID" width="80" />
         <el-table-column prop="loginName" label="登录名" width="140" />
@@ -61,6 +64,7 @@ import ElMessage from 'element-plus/es/components/message/index'
 import { ElMessageBox } from 'element-plus'
 import { listLogininfor, deleteLogininfor, cleanLogininfor } from '@/api/modules/monitor'
 import TitleArea from '@/components/business/TitleArea.vue'
+import StateBlock from '@/components/common/StateBlock.vue'
 import DataTable from '@/components/business/DataTable.vue'
 import PaginationBar from '@/components/business/PaginationBar.vue'
 import StatCard from '@/components/business/StatCard.vue'
@@ -68,6 +72,7 @@ import StatCard from '@/components/business/StatCard.vue'
 defineOptions({ name: 'MonitorLogininfor' })
 
 const loading = ref(false)
+const loadError = ref('')
 const list = ref<any[]>([])
 const total = ref(0)
 const selection = ref<any[]>([])
@@ -77,8 +82,15 @@ const pageSuccess = computed(() => list.value.filter((r) => String(r?.status) ==
 const pageFail = computed(() => list.value.filter((r) => String(r?.status) !== '0').length)
 const uniqueIpCount = computed(() => new Set(list.value.map((r) => r?.ipaddr).filter(Boolean)).size)
 
+function errTextOf(e: unknown, fallback: string): string {
+  if (e instanceof Error && e.message) return e.message
+  if (typeof e === 'string' && e) return e
+  return fallback
+}
+
 async function load() {
   loading.value = true
+  loadError.value = ''
   try {
     const res = await listLogininfor({
       pageNum: query.pageNum, pageSize: query.pageSize,
@@ -88,6 +100,12 @@ async function load() {
     const data = (res as any)?.data?.data
     list.value = data?.records || []
     total.value = data?.total ?? list.value.length
+  } catch (e) {
+    list.value = []
+    total.value = 0
+    selection.value = []
+    loadError.value = errTextOf(e, '未知错误')
+    ElMessage.error('登录日志加载失败：' + loadError.value)
   } finally { loading.value = false }
 }
 function reset() {

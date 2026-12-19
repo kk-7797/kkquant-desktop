@@ -14,7 +14,10 @@
         </el-form-item>
       </FilterBar>
 
-      <DataTable :data="list" :loading="loading" stripe @refresh="load">
+      <StateBlock v-if="loadError" type="error" :title="`订单流加载失败：${loadError}`">
+        <el-button type="primary" @click="load">重试</el-button>
+      </StateBlock>
+      <DataTable v-else :data="list" :loading="loading" stripe @refresh="load">
         <template v-if="activeTab === 'order'">
           <el-table-column label="委托ID" prop="orderLogId" min-width="200" show-overflow-tooltip />
           <el-table-column label="信号ID" prop="signalId" min-width="180" show-overflow-tooltip />
@@ -58,6 +61,7 @@ import { ElMessage } from 'element-plus'
 import PageHeader from '@/components/business/PageHeader.vue'
 import PageCard from '@/components/business/PageCard.vue'
 import FilterBar from '@/components/business/FilterBar.vue'
+import StateBlock from '@/components/common/StateBlock.vue'
 import DataTable from '@/components/business/DataTable.vue'
 import PaginationBar from '@/components/business/PaginationBar.vue'
 import StatusTag from '@/components/business/StatusTag.vue'
@@ -90,6 +94,7 @@ interface FlowPage {
 }
 
 const loading = ref(false)
+const loadError = ref('')
 const activeTab = ref<'order' | 'fill'>('order')
 const list = ref<FlowRow[]>([])
 const total = ref(0)
@@ -114,6 +119,7 @@ function errTextOf(e: unknown, fallback: string): string {
 
 async function load() {
   loading.value = true
+  loadError.value = ''
   try {
     const params: Record<string, unknown> = { pageNum: pageNum.value, pageSize: pageSize.value }
     if (keyword.value) {
@@ -128,7 +134,8 @@ async function load() {
   } catch (e) {
     list.value = []
     total.value = 0
-    ElMessage.error('订单流加载失败：' + errTextOf(e, '未知错误'))
+    loadError.value = errTextOf(e, '未知错误')
+    ElMessage.error('订单流加载失败：' + loadError.value)
   } finally {
     loading.value = false
   }
