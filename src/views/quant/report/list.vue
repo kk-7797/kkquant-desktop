@@ -20,17 +20,27 @@
         </el-form-item>
       </FilterBar>
 
-      <DataTable :data="reportList" :loading="loading" border stripe>
+      <DataTable :data="reportList" :loading="loading" :density="density" border stripe>
+        <template #toolbar>
+          <TablePrefsControl
+            :columns="TABLE_COLUMNS"
+            :hidden="[...hidden]"
+            :density="density"
+            @toggle="toggleHidden"
+            @update:density="setDensity"
+            @reset="handleResetPrefs"
+          />
+        </template>
         <el-table-column type="index" label="序号" width="60" />
         <el-table-column prop="title" label="标题" min-width="200" show-overflow-tooltip />
-        <el-table-column prop="reportType" label="类型" width="120" />
+        <el-table-column v-if="!isHidden('reportType')" prop="reportType" label="类型" width="120" />
         <el-table-column prop="status" label="状态" width="100">
           <template #default="{ row }">
             <StatusTag :status="row.status" :map="REPORT_STATUS_MAP" />
           </template>
         </el-table-column>
-        <el-table-column prop="currentVersionNo" label="版本" width="80" align="center" />
-        <el-table-column prop="publishedAt" label="发布时间" width="180" />
+        <el-table-column v-if="!isHidden('currentVersionNo')" prop="currentVersionNo" label="版本" width="80" align="center" />
+        <el-table-column v-if="!isHidden('publishedAt')" prop="publishedAt" label="发布时间" width="180" />
         <el-table-column label="操作" min-width="200" fixed="right">
           <template #default="{ row }">
             <el-button size="small" @click="handleView(row)">查看</el-button>
@@ -56,12 +66,21 @@ import FilterBar from '@/components/business/FilterBar.vue'
 import PageCard from '@/components/business/PageCard.vue'
 import DataTable from '@/components/business/DataTable.vue'
 import StatusTag from '@/components/business/StatusTag.vue'
+import TablePrefsControl from '@/components/business/TablePrefsControl.vue'
+import { useTablePrefs } from '@/composables/useTablePrefs'
 import { unwrapApi } from '@/utils/api-response'
 
 const router = useRouter()
 const loading = ref(false)
 const reportList = ref<ResearchReport[]>([])
 const filterStatus = ref('')
+
+const TABLE_COLUMNS = [
+  { key: 'reportType', label: '类型' },
+  { key: 'currentVersionNo', label: '版本' },
+  { key: 'publishedAt', label: '发布时间' },
+]
+const { density, hidden, isHidden, toggleHidden, setDensity, saveFilter, filter, reset: resetTablePrefs } = useTablePrefs('quant.report')
 
 const REPORT_STATUS_MAP: Record<string, { text: string; tone: 'ok' | 'warn' | 'error' | 'muted' }> = {
   DRAFT: { text: '草稿', tone: 'muted' },
@@ -73,6 +92,7 @@ const REPORT_STATUS_MAP: Record<string, { text: string; tone: 'ok' | 'warn' | 'e
 }
 
 const loadList = async () => {
+  saveFilter({ status: filterStatus.value || '' })
   loading.value = true
   try {
     const res = await listReports({ status: filterStatus.value || undefined, pageNum: 1, pageSize: 20 })
@@ -115,7 +135,16 @@ const handleSubmit = async (row: unknown) => {
   }
 }
 
-onMounted(loadList)
+function handleResetPrefs() {
+  resetTablePrefs()
+  filterStatus.value = ''
+  loadList()
+}
+
+onMounted(() => {
+  if (typeof filter.value.status === 'string') filterStatus.value = filter.value.status
+  loadList()
+})
 </script>
 
 <style scoped lang="scss">
