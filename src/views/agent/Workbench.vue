@@ -503,65 +503,13 @@
       />
 
       <!-- 4. 最近复盘 -->
-      <section class="wb-card">
-        <header class="wb-card-head">
-          <span class="wb-card-title">最近复盘</span>
-          <span class="wb-card-hint">本机台账</span>
-          <button
-            class="wb-link"
-            @click="router.push('/agent/ledger').catch(() => {})"
-          >
-            看全部台账 →
-          </button>
-        </header>
-
-        <div
-          v-if="loading"
-          class="wb-empty"
-        >
-          读取中…
-        </div>
-        <div
-          v-else-if="statsError"
-          class="wb-empty error"
-        >
-          {{ statsError }}
-        </div>
-        <template v-else>
-          <p class="wb-stats-line">
-            {{ adviceStatsLine(stats) }}
-          </p>
-          <p class="wb-note">
-            台账页按「全部日期」列出记录，这张卡只统计上面的时间窗；两边数字不一样是口径不同，不是算错。
-          </p>
-          <div
-            v-if="trust"
-            class="wb-trust"
-          >
-            <div class="wb-trust-head">
-              <span>信任 {{ trust.current_level }} → {{ trust.target_level }}</span>
-              <span class="wb-trust-progress">样本 {{ trust.samples }}/{{ trust.samples_needed }}</span>
-            </div>
-            <ul
-              v-if="trust.blockers.length"
-              class="wb-trust-blockers"
-            >
-              <li
-                v-for="b in trust.blockers.slice(0, 2)"
-                :key="b"
-              >
-                {{ b }}
-              </li>
-            </ul>
-            <p
-              v-else
-              class="wb-note"
-            >
-              已满足升级条件，可在设置里确认升级。
-            </p>
-          </div>
-        </template>
-      </section>
+      <AdviceReviewCard
+        :loading="loading"
+        :error="statsError"
+        :stats="stats"
+        :trust="trust"
+        @open-ledger="router.push('/agent/ledger').catch(() => {})"
+      />
     </div>
 
     <div class="wb-quick">
@@ -641,7 +589,6 @@ import {
   type LibraryStrategy,
 } from '@/api/modules/strategy-library'
 import {
-  adviceStatsLine,
   positionRisk,
   rejectReasonLabel,
   riskOverviewView,
@@ -672,6 +619,7 @@ import RiskOverviewCard from './components/RiskOverviewCard.vue'
 import PositionRow from './components/PositionRow.vue'
 import StrategyRunRow from './components/StrategyRunRow.vue'
 import StrategyLibraryCard from './components/StrategyLibraryCard.vue'
+import AdviceReviewCard from './components/AdviceReviewCard.vue'
 import ConfirmCard from './components/ConfirmCard.vue'
 import ConfirmPinDialog from './components/ConfirmPinDialog.vue'
 import LivePulsePanel from './components/LivePulsePanel.vue'
