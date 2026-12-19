@@ -93,7 +93,7 @@ Tauri 2 + Vue 3 + TypeScript，安装包随带 Python 运行时，双击即用�
 
 ## 下载与安装
 
-源码当前版本 **v2.0.5**（见 [CHANGELOG](CHANGELOG.md)）；下表为最近已发布安装包 **v1.0.53**，在 [Release v1.0.53](https://gitee.com/qink3636/kkquant-desktop/releases/tag/v1.0.53) 直接下载。两者口径不同：版本号以 CHANGELOG 为准，可下载产物以 Gitee Release 为准。
+源码当前版本 **v2.0.7**（`package.json` / `Cargo.toml` / `tauri.conf.json` 三处一致，见 [CHANGELOG](CHANGELOG.md)；未发布改动见顶部「未发布」段）；下表为最近已发布安装包 **v1.0.53**，在 [Release v1.0.53](https://gitee.com/qink3636/kkquant-desktop/releases/tag/v1.0.53) 直接下载。两者口径不同：源码版本以三处版本常量为准，可下载产物以 Gitee Release 为准。
 
 | 平台 | 文件 | 说明 |
 | --- | --- | --- |
@@ -150,7 +150,7 @@ macOS / Linux 目前没有官方签名包，可按 [构建安装包](#构建安�
 | 容器 | Tauri 2（Rust） |
 | 前端 | Vue 3 + TypeScript + Pinia + Vue Router |
 | 构建 | Vite 5 |
-| UI | Element Plus + 设计令牌（亮 / 暗双主题） |
+| UI | Element Plus + 设计令牌（亮 / 暗 / 黑金 ink 三主题，可跟随系统） |
 | 图表 | ECharts / vue-echarts |
 | 本机引擎 | Python + backtrader（随安装包分发），行情接 kkdate、交易接 kktrade |
 | 测试 | Vitest + @vue/test-utils |
@@ -160,7 +160,7 @@ macOS / Linux 目前没有官方签名包，可按 [构建安装包](#构建安�
 
 ## 从源码运行
 
-前置：Node ≥ 22.13、pnpm 12、Rust stable，系统依赖见 [Tauri 2 Prerequisites](https://v2.tauri.app/start/prerequisites/)。
+前置：Node ≥ 22.13、pnpm 12（唯一包管理器，锁文件为 `pnpm-lock.yaml`，勿用 `npm install` 以免生成第二份锁文件）、Rust stable，系统依赖见 [Tauri 2 Prerequisites](https://v2.tauri.app/start/prerequisites/)。
 
 ```bash
 pnpm install          # 安装依赖
@@ -183,7 +183,7 @@ src/
 ├── stores/          # Pinia（app / user / cache / desktop / trading-mode ...）
 ├── router/          # 动态路由（权限驱动）
 ├── directives/      # v-permission 权限指令
-├── styles/          # tokens.scss 设计令牌（亮/暗双主题）
+├── styles/          # tokens.scss 设计令牌（亮 / 暗 / 黑金 ink 三主题 + 跟随系统）
 ├── api/             # 接口层（axios + tauri-adapter + 本机 quant-desk）
 └── config/          # server.ts（平台感知 fetch）、capabilities.ts（模式能力矩阵）
 
@@ -212,7 +212,7 @@ pnpm build:tauri   # Windows: msi / nsis；macOS: dmg / app
 
 本仓库是**客户端 + 本机量化引擎的完整源码仓**，PolyForm Noncommercial 1.0.0 协议（历史版本为 MIT，见 [LICENSE](LICENSE)），包含：
 
-- `src/`：前端全部业务视图、组合式函数、设计令牌（亮 / 暗双主题）
+- `src/`：前端全部业务视图、组合式函数、设计令牌（亮 / 暗 / 黑金 ink 三主题 + 跟随系统）
 - `packages/agent-core/`：本地智能体内核（12 个只打本机的工具）
 - `src-tauri/`：Rust 侧命令、托盘、快捷键、自动更新与打包配置
 - `quant-desk/`：本机 Python 量化引擎源码（回测、风控、MCP 服务端、Octop 技能）
