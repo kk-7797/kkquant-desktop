@@ -60,6 +60,7 @@ import {
 import { invoke, isTauri } from '@/composables/useTauri'
 import { engineContractState } from '@/utils/engine-contract'
 import { resolveRuntimeView } from '@/utils/settings-runtime'
+import { capabilityGroups, capabilityHint, capabilityTone, dataStoreTone as storeToneView } from '@/utils/data-caps-view'
 import { marketStatusText } from '@/utils/personal-workbench'
 import AiModelDialog from '@/components/ai-gen/AiModelDialog.vue'
 import GuestDataAdoptDialog from '@/components/business/GuestDataAdoptDialog.vue'
@@ -323,33 +324,14 @@ async function reprobeDataCaps() {
   }
 }
 
-const dataCapsHint = computed(() => {
-  const caps = dataCaps.value
-  if (!caps) return ''
-  const statuses = caps.capabilities.flatMap((cap) => cap.providers.map((p) => p.status))
-  if (statuses.includes('absent')) return 'kkdate 未启动：先启动本机 kkdate（默认 127.0.0.1:8787）后点「重新探测」。'
-  if (statuses.includes('auth')) return 'kkdate 无账号体系；若显示未授权，请检查网关配置。'
-  if (statuses.includes('unsupported')) return 'kkdate 暂不提供部分扩展接口，会在策略运行前被拦下；不再回退 FQGate。'
-  return ''
-})
+const dataCapsHint = computed(() => capabilityHint(dataCaps.value))
 
 // 12 项可落地能力是主体；6 项"后续"单独折叠展示，让用户分得清"没有"与"有计划没接"
-const capGroups = computed(() => {
-  const all = dataCaps.value?.capabilities ?? []
-  return {
-    ready: all.filter((cap) => !cap.planned),
-    planned: all.filter((cap) => cap.planned)
-  }
-})
+const capGroups = computed(() => capabilityGroups(dataCaps.value?.capabilities ?? []))
 const showPlanned = ref(false)
 const dataCapsOk = computed(() => dataCaps.value?.summary.ok ?? 0)
 const dataCapsTotal = computed(() => dataCaps.value?.summary.total ?? 0)
-const dataCapsTone = computed(() => {
-  const s = dataCaps.value?.summary
-  if (!s || (!s.ok && s.missing && !dataCaps.value?.lastProbe)) return 'muted'
-  if (s.ok === s.total) return 'ok'
-  return s.ok > 0 ? 'warn' : 'error'
-})
+const dataCapsTone = computed(() => capabilityTone(dataCaps.value?.summary, dataCaps.value?.lastProbe))
 
 // 详情抽屉与"说明"：用户在应用里就能知道这些能力是什么，不用去翻仓库文档
 const capHelpOpen = ref(false)
@@ -637,12 +619,7 @@ async function onDataImported() {
 const dataStoreCoverage = computed(() => (dataStoreInfo.value?.coverage ?? []).slice(0, 8))
 const dataStoreEvents = computed(() => (dataQuality.value?.events ?? []).slice(0, 3))
 const dataStoreGaps = computed(() => (dataQuality.value?.gaps ?? []).slice(0, 2))
-const dataStoreTone = computed(() => {
-  if (dataStoreError.value) return 'error'
-  const summary = dataStoreInfo.value?.summary
-  if (!summary) return 'muted'
-  return summary.symbols > 0 ? 'ok' : 'warn'
-})
+const dataStoreTone = computed(() => storeToneView(dataStoreError.value, dataStoreInfo.value?.summary))
 
 onBeforeUnmount(() => {
   if (dataCapsTimer) clearTimeout(dataCapsTimer)
