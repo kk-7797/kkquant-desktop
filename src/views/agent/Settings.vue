@@ -42,7 +42,6 @@ import {
   type CapabilityItem,
   type DataCalendarResponse,
   type DataCapabilitiesResponse,
-  type DataQualityEvent,
   type DataQualityResponse,
   type DataStoreResponse,
   type AdjustCheckResponse,
@@ -78,6 +77,16 @@ import {
   resolveCapAction,
   type CapActionKey
 } from '@/utils/capability-action'
+import {
+  capTone,
+  capSource,
+  capLastOk,
+  capError,
+  capCompliance,
+  capFieldsText,
+  capHistoryText
+} from '@/utils/capability-format'
+import { qualityEventText, gapReasonText } from '@/utils/data-quality-text'
 import ClearLocalDataDialog from '@/components/business/ClearLocalDataDialog.vue'
 import { clearLocalPersistedData } from '@/utils/clear-local-data'
 
@@ -314,25 +323,6 @@ async function reprobeDataCaps() {
   }
 }
 
-function capTone(status: string): 'ok' | 'warn' | 'error' | 'muted' {
-  if (status === 'ok') return 'ok'
-  if (status === 'degraded') return 'warn'
-  if (status === 'unknown' || status === 'planned' || status === 'unconfigured') return 'muted'
-  return 'error'
-}
-
-function capSource(cap: CapabilityItem): string {
-  if (cap.planned) return '未接入'
-  const cell = cap.providers.find((p) => p.status === cap.status) || cap.providers[0]
-  if (!cell) return '无来源'
-  if (cell.status === 'planned') return `${cell.label}（规划中）`
-  // 右侧已经有独立的状态徽标（cap.statusLabel），这里再拼一遍会显示成
-  // 「kkdate 本机行情网关 · 异常异常」；只有来源自身状态和能力状态不一致时
-  // 才需要补一句说明。
-  if (cell.statusLabel === cap.statusLabel) return cell.label
-  return `${cell.label} · ${cell.statusLabel}`
-}
-
 const dataCapsHint = computed(() => {
   const caps = dataCaps.value
   if (!caps) return ''
@@ -363,37 +353,6 @@ const dataCapsTone = computed(() => {
 
 // 详情抽屉与"说明"：用户在应用里就能知道这些能力是什么，不用去翻仓库文档
 const capHelpOpen = ref(false)
-
-// 能力行详情：一行只看得到「点什么」，内容/最近成功/失败原因都在悬停里
-function capLastOk(cap: CapabilityItem): string {
-  const cell =
-    cap.providers.find((p) => p.lastOkAt && p.status === 'ok') ||
-    cap.providers.find((p) => p.lastOkAt) ||
-    null
-  const stamp = cell?.lastOkAt
-  return stamp ? stamp.replace('T', ' ').slice(0, 16) : ''
-}
-
-function capError(cap: CapabilityItem): string {
-  const cell = cap.providers.find((p) => p.errorMessage) || null
-  return cell ? cell.errorMessage : ''
-}
-
-/** 来源自带的使用限制（公共源）：悬停里说清楚，别让人以为可以随便再分发 */
-function capCompliance(cap: CapabilityItem): string {
-  const cell = cap.providers.find((p) => p.compliance) || null
-  return cell?.compliance || ''
-}
-
-function capFieldsText(cap: CapabilityItem): string {
-  return cap.fields.length ? cap.fields.join(' / ') : '—'
-}
-
-function capHistoryText(cap: CapabilityItem): string {
-  if (!cap.historyDepthDays) return '仅当日'
-  if (cap.historyDepthDays >= 365) return `约 ${Math.floor(cap.historyDepthDays / 365)} 年`
-  return `${cap.historyDepthDays} 天`
-}
 
 interface CapAction {
   label: string
@@ -684,33 +643,6 @@ const dataStoreTone = computed(() => {
   if (!summary) return 'muted'
   return summary.symbols > 0 ? 'ok' : 'warn'
 })
-
-function qualityText(kind: string): string {
-  const map: Record<string, string> = {
-    degraded: '降级使用本地缓存',
-    inconsistent: '本地与网关抽样不一致',
-    gap: '区间交易日缺失',
-    sync_failed: '预暖失败',
-    history_shortfall: '缓存覆盖不足'
-  }
-  return map[kind] || kind
-}
-
-/** gap 事件带 missing 数量，直接显示「缺 N 个交易日」比只写类型更有用。 */
-function qualityEventText(event: DataQualityEvent): string {
-  const base = qualityText(event.kind)
-  if (event.kind !== 'gap') return base
-  const missing = Number(event.detail?.missing || 0)
-  return missing > 0 ? `${base} · 缺 ${missing} 个交易日` : base
-}
-
-/** 缺口原因来自后端，直接在页面展示原始字符串会露出 `calendar_gap:missing=3`。 */
-function gapReasonText(reason: string): string {
-  if (reason.startsWith('calendar_gap')) return '交易日历缺口'
-  if (reason.startsWith('history_shortfall')) return '缓存历史不足'
-  if (reason.startsWith('gateway_unavailable')) return '网关不可用'
-  return reason || '覆盖缺口'
-}
 
 onBeforeUnmount(() => {
   if (dataCapsTimer) clearTimeout(dataCapsTimer)
