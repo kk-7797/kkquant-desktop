@@ -61,6 +61,7 @@ import { invoke, isTauri } from '@/composables/useTauri'
 import { engineContractState } from '@/utils/engine-contract'
 import { resolveRuntimeView } from '@/utils/settings-runtime'
 import { capabilityGroups, capabilityHint, capabilityTone, dataStoreTone as storeToneView } from '@/utils/data-caps-view'
+import { spaceLabelText } from '@/utils/user-space'
 import { marketStatusText } from '@/utils/personal-workbench'
 import AiModelDialog from '@/components/ai-gen/AiModelDialog.vue'
 import GuestDataAdoptDialog from '@/components/business/GuestDataAdoptDialog.vue'
@@ -625,19 +626,7 @@ onBeforeUnmount(() => {
   if (dataCapsTimer) clearTimeout(dataCapsTimer)
 })
 
-const spaceLabel = computed(() => {
-  const t = user.spaceType
-  if (t === 'PERSONAL') return '个人空间'
-  if (t === 'COMMUNITY') return '社区空间'
-  if (t === 'ENTERPRISE') return '企业空间'
-  // 空间类型为空有两种完全不同的原因，不能都写成"未识别"：
-  // · 单机模式：本来就没接服务端空间；
-  // · 在线模式：登录响应 activeSpace 为空（个人账号/单租户常见），前端按个人空间形态渲染。
-  // 旧文案"未识别（按个人端处理）"会让在线用户以为登录出了问题。
-  return user.isStandalone
-    ? '单机模式（未接空间）'
-    : '服务端未下发空间类型（按个人空间处理）'
-})
+const spaceLabel = computed(() => spaceLabelText(user.spaceType, user.isStandalone))
 
 // ── 高级设置：服务端渠道 / 接入令牌 / MCP ──────────────────────
 const advancedOpen = ref<string[]>([])
