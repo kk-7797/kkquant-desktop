@@ -3,6 +3,7 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
 
 const api = vi.hoisted(() => ({
   getStrategyList: vi.fn(),
@@ -38,8 +39,8 @@ const stubs = {
   PageHeader: { props: ['title', 'description'], template: '<header class="header-stub">{{ title }}<slot name="actions" /></header>' },
   SearchArea: { props: ['model'], template: '<div class="search-stub"><slot /></div>' },
   DataTable: {
-    props: ['data', 'loading'],
-    template: '<div class="table-stub" :data-count="(data || []).length"><slot /></div>',
+    props: ['data', 'loading', 'density'],
+    template: '<div class="table-stub" :data-count="(data || []).length" :data-density="density"><slot name="toolbar" /><slot /></div>',
   },
   PaginationBar: { props: ['total'], template: '<div class="pagination-stub" />' },
   StatusTag: { props: ['status', 'map'], template: '<span class="tag-stub" :data-status="status">{{ status }}</span>' },
@@ -74,6 +75,7 @@ function page() {
 
 describe('策略管理页', () => {
   beforeEach(() => {
+    setActivePinia(createPinia())
     api.getStrategyList.mockReset().mockResolvedValue({ data: { data: { records: [row], total: 1 } } })
     api.getStrategy.mockReset().mockResolvedValue({ data: { data: row } })
     api.publishStrategy.mockReset().mockResolvedValue({ data: { data: true } })
@@ -111,6 +113,14 @@ describe('策略管理页', () => {
     expect(w.find('.drawer-stub').exists()).toBe(true)
     expect(w.find('.schedule-unavailable').text()).toContain('暂未接入后端任务执行器')
     expect(w.findAll('.btn-stub').some((b) => b.text().includes('保存调度'))).toBe(false)
+    w.unmount()
+  })
+
+  it('渲染表格偏好控件，默认舒适密度', async () => {
+    const w = page()
+    await flushPromises()
+    expect(w.find('.table-prefs').exists()).toBe(true)
+    expect(w.find('.table-stub').attributes('data-density')).toBe('comfortable')
     w.unmount()
   })
 

@@ -22,23 +22,33 @@
       </el-form-item>
     </SearchArea>
 
-    <DataTable :data="tableData" :loading="loading" stripe @refresh="loadData">
+    <DataTable :data="tableData" :loading="loading" :density="density" stripe @refresh="loadData">
+      <template #toolbar>
+        <TablePrefsControl
+          :columns="TABLE_COLUMNS"
+          :hidden="[...hidden]"
+          :density="density"
+          @toggle="toggleHidden"
+          @update:density="setDensity"
+          @reset="handleResetPrefs"
+        />
+      </template>
       <el-table-column label="ID" prop="strategyId" width="80" align="center" />
       <el-table-column label="策略名称" prop="strategyName" min-width="160" show-overflow-tooltip />
-      <el-table-column label="编码" prop="strategyCode" width="140" show-overflow-tooltip />
-      <el-table-column label="类型" width="100" align="center">
+      <el-table-column v-if="!isHidden('strategyCode')" label="编码" prop="strategyCode" width="140" show-overflow-tooltip />
+      <el-table-column v-if="!isHidden('strategyType')" label="类型" width="100" align="center">
         <template #default="{ row }">
           <span v-if="row.strategyType">{{ row.strategyType }}</span>
           <span v-else class="text-muted">—</span>
         </template>
       </el-table-column>
-      <el-table-column label="来源" width="90" align="center">
+      <el-table-column v-if="!isHidden('strategySource')" label="来源" width="90" align="center">
         <template #default="{ row }">
           <el-tag v-if="row.strategySource" type="primary" size="small">源码</el-tag>
           <el-tag v-else type="info" size="small">内置</el-tag>
         </template>
       </el-table-column>
-      <el-table-column label="版本" width="90" align="center">
+      <el-table-column v-if="!isHidden('currentVersion')" label="版本" width="90" align="center">
         <template #default="{ row }">
           <span class="version-badge">v{{ row.currentVersion || '—' }}</span>
         </template>
@@ -48,7 +58,7 @@
           <StatusTag :status="row.status" :map="STATUS_MAP" />
         </template>
       </el-table-column>
-      <el-table-column label="创建时间" prop="createTime" width="160" />
+      <el-table-column v-if="!isHidden('createTime')" label="创建时间" prop="createTime" width="160" />
       <el-table-column label="操作" width="300" align="center" fixed="right">
         <template #default="{ row }">
           <el-button v-permission="['quant:strategy:get']" link type="primary" @click="handleView(row)">详情</el-button>
@@ -169,6 +179,8 @@ import {
 import StateBlock from '@/components/common/StateBlock.vue'
 import PageHeader from '@/components/business/PageHeader.vue'
 import StatusTag from '@/components/business/StatusTag.vue'
+import TablePrefsControl from '@/components/business/TablePrefsControl.vue'
+import { useTablePrefs } from '@/composables/useTablePrefs'
 import type { Tone } from '@/utils/personal-workbench'
 import StrategyPerfChart from './components/StrategyPerfChart.vue'
 
@@ -178,6 +190,15 @@ const tableData = ref<QuantStrategy[]>([])
 const total = ref(0)
 
 const queryParams = reactive({ pageNum: 1, pageSize: 10, name: '', status: '' })
+
+const TABLE_COLUMNS = [
+  { key: 'strategyCode', label: '编码' },
+  { key: 'strategyType', label: '类型' },
+  { key: 'strategySource', label: '来源' },
+  { key: 'currentVersion', label: '版本' },
+  { key: 'createTime', label: '创建时间' },
+]
+const { density, hidden, isHidden, toggleHidden, setDensity, saveFilter, filter, reset: resetTablePrefs } = useTablePrefs('quant.strategy')
 
 /** 共享策略状态映射：文案与色阶统一走 StatusTag，未知状态回退原始状态词 */
 const STATUS_MAP: Record<string, { text: string; tone: Tone }> = {
@@ -204,8 +225,25 @@ async function loadData() {
   } catch (e: unknown) { ElMessage.error(e instanceof Error ? e.message : '加载策略列表失败') }
   finally { loading.value = false }
 }
-function handleQuery() { queryParams.pageNum = 1; loadData() }
-function resetQuery() { queryParams.name = ''; queryParams.status = ''; queryParams.pageNum = 1; loadData() }
+function handleQuery() {
+  queryParams.pageNum = 1
+  saveFilter({ name: queryParams.name || '', status: queryParams.status || '' })
+  loadData()
+}
+function resetQuery() {
+  queryParams.name = ''
+  queryParams.status = ''
+  queryParams.pageNum = 1
+  saveFilter({ name: '', status: '' })
+  loadData()
+}
+function handleResetPrefs() {
+  resetTablePrefs()
+  queryParams.name = ''
+  queryParams.status = ''
+  queryParams.pageNum = 1
+  loadData()
+}
 
 function goDevStudio(row?: QuantStrategy) {
   if (row?.strategyId) router.push({ path: '/quant/dev-studio', query: { strategyId: row.strategyId } })
@@ -260,7 +298,11 @@ async function handleDelete(row: QuantStrategy) {
   try { await deleteStrategy(row.strategyId!); ElMessage.success('删除成功'); loadData() }
   catch { ElMessage.error('删除失败') }
 }
-onMounted(() => { loadData() })
+onMounted(() => {
+  if (typeof filter.value.name === 'string') queryParams.name = filter.value.name
+  if (typeof filter.value.status === 'string') queryParams.status = filter.value.status
+  loadData()
+})
 </script>
 
 <style scoped>
