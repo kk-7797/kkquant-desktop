@@ -58,6 +58,33 @@ ECharts 不认 CSS 变量，图表 series 色从 JS 色板取：
 - `config/echarts.ts` 的 `FINANCE_COLORS`：图表主题完整色板（up/down/flat/grid/axis/tx）。
 - 两份 JS 涨跌色必须与 `--kk-finance-up/down` 同口径；新增图表系列色先进色板，不在页面 option 里抄 hex。
 
+### 2.6 控件与按钮令牌
+
+| 档位 | 高度 | 内边距 | 用途 |
+| --- | --- | --- | --- |
+| xs | `--kk-button-height-xs`(22px) | — | 紧凑面板内的极小操作（极少用） |
+| sm | `--kk-button-height-sm`(28px) | `--kk-button-padding-sm`(0 10px) | 表格行内、紧凑面板操作 |
+| md（默认） | `--kk-button-height-md`(32px) | `--kk-button-padding-md`(0 14px) | 页面主操作、筛选条按钮 |
+| lg | `--kk-button-height-lg`(40px) | `--kk-button-padding-lg`(0 20px) | 空态引导、首屏主行动 |
+
+- 按钮字重 `--kk-button-font-weight`(600)，圆角 `--kk-button-radius`（=`--kk-radius-sm`），禁用态 `--kk-button-disabled-opacity`(0.5)，阴影 `--kk-shadow-button`；过渡 `--kk-button-transition`。
+- 页面不直接写按钮高度/内边距/禁用透明度；尺寸档位只通过 `size="small"`（sm）或默认（md）表达，`xs/lg` 仅在上述场景使用。
+
+### 2.7 卡片、层级与阴影
+
+| 层级 | 背景 / 描边令牌 | 阴影令牌 | 用途 |
+| --- | --- | --- | --- |
+| 内容基底 | `--kk-bg-content` | — | 页面底层 |
+| 卡片 | `--kk-bg-card`、`--kk-border-card` | `--kk-shadow-card` | `PageCard` / `DataTable` / `ChartCard` 常规卡片 |
+| 卡片悬停 | `--kk-bg-card-hover`、`--kk-border-hover` | — | 可点卡片/行悬停 |
+| 凹陷区 | `--kk-bg-sunken` | — | 内嵌面板、输入框底 |
+| 浮层/弹窗 | `--kk-bg-card-translucent` + `--kk-backdrop-blur` | `--kk-shadow-md` / `--kk-shadow-lg` | 抽屉、对话框、下拉 |
+| 玻璃/大屏 | `--kk-bg-glass` 系列 | `--kk-shadow-glass` | 监控大屏、深色科技风页面 |
+| 窗口级 | `--kk-bg-window` | `--kk-shadow-window` | 独立浮窗 |
+
+- 卡片圆角 `--kk-radius-md`(14)；浮层/面板 `--kk-radius-lg/xl`。描边优先 `--kk-border-card`，分隔线 `--kk-border-divider`，控件描边 `--kk-border-control`。
+- 阴影只按层级取用，不在页面内自写 `box-shadow` 数值；三主题在 `tokens.scss` 内各自覆盖同一组令牌，新增卡片不得写死色值。
+
 ## 3. 共享组件规格
 
 组件目录：`src/components/business/`（业务）、`src/components/common/`（通用）。
@@ -89,6 +116,29 @@ ECharts 不认 CSS 变量，图表 series 色从 JS 色板取：
 - 数值列右对齐、等宽数字；缺值由 `NumberCell`/`PlaceholderText` 显示 `—`。
 - 盈亏/涨跌颜色由 `PnlText` 统一处理，页面不直接写色值。
 - `DataTable` 的 `numericColumns` 为「逐页接入」口径：页面在自身声明的列上对齐；基座不再额外追加同名字段列（避免重复列）。
+
+### 3.2 按钮层级与使用
+
+- **主行动（primary）**：每页/每卡片至多一个最高优先级操作（保存、启动、提交）；用默认尺寸 `md`。
+- **次行动（plain / 默认）**：查询、重置、编辑、取消等次要操作，`plain` 或默认按钮。
+- **行内操作（link）**：表格行内的查看/编辑/销户等用 `link` 按钮，避免行内堆实心按钮。
+- **危险操作（danger）**：删除、销户、停止实盘等；须有二次确认（`RiskConfirmDialog` / `ElMessageBox.confirm`），禁用态按业务规则置灰。
+- **状态约束**：提交中按钮置 `loading` 且防重复点击；未覆盖/不可用操作显式标注缺口，不用禁用伪装成可点。
+- 同组按钮主次分明：实心主按钮一个，其余 plain/link；危险按钮不与主行动并排抢视觉。
+
+### 3.3 卡片结构与密度
+
+- **卡片头**：`PageCard` / `ChartCard` / `DataTable` 头部统一为「标题 + 描述 + 操作槽」，标题 `--kk-font-size-lg` 半粗，描述 `--kk-font-size-sm` 次级色；不另起 `.card-head` 手写结构。
+- **卡片间距**：卡片间 `--kk-spacing-lg`(24)，卡片内边距按基座默认；头部与正文间距走 `--kk-spacing-sm/md`。
+- **密度档位**：`DataTable` `density="comfortable"`（默认行高 48px）用于常规列表；`density="compact"`（行高 36px）用于行情/持仓/事件等密集表。内嵌面板小表可保留原生 `size="small"`，但须复用 `StateBlock` 空态与业务单元格。
+- **空/错/载**：卡片级三态由基座统一兜底（骨架屏 / `StateBlock` 空态 / 错误块）；页面不各自画空图或裸 JSON。
+
+### 3.4 表格列与窄窗口径
+
+- 数值列右对齐、等宽数字（`--kk-font-family-numeric`）；金额/收益率/成交量走 `NumberCell`，盈亏涨跌走 `PnlText`，状态走 `StatusTag`，标的走 `TickerCell`。
+- 缺值统一显示 `—`（`NumberCell` / `PlaceholderText`），不补 0、不显示空串。
+- 窄窗口收起次要列（通道、账号、明细时间等），主列保留；收起逻辑与 `narrow` 响应式分支写在列 `v-if` 上，详情在抽屉/弹窗内保留。
+- 列显隐、表格密度、常用筛选的偏好持久化属 B3-5，落地前页面不自行写死列配置。
 
 ## 4. 页面模板
 
