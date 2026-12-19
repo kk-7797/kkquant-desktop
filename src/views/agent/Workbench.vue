@@ -86,23 +86,15 @@
     />
 
     <!-- P0 告警横幅：打断，不藏在卡片里。已恢复的行情告警不进横幅（记录仍在告警中心） -->
-    <div v-if="visibleP0.length" class="wb-p0">
-      <span class="wb-p0-tag">P0</span>
-      <span class="wb-p0-msg">{{ visibleP0[0].message }}</span>
-      <span v-if="(visibleP0[0].repeat_count || 1) > 1" class="wb-p0-more">同规则重复 {{ visibleP0[0].repeat_count }} 次</span>
-      <span v-else-if="visibleP0.length > 1" class="wb-p0-more">+{{ visibleP0.length - 1 }}</span>
-      <span v-if="p0NotifyState === 'denied'" class="wb-p0-note">桌面通知被拒</span>
-      <button class="wb-p0-btn primary" type="button" @click="router.push('/agent/alerts').catch(() => {})">
-        去处理
-      </button>
-      <button class="wb-p0-btn" type="button" @click="ackP0(visibleP0[0])">确认</button>
-    </div>
-    <p v-else-if="p0Error" class="wb-note error">
-      P0 告警读取失败：{{ p0Error }}
-    </p>
-    <p v-else-if="hidingRecoveredAlert" class="wb-note">
-      有 {{ p0Alerts.length }} 条行情告警已恢复（行情现在可用），已从首屏收起；记录保留在告警中心。
-    </p>
+    <AlertsBanner
+      :alerts="visibleP0"
+      :total-count="p0Alerts.length"
+      :notify-state="p0NotifyState"
+      :error="p0Error"
+      :hiding-recovered="hidingRecoveredAlert"
+      @goto-alerts="router.push('/agent/alerts').catch(() => {})"
+      @ack="ackP0"
+    />
 
     <!-- 资金概览：首屏先回答「账户余额、持仓市值、今天浮动收益」，不再让回测数据抢位置 -->
     <AccountOverviewCard :overview="accountOverview" :is-live="isLive" />
@@ -620,6 +612,7 @@ import PositionRow from './components/PositionRow.vue'
 import StrategyRunRow from './components/StrategyRunRow.vue'
 import StrategyLibraryCard from './components/StrategyLibraryCard.vue'
 import AdviceReviewCard from './components/AdviceReviewCard.vue'
+import AlertsBanner from './components/AlertsBanner.vue'
 import ConfirmCard from './components/ConfirmCard.vue'
 import ConfirmPinDialog from './components/ConfirmPinDialog.vue'
 import LivePulsePanel from './components/LivePulsePanel.vue'
