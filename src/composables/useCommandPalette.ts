@@ -2,6 +2,7 @@ import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
 import { useRouter } from 'vue-router'
 import { useUserStore } from '@/stores/user'
 import { filterImplementedMenus } from '@/router/dynamic'
+import { loadEntityCommands } from './useEntityCommands'
 
 export interface CommandItem {
   id: string
@@ -151,6 +152,8 @@ const QUICK_ACTIONS: CommandItem[] = [
 ]
 
 const commands = ref<CommandItem[]>([])
+/** 实时实体命令（策略/实例/回测/研报），异步加载，失败回退空 */
+const entityCommands = ref<CommandItem[]>([])
 
 function rebuildCommands(menuTree: unknown[]) {
   const menuItems = flattenMenus(menuTree as MenuNode[])
@@ -160,6 +163,16 @@ function rebuildCommands(menuTree: unknown[]) {
     seen.add(cmd.path)
     return true
   })
+}
+
+/** 拉取实体源；隔离失败，拿到后并入命令集合并重算 */
+async function refreshEntities() {
+  try {
+    entityCommands.value = await loadEntityCommands()
+  } catch {
+    entityCommands.value = []
+  }
+  recompute()
 }
 
 interface ScoredItem {
@@ -172,7 +185,14 @@ const scoredResults = ref<ScoredItem[]>([])
 
 function recompute() {
   const q = keyword.value.trim()
-  const list = commands.value
+  // 静态菜单/快捷命令 + 实时实体命令，按 id 合并去重（实体共享列表路径，不按 path 去重）
+  const seenId = new Set<string>()
+  const list: CommandItem[] = []
+  for (const cmd of [...commands.value, ...entityCommands.value]) {
+    if (seenId.has(cmd.id)) continue
+    seenId.add(cmd.id)
+    list.push(cmd)
+  }
   if (!q) {
     const recentSet = new Set(recentIds.value)
     const recent = list
@@ -231,6 +251,7 @@ export function useCommandPalette() {
     activeIndex.value = 0
     rebuildCommands(userStore.menuTree as unknown[])
     recompute()
+    void refreshEntities()
   }
 
   function close() {
@@ -278,6 +299,7 @@ export function useCommandPalette() {
   onMounted(() => {
     rebuildCommands(userStore.menuTree as unknown[])
     recompute()
+    void refreshEntities()
     window.addEventListener('keydown', onKeydown)
   })
   onBeforeUnmount(() => {
