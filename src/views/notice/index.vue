@@ -85,11 +85,12 @@
     </el-card>
 
     <el-card v-if="!cloudLocked" shadow="never" class="list-card">
-      <el-table
+      <DataTable
         :data="list"
-        v-loading="loading"
+        :loading="loading"
         stripe
         row-class-name="clickable-row"
+        @refresh="load"
         @row-click="openDetail"
       >
         <el-table-column label="状态" width="90" align="center">
@@ -111,7 +112,7 @@
             <el-button link type="primary" @click.stop="openDetail(row)">查看</el-button>
           </template>
         </el-table-column>
-      </el-table>
+      </DataTable>
       <pagination-bar
         v-model:current-page="query.pageNum"
         v-model:page-size="query.pageSize"
