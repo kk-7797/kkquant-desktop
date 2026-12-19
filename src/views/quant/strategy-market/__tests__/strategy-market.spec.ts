@@ -39,6 +39,12 @@ vi.mock('@/api/modules/quant', () => ({
   getStrategyList: vi.fn(),
 }))
 
+// 表格偏好经 settings store 写云端设置；单测里替身读写，避免未替身的真实请求传输失败被拦截器误判离线
+vi.mock('@/api/modules/user', () => ({
+  getUserSettings: vi.fn(async () => ({ data: { data: {} } })),
+  putUserSettings: vi.fn(async () => ({ data: {} })),
+}))
+
 vi.mock('element-plus', async (importOriginal) => {
   const actual = await importOriginal<typeof import('element-plus')>()
   return {
@@ -78,13 +84,18 @@ const stubs = {
   SearchArea: { name: 'SearchArea', props: ['model'], template: '<div class="search-area"><slot /></div>' },
   DataTable: {
     name: 'DataTable',
-    props: ['data', 'loading'],
-    template: '<div class="data-table"><slot name="toolbar" />{{ data.length }}</div>',
+    props: ['data', 'loading', 'density'],
+    template: '<div class="data-table" :data-density="density"><slot name="toolbar" />{{ data.length }}</div>',
   },
   PaginationBar: { name: 'PaginationBar', props: ['total', 'currentPage'], template: '<div class="pagination">{{ total }}</div>' },
   StateBlock: {
     props: ['type', 'title', 'description'],
     template: '<div class="state-block">{{ title }}|{{ description }}<slot /></div>',
+  },
+  TablePrefsControl: {
+    name: 'TablePrefsControl',
+    props: ['columns', 'hidden', 'density'],
+    template: '<div class="table-prefs" />',
   },
   'el-button': { template: '<button><slot /></button>' },
   'el-tag': { template: '<span class="el-tag"><slot /></span>' },
@@ -243,6 +254,15 @@ describe('策略市场：列表取数与当前页筛选', () => {
     expect(wrapper.findComponent({ name: 'DataTable' }).props('data')).toHaveLength(2)
     expect(wrapper.findComponent({ name: 'PaginationBar' }).props('total')).toBe(7)
     expect(wrapper.text()).toContain('客户端只提供订阅')
+    wrapper.unmount()
+  })
+
+  it('渲染表格偏好控件，默认舒适密度', async () => {
+    setupStores()
+    const wrapper = pageBody()
+    await flushPromises()
+    expect(wrapper.find('.table-prefs').exists()).toBe(true)
+    expect(wrapper.find('.data-table').attributes('data-density')).toBe('comfortable')
     wrapper.unmount()
   })
 

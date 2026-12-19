@@ -81,7 +81,7 @@
         <el-button size="small" text type="primary" @click="retryPurchases">重试查询</el-button>
       </el-alert>
 
-      <DataTable :data="filteredRows" :loading="loading" stripe @refresh="loadData">
+      <DataTable :data="filteredRows" :loading="loading" :density="density" stripe @refresh="loadData">
         <template #toolbar>
           <el-tag type="info" effect="plain" size="small">
             {{ MARKET_CLIENT_SCOPE_HINT }}
@@ -92,6 +92,14 @@
           <el-tag type="info" effect="plain" size="small">
             订阅 / 买断策略不提供源码，仅免费白盒策略领取后可查看源码
           </el-tag>
+          <TablePrefsControl
+            :columns="TABLE_COLUMNS"
+            :hidden="[...hidden]"
+            :density="density"
+            @toggle="toggleHidden"
+            @update:density="setDensity"
+            @reset="handleResetPrefs"
+          />
         </template>
 
         <el-table-column label="ID" prop="id" width="80" align="center" />
@@ -103,30 +111,30 @@
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="价格" width="110" align="right">
+        <el-table-column v-if="!isHidden('price')" label="价格" width="110" align="right">
           <template #default="{ row }">{{ formatListingPrice(row) }}</template>
         </el-table-column>
-        <el-table-column label="评分" prop="ratingAvg" width="90" align="right">
+        <el-table-column v-if="!isHidden('ratingAvg')" label="评分" prop="ratingAvg" width="90" align="right">
           <template #default="{ row }">{{ formatMetric(row.ratingAvg) }}</template>
         </el-table-column>
-        <el-table-column label="夏普" prop="sharpeRatio" width="90" align="right">
+        <el-table-column v-if="!isHidden('sharpeRatio')" label="夏普" prop="sharpeRatio" width="90" align="right">
           <template #default="{ row }">{{ formatMetric(row.sharpeRatio) }}</template>
         </el-table-column>
-        <el-table-column label="索提诺" prop="sortinoRatio" width="95" align="right">
+        <el-table-column v-if="!isHidden('sortinoRatio')" label="索提诺" prop="sortinoRatio" width="95" align="right">
           <template #default="{ row }">{{ formatMetric(row.sortinoRatio) }}</template>
         </el-table-column>
-        <el-table-column label="卡玛" prop="calmarRatio" width="90" align="right">
+        <el-table-column v-if="!isHidden('calmarRatio')" label="卡玛" prop="calmarRatio" width="90" align="right">
           <template #default="{ row }">{{ formatMetric(row.calmarRatio) }}</template>
         </el-table-column>
-        <el-table-column label="年化收益" width="100" align="right">
+        <el-table-column v-if="!isHidden('annualizedReturn')" label="年化收益" width="100" align="right">
           <template #default="{ row }">
             <span :style="{ color: pnlColor(row.annualizedReturn) }">{{ formatMetric(row.annualizedReturn) }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="最大回撤" width="100" align="right">
+        <el-table-column v-if="!isHidden('maxDrawdown')" label="最大回撤" width="100" align="right">
           <template #default="{ row }">{{ formatMetric(row.maxDrawdown) }}</template>
         </el-table-column>
-        <el-table-column label="销量" prop="salesCount" width="80" align="right" />
+        <el-table-column v-if="!isHidden('salesCount')" label="销量" prop="salesCount" width="80" align="right" />
         <el-table-column label="操作" width="90" align="center" fixed="right">
           <template #default="{ row }">
             <el-button link type="primary" @click="openDetail(row)">详情</el-button>
@@ -265,6 +273,8 @@ import SearchArea from '@/components/business/SearchArea.vue'
 import DataTable from '@/components/business/DataTable.vue'
 import PaginationBar from '@/components/business/PaginationBar.vue'
 import StateBlock from '@/components/common/StateBlock.vue'
+import TablePrefsControl from '@/components/business/TablePrefsControl.vue'
+import { useTablePrefs } from '@/composables/useTablePrefs'
 
 defineOptions({ name: 'QuantStrategyMarket' })
 
@@ -326,6 +336,19 @@ function handleGateAction() {
 
 const scope = ref<'tenant' | 'public'>('tenant')
 const query = reactive({ page: 1, size: 20, sortBy: 'rating', keyword: '' })
+
+const TABLE_COLUMNS = [
+  { key: 'price', label: '价格' },
+  { key: 'ratingAvg', label: '评分' },
+  { key: 'sharpeRatio', label: '夏普' },
+  { key: 'sortinoRatio', label: '索提诺' },
+  { key: 'calmarRatio', label: '卡玛' },
+  { key: 'annualizedReturn', label: '年化收益' },
+  { key: 'maxDrawdown', label: '最大回撤' },
+  { key: 'salesCount', label: '销量' },
+]
+const { density, hidden, isHidden, toggleHidden, setDensity, saveFilter, filter, reset: resetTablePrefs } = useTablePrefs('quant.strategy-market')
+
 const loading = ref(false)
 const loadError = ref('')
 const total = ref(0)
@@ -375,10 +398,21 @@ async function loadData() {
 
 function handleSearch() {
   query.page = 1
+  saveFilter({ scope: scope.value, keyword: query.keyword, sortBy: query.sortBy })
   loadData()
 }
 
 function handleReset() {
+  scope.value = 'tenant'
+  query.sortBy = 'rating'
+  query.keyword = ''
+  query.page = 1
+  saveFilter({ scope: 'tenant', keyword: '', sortBy: 'rating' })
+  loadData()
+}
+
+function handleResetPrefs() {
+  resetTablePrefs()
   scope.value = 'tenant'
   query.sortBy = 'rating'
   query.keyword = ''
@@ -579,6 +613,9 @@ async function acquireListing() {
 }
 
 onMounted(() => {
+  if (filter.value.scope === 'tenant' || filter.value.scope === 'public') scope.value = filter.value.scope
+  if (typeof filter.value.keyword === 'string') query.keyword = filter.value.keyword
+  if (typeof filter.value.sortBy === 'string') query.sortBy = filter.value.sortBy
   if (!canUseMarket.value) return
   void loadData()
   void loadMyPurchases()

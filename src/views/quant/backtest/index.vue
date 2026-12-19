@@ -24,19 +24,27 @@
       </el-form-item>
     </SearchArea>
 
-    <DataTable :data="tableData" :loading="loading" stripe @refresh="loadData">
+    <DataTable :data="tableData" :loading="loading" :density="density" stripe @refresh="loadData">
       <template #toolbar>
         <el-button v-permission="['quant:backtest:submit']" type="primary" :icon="Plus" @click="handleAdd">启动回测</el-button>
         <el-button :icon="Refresh" @click="loadData">刷新</el-button>
+        <TablePrefsControl
+          :columns="TABLE_COLUMNS"
+          :hidden="[...hidden]"
+          :density="density"
+          @toggle="toggleHidden"
+          @update:density="setDensity"
+          @reset="handleResetPrefs"
+        />
       </template>
 
       <el-table-column label="任务ID" prop="taskId" width="80" align="center" />
-      <el-table-column label="策略ID" prop="strategyId" width="90" align="center" />
-      <el-table-column label="策略版本" prop="strategyVersion" width="100" align="center" />
+      <el-table-column v-if="!isHidden('strategyId')" label="策略ID" prop="strategyId" width="90" align="center" />
+      <el-table-column v-if="!isHidden('strategyVersion')" label="策略版本" prop="strategyVersion" width="100" align="center" />
       <el-table-column label="回测区间" min-width="180">
         <template #default="{ row }">{{ row.startDate }} ~ {{ row.endDate }}</template>
       </el-table-column>
-      <el-table-column label="初始资金" width="120" align="right">
+      <el-table-column v-if="!isHidden('initialCapital')" label="初始资金" width="120" align="right">
         <template #default="{ row }">¥{{ formatNumber(row.initialCapital) }}</template>
       </el-table-column>
 
@@ -62,7 +70,7 @@
       </el-table-column>
 
       <!-- 实时信号提示：RUNNING 时显示信号计数 -->
-      <el-table-column label="实时信号" width="90" align="center">
+      <el-table-column v-if="!isHidden('signalCount')" label="实时信号" width="90" align="center">
         <template #default="{ row }">
           <span v-if="row.status === 'RUNNING' && liveSignalCount[row.taskId!] > 0" class="live-signal-badge">
             <span class="signal-pulse" />
@@ -72,7 +80,7 @@
         </template>
       </el-table-column>
 
-      <el-table-column label="完成时间" prop="finishAt" width="170" />
+      <el-table-column v-if="!isHidden('finishAt')" label="完成时间" prop="finishAt" width="170" />
       <el-table-column label="操作" width="200" align="center" fixed="right">
         <template #default="{ row }">
           <el-button v-permission="['quant:backtest:detail']" link type="primary" @click="handleView(row)">详情</el-button>
@@ -333,6 +341,8 @@ import StateBlock from '@/components/common/StateBlock.vue'
 import BreadcrumbNav from '@/components/business/BreadcrumbNav.vue'
 import ResultFields from '@/components/business/ResultFields.vue'
 import StatusTag from '@/components/business/StatusTag.vue'
+import TablePrefsControl from '@/components/business/TablePrefsControl.vue'
+import { useTablePrefs } from '@/composables/useTablePrefs'
 import type { Tone } from '@/utils/personal-workbench'
 import { fromCloudBacktestMetrics } from '@/utils/backtestMetrics'
 import BacktestCharts from './BacktestCharts.vue'
@@ -512,6 +522,15 @@ const queryParams = reactive({
   status: ''
 })
 
+const TABLE_COLUMNS = [
+  { key: 'strategyId', label: '策略ID' },
+  { key: 'strategyVersion', label: '策略版本' },
+  { key: 'initialCapital', label: '初始资金' },
+  { key: 'signalCount', label: '实时信号' },
+  { key: 'finishAt', label: '完成时间' },
+]
+const { density, hidden, isHidden, toggleHidden, setDensity, saveFilter, filter, reset: resetTablePrefs } = useTablePrefs('quant.backtest')
+
 /** 回测任务状态映射：文案/色阶统一走 StatusTag */
 const BACKTEST_STATUS_MAP: Record<string, { text: string; tone: Tone }> = {
   QUEUED: { text: '排队中', tone: 'muted' },
@@ -551,10 +570,20 @@ async function loadData() {
 
 function handleQuery() {
   queryParams.pageNum = 1
+  saveFilter({ strategyId: queryParams.strategyId || '', status: queryParams.status || '' })
   loadData()
 }
 
 function resetQuery() {
+  queryParams.strategyId = ''
+  queryParams.status = ''
+  queryParams.pageNum = 1
+  saveFilter({ strategyId: '', status: '' })
+  loadData()
+}
+
+function handleResetPrefs() {
+  resetTablePrefs()
   queryParams.strategyId = ''
   queryParams.status = ''
   queryParams.pageNum = 1
@@ -951,6 +980,10 @@ async function handleEquity(row: QuantBacktestTask) {
 const route = useRoute()
 
 onMounted(async () => {
+  if (typeof filter.value.strategyId === 'string' || typeof filter.value.strategyId === 'number') {
+    queryParams.strategyId = filter.value.strategyId
+  }
+  if (typeof filter.value.status === 'string') queryParams.status = filter.value.status
   loadData()
   await loadStrategyOptions()
   // 从策略管理页跳转带 strategyId query 时，预填并打开启动回测对话框

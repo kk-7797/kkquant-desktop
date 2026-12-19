@@ -8,6 +8,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { ref } from 'vue'
+import { createPinia, setActivePinia } from 'pinia'
 
 const api = vi.hoisted(() => ({
   getBacktestList: vi.fn(),
@@ -19,6 +20,12 @@ const api = vi.hoisted(() => ({
   llmAssistedBacktest: vi.fn(),
 }))
 vi.mock('@/api/modules/quant', () => api)
+
+// 表格偏好经 settings store 写云端设置；单测替身读写，避免未替身的真实请求传输失败被拦截器误判离线
+vi.mock('@/api/modules/user', () => ({
+  getUserSettings: vi.fn(async () => ({ data: { data: {} } })),
+  putUserSettings: vi.fn(async () => ({ data: {} })),
+}))
 
 const streamSubscribe = vi.hoisted(() => ({
   subscribeProgress: vi.fn(() => () => {}),
@@ -59,8 +66,8 @@ const stubs = {
       '<button class="reset-btn" @click="$emit(\'reset\')">重置</button></form>',
   },
   DataTable: {
-    props: ['data', 'loading'],
-    template: '<div class="table-stub" :data-count="(data || []).length"><slot name="toolbar" /><slot /></div>',
+    props: ['data', 'loading', 'density'],
+    template: '<div class="table-stub" :data-count="(data || []).length" :data-density="density"><slot name="toolbar" /><slot /></div>',
   },
   BacktestCharts: { template: '<div class="charts-stub" />' },
   BacktestAnalytics: { template: '<div class="analytics-stub" />' },
@@ -113,6 +120,7 @@ const rows = [
 
 describe('回测任务页', () => {
   beforeEach(() => {
+    setActivePinia(createPinia())
     api.getBacktestList.mockReset().mockResolvedValue({ data: { data: { records: rows, total: 2 } } })
     api.getBacktest.mockReset().mockResolvedValue({ data: { data: rows[1] } })
     api.submitBacktest.mockReset().mockResolvedValue({ data: { data: { taskId: 13 } } })
@@ -135,6 +143,14 @@ describe('回测任务页', () => {
     expect(params.strategyId).toBeUndefined()
     expect(wrapper.find('.table-stub').attributes('data-count')).toBe('2')
     expect(wrapper.text()).toContain('实时流已连接')
+    wrapper.unmount()
+  })
+
+  it('渲染表格偏好控件，默认舒适密度', async () => {
+    const wrapper = page()
+    await flushPromises()
+    expect(wrapper.find('.table-prefs').exists()).toBe(true)
+    expect(wrapper.find('.table-stub').attributes('data-density')).toBe('comfortable')
     wrapper.unmount()
   })
 
