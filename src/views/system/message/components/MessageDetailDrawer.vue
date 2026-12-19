@@ -32,12 +32,51 @@
         <div v-html="sanitizeRichText(detail.messageContent)" class="message-content"></div>
       </el-descriptions-item>
     </el-descriptions>
+
+    <div class="channel-section">
+      <div class="channel-head">
+        <span class="channel-title">渠道发送记录</span>
+        <el-button link type="primary" size="small" @click="loadChannels">刷新</el-button>
+      </div>
+      <el-table :data="channelRecords" size="small" border v-loading="channelLoading">
+        <el-table-column label="渠道" width="80" align="center">
+          <template #default="{ row }">
+            {{ row.channel === 'station' ? '站内信' : row.channel === 'email' ? '邮件' : row.channel }}
+          </template>
+        </el-table-column>
+        <el-table-column label="状态" width="84" align="center">
+          <template #default="{ row }">
+            <el-tag size="small" :type="row.status === 1 ? 'success' : row.status === 2 ? 'danger' : 'info'">
+              {{ row.status === 1 ? '成功' : row.status === 2 ? '失败' : '待发送' }}
+            </el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column label="失败原因" min-width="150" show-overflow-tooltip>
+          <template #default="{ row }">{{ row.errorMsg || '—' }}</template>
+        </el-table-column>
+        <el-table-column label="重试" width="64" align="center">
+          <template #default="{ row }">{{ row.retryCount ?? 0 }}</template>
+        </el-table-column>
+        <el-table-column label="发送时间" width="150">
+          <template #default="{ row }">{{ row.sendTime || '—' }}</template>
+        </el-table-column>
+        <el-table-column label="操作" width="64" align="center">
+          <template #default="{ row }">
+            <el-button v-if="row.status === 2" link type="primary" size="small" @click="handleRetry(row)">重试</el-button>
+          </template>
+        </el-table-column>
+      </el-table>
+      <div v-if="!channelLoading && channelRecords.length === 0" class="channel-empty">暂无渠道发送记录</div>
+    </div>
   </el-drawer>
 </template>
 
 <script setup lang="ts">
 import { ref, watch } from 'vue'
-import { getMessage } from '@/api/modules/message'
+import ElMessage from 'element-plus/es/components/message/index'
+import {
+  getMessage, getChannelRecords, retryChannelRecord, type ChannelRecord
+} from '@/api/modules/message'
 import { getDictDataByType } from '@/api/modules/dict'
 import { sanitizeRichText } from '@/utils/sanitize'
 
@@ -50,9 +89,42 @@ watch(visible, (v) => { emit('update:modelValue', v) })
 
 const loading = ref(false)
 const detail = ref<any>({})
+const channelLoading = ref(false)
+const channelRecords = ref<ChannelRecord[]>([])
 const typeDict = ref<any[]>([])
 const priorityDict = ref<any[]>([])
 const statusDict = ref<any[]>([])
+
+async function loadChannels() {
+  if (!props.messageId) {
+    channelRecords.value = []
+    return
+  }
+  channelLoading.value = true
+  try {
+    const res = await getChannelRecords({ messageId: props.messageId })
+    channelRecords.value = res.data?.data || []
+  } catch (e: unknown) {
+    ElMessage.error(e instanceof Error ? e.message : '获取渠道发送记录失败')
+  } finally {
+    channelLoading.value = false
+  }
+}
+
+async function handleRetry(row: Record<string, unknown>) {
+  if (row.recordId == null) return
+  try {
+    const res = await retryChannelRecord(Number(row.recordId))
+    if (res.data?.code === 200) {
+      ElMessage.success(res.data?.msg || '已重新发送')
+    } else {
+      ElMessage.error(res.data?.msg || '重试失败')
+    }
+    await loadChannels()
+  } catch (e: unknown) {
+    ElMessage.error(e instanceof Error ? e.message : '重试失败')
+  }
+}
 
 async function loadDicts() {
   try {
@@ -91,7 +163,10 @@ function getScopeText(scope: string) {
 watch(() => props.modelValue, (v) => {
   if (v) {
     loadDicts()
-    if (props.messageId) loadDetail(props.messageId)
+    if (props.messageId) {
+      loadDetail(props.messageId)
+      loadChannels()
+    }
   }
 })
 </script>
@@ -102,4 +177,8 @@ watch(() => props.modelValue, (v) => {
   overflow-y: auto;
   line-height: 1.8;
 }
+.channel-section { margin-top: 16px; }
+.channel-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.channel-title { font-weight: 600; }
+.channel-empty { margin-top: 8px; color: var(--el-text-color-secondary); font-size: var(--kk-font-size-sm); }
 </style>

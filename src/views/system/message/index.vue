@@ -57,7 +57,7 @@
           <template #default="{ row }">
             <el-tag v-for="c in (row.channels || 'station').split(',').filter(Boolean)" :key="c" size="small"
               :type="c === 'station' ? 'primary' : 'warning'" style="margin-right:4px">
-              {{ c === 'station' ? '站内信' : c }}
+              {{ c === 'station' ? '站内信' : c === 'email' ? '邮件' : c }}
             </el-tag>
           </template>
         </el-table-column>

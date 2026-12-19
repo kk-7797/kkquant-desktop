@@ -44,7 +44,7 @@
         <template #default="{ row }">
           <el-tag v-for="c in (row.channels || 'station').split(',').filter(Boolean)" :key="c" size="small"
             :type="c === 'station' ? 'primary' : 'warning'" style="margin-right:4px">
-            {{ c === 'station' ? '站内信' : c === 'email' ? '邮件(未接入)' : c }}
+            {{ c === 'station' ? '站内信' : c === 'email' ? '邮件' : c }}
           </el-tag>
         </template>
       </el-table-column>
@@ -93,8 +93,9 @@
         <el-form-item label="通知渠道">
           <el-checkbox-group v-model="channelList">
             <el-checkbox value="station">站内信</el-checkbox>
-            <el-checkbox value="email" disabled title="邮件通道尚未接入，暂不可用">邮件（未接入）</el-checkbox>
+            <el-checkbox value="email">邮件</el-checkbox>
           </el-checkbox-group>
+          <div class="text-tertiary text-xs">邮件需服务端配置 SMTP（spring.mail.*），未配置时发送会失败并记录在渠道记录中</div>
         </el-form-item>
         <el-form-item label="标题模板" prop="templateTitle">
           <el-input v-model="form.templateTitle" placeholder="支持 {变量} 占位,如:审批提醒-{applicant}" maxlength="100" show-word-limit :aria-label="'标题模板'" />
@@ -282,7 +283,7 @@ function handleAdd() {
 function handleEdit(row: any) {
   isEdit.value = true
   Object.assign(form, row)
-  channelList.value = (row.channels || 'station').split(',').filter((c: string) => c && c !== 'email')
+  channelList.value = (row.channels || 'station').split(',').filter((c: string) => c)
   editVisible.value = true
 }
 
@@ -302,12 +303,12 @@ async function handleSubmit() {
     ElMessage.warning('请输入内容模板')
     return
   }
-  // 邮件通道未接入：兜底剔除历史带回的 email，避免落库/下发
-  form.channels = (form.channels || 'station').split(',').filter((c: string) => c && c !== 'email').join(',')
+  // 通知渠道：站内信 + 邮件（后端 EmailChannel 已实现，按渠道记录投递结果）
   if (channelList.value.length === 0) {
     ElMessage.warning('请至少选择一个通知渠道')
     return
   }
+  form.channels = channelList.value.join(',')
   await formRef.value?.validate()
   submitting.value = true
   try {
