@@ -491,71 +491,16 @@
       <RiskOverviewCard :view="riskView" :fallback="risk" />
 
       <!-- 3. 策略库 -->
-      <section class="wb-card">
-        <header class="wb-card-head">
-          <span class="wb-card-title">
-            策略库
-            <em v-if="strategies.length">
-              (本机 {{ localStrategyCount }}<span v-if="userStore.isStandalone"> · 共享需在线</span><span v-else> · 共享 {{ sharedStrategyCount }}</span>)
-            </em>
-          </span>
-          <button
-            class="wb-link"
-            @click="go('/agent/strategy')"
-          >
-            去策略开发
-          </button>
-        </header>
-
-        <div
-          v-if="loading"
-          class="wb-empty"
-        >
-          读取中…
-        </div>
-        <div
-          v-else-if="strategyError"
-          class="wb-empty error"
-        >
-          {{ strategyError }}
-        </div>
-        <div
-          v-else-if="!strategies.length"
-          class="wb-empty"
-        >
-          两个库都还没有策略
-          <el-button
-            link
-            type="primary"
-            @click="focusAgent(strategyPrompt)"
-          >
-            描述一个想法，让 Agent 起草
-          </el-button>
-        </div>
-        <ul
-          v-else
-          class="wb-list wb-list--compact"
-        >
-          <li
-            v-for="s in strategies.slice(0, 4)"
-            :key="s.key"
-            class="wb-strategy"
-          >
-            <span class="wb-strategy-name">{{ s.name }}</span>
-            <span class="wb-strategy-origin">{{ s.origin === 'local' ? '本机' : '共享' }}</span>
-            <span
-              class="wb-strategy-tag"
-              :class="strategyStatusText(s.status).tone"
-            >
-              {{ strategyStatusText(s.status).text }}
-            </span>
-            <span
-              v-if="s.version !== null"
-              class="wb-strategy-version"
-            >v{{ s.version }}</span>
-          </li>
-        </ul>
-      </section>
+      <StrategyLibraryCard
+        :strategies="strategies"
+        :loading="loading"
+        :error="strategyError"
+        :local-count="localStrategyCount"
+        :shared-count="sharedStrategyCount"
+        :standalone="userStore.isStandalone"
+        @open="go('/agent/strategy')"
+        @draft="() => focusAgent(strategyPrompt)"
+      />
 
       <!-- 4. 最近复盘 -->
       <section class="wb-card">
@@ -700,7 +645,6 @@ import {
   positionRisk,
   rejectReasonLabel,
   riskOverviewView,
-  strategyStatusText,
   type PositionRisk,
   type RiskOverviewView,
 } from '@/utils/personal-workbench'
@@ -727,6 +671,7 @@ import AccountOverviewCard, {
 import RiskOverviewCard from './components/RiskOverviewCard.vue'
 import PositionRow from './components/PositionRow.vue'
 import StrategyRunRow from './components/StrategyRunRow.vue'
+import StrategyLibraryCard from './components/StrategyLibraryCard.vue'
 import ConfirmCard from './components/ConfirmCard.vue'
 import ConfirmPinDialog from './components/ConfirmPinDialog.vue'
 import LivePulsePanel from './components/LivePulsePanel.vue'
