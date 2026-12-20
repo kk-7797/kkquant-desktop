@@ -76,6 +76,7 @@ import TokenListTable from '@/views/agent/components/TokenListTable.vue'
 import EnvironmentSetupDialog from '@/components/business/EnvironmentSetupDialog.vue'
 import DataImportDialog from '@/components/business/DataImportDialog.vue'
 import DataCapHelpDrawer from './components/DataCapHelpDrawer.vue'
+import SettingsPreferencesCards from './components/SettingsPreferencesCards.vue'
 import {
   CAP_ACTION_LABELS,
   capDetailText,
@@ -1379,120 +1380,12 @@ onMounted(() => {
     <!-- 数据能力说明：应用内自查，不要求用户去翻仓库文档 -->
     <DataCapHelpDrawer :open="capHelpOpen" @update:open="capHelpOpen = $event" />
     </section>
-    <section class="st-card">
-      <header class="st-card-head"><span>外观</span></header>
-      <div class="st-row">
-        <div class="row-main">
-          <div class="row-title">主题</div>
-          <div class="row-desc">「黑金」为默认主题，跟随系统时随操作系统深浅色自动切换</div>
-        </div>
-        <div class="row-action">
-          <el-radio-group :model-value="app.themeMode" size="small" @change="(v: any) => app.setThemeMode(v)">
-            <el-radio-button value="ink">黑金</el-radio-button>
-            <el-radio-button value="system">跟随系统</el-radio-button>
-            <el-radio-button value="dark">暗色</el-radio-button>
-            <el-radio-button value="light">亮色</el-radio-button>
-          </el-radio-group>
-        </div>
-      </div>
-    </section>
-
-    <!-- 同步与提醒（F09：云端为准，本机兜底） -->
-    <section class="st-card">
-      <header class="st-card-head">
-        <span>同步与提醒</span>
-        <span class="st-pill" :class="`sync-pill--${settingsStore.status}`">
-          {{ settingsStore.statusText }}
-        </span>
-      </header>
-      <div class="sync-rows">
-      <div class="st-row">
-        <div class="row-main">
-          <div class="row-title">建议与预警提醒</div>
-          <div class="row-desc">开启后交给你的建议与预警会正常提示；换设备登录保持一致</div>
-        </div>
-        <div class="row-action">
-          <el-switch
-            :model-value="settingsStore.isOn('notify.advice')"
-            @change="(v: any) => toggleSetting('notify.advice', !!v)"
-          />
-        </div>
-      </div>
-      <div class="st-row">
-        <div class="row-main">
-          <div class="row-title">预警弹窗</div>
-          <div class="row-desc">价格/风控告警到点时是否弹窗（关闭后只进告警中心）</div>
-        </div>
-        <div class="row-action">
-          <el-switch
-            :model-value="settingsStore.isOn('notify.alert')"
-            @change="(v: any) => toggleSetting('notify.alert', !!v)"
-          />
-        </div>
-      </div>
-      <div class="st-row">
-        <div class="row-main">
-          <div class="row-title">同步 AI 记忆</div>
-          <div class="row-desc">默认关闭：记忆只留本机，不随账号上云</div>
-        </div>
-        <div class="row-action">
-          <el-switch
-            :model-value="settingsStore.isOn('sync.memory')"
-            @change="(v: any) => toggleSetting('sync.memory', !!v)"
-          />
-        </div>
-      </div>
-      <div class="st-row">
-        <div class="row-main">
-          <div class="row-title">自动补传</div>
-          <div class="row-desc">在线窗口自动把待补传的成交/业务事件推给云端；性能吃紧时可在本机临时关掉</div>
-        </div>
-        <div class="row-action">
-          <el-switch
-            :model-value="settingsStore.isOn('sync.auto')"
-            @change="(v: any) => toggleSetting('sync.auto', !!v)"
-          />
-        </div>
-      </div>
-      <div class="st-row">
-        <div class="row-main">
-          <div class="row-title">补传周期</div>
-          <div class="row-desc">两次自动补传之间的间隔（秒，30–86400）</div>
-        </div>
-        <div class="row-action">
-          <el-input-number
-            :model-value="Number(settingsStore.get('sync.interval') || 180)"
-            :min="30"
-            :max="86400"
-            :step="30"
-            size="small"
-            controls-position="right"
-            @change="(v: any) => changeInterval(Number(v))"
-          />
-        </div>
-      </div>
-      </div><!-- /sync-rows -->
-      <div class="sync-foot">
-        <span class="sync-dot" :class="`sync-dot--${settingsStore.status}`" />
-        <span class="sync-state">{{ settingsStore.statusText }}</span>
-        <span v-if="settingsStore.syncedAt && !user.isStandalone" class="sync-at">
-          最近同步 {{ settingsStore.syncedAt.slice(0, 16).replace('T', ' ') }}
-        </span>
-        <el-button
-          v-if="settingsStore.dirty && !user.isStandalone"
-          link
-          type="primary"
-          size="small"
-          :loading="settingsStore.saving"
-          @click="retrySettingSync"
-        >
-          立即重试
-        </el-button>
-        <el-button link size="small" @click="restoreDefaultSettings">恢复默认</el-button>
-        <span class="sync-private">券商账号、密钥、引擎端口只存本机，不上云</span>
-      </div>
-    </section>
-
+    <SettingsPreferencesCards
+      :toggle-setting="toggleSetting"
+      :change-interval="changeInterval"
+      :retry-setting-sync="retrySettingSync"
+      :restore-default-settings="restoreDefaultSettings"
+    />
     <!-- 高级设置（默认折叠） -->
     <el-collapse v-model="advancedOpen" class="st-advanced span-2">
       <el-collapse-item name="advanced">
@@ -1730,24 +1623,6 @@ onMounted(() => {
     max-width: 1180px;
   }
 
-  /*
-   * 同步与提醒这张卡五行开关，撑得比左列「外观」高出一大截，
-   * 两列并排时左列下面就空出一块。宽屏把这五行摊成两小列，卡高直接砍半，
-   * 左列空白基本消失；窄屏（默认单列）仍按行堆，一行一句读着更顺。
-   */
-  .sync-rows {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    column-gap: 18px;
-  }
-
-  /*
-   * 第五行「补传周期」只有一行输入框，落在左半格会让右下角空着一格。
-   * 让它跨两列，和其它四行（左标题右开关）保持同一套读法。
-   */
-  .sync-rows > .st-row:nth-child(5) {
-    grid-column: 1 / -1;
-  }
 }
 
 .st-head {
@@ -2090,63 +1965,6 @@ onMounted(() => {
 }
 
 /* 设置同步状态（F09）：三态之一，禁止把"本机生效"画成"已同步" */
-.sync-pill--local {
-  color: var(--kk-text-muted);
-  border-color: var(--kk-border-card);
-}
-
-.sync-pill--syncing {
-  color: var(--kk-text-secondary, var(--kk-text-muted));
-}
-
-.sync-pill--synced {
-  color: var(--kk-success);
-}
-
-.sync-pill--dirty {
-  color: var(--kk-warn);
-}
-
-.sync-foot {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  margin-top: 12px;
-  padding-top: 10px;
-  border-top: 1px dashed var(--kk-border-card);
-  font-size: var(--kk-font-size-sm);
-  color: var(--kk-text-muted);
-}
-
-.sync-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--kk-text-faint, var(--kk-text-muted));
-}
-
-.sync-dot--synced {
-  background: var(--kk-success);
-}
-
-.sync-dot--dirty {
-  background: var(--kk-warn);
-}
-
-.sync-state {
-  color: var(--kk-text-secondary, var(--kk-text-muted));
-}
-
-.sync-at {
-  color: var(--kk-text-faint, var(--kk-text-muted));
-}
-
-.sync-private {
-  margin-left: auto;
-  color: var(--kk-text-faint, var(--kk-text-muted));
-}
-
 /* 数据能力：12 项能力两列铺开，避免设置页被一条长竖列拉得过高 */
 .dc-hint {
   color: var(--el-color-warning);
