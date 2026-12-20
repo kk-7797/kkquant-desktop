@@ -4,6 +4,9 @@
       <el-input v-model="keyword" placeholder="按模板名称搜索" clearable style="width: 240px" @keyup.enter="loadTemplates" @clear="loadTemplates" />
       <el-button type="primary" @click="loadTemplates">查询</el-button>
     </div>
+    <el-alert v-if="loadError" type="error" :closable="false" show-icon :title="`模板列表加载失败：${loadError}`" style="margin-bottom: 12px">
+      <el-button size="small" plain @click="loadTemplates">重试</el-button>
+    </el-alert>
     <el-table :data="templateList" v-loading="loading" height="300" size="small" highlight-current-row @current-change="onCurrentChange">
       <el-table-column label="模板名称" prop="promptName" min-width="160" show-overflow-tooltip />
       <el-table-column label="变量" width="120">
@@ -53,6 +56,7 @@ watch(visible, (v) => { emit('update:modelValue', v) })
 const keyword = ref('')
 const loading = ref(false)
 const templateList = ref<SysPromptVO[]>([])
+const loadError = ref('')
 const currentTemplate = ref<SysPromptVO | null>(null)
 const varDialogVisible = ref(false)
 const selectedTemplate = ref<SysPromptVO | null>(null)
@@ -60,12 +64,16 @@ const varForm = reactive<Record<string, string>>({})
 
 async function loadTemplates() {
   loading.value = true
+  loadError.value = ''
   try {
     const res = await getPromptPage({ scene: 'test', enabled: 1, pageSize: 200, promptName: keyword.value || undefined })
+    if (res.data?.code !== undefined && res.data.code !== 200) throw new Error(res.data.msg || '接口返回异常')
     const page = res.data?.data as { records?: SysPromptVO[] } | undefined
     templateList.value = page?.records || []
-  } catch {
+  } catch (e: unknown) {
     templateList.value = []
+    const anyErr = e as { response?: { data?: { msg?: string } }; message?: string } | null
+    loadError.value = anyErr?.response?.data?.msg || anyErr?.message || '读取失败'
   } finally {
     loading.value = false
   }
