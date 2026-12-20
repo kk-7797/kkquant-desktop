@@ -48,6 +48,7 @@ import SourcePage from '../source/index.vue'
 import PreviewPage from '../preview/index.vue'
 import LineagePage from '../lineage/index.vue'
 import AuditPage from '../audit/index.vue'
+import McpPage from '../mcp/index.vue'
 
 const stubs = {
   TitleArea: { props: ['title'], template: '<header class="title-stub">{{ title }}</header>' },
@@ -207,6 +208,21 @@ describe('数据域后台页加载失败可重试', () => {
     await w.find('.alert-stub .btn-stub').trigger('click')
     await flushPromises()
     expect(w.text()).not.toContain('数据审计加载失败')
+    expect(w.find('.table-stub').attributes('data-count')).toBe('1')
+    w.unmount()
+  })
+
+  it('MCP 数据源：加载失败不再抛未处理异常，显式提示并可重试', async () => {
+    api.dataSourcePage
+      .mockRejectedValueOnce(new Error('mcp 500'))
+      .mockResolvedValueOnce({ data: { data: { records: [{ sourceCode: 'mcp1', sourceName: 'MCP 行情' }], total: 1 } } })
+    const w = mountPage(McpPage)
+    await flushPromises()
+    expect(w.text()).toContain('MCP 数据源加载失败：mcp 500')
+    expect(w.find('.table-stub').exists()).toBe(false)
+    await w.find('.alert-stub .btn-stub').trigger('click')
+    await flushPromises()
+    expect(w.text()).not.toContain('MCP 数据源加载失败')
     expect(w.find('.table-stub').attributes('data-count')).toBe('1')
     w.unmount()
   })
