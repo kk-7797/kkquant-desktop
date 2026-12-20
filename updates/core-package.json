@@ -1,6 +1,6 @@
 {
-    "version":  "2.0.6",
-    "url":  "https://gitee.com/qink3636/kkquant-releases/releases/download/v2.0.6/kkcore-2.0.6-win-x64.zip",
-    "sha256":  "5fae9b4a9a55bff5884b3049e80c1a9f1b9ad46459687e0fa30693adfa14ac8c",
-    "size":  91333421
+  "version": "2.0.7",
+  "url": "https://gitee.com/qink3636/kkquant-releases/releases/download/v2.0.7/kkcore-2.0.7-win-x64.zip",
+  "sha256": "55858d723bcce0d88bcbb78edce55028bb5327157209f42468e37cc81feacded",
+  "size": 129224001
 }
