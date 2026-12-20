@@ -17,6 +17,7 @@ import {
   strategyDataNoteText,
   strategySymbolOf,
   symbolText,
+  visibleRunsOf,
 } from '../runs-view'
 
 describe('RunsView 纯展示口径', () => {
@@ -87,6 +88,13 @@ describe('RunsView 纯展示口径', () => {
     expect(hasLiveRunning([{ mode: 'live', status: 'running' }])).toBe(true)
     expect(hasLiveRunning([{ mode: 'sim', status: 'running' }])).toBe(false)
     expect(hasLiveRunning([{ mode: 'live', status: 'stopped' }])).toBe(false)
+  })
+
+  it('visibleRunsOf：空过滤全部，sim/live 按 mode 精确匹配', () => {
+    const rows = [{ mode: 'live' }, { mode: 'sim' }, { mode: 'sim' }]
+    expect(visibleRunsOf(rows, '')).toHaveLength(3)
+    expect(visibleRunsOf(rows, 'live')).toEqual([{ mode: 'live' }])
+    expect(visibleRunsOf(rows, 'sim')).toEqual([{ mode: 'sim' }, { mode: 'sim' }])
   })
 
   it('事件标签色：已知类型查表，未知回退 info', () => {

@@ -93,6 +93,11 @@ export function hasLiveRunning(runs: Array<{ mode?: string; status?: string }>):
   return runs.some((r) => r.mode === 'live' && r.status === 'running')
 }
 
+/** 列表按模式过滤：`''`（全部）原样返回；sim/live 按 mode 精确匹配 */
+export function visibleRunsOf<T extends { mode?: string }>(runs: T[], filter: 'sim' | 'live' | ''): T[] {
+  return filter ? runs.filter((r) => r.mode === filter) : runs
+}
+
 type RunEventView = {
   kind: string
   side: string

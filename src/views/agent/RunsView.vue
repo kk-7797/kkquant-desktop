@@ -59,7 +59,8 @@ import {
   strategyDataNoteText,
   strategySymbolOf,
   symbolText,
-  isCrossSectionOf
+  isCrossSectionOf,
+  visibleRunsOf
 } from '@/utils/runs-view'
 import { ensureLicenseFeature } from '@/license/gate'
 import { strategyDisplayName, rememberStrategyNames } from '@/utils/strategy-name'
@@ -116,9 +117,7 @@ watch(
     modeFilter.value = m === 'LIVE' ? 'live' : 'sim'
   }
 )
-const visibleRuns = computed(() =>
-  modeFilter.value ? runs.value.filter((r) => r.mode === modeFilter.value) : runs.value
-)
+const visibleRuns = computed(() => visibleRunsOf(runs.value, modeFilter.value))
 
 // --- 实盘运行 ---------------------------------------------------------------
 // 兑换门槛已于 2026-11-20 取消：实盘直接可用，安全边界在通道与风险确认。
