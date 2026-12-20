@@ -53,7 +53,17 @@
           <StateBlock v-if="!drawerSignals.length" type="empty" title="暂无信号" description="运行中实例的信号将实时推送" />
         </el-tab-pane>
         <el-tab-pane label="信号追踪" name="trace">
-          <SignalTraceTimeline :traces="drawerTraces" />
+          <el-alert
+            v-if="drawerTraceError"
+            type="error"
+            :closable="false"
+            show-icon
+            :title="`历史追踪读取失败：${drawerTraceError}`"
+            style="margin-bottom: 12px"
+          >
+            <el-button size="small" plain @click="$emit('retry-trace')">重试</el-button>
+          </el-alert>
+          <SignalTraceTimeline v-if="!drawerTraceError || drawerTraces.length" :traces="drawerTraces" />
         </el-tab-pane>
       </el-tabs>
     </template>
@@ -73,12 +83,14 @@ const props = defineProps<{
   drawerInstance: InstanceItemLike | null
   drawerSignals: DrawerSignalRow[]
   drawerTraces: SignalTrace[]
+  drawerTraceError?: string
   traceActiveTab: 'signals' | 'trace'
 }>()
 
 const emit = defineEmits<{
   (e: 'update:modelValue', v: boolean): void
   (e: 'update:traceActiveTab', v: 'signals' | 'trace'): void
+  (e: 'retry-trace'): void
   (e: 'close'): void
 }>()
 

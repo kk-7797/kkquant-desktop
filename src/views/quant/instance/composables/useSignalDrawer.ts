@@ -41,8 +41,10 @@ export interface UseSignalDrawerReturn {
   drawerInstance: Ref<InstanceItemLike | null>
   drawerSignals: DrawerSignalRow[]
   drawerTraces: SignalTrace[]
+  drawerTraceError: Ref<string>
   traceActiveTab: Ref<'signals' | 'trace'>
   openSignalDrawer: (inst: InstanceItemLike) => Promise<void>
+  reloadDrawerTrace: () => Promise<void>
   closeSignalDrawer: () => void
 }
 
@@ -60,12 +62,38 @@ export function useSignalDrawer(stream: ReturnType<typeof useQuantStream>) {
   const drawerCleanups: Array<() => void> = []
   /** 抽屉内信号追踪数据 */
   const drawerTraces = shallowReactive<SignalTrace[]>([])
+  const drawerTraceError = ref('')
   const traceActiveTab = ref<'signals' | 'trace'>('signals')
   /**
    * 打开代次：每次 open / close 都自增。历史 trace 是异步的，返回时抽屉可能已经切换实例或关闭；
    * 用代次校验丢弃过期结果，避免 A 的 trace 写进 B 的抽屉，也避免关闭后仍注册订阅造成泄漏。
    */
   let openSeq = 0
+
+  async function loadDrawerTrace(instanceId: string, seq: number) {
+    drawerTraceError.value = ''
+    try {
+      const res = await getInstanceTrace(instanceId, 100)
+      // 过期：await 期间用户切换了实例或关闭了抽屉，丢弃这份结果
+      if (seq !== openSeq) return
+      const traces = (res as any)?.data?.data || (res as any)?.data || []
+      drawerTraces.splice(0, drawerTraces.length)
+      if (Array.isArray(traces)) {
+        drawerTraces.push(...traces)
+      }
+    } catch (e: unknown) {
+      if (seq !== openSeq) return
+      drawerTraces.splice(0, drawerTraces.length)
+      const err = e as { response?: { data?: { msg?: string } }; message?: string } | null
+      drawerTraceError.value = err?.response?.data?.msg || err?.message || '读取失败'
+    }
+  }
+
+  async function reloadDrawerTrace() {
+    const inst = drawerInstance.value
+    if (!inst?.instanceId) return
+    await loadDrawerTrace(inst.instanceId, openSeq)
+  }
 
   async function openSignalDrawer(inst: InstanceItemLike) {
     const seq = ++openSeq
@@ -79,15 +107,8 @@ export function useSignalDrawer(stream: ReturnType<typeof useQuantStream>) {
     if (!inst.instanceId) return
     // 加载历史追踪数据
     drawerTraces.splice(0, drawerTraces.length)
-    try {
-      const res = await getInstanceTrace(inst.instanceId, 100)
-      // 过期：await 期间用户切换了实例或关闭了抽屉，丢弃这份结果
-      if (seq !== openSeq) return
-      const traces = (res as any)?.data?.data || (res as any)?.data || []
-      if (Array.isArray(traces)) {
-        drawerTraces.push(...traces)
-      }
-    } catch { /* 忽略 */ }
+    drawerTraceError.value = ''
+    await loadDrawerTrace(inst.instanceId, seq)
     // await 期间可能已 close（close 会自增 openSeq 并清空 drawerCleanups），此时不能再注册订阅，
     // 否则订阅句柄无人注销、事件仍写入已关闭的抽屉 —— 内存泄漏 + 幽灵数据
     if (seq !== openSeq) return
@@ -147,6 +168,7 @@ export function useSignalDrawer(stream: ReturnType<typeof useQuantStream>) {
     drawerSignalIndex.clear()
     drawerSignals.splice(0, drawerSignals.length)
     drawerTraces.splice(0, drawerTraces.length)
+    drawerTraceError.value = ''
     drawerInstance.value = null
   }
 
@@ -155,8 +177,10 @@ export function useSignalDrawer(stream: ReturnType<typeof useQuantStream>) {
     drawerInstance,
     drawerSignals,
     drawerTraces,
+    drawerTraceError,
     traceActiveTab,
     openSignalDrawer,
+    reloadDrawerTrace,
     closeSignalDrawer,
   }
 }

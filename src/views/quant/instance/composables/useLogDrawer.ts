@@ -8,6 +8,7 @@ export interface UseLogDrawerReturn {
   logDrawerVisible: Ref<boolean>
   logDrawerInstance: Ref<InstanceItemLike | null>
   engineLogs: EngineLogEntry[]
+  logError: Ref<string>
   logLevel: Ref<string>
   includePublicLogs: Ref<boolean>
   logContainer: Ref<HTMLElement | null>
@@ -25,12 +26,14 @@ export function useLogDrawer(): UseLogDrawerReturn {
   const logDrawerVisible = ref(false)
   const logDrawerInstance = ref<InstanceItemLike | null>(null)
   const engineLogs = shallowReactive<EngineLogEntry[]>([])
+  const logError = ref('')
   const logLevel = ref('ALL')
   const logLastId = ref(0)
   const includePublicLogs = ref(true)
   const logContainer = ref<HTMLElement | null>(null)
 
   async function loadEngineLogs() {
+    logError.value = ''
     try {
       const currentInstId = logDrawerInstance.value?.instanceId
       const res = await getEngineLogs({
@@ -53,7 +56,10 @@ export function useLogDrawer(): UseLogDrawerReturn {
         engineLogs.push(...logs)
         logLastId.value = latestId || logLastId.value
       }
-    } catch { /* ignore */ }
+    } catch (e: unknown) {
+      const err = e as { response?: { data?: { msg?: string } }; message?: string } | null
+      logError.value = err?.response?.data?.msg || err?.message || '读取失败'
+    }
   }
 
   const { start: startPolling, stop: stopPolling } = usePolling(loadEngineLogs, {
@@ -77,6 +83,7 @@ export function useLogDrawer(): UseLogDrawerReturn {
   function resetEngineLogs() {
     engineLogs.length = 0
     logLastId.value = 0
+    logError.value = ''
     loadEngineLogs()
   }
 
@@ -84,6 +91,7 @@ export function useLogDrawer(): UseLogDrawerReturn {
     logDrawerVisible,
     logDrawerInstance,
     engineLogs,
+    logError,
     logLevel,
     includePublicLogs,
     logContainer,

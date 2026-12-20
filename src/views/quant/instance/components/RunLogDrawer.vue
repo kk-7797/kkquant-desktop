@@ -27,6 +27,16 @@
         @clear-level="() => { $emit('update:logLevel', 'ALL'); $emit('reset-logs') }"
       />
       <div ref="containerRef" class="logs-container">
+        <el-alert
+          v-if="logError"
+          type="warning"
+          :closable="false"
+          show-icon
+          :title="`日志读取失败：${logError}（每 3 秒自动重试）`"
+          style="margin-bottom: 8px"
+        >
+          <el-button size="small" plain @click="$emit('retry-logs')">立即重试</el-button>
+        </el-alert>
         <div
           v-for="log in engineLogs"
           :key="log.id"
@@ -38,7 +48,7 @@
           <span class="log-logger">[{{ log.logger }}]</span>
           <span class="log-message">{{ log.message }}</span>
         </div>
-        <StateBlock v-if="!engineLogs.length" type="empty" title="暂无日志" description="引擎运行日志将实时显示" />
+        <StateBlock v-if="!engineLogs.length && !logError" type="empty" title="暂无日志" description="引擎运行日志将实时显示" />
       </div>
     </template>
   </el-drawer>
@@ -55,6 +65,7 @@ const props = defineProps<{
   modelValue: boolean
   logDrawerInstance: InstanceItemLike | null
   engineLogs: EngineLogEntry[]
+  logError?: string
   logLevel: string
   includePublicLogs: boolean
   logContainer: HTMLElement | null
@@ -65,6 +76,7 @@ const emit = defineEmits<{
   (e: 'update:logLevel', v: string): void
   (e: 'update:includePublicLogs', v: boolean): void
   (e: 'reset-logs'): void
+  (e: 'retry-logs'): void
   (e: 'close'): void
   (e: 'update:logContainer', v: HTMLElement | null): void
 }>()

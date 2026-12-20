@@ -79,8 +79,10 @@ vi.mock('@/views/quant/instance/composables/useSignalDrawer', async () => {
       drawerInstance: ref(null),
       drawerSignals: ref([]),
       drawerTraces: ref([]),
+      drawerTraceError: ref(''),
       traceActiveTab: ref('signals'),
       openSignalDrawer: vi.fn(),
+      reloadDrawerTrace: vi.fn(),
       closeSignalDrawer: vi.fn(),
     }),
   }
@@ -92,12 +94,14 @@ vi.mock('@/views/quant/instance/composables/useLogDrawer', async () => {
       logDrawerVisible: ref(false),
       logDrawerInstance: ref(null),
       engineLogs: ref([]),
+      logError: ref(''),
       logLevel: ref('INFO'),
       includePublicLogs: ref(false),
       logContainer: ref(null),
       openLogDrawer: vi.fn(),
       closeLogDrawer: vi.fn(),
       resetEngineLogs: vi.fn(),
+      loadEngineLogs: vi.fn(),
     }),
   }
 })

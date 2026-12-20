@@ -101,8 +101,10 @@
       :drawer-instance="drawerInstance"
       :drawer-signals="drawerSignals"
       :drawer-traces="drawerTraces"
+      :drawer-trace-error="drawerTraceError"
       :trace-active-tab="traceActiveTab"
       @update:trace-active-tab="traceActiveTab = $event"
+      @retry-trace="reloadDrawerTrace"
       @close="closeSignalDrawer"
     />
 
@@ -111,6 +113,7 @@
       v-model="logDrawerVisible"
       :log-drawer-instance="logDrawerInstance"
       :engine-logs="engineLogs"
+      :log-error="logError"
       :log-level="logLevel"
       :include-public-logs="includePublicLogs"
       :log-container="logContainer"
@@ -118,6 +121,7 @@
       @update:include-public-logs="includePublicLogs = $event"
       @update:log-container="logContainer = $event"
       @reset-logs="resetEngineLogs"
+      @retry-logs="loadEngineLogs"
       @close="closeLogDrawer"
     />
 
@@ -200,14 +204,14 @@ const {
 
 // ==================== 信号记录抽屉 ====================
 const {
-  signalDrawerVisible, drawerInstance, drawerSignals, drawerTraces, traceActiveTab,
-  openSignalDrawer, closeSignalDrawer,
+  signalDrawerVisible, drawerInstance, drawerSignals, drawerTraces, drawerTraceError, traceActiveTab,
+  openSignalDrawer, reloadDrawerTrace, closeSignalDrawer,
 } = useSignalDrawer(stream)
 
 // ==================== 运行日志抽屉 ====================
 const {
-  logDrawerVisible, logDrawerInstance, engineLogs, logLevel, includePublicLogs,
-  logContainer, openLogDrawer, closeLogDrawer, resetEngineLogs,
+  logDrawerVisible, logDrawerInstance, engineLogs, logError, logLevel, includePublicLogs,
+  logContainer, openLogDrawer, closeLogDrawer, resetEngineLogs, loadEngineLogs,
 } = useLogDrawer()
 
 // ==================== 启动实例对话框 ====================

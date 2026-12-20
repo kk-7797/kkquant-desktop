@@ -73,4 +73,27 @@ describe('useSignalDrawer 打开代次保护', () => {
     expect(stream.subscribeRealtimeTrace).not.toHaveBeenCalled()
     expect(stream.subscribeRealtimeSignal).not.toHaveBeenCalled()
   })
+
+  it('历史 trace 读取失败清空旧数据并记录错误，重试成功后恢复', async () => {
+    getTrace.mockRejectedValueOnce(new Error('trace 500'))
+    const stream = fakeStream()
+    const drawer = useSignalDrawer(stream as never)
+
+    await drawer.openSignalDrawer(inst('A'))
+    expect(drawer.drawerTraceError.value).toBe('trace 500')
+    expect(drawer.drawerTraces.length).toBe(0)
+    // 失败不影响实时信号订阅
+    expect(stream.subscribeRealtimeSignal).toHaveBeenCalledTimes(1)
+
+    getTrace.mockResolvedValueOnce({ data: [{ signalId: 's1', stage: 'SIGNAL_GENERATED' }] })
+    await drawer.reloadDrawerTrace()
+    expect(drawer.drawerTraceError.value).toBe('')
+    expect(drawer.drawerTraces).toHaveLength(1)
+
+    // 再次失败时清空旧 trace，避免把过期追踪当成本次结果
+    getTrace.mockRejectedValueOnce(new Error('trace 502'))
+    await drawer.reloadDrawerTrace()
+    expect(drawer.drawerTraceError.value).toBe('trace 502')
+    expect(drawer.drawerTraces).toHaveLength(0)
+  })
 })
