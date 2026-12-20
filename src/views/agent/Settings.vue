@@ -23,7 +23,7 @@ import { unwrapApi } from '@/utils/api-response'
 import { SPONSOR_CARDS } from '@/constants/sponsor'
 import { syncMcpMode, mcpClient } from '@/agent/runtime'
 import { hasRealLogin } from '@/agent/auth-bridge'
-import { advancedSectionHint, describeCloudLoadError, mcpFailureHint, mcpSuccessLabel, tokenScopeText, type CloudLoadError } from '@/utils/settings-advanced'
+import { advancedSectionHint, describeCloudLoadError, mcpFailureHint, mcpSuccessLabel, type CloudLoadError } from '@/utils/settings-advanced'
 import { getBaseURL } from '@/api/base'
 import { getLocalHealth, getLocalTrust, getPythonChoice, purgeAllLocalData, type LocalHealth, type PythonChoiceInfo } from '@/api/modules/local'
 import { startMarketApp } from '@/api/modules/market-app'
@@ -72,6 +72,7 @@ import { deliveryBadge, deliveryText } from '@/utils/runtime-modes'
 import MemoryPanel from '@/views/agent/components/MemoryPanel.vue'
 import TokenIssuedDialog from '@/views/agent/components/TokenIssuedDialog.vue'
 import ChannelsHealthTable, { type ChannelVO } from '@/views/agent/components/ChannelsHealthTable.vue'
+import TokenListTable from '@/views/agent/components/TokenListTable.vue'
 import EnvironmentSetupDialog from '@/components/business/EnvironmentSetupDialog.vue'
 import DataImportDialog from '@/components/business/DataImportDialog.vue'
 import DataCapHelpDrawer from './components/DataCapHelpDrawer.vue'
@@ -1563,30 +1564,7 @@ onMounted(() => {
                   <el-button size="small" plain :loading="tokensLoading" @click="loadTokens">重试</el-button>
                 </div>
               </div>
-              <el-table v-if="!tokenErr" :data="tokens" size="small" empty-text="还没有令牌" class="token-table">
-                <el-table-column prop="name" label="名称" min-width="120" />
-                <el-table-column prop="tokenPrefix" label="前缀" min-width="130" />
-                <el-table-column label="权限" min-width="110">
-                  <template #default="{ row }">{{ tokenScopeText(row as AgentTokenRow) }}</template>
-                </el-table-column>
-                <el-table-column label="状态" width="86">
-                  <template #default="{ row }">
-                    <el-tag size="small" :type="row.active ? 'success' : 'info'">{{ row.active ? '生效' : '已吊销' }}</el-tag>
-                  </template>
-                </el-table-column>
-                <el-table-column label="到期" min-width="110">
-                  <template #default="{ row }">{{ row.expiresAt ? row.expiresAt.slice(0, 10) : '—' }}</template>
-                </el-table-column>
-                <el-table-column label="操作" width="140">
-                  <template #default="{ row }">
-                    <template v-if="row.active">
-                      <el-button size="small" @click="rotateToken(row as AgentTokenRow)">轮换</el-button>
-                      <el-button size="small" type="danger" plain @click="removeToken(row as AgentTokenRow)">吊销</el-button>
-                    </template>
-                    <span v-else class="muted">—</span>
-                  </template>
-                </el-table-column>
-              </el-table>
+              <TokenListTable v-if="!tokenErr" :tokens="tokens" @rotate="rotateToken" @revoke="removeToken" />
 
               <div v-if="!tokenErr" class="token-create">
                 <el-input v-model="tokenForm.name" size="small" placeholder="令牌名称，如：桌面客户端" class="tok-name" />
@@ -2094,10 +2072,6 @@ onMounted(() => {
   margin: 0;
   font-size: var(--kk-font-size-sm);
   color: var(--kk-text-muted);
-}
-
-.token-table {
-  margin: 10px 0 12px;
 }
 
 .token-create {
