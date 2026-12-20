@@ -83,4 +83,24 @@ describe('B3-9 启动实例对话框加载失败提示', () => {
     expect(w.emitted('refresh-strategies')).toHaveLength(1)
     w.unmount()
   })
+
+  it('中继配置快照与中继账户列表读取失败显式提示并触发重试', async () => {
+    brokerApi.listCredentials.mockResolvedValue([])
+    brokerApi.getChannels.mockResolvedValue([])
+    brokerApi.getTradeChannels.mockResolvedValue({ channels: [] })
+    const w = mount(StartInstanceDialog, {
+      props: { ...baseProps, configStatusError: 'config 500', relayAccountsError: 'accounts 500' } as never,
+      global: { stubs },
+    })
+    await flushPromises()
+    expect(w.text()).toContain('中继配置就绪快照读取失败：config 500')
+    expect(w.text()).toContain('中继账户列表加载失败：accounts 500')
+    const configRetry = w.findAll('.alert-stub').find((a) => a.text().includes('中继配置就绪快照读取失败'))!.find('.btn-stub')
+    await configRetry.trigger('click')
+    expect(w.emitted('refresh-config')).toHaveLength(1)
+    const accountRetry = w.findAll('.btn-stub').find((b) => b.element.closest('.form-hint--danger') && b.text().includes('重试'))!
+    await accountRetry.trigger('click')
+    expect(w.emitted('refresh-accounts')).toHaveLength(1)
+    w.unmount()
+  })
 })

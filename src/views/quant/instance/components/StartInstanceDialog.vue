@@ -91,6 +91,16 @@
       </template>
     </el-alert>
     <el-alert
+      v-if="configStatusError"
+      type="warning"
+      :closable="false"
+      show-icon
+      style="margin-bottom: 16px"
+      :title="`中继配置就绪快照读取失败：${configStatusError}（中继通道门禁可能无法判定）`"
+    >
+      <el-button size="small" plain @click="$emit('refresh-config')">重试</el-button>
+    </el-alert>
+    <el-alert
       v-if="strategiesError"
       type="error"
       :closable="false"
@@ -166,6 +176,10 @@
         </el-select>
         <div style="font-size: var(--kk-font-size-sm);color:var(--el-text-color-secondary);line-height:1.5;margin-top:4px;">
           仅在线（已登录）客户端可选；当前在线 {{ onlineClientCount }} 台 / 共 {{ relayAccounts.length }} 台。
+        </div>
+        <div v-if="relayAccountsError" class="form-hint form-hint--danger">
+          · 中继账户列表加载失败：{{ relayAccountsError }}
+          <el-button link type="primary" size="small" @click="$emit('refresh-accounts')">重试</el-button>
         </div>
       </el-form-item>
       <el-form-item label="执行通道">
@@ -428,9 +442,11 @@ const props = defineProps<{
   startDialog: StartDialogState
   publishedStrategies: QuantStrategy[]
   strategiesError?: string
+  configStatusError?: string
   selectedStrategyVersion: string
   relayAccounts: any[]
   relayAccountsLoading: boolean
+  relayAccountsError?: string
 }>()
 
 /** 转实盘门槛未达标原因（fail-closed 时也走这里，直接展示给用户） */
@@ -447,6 +463,7 @@ const emit = defineEmits<{
   (e: 'account-change'): void
   (e: 'refresh-config'): void
   (e: 'refresh-strategies'): void
+  (e: 'refresh-accounts'): void
   (e: 'start-new'): void
 }>()
 

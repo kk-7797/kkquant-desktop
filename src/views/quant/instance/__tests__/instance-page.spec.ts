@@ -58,6 +58,8 @@ vi.mock('@/views/quant/instance/composables/useStartDialog', async () => {
       selectedStrategyVersion: computed(() => ''),
       relayAccounts: ref([]),
       relayAccountsLoading: ref(false),
+      relayAccountsError: ref(''),
+      configStatusError: ref(''),
       showConfirmDialog: ref(false),
       confirmTarget: ref(null),
       recomputeStartDialogCanStart: vi.fn(),

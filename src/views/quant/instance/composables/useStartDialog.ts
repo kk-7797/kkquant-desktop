@@ -59,6 +59,8 @@ export interface UseStartDialogReturn {
   selectedStrategyVersion: ComputedRef<string>
   relayAccounts: Ref<any[]>
   relayAccountsLoading: Ref<boolean>
+  relayAccountsError: Ref<string>
+  configStatusError: Ref<string>
   showConfirmDialog: Ref<boolean>
   confirmTarget: Ref<InstanceItemLike | null>
   INSTANCE_QUOTA_LIMIT: number
@@ -121,6 +123,13 @@ export function useStartDialog(ctx: {
   // guling 中继账户（设备）列表：用于"交易账户"下拉框
   const relayAccounts = ref<any[]>([])
   const relayAccountsLoading = ref(false)
+  const relayAccountsError = ref('')
+  const configStatusError = ref('')
+
+  function errMsgOf(e: unknown, fallback: string): string {
+    const err = e as { response?: { data?: { msg?: string } }; message?: string } | null
+    return err?.response?.data?.msg || err?.message || fallback
+  }
 
   const showConfirmDialog = ref(false)
   const confirmTarget = ref<InstanceItemLike | null>(null)
@@ -187,11 +196,13 @@ export function useStartDialog(ctx: {
 
   async function loadStartDialogConfigStatus() {
     startDialog.statusLoading = true
+    configStatusError.value = ''
     try {
       const res = await getRelayConfigStatus()
       startDialog.configStatus = unwrapApi<RelayConfigStatus>(res)
-    } catch {
+    } catch (e) {
       startDialog.configStatus = null
+      configStatusError.value = errMsgOf(e, '读取失败')
     } finally {
       recomputeStartDialogCanStart()
       startDialog.statusLoading = false
@@ -208,6 +219,7 @@ export function useStartDialog(ctx: {
 
   async function loadRelayAccounts() {
     relayAccountsLoading.value = true
+    relayAccountsError.value = ''
     try {
       const res = await userRelayApi.listDevices({ pageNum: 1, pageSize: 200 }) as any
       relayAccounts.value = Array.isArray(res) ? res : (res?.devices ?? [])
@@ -216,8 +228,9 @@ export function useStartDialog(ctx: {
       if (picked && !relayAccounts.value.some((a: any) => a.deviceId === picked && a.connected === true)) {
         startForm.accountId = ''
       }
-    } catch {
+    } catch (e) {
       relayAccounts.value = []
+      relayAccountsError.value = errMsgOf(e, '读取失败')
     } finally {
       relayAccountsLoading.value = false
       // 设备列表加载完成后重算门禁：全部离线时需要立即禁用启动按钮
@@ -302,6 +315,8 @@ export function useStartDialog(ctx: {
     selectedStrategyVersion,
     relayAccounts,
     relayAccountsLoading,
+    relayAccountsError,
+    configStatusError,
     showConfirmDialog,
     confirmTarget,
     INSTANCE_QUOTA_LIMIT,

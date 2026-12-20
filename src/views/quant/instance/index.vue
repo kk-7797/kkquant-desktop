@@ -77,14 +77,17 @@
       :start-dialog="startDialog"
       :published-strategies="publishedStrategies"
       :strategies-error="publishedStrategiesError"
+      :config-status-error="configStatusError"
       :selected-strategy-version="selectedStrategyVersion"
       :relay-accounts="relayAccounts"
       :relay-accounts-loading="relayAccountsLoading"
+      :relay-accounts-error="relayAccountsError"
       @open="onStartDialogOpen"
       @strategy-change="onStrategyChange"
       @account-change="recomputeStartDialogCanStart"
       @refresh-config="loadStartDialogConfigStatus"
       @refresh-strategies="loadPublishedStrategies"
+      @refresh-accounts="loadRelayAccounts"
       @start-new="handleStartNew"
     />
 
@@ -217,7 +220,8 @@ const {
 // ==================== 启动实例对话框 ====================
 const {
   showStartDialog, startingNew, startForm, startDialog,
-  publishedStrategies, publishedStrategiesError, selectedStrategyVersion, relayAccounts, relayAccountsLoading,
+  publishedStrategies, publishedStrategiesError, selectedStrategyVersion,
+  relayAccounts, relayAccountsLoading, relayAccountsError, configStatusError,
   showConfirmDialog, confirmTarget,
   recomputeStartDialogCanStart, loadStartDialogConfigStatus, onStartDialogOpen,
   loadPublishedStrategies, loadRelayAccounts, onStrategyChange,
