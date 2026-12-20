@@ -864,6 +864,16 @@ describe('B3-4-2 加载分支安全网', () => {
     wrapper.unmount()
   })
 
+  it('待办建议接口失败时，建议卡落到 todoError 错误态并展示原因，不崩', async () => {
+    listLocalAdvice.mockRejectedValue(new Error('待办建议接口不可用'))
+
+    const wrapper = mount(Workbench, { global: { stubs } })
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('待办建议接口不可用')
+    wrapper.unmount()
+  })
+
   it('P0 横幅点「确认」按单条归档调用 ack 接口', async () => {
     listLocalAlerts.mockResolvedValue({
       count: 1,
