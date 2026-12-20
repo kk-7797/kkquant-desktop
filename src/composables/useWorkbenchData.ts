@@ -35,6 +35,7 @@ import {
 import {
   positionRisk,
   riskOverviewView,
+  riskFallbackReasonText,
   type PositionRisk,
   type RiskOverviewView,
 } from '@/utils/personal-workbench'
@@ -241,9 +242,7 @@ export function useWorkbenchData() {
       const source = String(raw?.source ?? 'none')
       const expected = isLive.value ? 'live' : 'paper'
       if (source !== expected) {
-        riskFallbackReason.value = isLive.value
-          ? `券商快照不可用（${source === 'none' ? raw?.live_error || '券商未返回持仓' : '服务端返回模拟盘口径'}），实盘风险指标不可用`
-          : `当前只展示模拟盘，但服务端返回 ${source} 口径，模拟风险指标不可用`
+        riskFallbackReason.value = riskFallbackReasonText(source, isLive.value, raw?.live_error)
         return
       }
       riskView.value = riskOverviewView(raw)

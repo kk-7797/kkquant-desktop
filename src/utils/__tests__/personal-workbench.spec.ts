@@ -8,6 +8,7 @@ import {
   marketStatusText,
   positionRisk,
   rejectReasonLabel,
+  riskFallbackReasonText,
   riskOverviewView,
   strategyStatusText,
   trustStatusText,
@@ -327,6 +328,25 @@ describe('riskOverviewView', () => {
     const v = riskOverviewView(overview({ live_error: '没有在线的 guling-trader 受控端' }))!
     expect(v.note).toContain('模拟盘')
     expect(v.note).toContain('没有在线的 guling-trader 受控端')
+  })
+})
+
+describe('riskFallbackReasonText 口径不一致回退说明', () => {
+  it('实盘缺券商快照：带 live_error，缺省给未返回持仓', () => {
+    expect(riskFallbackReasonText('none', true, '没有在线的 guling-trader 受控端'))
+      .toBe('券商快照不可用（没有在线的 guling-trader 受控端），实盘风险指标不可用')
+    expect(riskFallbackReasonText('none', true))
+      .toBe('券商快照不可用（券商未返回持仓），实盘风险指标不可用')
+  })
+
+  it('实盘拿到模拟口径：标注服务端返回模拟盘口径', () => {
+    expect(riskFallbackReasonText('paper', true))
+      .toBe('券商快照不可用（服务端返回模拟盘口径），实盘风险指标不可用')
+  })
+
+  it('模拟盘拿到其他口径：说明服务端返回的口径', () => {
+    expect(riskFallbackReasonText('live', false))
+      .toBe('当前只展示模拟盘，但服务端返回 live 口径，模拟风险指标不可用')
   })
 })
 

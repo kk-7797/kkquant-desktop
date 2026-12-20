@@ -198,6 +198,22 @@ export interface PositionRisk {
   note: string
 }
 
+/**
+ * 口径不一致回退说明：实盘下服务端缺券商快照（none）或回退到模拟口径；
+ * 模拟下返回了其他口径。措辞锁定，不拿另一边的数字补位。
+ */
+export function riskFallbackReasonText(
+  source: string,
+  isLive: boolean,
+  liveError?: string | null,
+): string {
+  if (isLive) {
+    const detail = source === 'none' ? (liveError || '券商未返回持仓') : '服务端返回模拟盘口径'
+    return `券商快照不可用（${detail}），实盘风险指标不可用`
+  }
+  return `当前只展示模拟盘，但服务端返回 ${source} 口径，模拟风险指标不可用`
+}
+
 interface LivePosition {
   symbol: string
   weightValue: number | null
