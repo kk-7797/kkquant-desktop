@@ -248,6 +248,33 @@ describe('系统管理其余页面加载失败可重试', () => {
     w.unmount()
   })
 
+  it('租户管理：可添加用户列表读取失败显式告警，重试后恢复', async () => {
+    tenantApi.getTenantPage.mockResolvedValue(ok({ records: [], total: 0 }))
+    userApi.getUserList
+      .mockRejectedValueOnce(new Error('user 500'))
+      .mockResolvedValueOnce(ok({ records: [{ userId: 1, userName: '张三' }], total: 1 }))
+    const w = mount(TenantPage, {
+      global: {
+        stubs: {
+          ...stubs,
+          TenantUserDialog: {
+            props: ['usersError', 'allUsers'],
+            emits: ['refresh-users'],
+            template: '<div class="tenant-dialog-stub">{{ usersError }}<button class="retry-users" @click="$emit(\'refresh-users\')">重试</button></div>',
+          },
+        },
+        directives: { loading: {}, permission: {} },
+      },
+    })
+    await flushPromises()
+    expect(w.find('.tenant-dialog-stub').text()).toContain('user 500')
+    await w.find('.retry-users').trigger('click')
+    await flushPromises()
+    expect(w.find('.tenant-dialog-stub').text()).not.toContain('user 500')
+    expect(userApi.getUserList).toHaveBeenCalledTimes(2)
+    w.unmount()
+  })
+
   it('菜单管理：失败展示错误块，重试后恢复', async () => {
     menuApi.getMenuList
       .mockRejectedValueOnce(new Error('menu 500'))

@@ -84,7 +84,10 @@
           </el-button>
         </div>
         <div class="panel-body" v-loading="loading">
-          <div v-if="filteredTenantUsers.length === 0 && !loading" class="empty-state">
+          <el-alert v-if="tenantUsersError" type="error" :closable="false" show-icon :title="`已关联用户加载失败：${tenantUsersError}`">
+            <el-button size="small" plain @click="loadTenantUsers">重试</el-button>
+          </el-alert>
+          <div v-else-if="filteredTenantUsers.length === 0 && !loading" class="empty-state">
             <el-empty :description="searchKeyword ? '未找到匹配的用户' : '暂无关联用户'" :image-size="80" />
           </div>
           <div v-else class="user-card-list">
@@ -148,7 +151,10 @@
           </el-tooltip>
         </div>
         <div class="panel-body" v-loading="loadingUsers">
-          <div v-if="availableUsers.length === 0 && !loadingUsers" class="empty-state">
+          <el-alert v-if="usersError" type="error" :closable="false" show-icon :title="`可添加用户列表加载失败：${usersError}`">
+            <el-button size="small" plain @click="$emit('refresh-users')">重试</el-button>
+          </el-alert>
+          <div v-else-if="availableUsers.length === 0 && !loadingUsers" class="empty-state">
             <el-empty :description="searchKeyword ? '未找到可添加的用户' : '所有用户已关联'" :image-size="80" />
           </div>
           <div v-else class="user-card-list">
@@ -240,13 +246,15 @@ const props = defineProps<{
   tenant: TenantInfo | null
   allUsers: SysUser[]
   loadingUsers: boolean
+  usersError?: string
 }>()
 
 const emit = defineEmits<{
   (e: 'update:visible', val: boolean): void
-  (e: 'fetch-users', tenantId: string, callback: (users: TenantUser[]) => void): void
+  (e: 'fetch-users', tenantId: string, callback: (users: TenantUser[], error?: string) => void): void
   (e: 'add-users', tenantId: string, userIds: string[], callback: (success: boolean) => void): void
   (e: 'remove-user', tenantId: string, userId: string, callback: (success: boolean) => void): void
+  (e: 'refresh-users'): void
 }>()
 
 const drawerVisible = computed({
@@ -259,6 +267,7 @@ const submitting = ref(false)
 const removingId = ref<string | null>(null)
 const searchKeyword = ref('')
 const tenantUsers = ref<TenantUser[]>([])
+const tenantUsersError = ref('')
 const selectedTenantUserIds = ref<string[]>([])
 const selectedPendingUsers = ref<string[]>([])
 
@@ -300,10 +309,12 @@ const availableUsers = computed(() => {
 async function loadTenantUsers() {
   if (!props.tenant?.id) return
   loading.value = true
+  tenantUsersError.value = ''
   selectedPendingUsers.value = []
   selectedTenantUserIds.value = []
-  emit('fetch-users', String(props.tenant.id), (users: TenantUser[]) => {
+  emit('fetch-users', String(props.tenant.id), (users: TenantUser[], error?: string) => {
     tenantUsers.value = users
+    tenantUsersError.value = error || ''
     loading.value = false
   })
   setTimeout(() => { loading.value = false }, 8000)
@@ -329,23 +340,27 @@ async function handleBatchAdd() {
 
 async function handleRemoveSingle(user: TenantUser) {
   if (!props.tenant?.id) return
-  removingId.value = user.userId
   try {
     await ElMessageBox.confirm(
       `确认从租户「${props.tenant?.tenantName}」中移除用户「${user.nickName || user.userName}」吗？`,
       '移除确认',
       { type: 'warning', confirmButtonText: '确认移除', cancelButtonText: '取消' }
     )
+  } catch {
+    return
+  }
+  removingId.value = user.userId
+  try {
     await new Promise<void>((resolve, reject) => {
       emit('remove-user', String(props.tenant!.id), user.userId, (success: boolean) => {
         if (success) resolve(); else reject(new Error())
       })
     })
-    await loadTenantUsers()
   } catch {
-    // user cancelled or removal failed
+    // 父组件已用 ElMessage.error 提示具体失败；下面统一刷新，保证部分失败后列表不滞后
   } finally {
     removingId.value = null
+    await loadTenantUsers()
   }
 }
 
@@ -358,7 +373,11 @@ async function handleBatchRemove() {
       '批量移除确认',
       { type: 'warning', confirmButtonText: '确认移除', cancelButtonText: '取消' }
     )
-    submitting.value = true
+  } catch {
+    return
+  }
+  submitting.value = true
+  try {
     for (const userId of ids) {
       await new Promise<void>((resolve, reject) => {
         emit('remove-user', String(props.tenant!.id), userId, (success: boolean) => {
@@ -367,11 +386,11 @@ async function handleBatchRemove() {
       })
     }
     ElMessage.success(`成功移除 ${ids.length} 个用户`)
-    await loadTenantUsers()
   } catch {
-    // user cancelled or removal failed
+    // 父组件已用 ElMessage.error 提示具体失败；下面统一刷新，反映已成功移除的部分
   } finally {
     submitting.value = false
+    await loadTenantUsers()
   }
 }
 

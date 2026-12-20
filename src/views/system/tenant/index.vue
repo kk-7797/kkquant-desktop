@@ -120,9 +120,11 @@
       :tenant="currentTenant"
       :all-users="allUsers"
       :loading-users="loadingUsers"
+      :users-error="allUsersError"
       @fetch-users="fetchTenantUsers"
       @add-users="handleBatchAddUsers"
       @remove-user="handleRemoveUser"
+      @refresh-users="loadAllUsers"
     />
   </div>
 </template>
@@ -346,8 +348,9 @@ async function handleExport() {
 // 全部用户列表（供用户管理面板选择）
 const allUsers = ref<SysUser[]>([])
 const loadingUsers = ref(false)
+const allUsersError = ref('')
 const tenantUserIds = ref<string[]>([])
-async function fetchTenantUsers(tenantId: string, callback?: (users: any[]) => void) {
+async function fetchTenantUsers(tenantId: string, callback?: (users: any[], error?: string) => void) {
   try {
     const res = await getTenantUsers(tenantId)
     if (res.data?.code === 200) {
@@ -356,11 +359,13 @@ async function fetchTenantUsers(tenantId: string, callback?: (users: any[]) => v
       callback?.(users)
       return users
     }
+    throw new Error(res.data?.msg || '获取租户用户列表失败')
   } catch (e: unknown) {
-    ElMessage.error(e instanceof Error ? e.message : '获取租户用户列表失败')
+    const msg = errText(e, '获取租户用户列表失败')
+    ElMessage.error(msg)
+    callback?.([], msg)
+    return []
   }
-  callback?.([])
-  return []
 }
 async function handleBatchAddUsers(tenantId: string, userIds: string[], callback?: (success: boolean) => void) {
   try {
@@ -384,13 +389,14 @@ async function handleRemoveUser(tenantId: string, userId: string, callback?: (su
 }
 async function loadAllUsers() {
   loadingUsers.value = true
+  allUsersError.value = ''
   try {
     const res = await getUserList({ pageNum: 1, pageSize: 1000 })
-    if (res.data?.code === 200) {
-      allUsers.value = res.data.data?.records || []
-    }
-  } catch {
-    // 静默失败，用户管理面板会显示空列表
+    if (res.data?.code !== 200) throw new Error(res.data?.msg || '获取用户列表失败')
+    allUsers.value = res.data.data?.records || []
+  } catch (e: unknown) {
+    allUsers.value = []
+    allUsersError.value = errText(e, '获取用户列表失败')
   } finally {
     loadingUsers.value = false
   }
