@@ -133,6 +133,15 @@
                 />
               </el-select>
             </el-form-item>
+            <el-alert
+              v-if="strategyOptionsError"
+              type="error"
+              :closable="false"
+              style="margin-bottom:16px"
+              :title="`策略列表加载失败：${strategyOptionsError}`"
+            >
+              <el-button link type="primary" size="small" @click="loadStrategyOptions">重试</el-button>
+            </el-alert>
             <el-form-item label="开始日期" prop="startDate" :rules="[{ required: true, message: '请选择开始日期' }]">
               <el-date-picker v-model="form.startDate" type="date" value-format="YYYY-MM-DD" placeholder="开始日期" style="width:100%" />
             </el-form-item>
@@ -226,6 +235,16 @@
 
     <!-- 详情对话框 -->
     <el-dialog v-model="detailVisible" title="回测详情" width="900px" @closed="activeDetailTab = 'summary'">
+      <el-alert
+        v-if="detailFallbackError"
+        type="warning"
+        :closable="false"
+        show-icon
+        style="margin-bottom:12px"
+        :title="`回测详情最新数据加载失败，当前展示列表摘要：${detailFallbackError}`"
+      >
+        <el-button size="small" @click="handleView(detail)">重试</el-button>
+      </el-alert>
       <el-tabs v-model="activeDetailTab">
         <!-- 绩效总览 -->
         <el-tab-pane label="绩效总览" name="summary">
@@ -264,6 +283,9 @@
           <div v-else-if="equityChartData.length" class="chart-wrapper">
             <v-chart :option="equityChartOption" autoresize style="width:100%;height:340px" />
           </div>
+          <StateBlock v-if="equityError" type="error" :title="`净值数据加载失败：${equityError}`">
+            <el-button type="primary" size="small" @click="loadDetailData(detail.taskId!)">重试</el-button>
+          </StateBlock>
           <StateBlock v-else-if="!equityLoading" type="empty" title="暂无净值数据" />
           <div v-else class="chart-loading">
             <el-icon aria-hidden="true" class="is-loading"><Loading /></el-icon> 加载中...
@@ -301,6 +323,9 @@
           <div v-if="signalRows.length" class="signal-table" :ref="el => signalTableRef = el as any">
             <SignalTable :rows="displaySignalRows" :max-height="400" />
           </div>
+          <StateBlock v-if="signalsError" type="error" :title="`信号数据加载失败：${signalsError}`">
+            <el-button type="primary" size="small" @click="loadDetailData(detail.taskId!)">重试</el-button>
+          </StateBlock>
           <StateBlock v-else-if="!signalLoading" type="empty" title="暂无信号数据" />
           <div v-else class="chart-loading">
             <el-icon aria-hidden="true" class="is-loading"><Loading /></el-icon> 加载中...
@@ -635,12 +660,23 @@ const submitButtonText = computed(() => {
 
 // 策略下拉选项
 const strategyOptions = ref<QuantStrategy[]>([])
+const strategyOptionsError = ref('')
+const detailFallbackError = ref('')
+const equityError = ref('')
+const signalsError = ref('')
+function errTextOf(e: unknown, fallback: string) {
+  return e instanceof Error && e.message ? e.message : fallback
+}
 async function loadStrategyOptions() {
+  strategyOptionsError.value = ''
   try {
     const res = await getStrategyList({ pageNum: 1, pageSize: 1000 })
     const page = res.data?.data || res.data
     strategyOptions.value = page?.records || []
-  } catch { /* ignore */ }
+  } catch (e: unknown) {
+    strategyOptions.value = []
+    strategyOptionsError.value = errTextOf(e, '未知错误')
+  }
 }
 
 function openSweep() {
@@ -904,6 +940,8 @@ function scrollToSignalBottom() {
 async function loadDetailData(taskId: number) {
   equityLoading.value = true
   signalLoading.value = true
+  equityError.value = ''
+  signalsError.value = ''
   equityChartData.value = []
   signalRows.value = []
 
@@ -912,7 +950,9 @@ async function loadDetailData(taskId: number) {
     getBacktestSignals(taskId)
   ])
 
-  if (eqRes.status === 'fulfilled') {
+  if (eqRes.status === 'rejected') {
+    equityError.value = errTextOf(eqRes.reason, '未知错误')
+  } else if (eqRes.status === 'fulfilled') {
     const raw = unwrapApi<unknown>(eqRes.value)
     if (Array.isArray(raw)) {
       equityChartData.value = raw.map((item: Record<string, unknown>) => ({
@@ -932,7 +972,9 @@ async function loadDetailData(taskId: number) {
   }
   equityLoading.value = false
 
-  if (sigRes.status === 'fulfilled') {
+  if (sigRes.status === 'rejected') {
+    signalsError.value = errTextOf(sigRes.reason, '未知错误')
+  } else if (sigRes.status === 'fulfilled') {
     const raw = unwrapApi<unknown>(sigRes.value)
     if (Array.isArray(raw)) {
       signalRows.value = raw.map((item: Record<string, unknown>) => ({ date: item.date ?? item.time ?? '', symbol: item.symbol ?? item.code ?? '-', action: item.action ?? item.signal ?? '-', price: item.price ?? item.value, quantity: item.quantity ?? item.amount ?? '-', reason: item.reason ?? item.note ?? '' }))
@@ -943,11 +985,13 @@ async function loadDetailData(taskId: number) {
 }
 
 async function handleView(row: QuantBacktestTask) {
+  detailFallbackError.value = ''
   try {
     const res = await getBacktest(row.taskId!)
     detail.value = res.data?.data || res.data || row
-  } catch {
+  } catch (e: unknown) {
     detail.value = row
+    detailFallbackError.value = errTextOf(e, '未知错误')
   }
   activeDetailTab.value = 'summary'
   detailVisible.value = true

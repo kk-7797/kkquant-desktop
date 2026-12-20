@@ -78,7 +78,7 @@ const stubs = {
   BacktestAnalytics: { template: '<div class="analytics-stub" />' },
   BacktestSweepDrawer: { props: ['modelValue'], template: '<div v-if="modelValue" class="sweep-drawer-stub" />' },
   SignalTable: { props: ['rows'], template: '<div class="signal-stub" :data-count="(rows || []).length" />' },
-  StateBlock: { template: '<div class="state-stub" />' },
+  StateBlock: { props: ['type', 'title'], template: '<div class="state-stub">{{ title }}<slot /></div>' },
   PlaceholderText: { template: '<span class="placeholder-stub" />' },
   'el-card': { template: '<section class="card-stub"><slot /></section>' },
   'el-form': { template: '<form class="form-stub"><slot /></form>' },
@@ -102,7 +102,7 @@ const stubs = {
   'el-tabs': { template: '<div class="tabs-stub"><slot /></div>' },
   'el-tab-pane': { props: ['name'], template: '<section class="pane-stub"><slot /></section>' },
   'el-empty': { props: ['description'], template: '<div class="empty-stub">{{ description }}</div>' },
-  'el-alert': { props: ['title'], template: '<div class="alert-stub">{{ title }}</div>' },
+  'el-alert': { props: ['title'], template: '<div class="alert-stub">{{ title }}<slot /></div>' },
   'el-date-picker': true,
   'el-input-number': true,
   'el-switch': true,
@@ -112,7 +112,11 @@ const stubs = {
   'el-table': { props: ['data'], template: '<div class="inner-table-stub" :data-count="(data || []).length"><slot /></div>' },
   'el-descriptions': { template: '<div class="desc-stub"><slot /></div>' },
   'el-descriptions-item': { props: ['label'], template: '<div class="desc-item">{{ label }}<slot /></div>' },
-  'el-radio-group': { template: '<div class="radio-group"><slot /></div>' },
+  'el-radio-group': {
+    props: ['modelValue'],
+    emits: ['update:modelValue'],
+    template: '<div class="radio-group"><slot /><button class="set-event" @click="$emit(\'update:modelValue\', \'event\')" /></div>',
+  },
   'el-radio-button': { props: ['value'], template: '<label class="radio-stub"><slot /></label>' },
   'el-icon': { template: '<i class="icon-stub"><slot /></i>' },
 }
@@ -225,6 +229,42 @@ describe('回测任务页', () => {
     expect(api.getBacktestSignals).toHaveBeenCalledWith(12)
     expect(wrapper.find('.charts-stub').attributes('data-points')).toBe('2')
     expect(wrapper.find('.signal-stub').attributes('data-count')).toBe('1')
+    wrapper.unmount()
+  })
+
+  it('策略下拉加载失败在启动弹窗显式提示并可重试', async () => {
+    api.getStrategyList
+      .mockRejectedValueOnce(new Error('策略接口 500'))
+      .mockRejectedValueOnce(new Error('策略接口 500'))
+    const wrapper = page()
+    await flushPromises()
+    await wrapper.findAll('.btn-stub').find((b) => b.text() === '启动回测')!.trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('策略列表加载失败：策略接口 500')
+    await wrapper.find('.alert-stub .btn-stub').trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('策略列表加载失败')
+    expect(api.getStrategyList.mock.calls.length).toBeGreaterThanOrEqual(3)
+    wrapper.unmount()
+  })
+
+  it('详情回退与净值/信号失败均显式提示并可重试', async () => {
+    api.getBacktest.mockRejectedValueOnce(new Error('detail 500'))
+    api.getBacktestEquity.mockRejectedValueOnce(new Error('equity 500'))
+    api.getBacktestSignals.mockRejectedValueOnce(new Error('signals 500'))
+    const wrapper = page()
+    await flushPromises()
+    await wrapper.findAll('.btn-stub').find((b) => b.text() === '详情')!.trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('回测详情最新数据加载失败，当前展示列表摘要：detail 500')
+    expect(wrapper.text()).toContain('净值数据加载失败：equity 500')
+    expect(wrapper.text()).toContain('信号数据加载失败：signals 500')
+    for (const b of wrapper.findAll('.alert-stub .btn-stub')) await b.trigger('click')
+    for (const b of wrapper.findAll('.state-stub .btn-stub')) await b.trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('detail 500')
+    expect(wrapper.text()).not.toContain('equity 500')
+    expect(wrapper.text()).not.toContain('signals 500')
     wrapper.unmount()
   })
 
