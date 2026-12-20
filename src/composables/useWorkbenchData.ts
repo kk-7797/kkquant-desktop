@@ -41,10 +41,8 @@ import {
 } from '@/utils/personal-workbench'
 import { resolveLiveChannel } from '@/utils/live-channel'
 import { channelLabelText } from '@/utils/channel-label'
-import { pnlCoverageNote } from '@/utils/pnl-coverage'
 import {
   fmtMoney,
-  signClass,
   numOrNull,
   snapshotTimeLabel,
 } from '@/utils/workbench-format'
@@ -55,6 +53,7 @@ import {
 } from '@/utils/workbench-positions'
 import type { ConfirmCardAccount, ConfirmCardLimits } from '@/utils/confirm-card'
 import type { AccountOverview } from '@/views/agent/components/AccountOverviewCard.vue'
+import { accountOverviewOf } from '@/utils/workbench-overview'
 import { useTradingModeStore } from '@/stores/trading-mode'
 
 const RISK_QUOTE_RETRY_MS = 10_000
@@ -488,94 +487,19 @@ export function useWorkbenchData() {
     () => riskFallbackReason.value || '券商未返回实盘持仓，风险指标不可用（不显示模拟盘数据）'
   )
 
-  /**
-   * 首屏资金概览的唯一口径：
-   * - 实盘：券商快照的 totalAsset / availableAmount / marketValue / dayProfit / totalProfit；
-   * - 模拟：风险接口的 paper_account（现金 + 本次行情快照市值），今日浮动与风险卡同源。
-   * 市值缺现价时返回 null，界面显示「不可用」，不拿持仓成本冒充市值。
-   */
-  const accountOverview = computed<AccountOverview>(() => {
-    if (isLive.value) {
-      const totalAsset = liveField('totalAsset')
-      const cash = liveField('availableAmount')
-      const marketValue = liveField('marketValue')
-      const todayPnl = liveField('dayProfit')
-      const totalPnl = liveField('totalProfit')
-      const positionCount = liveAccount.value?.account ? livePositions.value.length : null
-      const partial = liveAccount.value?.account.partial
-      const missing = (liveAccount.value?.account.missingFields || []).join('、')
-      const notes: string[] = []
-      if (liveLoading.value) notes.push('券商账户读取中…')
-      else if (liveError.value) notes.push(liveError.value)
-      else if (!liveAccount.value?.account) notes.push('未读到券商账户')
-      else {
-        notes.push(`券商只读快照 · 快照 ${liveSnapshotTime.value} · 本页不下单`)
-        if (partial) notes.push(`快照字段不完整：${missing || '部分指标不可用'}`)
-      }
-      return {
-        totalAsset,
-        cash,
-        marketValue,
-        marketValueText: fmtMoney(marketValue),
-        todayPnl,
-        todayText: todayPnl === null ? '不可用' : fmtMoney(todayPnl),
-        totalPnl,
-        totalPnlText: fmtMoney(totalPnl),
-        positionCount,
-        positionCountText: positionCount === null ? '—' : String(positionCount),
-        todayTone: signClass(todayPnl),
-        totalPnlTone: signClass(totalPnl),
-        note: notes.join('；'),
-      }
-    }
-
-    const paper = riskOverviewRaw.value?.paper_account ?? null
-    const summary = paperSummary.value
-    const initialCash = paper?.initial_cash
-      ?? (summary && Number.isFinite(Number(summary.initial_cash)) ? Number(summary.initial_cash) : null)
-    const cash = paper?.cash
-      ?? (summary && Number.isFinite(Number(summary.cash)) ? Number(summary.cash) : null)
-    // 只有拿到完整行情快照才算市值/总资产；旧引擎没有 paper_account 时才退回 hero 成本口径
-    const totalAsset = paper ? paper.total_asset : heroEquity.value
-    const marketValue = paper?.market_value ?? null
-    const todayPnl = paper?.today_pnl ?? riskOverviewRaw.value?.today_pnl?.value ?? null
-    const totalPnl = paper
-      ? paper.total_pnl
-      : (totalAsset !== null && initialCash !== null ? totalAsset - initialCash : null)
-    const positionCount = paper?.position_count ?? (summary ? paperPositionCount.value : null)
-
-    const notes: string[] = []
-    if (!summary && !paper) notes.push('模拟账户读取中…')
-    else if (paper && !paper.quote_complete) {
-      notes.push('部分持仓缺现价：持仓市值与总资产显示「不可用」，不按成本价冒充')
-      if (paper.today_pnl !== null) notes.push('今日浮动只覆盖有现价的持仓')
-    } else if (paper) {
-      const pct = paper.today_pnl_pct
-      notes.push(`本机模拟账本 · 初始资金 ${fmtMoney(initialCash)} · 按现价估值${pct === null ? '' : ` · 今日 ${pct.toFixed(2)}%`}`)
-    } else {
-      notes.push('本机模拟账本 · 本机引擎未返回市值口径，持仓市值暂不可用')
-    }
-    if (riskFallbackReason.value) notes.push(riskFallbackReason.value)
-    // 今日盈亏剔了停牌/陈旧报价就要说：不显示，用户只会看到一个更小的数字
-    const pnlCoverage = pnlCoverageNote(riskOverviewRaw.value?.today_pnl)
-    if (pnlCoverage) notes.push(pnlCoverage)
-
-    return {
-      totalAsset,
-      cash,
-      marketValue,
-      marketValueText: paper && !paper.quote_complete ? '不可用' : fmtMoney(marketValue),
-      todayPnl,
-      todayText: todayPnl === null ? '不可用' : fmtMoney(todayPnl),
-      totalPnl,
-      totalPnlText: fmtMoney(totalPnl),
-      positionCount,
-      positionCountText: positionCount === null ? '—' : String(positionCount),
-      todayTone: signClass(todayPnl),
-      totalPnlTone: signClass(totalPnl),
-      note: notes.join('；'),
-    }
-  })
+  const accountOverview = computed<AccountOverview>(() => accountOverviewOf({
+    isLive: isLive.value,
+    liveAccount: liveAccount.value,
+    liveLoading: liveLoading.value,
+    liveError: liveError.value,
+    liveSnapshotTime: liveSnapshotTime.value,
+    livePositionsCount: livePositions.value.length,
+    heroEquity: heroEquity.value,
+    paperSummary: paperSummary.value,
+    riskOverviewRaw: riskOverviewRaw.value,
+    riskFallbackReason: riskFallbackReason.value,
+    paperPositionCount: paperPositionCount.value,
+  }))
 
   return {
     // 代次竞态
