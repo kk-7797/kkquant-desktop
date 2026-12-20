@@ -12,6 +12,9 @@
         </div>
       </div>
     </el-card>
+    <el-alert v-if="countError" type="warning" :closable="false" show-icon :title="`API 映射总数读取失败：${countError}`" style="margin-bottom: 12px">
+      <el-button size="small" plain @click="loadCount">重试</el-button>
+    </el-alert>
     <!-- 搜索区 -->
     <SearchArea :model="queryParams" @search="handleQuery" @reset="resetQuery">
       <el-form-item label="服务名称">
@@ -93,6 +96,7 @@ const tableData = ref<(ApiMapping & { _syncing?: boolean })[]>([])
 const allData = ref<ApiMapping[]>([])
 const total = ref(0)
 const totalCount = ref(0)
+const countError = ref('')
 const queryParams = reactive({
   pageNum: 1,
   pageSize: 20,
@@ -145,13 +149,14 @@ function handlePageChange() {
 }
 
 async function loadCount() {
+  countError.value = ''
   try {
     const res = await request.get('/system/api-mapping/count')
-    if (res.data?.code === 200) {
-      totalCount.value = extractCount(res.data.data)
-    }
-  } catch {
-    /* ignore */
+    if (res.data?.code !== 200) throw new Error(res.data?.msg || '获取API映射总数失败')
+    totalCount.value = extractCount(res.data.data)
+  } catch (e: unknown) {
+    totalCount.value = 0
+    countError.value = errText(e, '获取API映射总数失败')
   }
 }
 

@@ -88,7 +88,10 @@
       <el-col :span="10">
         <el-card shadow="never" class="section-card">
           <template #header>入库统计</template>
-          <el-descriptions :column="1" border>
+          <el-alert v-if="ingestError" type="warning" :closable="false" show-icon :title="`入库统计读取失败：${ingestError}`">
+            <el-button size="small" plain @click="loadIngest">重试</el-button>
+          </el-alert>
+          <el-descriptions v-else :column="1" border>
             <el-descriptions-item label="已入库">{{ ingest.ingested ?? '-' }}</el-descriptions-item>
             <el-descriptions-item label="失败">{{ ingest.failed ?? '-' }}</el-descriptions-item>
             <el-descriptions-item label="待入库">{{ ingest.pending ?? '-' }}</el-descriptions-item>
@@ -125,6 +128,7 @@ const healthError = ref('')
 const snapshot = ref<MarketSnapshotItem[]>([])
 const snapSymbols = ref('SH600519,SZ000858')
 const ingest = ref<any>({})
+const ingestError = ref('')
 let timer: number | undefined
 
 const sources = computed(() => {
@@ -170,11 +174,13 @@ async function loadSnapshot() {
 }
 
 async function loadIngest() {
+  ingestError.value = ''
   try {
     const res: any = await getMarketIngestStats()
     ingest.value = res?.data?.data ?? res?.data ?? {}
-  } catch {
-    /* 入库统计非关键，静默 */
+  } catch (e: any) {
+    ingest.value = {}
+    ingestError.value = e?.response?.data?.msg || e?.message || '请求失败'
   }
 }
 

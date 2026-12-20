@@ -87,7 +87,7 @@ const stubs = {
   'el-row': { template: '<div class="row-stub"><slot /></div>' },
   'el-col': { props: ['span'], template: '<div class="col-stub"><slot /></div>' },
   'el-progress': { props: ['percentage'], template: '<div class="progress-stub" />' },
-  'el-alert': { props: ['title'], template: '<div class="alert-stub">{{ title }}</div>' },
+  'el-alert': { props: ['title'], template: '<div class="alert-stub">{{ title }}<slot /></div>' },
   'el-empty': { props: ['description'], template: '<div class="empty-stub">{{ description }}</div>' },
   'el-descriptions': { template: '<div class="desc-stub"><slot /></div>' },
   'el-descriptions-item': { props: ['label'], template: '<div class="desc-item"><slot /></div>' },
@@ -303,6 +303,22 @@ describe('监控页加载失败可重试', () => {
     await flushPromises()
     expect(w.find('.state-stub').exists()).toBe(false)
     expect(w.text()).toContain('ks')
+    w.unmount()
+  })
+
+  it('实时行情监控：入库统计失败显式告警，重试后恢复', async () => {
+    marketApi.getMarketHealth.mockResolvedValue({ data: { data: { sources: [{ source: 'ks', connected: true }] } } })
+    marketApi.getMarketSnapshot.mockResolvedValue({ data: { data: { items: [] } } })
+    marketApi.getMarketIngestStats
+      .mockRejectedValueOnce(new Error('ingest 500'))
+      .mockResolvedValueOnce({ data: { data: { ingested: 10 } } })
+    const w = mountPage(RealtimeQuoteMonitor)
+    await flushPromises()
+    expect(w.text()).toContain('入库统计读取失败：ingest 500')
+    await w.find('.alert-stub .btn-stub').trigger('click')
+    await flushPromises()
+    expect(w.text()).not.toContain('入库统计读取失败')
+    expect(w.text()).toContain('10')
     w.unmount()
   })
 })

@@ -263,6 +263,28 @@ describe('系统管理其余页面加载失败可重试', () => {
     w.unmount()
   })
 
+  it('API 映射管理：总数读取失败显式告警，重试后恢复', async () => {
+    let countCalls = 0
+    request.get.mockImplementation((url: string) => {
+      if (url === '/system/api-mapping/count') {
+        countCalls++
+        return countCalls === 1
+          ? Promise.reject(new Error('count 500'))
+          : Promise.resolve(ok({ count: 7 }))
+      }
+      return Promise.resolve(ok([{ id: 1, serviceName: 'sys', apiPath: '/a', httpMethod: 'GET' }]))
+    })
+    const w = mountPage(ApiMappingPage)
+    await flushPromises()
+    expect(w.text()).toContain('API 映射总数读取失败：count 500')
+    const alert = w.findAll('.alert-stub').find((a) => a.text().includes('API 映射总数读取失败'))!
+    await alert.find('.btn-stub').trigger('click')
+    await flushPromises()
+    expect(w.text()).not.toContain('API 映射总数读取失败')
+    expect(w.text()).toContain('7')
+    w.unmount()
+  })
+
   it('API 映射管理：失败展示错误块，重试后恢复', async () => {
     request.get.mockImplementation((url: string) => {
       if (url === '/system/api-mapping/count') return Promise.resolve(ok({ count: 0 }))
