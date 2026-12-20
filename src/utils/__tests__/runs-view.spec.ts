@@ -10,6 +10,7 @@ import {
   modeMeta,
   moneyText,
   roundMoney,
+  runPhaseText,
   safeDetail,
   statusMeta,
   strategySymbolOf,
@@ -128,5 +129,19 @@ describe('RunsView 纯展示口径', () => {
       )
     ).toBe('本次跳过（600000）：停牌')
     expect(eventText({ kind: 'info', side: '', qty: 0, price: 0, detail: 'hello' }, {})).toBe('hello')
+  })
+
+  it('运行情况文本：等待开盘/盯盘前缀、tick 次数与最近时间、停止回退', () => {
+    expect(
+      runPhaseText({ status: 'running', phase: 'waiting_open', nextOpenAt: '2026-12-21 09:30:00', tickCount: 3, lastTickAt: '' })
+    ).toBe('等待开盘 09:30 · 已执行 3 次 tick')
+    expect(
+      runPhaseText({ status: 'running', phase: 'trading', tickCount: 5, lastTickAt: '2026-12-20 14:30:01' })
+    ).toBe('盯盘中 · 已执行 5 次 tick · 最近 14:30:01')
+    expect(
+      runPhaseText({ status: 'running', phase: 'waiting_open', nextOpenAt: '', tickCount: 0 })
+    ).toBe('等待开盘 09:30 · 已执行 0 次 tick')
+    expect(runPhaseText({ status: 'stopped', stoppedAt: '2026-12-20 15:00:00' })).toBe('停止于 2026-12-20 15:00:00')
+    expect(runPhaseText({ status: 'stopped' })).toBe('停止于 —')
   })
 })

@@ -54,6 +54,7 @@ import {
   modeMeta,
   moneyText,
   roundMoney,
+  runPhaseText,
   statusMeta,
   strategySymbolOf,
   symbolText
@@ -1072,14 +1073,7 @@ onUnmounted(() => {
       <el-table-column label="运行情况" min-width="180" show-overflow-tooltip>
         <template #default="{ row }">
           <span v-if="row.status === 'error'" class="err">{{ row.lastError || '运行异常' }}</span>
-          <span v-else-if="row.status === 'running'">
-            <template v-if="row.phase === 'waiting_open'">
-              等待开盘 {{ (row.nextOpenAt || '').slice(11, 16) || '09:30' }} ·
-            </template>
-            <template v-else-if="row.phase === 'trading'">盯盘中 · </template>
-            已执行 {{ row.tickCount }} 次 tick<template v-if="row.lastTickAt"> · 最近 {{ row.lastTickAt.slice(11, 19) }}</template>
-          </span>
-          <span v-else>停止于 {{ row.stoppedAt?.slice(0, 19) || '—' }}</span>
+          <span v-else>{{ runPhaseText(row) }}</span>
         </template>
       </el-table-column>
       <el-table-column label="操作" width="214" fixed="right">

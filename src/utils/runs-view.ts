@@ -146,3 +146,27 @@ export function eventText(
   }
   return ev.detail || '—'
 }
+
+/**
+ * 列表"运行情况"列文本：running 按阶段给前缀（等待开盘 / 盯盘中）+ tick 次数与最近时间；
+ * 非 running 给停止时间。error 分支（红色 .err）由页面模板保留，不在此处理。
+ */
+export function runPhaseText(row: {
+  status?: string
+  phase?: string
+  nextOpenAt?: string
+  tickCount?: number
+  lastTickAt?: string
+  stoppedAt?: string
+}): string {
+  if (row.status === 'running') {
+    const prefix = row.phase === 'waiting_open'
+      ? `等待开盘 ${(row.nextOpenAt || '').slice(11, 16) || '09:30'} · `
+      : row.phase === 'trading'
+        ? '盯盘中 · '
+        : ''
+    const recent = row.lastTickAt ? ` · 最近 ${row.lastTickAt.slice(11, 19)}` : ''
+    return `${prefix}已执行 ${row.tickCount ?? 0} 次 tick${recent}`
+  }
+  return `停止于 ${row.stoppedAt ? row.stoppedAt.slice(0, 19) : '—'}`
+}
