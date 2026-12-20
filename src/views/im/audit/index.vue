@@ -12,6 +12,10 @@
               <el-button size="small" type="primary" :icon="Plus" @click="openAddWord">新增敏感词</el-button>
             </div>
           </template>
+          <StateBlock v-if="wordError" type="error" :title="`敏感词加载失败：${wordError}`">
+            <el-button type="primary" @click="loadWords">重试</el-button>
+          </StateBlock>
+          <template v-else>
           <DataTable :data="words" :loading="wordLoading" stripe @refresh="loadWords">
             <el-table-column prop="wordId" label="ID" width="80" />
             <el-table-column prop="word" label="敏感词" width="160" />
@@ -38,6 +42,7 @@
             </el-table-column>
           </DataTable>
           <pagination-bar v-model:current-page="wordQuery.pageNum" v-model:page-size="wordQuery.pageSize" :total="wordTotal" @change="loadWords" />
+          </template>
         </el-card>
       </el-tab-pane>
 
@@ -45,6 +50,10 @@
       <el-tab-pane label="待审核消息" name="queue">
         <el-card shadow="never">
           <template #header><span>待人工审核队列</span></template>
+          <StateBlock v-if="queueError" type="error" :title="`待审队列加载失败：${queueError}`">
+            <el-button type="primary" @click="loadQueue">重试</el-button>
+          </StateBlock>
+          <template v-else>
           <DataTable :data="queue" :loading="queueLoading" stripe @refresh="loadQueue">
             <el-table-column prop="msgId" label="ID" width="90" />
             <el-table-column prop="conversationId" label="会话ID" width="100" />
@@ -68,6 +77,7 @@
             </el-table-column>
           </DataTable>
           <pagination-bar v-model:current-page="queueQuery.pageNum" v-model:page-size="queueQuery.pageSize" :total="queueTotal" @change="loadQueue" />
+          </template>
         </el-card>
       </el-tab-pane>
 
@@ -75,6 +85,10 @@
       <el-tab-pane label="审核日志" name="log">
         <el-card shadow="never">
           <template #header><span>审核操作留痕</span></template>
+          <StateBlock v-if="logError" type="error" :title="`审核日志加载失败：${logError}`">
+            <el-button type="primary" @click="loadLogs">重试</el-button>
+          </StateBlock>
+          <template v-else>
           <DataTable :data="logs" :loading="logLoading" stripe @refresh="loadLogs">
             <el-table-column prop="id" label="ID" width="90" />
             <el-table-column prop="senderId" label="发送者" width="100" />
@@ -85,6 +99,7 @@
             <el-table-column prop="createTime" label="时间" width="170" />
           </DataTable>
           <pagination-bar v-model:current-page="logQuery.pageNum" v-model:page-size="logQuery.pageSize" :total="logTotal" @change="loadLogs" />
+          </template>
         </el-card>
       </el-tab-pane>
     </el-tabs>
@@ -125,8 +140,13 @@ import {
 import TitleArea from '@/components/business/TitleArea.vue'
 import DataTable from '@/components/business/DataTable.vue'
 import PaginationBar from '@/components/business/PaginationBar.vue'
+import StateBlock from '@/components/common/StateBlock.vue'
 
 defineOptions({ name: 'ImAudit' })
+
+function errText(e: any, fallback: string): string {
+  return e?.response?.data?.msg || e?.message || fallback
+}
 
 const wordCategoryOptions = [
   { label: '政治', value: '政治' },
@@ -140,6 +160,7 @@ const wordCategoryOptions = [
 const active = ref('words')
 
 const wordLoading = ref(false)
+const wordError = ref('')
 const words = ref<any[]>([])
 const wordTotal = ref(0)
 const wordQuery = reactive({ pageNum: 1, pageSize: 15 })
@@ -149,40 +170,57 @@ const wordSaving = ref(false)
 const wordForm = reactive<any>({ wordId: undefined, word: '', category: '', level: 1, replaceTo: '' })
 
 const queueLoading = ref(false)
+const queueError = ref('')
 const queue = ref<any[]>([])
 const queueTotal = ref(0)
 const queueQuery = reactive({ pageNum: 1, pageSize: 15 })
 
 const logLoading = ref(false)
+const logError = ref('')
 const logs = ref<any[]>([])
 const logTotal = ref(0)
 const logQuery = reactive({ pageNum: 1, pageSize: 15 })
 
 async function loadWords() {
   wordLoading.value = true
+  wordError.value = ''
   try {
     const res = await listSensitiveWords({ pageNum: wordQuery.pageNum, pageSize: wordQuery.pageSize })
     const data = (res as any)?.data?.data
     words.value = data?.records || []
     wordTotal.value = data?.total ?? words.value.length
+  } catch (e) {
+    words.value = []
+    wordTotal.value = 0
+    wordError.value = errText(e, '敏感词加载失败')
   } finally { wordLoading.value = false }
 }
 async function loadQueue() {
   queueLoading.value = true
+  queueError.value = ''
   try {
     const res = await listAuditQueue({ pageNum: queueQuery.pageNum, pageSize: queueQuery.pageSize })
     const data = (res as any)?.data?.data
     queue.value = data?.records || []
     queueTotal.value = data?.total ?? queue.value.length
+  } catch (e) {
+    queue.value = []
+    queueTotal.value = 0
+    queueError.value = errText(e, '待审队列加载失败')
   } finally { queueLoading.value = false }
 }
 async function loadLogs() {
   logLoading.value = true
+  logError.value = ''
   try {
     const res = await listAuditLog({ pageNum: logQuery.pageNum, pageSize: logQuery.pageSize })
     const data = (res as any)?.data?.data
     logs.value = data?.records || []
     logTotal.value = data?.total ?? logs.value.length
+  } catch (e) {
+    logs.value = []
+    logTotal.value = 0
+    logError.value = errText(e, '审核日志加载失败')
   } finally { logLoading.value = false }
 }
 
@@ -205,6 +243,8 @@ async function saveWord() {
     ElMessage.success('已保存')
     wordDialog.value = false
     await loadWords()
+  } catch (e) {
+    ElMessage.error(errText(e, '保存失败'))
   } finally { wordSaving.value = false }
 }
 async function delWord(row: any) {
@@ -212,21 +252,21 @@ async function delWord(row: any) {
     await deleteSensitiveWord(row.wordId)
     ElMessage.success('已删除')
     await loadWords()
-  } catch { /* ignore */ }
+  } catch (e) { ElMessage.error(errText(e, '删除失败')) }
 }
 async function passMsg(row: any) {
   try {
     await passMessage(row.msgId)
     ElMessage.success('已通过')
     await loadQueue()
-  } catch { /* ignore */ }
+  } catch (e) { ElMessage.error(errText(e, '通过失败')) }
 }
 async function rejectMsg(row: any) {
   try {
     await rejectMessage(row.msgId)
     ElMessage.success('已驳回')
     await loadQueue()
-  } catch { /* ignore */ }
+  } catch (e) { ElMessage.error(errText(e, '驳回失败')) }
 }
 onMounted(() => { loadWords(); loadQueue(); loadLogs() })
 </script>

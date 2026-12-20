@@ -9,6 +9,10 @@
           <el-button size="small" type="primary" :icon="Plus" @click="openAdd">新增规则</el-button>
         </div>
       </template>
+      <StateBlock v-if="ruleError" type="error" :title="`风控规则加载失败：${ruleError}`">
+        <el-button type="primary" @click="loadRules">重试</el-button>
+      </StateBlock>
+      <template v-else>
       <DataTable :data="rules" :loading="loading" stripe @refresh="loadRules">
         <el-table-column prop="ruleId" label="ID" width="80" />
         <el-table-column prop="ruleName" label="规则名称" min-width="140" />
@@ -43,12 +47,17 @@
         </el-table-column>
       </DataTable>
       <pagination-bar v-model:current-page="ruleQuery.pageNum" v-model:page-size="ruleQuery.pageSize" :total="ruleTotal" @change="loadRules" />
+      </template>
     </el-card>
 
     <el-row :gutter="16" style="margin-top: 16px">
       <el-col :span="14">
         <el-card shadow="never">
           <template #header><span>触发记录</span></template>
+          <StateBlock v-if="triggerError" type="error" :title="`触发记录加载失败：${triggerError}`">
+            <el-button type="primary" @click="loadTriggers">重试</el-button>
+          </StateBlock>
+          <template v-else>
           <DataTable :data="triggers" :loading="triggerLoading" stripe height="320" @refresh="loadTriggers">
             <el-table-column prop="triggerId" label="ID" width="80" />
             <el-table-column prop="userId" label="用户ID" width="100" />
@@ -57,6 +66,7 @@
             <el-table-column prop="triggerTime" label="触发时间" width="170" />
           </DataTable>
           <pagination-bar v-model:current-page="triggerQuery.pageNum" v-model:page-size="triggerQuery.pageSize" :total="triggerTotal" @change="loadTriggers" />
+          </template>
         </el-card>
       </el-col>
       <el-col :span="10">
@@ -129,8 +139,13 @@ import {
 import TitleArea from '@/components/business/TitleArea.vue'
 import DataTable from '@/components/business/DataTable.vue'
 import PaginationBar from '@/components/business/PaginationBar.vue'
+import StateBlock from '@/components/common/StateBlock.vue'
 
 defineOptions({ name: 'ImRisk' })
+
+function errText(e: any, fallback: string): string {
+  return e?.response?.data?.msg || e?.message || fallback
+}
 
 const targetActionOptions = [
   { label: '发消息', value: 'send_message' },
@@ -141,11 +156,13 @@ const targetActionOptions = [
 ]
 
 const loading = ref(false)
+const ruleError = ref('')
 const rules = ref<any[]>([])
 const ruleTotal = ref(0)
 const ruleQuery = reactive({ pageNum: 1, pageSize: 15 })
 
 const triggerLoading = ref(false)
+const triggerError = ref('')
 const triggers = ref<any[]>([])
 const triggerTotal = ref(0)
 const triggerQuery = reactive({ pageNum: 1, pageSize: 10 })
@@ -166,20 +183,30 @@ function actionText(a: number) {
 
 async function loadRules() {
   loading.value = true
+  ruleError.value = ''
   try {
     const res = await listRiskRules({ pageNum: ruleQuery.pageNum, pageSize: ruleQuery.pageSize })
     const data = (res as any)?.data?.data
     rules.value = data?.records || []
     ruleTotal.value = data?.total ?? rules.value.length
+  } catch (e) {
+    rules.value = []
+    ruleTotal.value = 0
+    ruleError.value = errText(e, '风控规则加载失败')
   } finally { loading.value = false }
 }
 async function loadTriggers() {
   triggerLoading.value = true
+  triggerError.value = ''
   try {
     const res = await listRiskTriggers({ pageNum: triggerQuery.pageNum, pageSize: triggerQuery.pageSize })
     const data = (res as any)?.data?.data
     triggers.value = data?.records || []
     triggerTotal.value = data?.total ?? triggers.value.length
+  } catch (e) {
+    triggers.value = []
+    triggerTotal.value = 0
+    triggerError.value = errText(e, '触发记录加载失败')
   } finally { triggerLoading.value = false }
 }
 function openAdd() {
@@ -201,6 +228,8 @@ async function save() {
     ElMessage.success('已保存')
     dialogVisible.value = false
     await loadRules()
+  } catch (e) {
+    ElMessage.error(errText(e, '保存失败'))
   } finally { saving.value = false }
 }
 async function toggle(row: any) {
@@ -208,7 +237,7 @@ async function toggle(row: any) {
     await toggleRiskRule(row.ruleId, row.status === 1 ? 0 : 1)
     ElMessage.success('已更新')
     await loadRules()
-  } catch { /* ignore */ }
+  } catch (e) { ElMessage.error(errText(e, '更新失败')) }
 }
 async function remove(row: any) {
   if (row.ruleId == null) return
@@ -225,14 +254,14 @@ async function doBan() {
   try {
     await banUserIm(Number(banForm.userId), banForm.duration ? Number(banForm.duration) : 0)
     ElMessage.success('已封禁')
-  } catch { /* ignore */ }
+  } catch (e) { ElMessage.error(errText(e, '封禁失败')) }
 }
 async function doUnban() {
   if (!banForm.userId) { ElMessage.warning('请输入用户ID'); return }
   try {
     await unbanUserIm(Number(banForm.userId))
     ElMessage.success('已解封')
-  } catch { /* ignore */ }
+  } catch (e) { ElMessage.error(errText(e, '解封失败')) }
 }
 onMounted(() => { loadRules(); loadTriggers() })
 </script>

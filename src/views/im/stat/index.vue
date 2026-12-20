@@ -2,6 +2,10 @@
   <div class="page-container">
     <TitleArea title="IM 数据统计" description="即时通讯在线、会话、消息与违规概览" :loading="loading" show-refresh @refresh="load" />
 
+    <StateBlock v-if="loadError" type="error" :title="`IM 统计加载失败：${loadError}`">
+      <el-button type="primary" @click="load">重试</el-button>
+    </StateBlock>
+    <template v-else>
     <el-row :gutter="16" class="stat-row">
       <el-col :span="6" v-for="s in stats" :key="s.label">
         <el-card shadow="hover" class="stat-card">
@@ -21,16 +25,18 @@
         <li>违规消息数：被风控/审核标记为违规的消息数。</li>
       </ul>
     </el-card>
+    </template>
   </div>
 </template>
 
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
-import { ElMessage } from 'element-plus'
 import TitleArea from '@/components/business/TitleArea.vue'
+import StateBlock from '@/components/common/StateBlock.vue'
 import { getImStatsOverview } from '@/api/modules/im'
 
 const loading = ref(false)
+const loadError = ref('')
 const data = ref<any>(null)
 
 const stats = computed(() => {
@@ -45,11 +51,13 @@ const stats = computed(() => {
 
 async function load() {
   loading.value = true
+  loadError.value = ''
   try {
     const res: any = await getImStatsOverview()
     data.value = res?.data?.data ?? {}
   } catch (e: any) {
-    ElMessage.error(e?.response?.data?.msg || e?.message || '统计加载失败')
+    data.value = null
+    loadError.value = e?.response?.data?.msg || e?.message || '统计加载失败'
   } finally {
     loading.value = false
   }
