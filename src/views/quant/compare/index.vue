@@ -6,7 +6,10 @@
       </template>
     </PageHeader>
 
-    <DataTable :data="list" :loading="loading" stripe @refresh="load">
+    <StateBlock v-if="loadError" type="error" :title="`对比列表加载失败：${loadError}`">
+      <el-button type="primary" size="small" @click="load">重试</el-button>
+    </StateBlock>
+    <DataTable v-else :data="list" :loading="loading" stripe @refresh="load">
       <el-table-column prop="compareName" label="名称" min-width="180" show-overflow-tooltip />
       <el-table-column label="类型" width="130" align="center">
         <template #default="{ row }">
@@ -34,6 +37,10 @@
           </el-select>
         </el-form-item>
         <el-form-item label="回测任务">
+          <el-alert v-if="historyError" type="warning" :closable="false" class="history-error">
+            {{ historyError }}
+            <el-button link type="primary" @click="loadHistory">重试</el-button>
+          </el-alert>
           <el-select
             v-model="selectedTaskIds"
             multiple
@@ -70,6 +77,7 @@ import PageHeader from '@/components/business/PageHeader.vue'
 import DataTable from '@/components/business/DataTable.vue'
 import StatusTag from '@/components/business/StatusTag.vue'
 import ResultFields from '@/components/business/ResultFields.vue'
+import StateBlock from '@/components/common/StateBlock.vue'
 import type { Tone } from '@/utils/personal-workbench'
 
 defineOptions({ name: 'QuantCompare' })
@@ -91,6 +99,7 @@ const TYPE_MAP: Record<string, { text: string; tone: Tone }> = {
 }
 
 const loading = ref(false)
+const loadError = ref('')
 const list = ref<CompareRow[]>([])
 const dialogVisible = ref(false)
 const saving = ref(false)
@@ -98,26 +107,38 @@ const form = ref({ name: '', compareType: 'SAME_STRATEGY' })
 const selectedTaskIds = ref<number[]>([])
 const taskIdsText = ref('')
 const history = ref<Array<Record<string, any>>>([])
+const historyError = ref('')
 
 const detailVisible = ref(false)
 const detailData = ref<Record<string, any> | null>(null)
 
+function errText(e: any, fallback: string) {
+  return e?.response?.data?.msg || e?.message || fallback
+}
+
 async function load() {
   loading.value = true
+  loadError.value = ''
   try {
-    const r = await listCompare()
+    const r: any = await listCompare()
+    if (r?.data?.code !== undefined && r.data.code !== 200) throw new Error(r.data.msg || '对比列表加载失败')
     list.value = ((r as any)?.data?.data ?? []) as CompareRow[]
+  } catch (e) {
+    list.value = []
+    loadError.value = errText(e, '对比列表加载失败')
   } finally {
     loading.value = false
   }
 }
 
 async function loadHistory() {
+  historyError.value = ''
   try {
     const r = await backtestHistory()
     history.value = ((r as any)?.data?.data?.records ?? []) as Array<Record<string, any>>
-  } catch {
+  } catch (e) {
     history.value = []
+    historyError.value = '回测任务列表加载失败：' + errText(e, '未知错误')
   }
 }
 
@@ -148,6 +169,8 @@ async function submit() {
     selectedTaskIds.value = []
     taskIdsText.value = ''
     await load()
+  } catch (e) {
+    ElMessage.error('提交失败：' + errText(e, '未知错误'))
   } finally {
     saving.value = false
   }
@@ -157,8 +180,9 @@ async function viewDetail(row: CompareRow) {
   try {
     const r = await getCompare(row.compareId ?? (row.id as number))
     detailData.value = ((r as any)?.data?.data ?? row) as Record<string, any>
-  } catch {
+  } catch (e) {
     detailData.value = row as Record<string, any>
+    ElMessage.warning('对比详情加载失败，已显示列表摘要：' + errText(e, '未知错误'))
   }
   detailVisible.value = true
 }

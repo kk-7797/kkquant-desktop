@@ -8,7 +8,10 @@
           <template #actions>
             <el-button size="small" :icon="Refresh" @click="loadRanking">刷新</el-button>
           </template>
-          <DataTable :data="ranking" :loading="loadingRanking" :density="rankingPrefs.density.value" stripe>
+          <StateBlock v-if="rankingError" type="error" :title="`排行榜加载失败：${rankingError}`">
+              <el-button type="primary" size="small" @click="loadRanking">重试</el-button>
+            </StateBlock>
+            <DataTable v-else :data="ranking" :loading="loadingRanking" :density="rankingPrefs.density.value" stripe>
             <template #toolbar>
               <TablePrefsControl
                 :columns="RANKING_COLUMNS"
@@ -42,7 +45,10 @@
           <template #actions>
             <el-button size="small" :icon="Refresh" @click="loadTasks">刷新</el-button>
           </template>
-          <DataTable :data="tasks" :loading="loadingTasks" :density="taskPrefs.density.value" stripe>
+          <StateBlock v-if="tasksError" type="error" :title="`考核任务加载失败：${tasksError}`">
+              <el-button type="primary" size="small" @click="loadTasks">重试</el-button>
+            </StateBlock>
+            <DataTable v-else :data="tasks" :loading="loadingTasks" :density="taskPrefs.density.value" stripe>
             <template #toolbar>
               <TablePrefsControl
                 :columns="TASK_COLUMNS"
@@ -85,6 +91,7 @@ import DataTable from '@/components/business/DataTable.vue'
 import StatusTag from '@/components/business/StatusTag.vue'
 import NumberCell from '@/components/business/NumberCell.vue'
 import TablePrefsControl from '@/components/business/TablePrefsControl.vue'
+import StateBlock from '@/components/common/StateBlock.vue'
 import { useTablePrefs } from '@/composables/useTablePrefs'
 
 defineOptions({ name: 'QuantEval' })
@@ -144,20 +151,28 @@ const TASK_STATUS_MAP: Record<string, { text: string; tone: 'ok' | 'warn' | 'err
 const activeTab = ref('ranking')
 const loadingRanking = ref(false)
 const loadingTasks = ref(false)
+const rankingError = ref('')
+const tasksError = ref('')
 const ranking = ref<EvalRankRow[]>([])
 const tasks = ref<EvalTaskRow[]>([])
 
 const gradeKey = (grade?: string) => (grade || '').toUpperCase()
 const statusKey = (status?: string) => (status || '').toUpperCase()
 
+function errText(e: any, fallback: string) {
+  return e?.response?.data?.msg || e?.message || fallback
+}
+
 async function loadRanking() {
   loadingRanking.value = true
+  rankingError.value = ''
   try {
     const res = await getEvalRanking({ pageNum: 1, pageSize: 50 })
     const data = (res as { data?: { data?: { records?: EvalRankRow[]; list?: EvalRankRow[] } | EvalRankRow[] } })?.data?.data
     ranking.value = Array.isArray(data) ? data : (data?.records ?? data?.list ?? [])
-  } catch {
+  } catch (e) {
     ranking.value = []
+    rankingError.value = errText(e, '未知错误')
   } finally {
     loadingRanking.value = false
   }
@@ -165,12 +180,14 @@ async function loadRanking() {
 
 async function loadTasks() {
   loadingTasks.value = true
+  tasksError.value = ''
   try {
     const res = await getEvalTask({ pageNum: 1, pageSize: 50 })
     const data = (res as { data?: { data?: { records?: EvalTaskRow[]; list?: EvalTaskRow[] } | EvalTaskRow[] } })?.data?.data
     tasks.value = Array.isArray(data) ? data : (data?.records ?? data?.list ?? [])
-  } catch {
+  } catch (e) {
     tasks.value = []
+    tasksError.value = errText(e, '未知错误')
   } finally {
     loadingTasks.value = false
   }
@@ -182,8 +199,8 @@ async function handleReEval(row: EvalTaskRow) {
     await reEval(row.taskId)
     ElMessage.success('已触发重新评估')
     await loadTasks()
-  } catch {
-    /* 失败由消息条/状态显性呈现，不吞成功 */
+  } catch (e) {
+    ElMessage.error('重新评估失败：' + errText(e, '未知错误'))
   }
 }
 

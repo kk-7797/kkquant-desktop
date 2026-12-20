@@ -27,6 +27,7 @@ const stockCode = ref('')
 // 回测策略是引擎内置枚举（POST /api/backtest 只认 STRATEGIES 里的名字），必须是下拉，不能手填
 const backtestStrategy = ref('sma_cross')
 const backtestStrategies = ref<string[]>([])
+const strategyError = ref('')
 
 /** 与 BacktestView 的 BUILTIN_LABELS 保持一致，下拉里显示中文名 */
 const STRATEGY_LABELS: Record<string, string> = {
@@ -43,12 +44,14 @@ function strategyLabel(key: string): string {
 }
 
 async function loadStrategies() {
+  strategyError.value = ''
   try {
     const r = await listLocalBacktestStrategies()
     backtestStrategies.value = r.strategies ?? []
-  } catch {
-    // 引擎没起时不要假装有列表：保留手头这一项，下面下拉至少不会空
+  } catch (e) {
+    // 引擎没起时不要假装有列表：保留手头这一项，并把失败原因显式告知用户
     backtestStrategies.value = []
+    strategyError.value = '内置策略列表读取失败：' + (e instanceof Error ? e.message : String(e))
   }
   if (backtestStrategies.value.length && !backtestStrategies.value.includes(backtestStrategy.value)) {
     backtestStrategy.value = backtestStrategies.value[0]
@@ -182,6 +185,10 @@ async function loadPaper() {
           {{ btLoading ? '回测中…' : '运行回测' }}
         </button>
       </div>
+      <div v-if="strategyError" class="aa-err">
+        {{ strategyError }}
+        <button class="aa-btn aa-retry" @click="loadStrategies">重试</button>
+      </div>
       <div v-if="btError" class="aa-err">{{ btError }}</div>
       <div v-if="btResult" class="aa-metrics">
         <div><span>收益</span><b :class="btResult.return_pct >= 0 ? 'up' : 'down'">{{ btResult.return_pct }}%</b></div>
@@ -224,6 +231,7 @@ async function loadPaper() {
 .aa-btn { padding: 9px 16px; border: none; border-radius: var(--kk-radius-sm); background: var(--kk-brand); color: var(--kk-text-primary); font-size: var(--kk-font-size-base); cursor: pointer; align-self: flex-start; }
 .aa-btn:disabled { opacity: .55; cursor: not-allowed; }
 .aa-err { color: var(--kk-danger); font-size: var(--kk-font-size-body); margin-top: 10px; }
+.aa-retry { margin-left: 8px; padding: 3px 10px; font-size: var(--kk-font-size-sm); }
 .aa-gen { margin-top: 12px; border-top: 1px solid var(--kk-border); padding-top: 12px; }
 .aa-name { color: var(--kk-text-primary); font-size: var(--kk-font-size-body); margin-bottom: 6px; }
 .aa-msg { color: var(--kk-text-tertiary); font-size: var(--kk-font-size-body); margin-bottom: 8px; }

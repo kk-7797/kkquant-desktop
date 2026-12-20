@@ -11,7 +11,10 @@
         <el-button size="small" :icon="Refresh" @click="load">刷新</el-button>
       </template>
 
-      <el-descriptions :column="3" border v-if="status">
+      <StateBlock v-if="statusError" type="error" :title="`引擎状态加载失败：${statusError}`">
+        <el-button type="primary" size="small" @click="load">重试</el-button>
+      </StateBlock>
+      <el-descriptions v-else-if="status" :column="3" border>
         <el-descriptions-item label="状态">
           <StatusTag :status="state" :map="ENGINE_STATE_MAP" />
         </el-descriptions-item>
@@ -30,10 +33,16 @@
     <PageCard style="margin-top: 16px">
       <el-tabs v-model="tab">
         <el-tab-pane label="资源指标" name="metrics">
-          <ResultFields :data="metrics" empty-text="引擎未运行" />
+          <StateBlock v-if="metricsError" type="error" :title="`资源指标加载失败：${metricsError}`">
+            <el-button type="primary" size="small" @click="loadMetrics">重试</el-button>
+          </StateBlock>
+          <ResultFields v-else :data="metrics" empty-text="引擎未运行" />
         </el-tab-pane>
         <el-tab-pane label="运行实例" name="instances">
-          <DataTable :data="instances" :loading="instLoading" stripe @refresh="loadInstances">
+          <StateBlock v-if="instancesError" type="error" :title="`运行实例加载失败：${instancesError}`">
+            <el-button type="primary" size="small" @click="loadInstances">重试</el-button>
+          </StateBlock>
+          <DataTable v-else :data="instances" :loading="instLoading" stripe @refresh="loadInstances">
             <el-table-column prop="instanceId" label="实例ID" width="120" />
             <el-table-column prop="strategyName" label="策略" min-width="160" />
             <el-table-column prop="state" label="状态" width="120" />
@@ -41,7 +50,11 @@
           </DataTable>
         </el-tab-pane>
         <el-tab-pane label="引擎日志" name="logs">
-          <pre class="box log" v-loading="logLoading">{{ logText || '暂无日志' }}</pre>
+          <el-alert v-if="logError" type="error" :closable="false" class="log-error">
+            {{ logError }}
+            <el-button link type="primary" @click="loadLogs">重试</el-button>
+          </el-alert>
+          <pre v-else class="box log" v-loading="logLoading">{{ logText || '暂无日志' }}</pre>
         </el-tab-pane>
       </el-tabs>
     </PageCard>
@@ -66,6 +79,7 @@ import PageCard from '@/components/business/PageCard.vue'
 import DataTable from '@/components/business/DataTable.vue'
 import ResultFields from '@/components/business/ResultFields.vue'
 import StatusTag from '@/components/business/StatusTag.vue'
+import StateBlock from '@/components/common/StateBlock.vue'
 import { unwrapApi } from '@/utils/api-response'
 
 defineOptions({ name: 'QuantEngine' })
@@ -102,6 +116,10 @@ const ENGINE_STATE_MAP: Record<string, { text: string; tone: 'ok' | 'warn' | 'er
 }
 
 const loading = ref(false)
+const statusError = ref('')
+const metricsError = ref('')
+const instancesError = ref('')
+const logError = ref('')
 const status = ref<EngineStatus | null>(null)
 const isolationMode = ref('')
 const state = ref('')
@@ -120,6 +138,7 @@ function errTextOf(e: unknown, fallback: string): string {
 
 async function load() {
   loading.value = true
+  statusError.value = ''
   try {
     const d = unwrapApi<EngineStatus>(await getEngineStatus())
     status.value = d
@@ -130,26 +149,32 @@ async function load() {
       loadInstances()
     }
   } catch (e) {
-    ElMessage.error('引擎状态加载失败：' + errTextOf(e, '未知错误'))
+    status.value = null
+    state.value = ''
+    statusError.value = errTextOf(e, '未知错误')
   } finally {
     loading.value = false
   }
 }
 
 async function loadMetrics() {
+  metricsError.value = ''
   try {
     metrics.value = unwrapApi<Record<string, unknown>>(await engineMetrics())
-  } catch {
+  } catch (e) {
     metrics.value = null
+    metricsError.value = errTextOf(e, '未知错误')
   }
 }
 
 async function loadInstances() {
   instLoading.value = true
+  instancesError.value = ''
   try {
     instances.value = unwrapApi<EngineInstance[]>(await engineInstances()) || []
-  } catch {
+  } catch (e) {
     instances.value = []
+    instancesError.value = errTextOf(e, '未知错误')
   } finally {
     instLoading.value = false
   }
@@ -157,11 +182,13 @@ async function loadInstances() {
 
 async function loadLogs() {
   logLoading.value = true
+  logError.value = ''
   try {
     const d = unwrapApi<EngineLogResp>(await engineLogs(1, 50))
     logText.value = d?.lines?.length ? d.lines.join('\n') : '暂无日志行'
-  } catch {
-    logText.value = '日志加载失败'
+  } catch (e) {
+    logText.value = ''
+    logError.value = '日志加载失败：' + errTextOf(e, '未知错误')
   } finally {
     logLoading.value = false
   }
