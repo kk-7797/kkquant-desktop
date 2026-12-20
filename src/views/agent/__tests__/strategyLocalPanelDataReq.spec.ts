@@ -215,6 +215,25 @@ describe('策略数据需求（中文名 / 红标 / 编辑器）', () => {
     expect(manifest.adjust).toBe('none')
   })
 
+  it('本地策略列表加载失败不伪装成空态，重试后恢复', async () => {
+    listLocalStrategies.mockReset()
+    listLocalStrategies.mockRejectedValueOnce(new Error('local 500')).mockResolvedValueOnce({ items: [strategy()] })
+    listLocalStrategyVersions.mockReset().mockResolvedValue({ items: [] })
+    const wrapper = mount(StrategyLocalPanel, {
+      global: { plugins: [ElementPlus], stubs: { StrategyExplainCard: true } }
+    })
+    await flushPromises()
+    expect(wrapper.text()).toContain('本地策略加载失败：local 500')
+    expect(wrapper.text()).not.toContain('还没有本地策略')
+    const retry = wrapper.findAll('button').find((b) => b.text() === '重试')
+    expect(retry).toBeTruthy()
+    await retry!.trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('本地策略加载失败')
+    expect(wrapper.find('select.select').text()).toContain('板块轮动')
+    wrapper.unmount()
+  })
+
   it('横截面开关会强制声明 A 股目录，并清空 symbols 走本机目录', async () => {
     const wrapper = await mountPanel([strategy()])
     const editBtn = wrapper.findAll('button').find((b) => b.text() === '编辑')

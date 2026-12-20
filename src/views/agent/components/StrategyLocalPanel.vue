@@ -46,6 +46,7 @@ const drafting = ref(false)
 const saving = ref(false)
 
 const strategies = ref<LocalStrategy[]>([])
+const strategiesError = ref('')
 const selectedId = ref('')
 const versions = ref<LocalStrategyVersion[]>([])
 const fromVersion = ref<number | null>(null)
@@ -336,10 +337,12 @@ async function saveDraft(payload: { name: string; assumptions: Record<string, st
 }
 
 async function loadStrategies() {
+  strategiesError.value = ''
   try {
     strategies.value = (await listLocalStrategies()).items
-  } catch {
+  } catch (e) {
     strategies.value = []
+    strategiesError.value = (e as Error)?.message || '接口异常'
   }
 }
 
@@ -582,7 +585,11 @@ onMounted(() => {
       </div>
 
       <div v-if="selected && !versions.length" class="muted">{{ selected.name }} 还没有版本记录</div>
-      <div v-if="!strategies.length" class="muted">还没有本地策略；先用上面那句话生成一份草稿。</div>
+      <div v-if="strategiesError" class="req-editor-warn">
+        本地策略加载失败：{{ strategiesError }}
+        <el-button size="small" @click="loadStrategies">重试</el-button>
+      </div>
+      <div v-else-if="!strategies.length" class="muted">还没有本地策略；先用上面那句话生成一份草稿。</div>
 
       <StrategyDiffCard v-if="diff" :diff="diff" @rollback="rollbackItems" @rollback-all="rollbackAll" />
       <div v-if="rollingBack" class="muted">回滚中…</div>
