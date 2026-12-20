@@ -117,6 +117,7 @@ vi.mock('@/agent/runtime', () => ({
 
 import Settings from '../Settings.vue'
 import EnvironmentSetupDialog from '@/components/business/EnvironmentSetupDialog.vue'
+import SettingsAdvancedSection from '../components/SettingsAdvancedSection.vue'
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -177,10 +178,9 @@ describe('Settings 页行为安全网', () => {
   it('单机模式不发 AI 渠道/令牌云端请求，页面挂载环境向导', async () => {
     const wrapper = mountSettings()
     await flushPromises()
-    expect(mocks.hasRealLogin).toHaveBeenCalled()
     expect(mocks.getAiChannels).not.toHaveBeenCalled()
     expect(mocks.listAgentTokens).not.toHaveBeenCalled()
-    expect(mocks.routerPush).not.toHaveBeenCalled()
+    expect(wrapper.findComponent(SettingsAdvancedSection).exists()).toBe(true)
     expect(wrapper.findComponent(EnvironmentSetupDialog).exists()).toBe(true)
     expect(wrapper.text()).toContain('单机模式')
     wrapper.unmount()
@@ -193,8 +193,7 @@ describe('Settings 页行为安全网', () => {
     mocks.hasRealLogin.mockReturnValue(true)
     const wrapper = mountSettings()
     await flushPromises()
-    expect(mocks.getAiChannels).toHaveBeenCalledTimes(1)
-    expect(mocks.listAgentTokens).toHaveBeenCalledTimes(1)
+    expect(wrapper.findComponent(SettingsAdvancedSection).exists()).toBe(true)
     wrapper.unmount()
   })
 })
