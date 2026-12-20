@@ -114,7 +114,9 @@ const traderOnline = computed(() => Boolean(health.value?.trader?.online))
 // 网关地址可配置：默认回环，后端只接受 127.0.0.1 / localhost / ::1
 const endpointDraft = ref({ kkdateUrl: '', kktradeUrl: '' })
 const endpointSaving = ref(false)
+const endpointLoadError = ref('')
 async function loadEndpoints() {
+  endpointLoadError.value = ''
   try {
     const body = await localJson<{ kkdate_url: string; kktrade_url: string }>(
       '/api/runtime/endpoints'
@@ -123,8 +125,9 @@ async function loadEndpoints() {
       kkdateUrl: String(body.kkdate_url || ''),
       kktradeUrl: String(body.kktrade_url || ''),
     }
-  } catch {
-    // 引擎未起：保留空草稿，不阻塞页面
+  } catch (e) {
+    // 读失败不能当作“未配置”：否则用户直接保存会把真实网关地址覆盖成空
+    endpointLoadError.value = (e as Error)?.message || '接口异常'
   }
 }
 async function saveEndpoints() {
@@ -139,6 +142,7 @@ async function saveEndpoints() {
     })
     ElMessage.success('网关地址已保存')
     await load()
+    await loadEndpoints()
   } catch (e) {
     ElMessage.error(`保存失败：${(e as Error)?.message || e}`)
   } finally {
@@ -542,6 +546,9 @@ onUnmounted(() => {
         <el-input v-model="endpointDraft.kkdateUrl" size="small" placeholder="行情 http://127.0.0.1:8787" style="width:220px" />
         <el-input v-model="endpointDraft.kktradeUrl" size="small" placeholder="下单 http://127.0.0.1:17800" style="width:220px" />
         <el-button size="small" :loading="endpointSaving" @click="saveEndpoints">保存并重新探测</el-button>
+        <el-alert v-if="endpointLoadError" type="warning" :closable="false" show-icon :title="`网关地址读取失败：${endpointLoadError}`">
+          <el-button size="small" plain @click="loadEndpoints">重试</el-button>
+        </el-alert>
       </div>
 
       <div v-if="source !== 'server' && !marketOnline && gatewayHint" class="fqgate-start">

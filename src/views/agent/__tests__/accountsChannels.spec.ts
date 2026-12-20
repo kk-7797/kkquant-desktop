@@ -24,6 +24,7 @@ vi.mock('@/router', () => ({
 
 // 会话模式用可变对象控制：视图每次读 userStore.isStandalone，切一下就是另一个模式
 const mode = vi.hoisted(() => ({ standalone: true }))
+const localJson = vi.hoisted(() => vi.fn())
 // 交易模式同样用可变对象：AccountsView 的资金快照按 isLive 二选一
 const { liveMode } = vi.hoisted(() => ({ liveMode: { value: false } }))
 
@@ -75,6 +76,7 @@ vi.mock('@/api/modules/local', () => ({
   getLocalTradeChannels: (...a: unknown[]) => getLocalTradeChannels(...a),
   getLocalTradeConfig: (...a: unknown[]) => getLocalTradeConfig(...a),
   setLocalTradeConfig: (...a: unknown[]) => setLocalTradeConfig(...a),
+  localJson: (...a: unknown[]) => localJson(...a),
   // AccountsView 实盘态会同步券商资金快照（/api/channel/account）
   getLocalChannelAccount: (...a: unknown[]) => getLocalChannelAccount(...a)
 }))
@@ -167,6 +169,8 @@ beforeEach(() => {
   getLocalTradeChannels.mockReset()
   getLocalTradeConfig.mockReset()
   setLocalTradeConfig.mockReset()
+  localJson.mockReset()
+  localJson.mockResolvedValue({ kkdate_url: 'http://127.0.0.1:8787', kktrade_url: 'http://127.0.0.1:17800' })
   serverList.mockReset()
   getServerTradeChannels.mockReset()
   getServerBrokerChannels.mockReset()
@@ -328,6 +332,18 @@ describe('渠道管理页 · 单机模式', () => {
     expect(text).toContain('交易客户端选中账户：模拟炒股/*12z')
     expect(text).toContain('登录态：未登录')
     expect(getServerTradeChannels).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('网关地址读取失败显式告警并可重试恢复', async () => {
+    localJson.mockRejectedValueOnce(new Error('endpoint 503'))
+    const wrapper = mount(ChannelView, { global: { stubs } })
+    await flushPromises()
+    expect(wrapper.text()).toContain('网关地址读取失败：endpoint 503')
+    const alert = wrapper.find('.stub-alert')
+    await alert.find('.stub-btn').trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('网关地址读取失败')
     wrapper.unmount()
   })
 })
