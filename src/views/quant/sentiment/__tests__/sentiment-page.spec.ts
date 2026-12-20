@@ -38,6 +38,7 @@ const stubs = {
   PaginationBar: true,
   NumberCell: { props: ['value'], template: '<span class="num-stub">{{ value }}</span>' },
   PnlText: { props: ['value'], template: '<span class="pnl-stub">{{ value }}</span>' },
+  StateBlock: { props: ['type', 'title'], template: '<div class="state-stub">{{ title }}<slot /></div>' },
   'el-row': { template: '<div class="row-stub"><slot /></div>' },
   'el-col': { props: ['span'], template: '<div class="col-stub"><slot /></div>' },
   'el-table-column': { props: ['prop', 'label'], template: '<div class="col-stub" />' },
@@ -84,12 +85,14 @@ describe('市场情绪日报页', () => {
     w.unmount()
   })
 
-  it('龙虎榜接口失败时表清空但概览/题材/板块仍保留', async () => {
+  it('龙虎榜接口失败时错误块替换表，概览/题材/板块仍保留', async () => {
     api.sentimentLhb.mockRejectedValue(new Error('offline'))
     const w = page()
     await flushPromises()
+    // LHB 失败时按 v-if 错误块 / v-else 表口径替换表：题材、板块两张表仍在
     const counts = w.findAll('.table-stub').map((t) => t.attributes('data-count'))
-    expect(counts).toEqual(['1', '1', '0'])
+    expect(counts).toEqual(['1', '1'])
+    expect(w.text()).toContain('龙虎榜加载失败：offline')
     expect(w.text()).toContain('下跌:1500')
     w.unmount()
   })
