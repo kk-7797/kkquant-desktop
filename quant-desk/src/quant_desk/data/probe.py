@@ -21,17 +21,20 @@ from typing import Any
 from .registry import (
     STATUS_ABSENT,
     STATUS_AUTH,
+    STATUS_DEGRADED,
     STATUS_EMPTY,
     STATUS_ERROR,
     STATUS_OK,
+    STATUS_THROTTLED,
     STATUS_TIMEOUT,
     STATUS_UNKNOWN,
     STATUS_UNSUPPORTED,
 )
 
 __all__ = ["ProbeResult", "probe_fqgate", "probe_market_gateway",
-           "probe_public_research", "classify_exception",
-           "PROBE_CASES", "PUBLIC_PROBE_CASES"]
+           "probe_public_research", "probe_kkdate_research",
+           "classify_exception", "PROBE_CASES", "PUBLIC_PROBE_CASES",
+           "KKDATE_RESEARCH_PROBE_CASES"]
 
 _SPACING_SECS = 0.3
 _DEFAULT_BUDGET_SECS = 8.0
@@ -48,9 +51,10 @@ class ProbeResult:
     error_class: str = ""
     error_msg: str = ""
     detail: str = ""
+    retryable: bool | None = None
 
     def as_dict(self) -> dict[str, Any]:
-        return {
+        out: dict[str, Any] = {
             "case": self.case,
             "capability": self.capability,
             "provider": self.provider,
@@ -60,6 +64,9 @@ class ProbeResult:
             "errorMessage": self.error_msg,
             "detail": self.detail,
         }
+        if self.retryable is not None:
+            out["retryable"] = self.retryable
+        return out
 
 
 class ProbeEmpty(RuntimeError):
@@ -85,6 +92,12 @@ def classify_exception(exc: BaseException) -> tuple[str, str]:
         return STATUS_ABSENT, "connect_refused"
     if any(k in text for k in ("未响应", "超时")) or "timeout" in lower:
         return STATUS_TIMEOUT, "timeout"
+    # 限流/额度耗尽必须与普通异常分开：日限（retryable=false）不是故障，
+    # 但也不能报成绿色可用；短时限频可退避重试。
+    if any(k in text for k in ("限频", "限流", "额度耗尽", "配额耗尽", "429",
+                               "4001", "throttl", "rate limit")) \
+            or "too many requests" in lower:
+        return STATUS_THROTTLED, "throttled"
     if any(k in text for k in ("401", "403", "未登录", "登录", "到期", "过期",
                                "鉴权", "权限", "授权")) or "auth" in lower:
         return STATUS_AUTH, "auth"
@@ -95,7 +108,18 @@ def classify_exception(exc: BaseException) -> tuple[str, str]:
         return STATUS_UNSUPPORTED, "unsupported"
     if any(k in text for k in ("400", "参数", "请求内容不完整", "缺少")):
         return STATUS_ERROR, "bad_request"
+    if "degraded" in lower or "降级" in text:
+        return STATUS_DEGRADED, "degraded"
     return STATUS_ERROR, "error"
+
+
+def _throttle_retryable(text: str) -> bool:
+    """日限/额度耗尽不可当日重试；其余 4001/429 视为短时限频可退避。"""
+    lower = text.lower()
+    if any(k in text for k in ("日限", "每日", "每天", "额度耗尽", "配额耗尽", "明天", "次日")) \
+            or any(k in lower for k in ("daily", "per day", "per-day", "retryable=false")):
+        return False
+    return True
 
 
 # --- 响应解析（只做探测需要的最小判断，不复刻业务层的完整归一化） -------------
@@ -326,11 +350,13 @@ async def _run_case(client: Any, case: tuple[str, str | None, float, CaseFn],
                            error_msg=f"超过 {timeout:.1f}s 预算")
     except Exception as exc:  # noqa: BLE001 - 单例失败不影响其余用例
         status, err = classify_exception(exc)
+        retryable = _throttle_retryable(str(exc)) if status == STATUS_THROTTLED else None
         return ProbeResult(case=case_id, capability=capability, provider=provider,
                            status=status,
                            latency_ms=int((time.perf_counter() - started) * 1000),
                            error_class=err,
-                           error_msg=str(exc)[:500])
+                           error_msg=str(exc)[:500],
+                           retryable=retryable)
 
 
 async def probe_market_gateway(client: Any, *,
@@ -510,4 +536,85 @@ async def probe_public_research(client: Any, *,
             return await run(case)
 
     return list(await asyncio.gather(*(guarded(c) for c in PUBLIC_PROBE_CASES)))
+
+
+# --- kkdate 研究数据能力探测（PB-19 ~ PB-21，经 kkdate /v1/capabilities）-----
+# kkquant 不直连 Fuyao、不保存 Key：只检查 kkdate 当前已注册的数据集 provider。
+# 默认关闭的 Fuyao 数据源不会被注册，因此这里必须报「不支持/未启用」而不是可用。
+
+async def _kkdate_dataset_providers(client: Any) -> set[str]:
+    caps = await client.capabilities()
+    if not isinstance(caps, dict):
+        raise RuntimeError("kkdate 能力清单返回结构异常")
+    declared_datasets = {
+        str(row.get("dataset_id") or "")
+        for row in (caps.get("datasets") or [])
+        if isinstance(row, dict)
+    }
+    providers: set[str] = set()
+    for row in caps.get("capabilities") or []:
+        if not isinstance(row, dict) or row.get("capability") != "dataset":
+            continue
+        for item in row.get("providers") or []:
+            if isinstance(item, dict) and item.get("code"):
+                providers.add(str(item["code"]))
+    # 既要在数据集中声明，也要有 provider 真实注册（默认关闭的源不会注册）。
+    match = {
+        "valuation_snapshot": "fuyao_valuation",
+        "index_catalog": "fuyao_index",
+        "index_constituents": "fuyao_index",
+        "financial_statement": "fuyao_financial",
+        "financial_indicator": "fuyao_financial",
+    }
+    return {
+        code for dataset_id, code in match.items()
+        if dataset_id in declared_datasets and code in providers
+    }
+
+
+async def _pb19_valuation(client: Any) -> str:
+    providers = await _kkdate_dataset_providers(client)
+    if "fuyao_valuation" not in providers:
+        raise RuntimeError("kkdate 未注册 fuyao_valuation（扶摇估值数据源未启用或该版本不支持）")
+    return "kkdate 已注册 fuyao_valuation：估值快照（PE/PB/PS/PCF），非历史序列"
+
+
+async def _pb20_index_members(client: Any) -> str:
+    providers = await _kkdate_dataset_providers(client)
+    if "fuyao_index" not in providers:
+        raise RuntimeError("kkdate 未注册 fuyao_index（同花顺指数目录/成分未启用或该版本不支持）")
+    return "kkdate 已注册 fuyao_index：同花顺指数目录与成分"
+
+
+async def _pb21_financials(client: Any) -> str:
+    providers = await _kkdate_dataset_providers(client)
+    if "fuyao_financial" not in providers:
+        raise RuntimeError("kkdate 未注册 fuyao_financial（扶摇财务报表/指标未启用或该版本不支持）")
+    return "kkdate 已注册 fuyao_financial：财务报表与指标"
+
+
+KKDATE_RESEARCH_PROBE_CASES: tuple[tuple[str, str | None, float, CaseFn], ...] = (
+    ("PB-19", "valuation.history", 2.0, _pb19_valuation),
+    ("PB-20", "sector.member", 2.0, _pb20_index_members),
+    ("PB-21", "fundamental.report", 2.0, _pb21_financials),
+)
+
+
+async def probe_kkdate_research(client: Any, *,
+                                budget_secs: float = 5.0) -> list[ProbeResult]:
+    """探测 kkdate 经手的研究类（Fuyao）数据源，状态落在 ``kkdate_research``。"""
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + max(1.0, float(budget_secs))
+    results: list[ProbeResult] = []
+    for case in KKDATE_RESEARCH_PROBE_CASES:
+        remaining = deadline - loop.time()
+        if remaining <= 0.2:
+            results.append(ProbeResult(
+                case=case[0], capability=case[1], provider="kkdate_research",
+                status=STATUS_UNKNOWN, error_class="budget_exhausted",
+                error_msg="本次探测总预算耗尽，未执行"))
+            continue
+        results.append(await _run_case(
+            client, case, min(case[2], remaining), provider="kkdate_research"))
+    return results
 

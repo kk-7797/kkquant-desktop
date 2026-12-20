@@ -45,9 +45,12 @@ def runtime_modes(capability: str) -> list[str]:
 __all__ = [
     "Provider", "PROVIDERS", "PROVIDER_BY_ID", "DataRegistry",
     "STATUS_OK", "STATUS_UNKNOWN", "STATUS_PLANNED", "STATUS_UNCONFIGURED",
-    "STATUS_DISABLED", "STATUS_LABELS", "PROBE_REUSE_SECS",
-    "effective_sources", "validate_providers",
+    "STATUS_DISABLED", "STATUS_THROTTLED", "STATUS_LABELS", "PROBE_REUSE_SECS",
+    "CAPABILITY_SCHEMA_VERSION", "effective_sources", "validate_providers",
 ]
+
+# 能力契约增量版本：新增 source/asOf/unit/limits/probeStatus/degradedReason/deliverable。
+CAPABILITY_SCHEMA_VERSION = "1.1"
 
 STATUS_OK = "ok"
 STATUS_DEGRADED = "degraded"
@@ -55,6 +58,7 @@ STATUS_ABSENT = "absent"
 STATUS_AUTH = "auth"
 STATUS_UNSUPPORTED = "unsupported"
 STATUS_TIMEOUT = "timeout"
+STATUS_THROTTLED = "throttled"
 STATUS_EMPTY = "empty"
 STATUS_ERROR = "error"
 STATUS_UNKNOWN = "unknown"
@@ -70,6 +74,7 @@ STATUS_LABELS: dict[str, str] = {
     STATUS_AUTH: "未登录/已到期",
     STATUS_UNSUPPORTED: "该源不支持",
     STATUS_TIMEOUT: "超时",
+    STATUS_THROTTLED: "限频/额度耗尽",
     STATUS_EMPTY: "无数据",
     STATUS_ERROR: "异常",
     STATUS_UNKNOWN: "未探测",
@@ -93,13 +98,14 @@ _STATUS_RANK = {
     STATUS_UNKNOWN: 2,
     STATUS_EMPTY: 3,
     STATUS_TIMEOUT: 4,
-    STATUS_UNSUPPORTED: 5,
-    STATUS_ABSENT: 6,
-    STATUS_AUTH: 7,
-    STATUS_ERROR: 8,
-    STATUS_PLANNED: 9,
-    STATUS_UNCONFIGURED: 10,
-    STATUS_DISABLED: 11,
+    STATUS_THROTTLED: 5,
+    STATUS_UNSUPPORTED: 6,
+    STATUS_ABSENT: 7,
+    STATUS_AUTH: 8,
+    STATUS_ERROR: 9,
+    STATUS_PLANNED: 10,
+    STATUS_UNCONFIGURED: 11,
+    STATUS_DISABLED: 12,
 }
 
 # 规划中与已停用都不算「有效来源」，不参与能力整体状态的汇总
@@ -189,6 +195,17 @@ PROVIDERS: tuple[Provider, ...] = (
         compliance=("来源为公开网页接口，条款与再分发许可未逐条审核："
                     "仅限本机自用，不得把抓取结果作为数据产品对外分发"),
     ),
+    Provider(
+        id="kkdate_research", label="kkdate 研究数据（扶摇）", kind="gateway",
+        description=("经 kkdate 网关读取的扶摇商业数据：估值快照、同花顺指数与成分、"
+                     "财务报表/指标。kkquant 不保存、不直连、不回显 Fuyao API Key；"
+                     "只有 kkdate 已注册对应 provider 时才显示可用"),
+        capabilities=("valuation.history", "sector.member", "fundamental.report"),
+        markets=("USHA", "USZA", "XBEI"),
+        priority={"live": 800, "backtest": 800, "research": 25},
+        requires="kkdate 服务 + 对应扶摇 provider 已启用",
+        compliance="商业授权数据，仅在 kkdate 服务端/采集环境配置凭据；本机自用，不对外分发",
+    ),
 )
 
 PROVIDER_BY_ID: dict[str, Provider] = {p.id: p for p in PROVIDERS}
@@ -239,6 +256,54 @@ def _age_secs(stamp: str | None, now: datetime | None = None) -> float | None:
         return None
     now = now or datetime.now()
     return max(0.0, (now - parsed).total_seconds())
+
+
+_UNITS: dict[str, Any] = {
+    "bar.daily": {"price": "CNY", "volume": "shares", "amount": "CNY"},
+    "quote.snapshot": {"price": "CNY", "volume": "shares", "amount": "CNY"},
+    "bar.minute": {"price": "CNY", "volume": "shares", "amount": "CNY"},
+    "depth.l5": {"price": "CNY", "volume": "shares"},
+    "tick.trade": {"price": "CNY", "volume": "shares"},
+    "intraday.1m": {"price": "CNY", "avg_price": "CNY", "volume": "shares"},
+    "valuation.history": {"pe_ttm": "ratio", "pe_lyr": "ratio", "pb": "ratio",
+                          "ps": "ratio", "close": "CNY", "market_cap": "CNY"},
+    "fundamental.report": {"revenue": "CNY", "net_profit": "CNY",
+                           "roe": "ratio", "debt_ratio": "ratio",
+                           "eps": "CNY/share"},
+    "sector.member": {"weight": "ratio"},
+    "market.breadth": {"up": "count", "down": "count", "flat": "count",
+                       "limit_up": "count", "limit_down": "count"},
+    "market.turnover": {"price": "CNY", "change_pct": "percent",
+                        "amount": "CNY", "turnover_rate": "ratio"},
+    "lhb.detail": {"buy": "CNY", "sell": "CNY"},
+}
+
+
+def _capability_units(capability_id: str) -> dict[str, str]:
+    raw = _UNITS.get(capability_id) or {}
+    return dict(raw) if isinstance(raw, dict) else {}
+
+
+def _primary_source(effective: tuple[Provider, ...],
+                    cells: list[dict[str, Any]], overall: str) -> Provider | None:
+    by_id = {p.id: p for p in effective}
+    for cell in cells:
+        if cell.get("status") == overall and cell.get("id") in by_id:
+            return by_id[cell["id"]]
+    return effective[0] if effective else None
+
+
+def _degraded_reason(overall: str, cells: list[dict[str, Any]]) -> str:
+    if overall in (STATUS_OK, STATUS_UNKNOWN, STATUS_PLANNED,
+                   STATUS_UNCONFIGURED, STATUS_DISABLED):
+        return ""
+    for cell in cells:
+        if cell.get("status") != overall:
+            continue
+        text = str(cell.get("errorMessage") or cell.get("detail") or "")
+        if text:
+            return text[:300]
+    return ""
 
 
 class DataRegistry:
@@ -387,6 +452,18 @@ class DataRegistry:
                         "detail": ("公共研究源默认关闭：到「设置 → 数据能力」开启，"
                                    "并确认来源使用限制（仅本机自用，不得再分发）"),
                         "compliance": p.compliance,
+                    })
+                    continue
+                if declared and p.id == "kkdate_research" and row is None:
+                    # 未探测前不能假装可用：等 kkdate 能力清单确认对应 provider 已注册。
+                    cells.append({
+                        "id": p.id, "label": p.label,
+                        "status": STATUS_UNCONFIGURED,
+                        "statusLabel": STATUS_LABELS[STATUS_UNCONFIGURED],
+                        "stale": False, "lastProbeAt": None, "lastOkAt": None,
+                        "latencyMs": None, "errorClass": "", "errorMessage": "",
+                        "detail": ("尚未确认 kkdate 研究数据源：需 kkdate 启用对应扶摇 provider，"
+                                   "并点击「重新探测」"),
                     })
                     continue
                 if not declared:
@@ -543,6 +620,7 @@ class DataRegistry:
             else:
                 overall = STATUS_UNCONFIGURED
             effective = effective_sources(cap.id)
+            primary = _primary_source(effective, cells, overall)
             item = cap.to_dict()
             modes = runtime_modes(cap.id)
             item.update({
@@ -558,6 +636,21 @@ class DataRegistry:
                 # 就是拿今天的名单穿越），面板要能说清「哪能用、哪不能用」。
                 "runtimeModes": modes,
                 "runtimeDelivered": bool(modes),
+                # 增量契约字段（向后兼容）：来源、截至时间、单位、限制、探测/降级原因与可投递性。
+                "schemaVersion": CAPABILITY_SCHEMA_VERSION,
+                "source": (primary.id if primary else ""),
+                "sourceLabel": (primary.label if primary else ""),
+                "asOf": max((str(c.get("lastOkAt") or "") for c in cells), default="") or "",
+                "unit": _capability_units(cap.id),
+                "limits": {
+                    "historyDepthDays": cap.history_depth_days,
+                    "frequency": cap.frequency,
+                    "adjustSupported": list(cap.adjust_supported),
+                    "latencyClass": cap.latency_class,
+                },
+                "probeStatus": overall,
+                "degradedReason": _degraded_reason(overall, cells),
+                "deliverable": bool(modes),
             })
             out.append(item)
         return out
@@ -571,7 +664,7 @@ class DataRegistry:
         """
         counts = {"total": 0, "ok": 0, "degraded": 0, "missing": 0,
                   "planned": 0, "error": 0, "unsupported": 0, "empty": 0,
-                  "unavailable": 0, "unknown": 0}
+                  "unavailable": 0, "throttled": 0, "unknown": 0}
         for item in self.matrix():
             if item["planned"]:
                 counts["planned"] += 1
@@ -590,6 +683,8 @@ class DataRegistry:
                     counts["empty"] += 1
                 elif status in (STATUS_ABSENT, STATUS_AUTH):
                     counts["unavailable"] += 1
+                elif status == STATUS_THROTTLED:
+                    counts["throttled"] += 1
                 else:
                     # timeout / unknown 只是「没探出结论」，只有 error 才是真故障
                     bucket = "error" if status == STATUS_ERROR else "unknown"

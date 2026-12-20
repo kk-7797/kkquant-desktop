@@ -14,6 +14,7 @@ export type CapabilityStatus =
   | 'auth'
   | 'unsupported'
   | 'timeout'
+  | 'throttled'
   | 'empty'
   | 'error'
   | 'unknown'
@@ -61,6 +62,21 @@ export interface CapabilityItem {
   status: CapabilityStatus
   statusLabel: string
   providers: CapabilityProviderCell[]
+  /** 增量契约（1.1）：来源、截至时间、单位、限制、探测与降级原因 */
+  schemaVersion?: string
+  source?: string
+  sourceLabel?: string
+  asOf?: string
+  unit?: Record<string, string>
+  limits?: {
+    historyDepthDays: number
+    frequency: string
+    adjustSupported: string[]
+    latencyClass: string
+  }
+  probeStatus?: CapabilityStatus
+  degradedReason?: string
+  deliverable?: boolean
 }
 
 export interface DataProviderItem {
@@ -94,6 +110,7 @@ export interface ProbeRun {
     errorClass: string
     errorMessage: string
     detail: string
+    retryable?: boolean
   }>
 }
 
@@ -108,6 +125,8 @@ export interface DataCapabilitySummary {
   error?: number
   /** 网关/来源明确不支持 */
   unsupported?: number
+  /** 限频/额度耗尽（日限 retryable=false） */
+  throttled?: number
   /** 本地派生或导入后才有数据 */
   empty?: number
   /** 网关未安装/未启动/未授权 */
@@ -118,6 +137,7 @@ export interface DataCapabilitySummary {
 
 export interface DataCapabilitiesResponse {
   ok: boolean
+  schemaVersion?: string
   generatedAt: string
   summary: DataCapabilitySummary
   capabilities: CapabilityItem[]
@@ -141,6 +161,7 @@ export interface DataCapabilitiesResponse {
 
 export interface DataProbeResponse {
   ok: boolean
+  schemaVersion?: string
   generatedAt: string
   run: ProbeRun
   summary: DataCapabilitySummary

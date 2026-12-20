@@ -33,6 +33,7 @@ from ...data import (
     DataRegistry,
     DataStore,
     probe_fqgate,
+    probe_kkdate_research,
     probe_public_research,
 )
 from ...data.adjust import check_forward_consistency
@@ -45,7 +46,7 @@ from ...data.derive import (
     derive_profile,
 )
 from ...data.importer import FileImporter, FileImportError, supported_import_capabilities
-from ...data.registry import PROBE_REUSE_SECS
+from ...data.registry import CAPABILITY_SCHEMA_VERSION, PROBE_REUSE_SECS
 from ...data.store import canonical_symbol
 from ..schemas_data import DataDeriveReq, DataImportReq, DataProbeReq, DataSyncReq
 
@@ -116,7 +117,9 @@ async def _run_data_probe(app, provider_ids: list[str],
             cached = registry.recent_run(provider, within_secs=PROBE_REUSE_SECS)
             if cached is not None:
                 return cached
-        if provider == "public_research":
+        if provider == "kkdate_research":
+            results = await probe_kkdate_research(_state(app, "fqgate"))
+        elif provider == "public_research":
             client = getattr(app.state, "public_research", None)
             if client is None:
                 raise HTTPException(503, detail={
@@ -143,6 +146,12 @@ async def data_capabilities(request: Request, refresh: bool = False) -> dict[str
         except Exception as exc:  # noqa: BLE001 - 面板不能因探测失败整页 500
             error = str(exc)
             logger.warning("数据能力探测失败：%s", exc)
+        try:
+            await _run_data_probe(request.app, ["kkdate_research"], allow_reuse=True)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:  # noqa: BLE001 - 研究源探测失败不影响行情面板
+            logger.warning("kkdate 研究数据探测失败：%s", exc)
         if _public_sources_on(request.app):
             try:
                 public_probe = await _run_data_probe(
@@ -153,6 +162,7 @@ async def data_capabilities(request: Request, refresh: bool = False) -> dict[str
                 logger.warning("公共研究源探测失败：%s", exc)
     return {
         "ok": True,
+        "schemaVersion": CAPABILITY_SCHEMA_VERSION,
         "generatedAt": datetime.now().isoformat(timespec="seconds"),
         "summary": registry.summary(),
         "capabilities": registry.matrix(),
@@ -170,18 +180,19 @@ async def data_capabilities(request: Request, refresh: bool = False) -> dict[str
 async def data_probe(request: Request, req: DataProbeReq) -> dict[str, Any]:
     requested = [p.strip() for p in req.providers if p and p.strip()] or ["fqgate"]
     unknown = [p for p in requested
-               if p not in {"fqgate", "public_research"}]
+               if p not in {"fqgate", "kkdate_research", "public_research"}]
     if unknown:
         raise HTTPException(422, detail={
             "code": "PROVIDER_NOT_PROBEABLE",
             "message": f"暂不支持探测这些来源：{', '.join(unknown)}",
-            "detail": {"supported": ["fqgate", "public_research"],
+            "detail": {"supported": ["fqgate", "kkdate_research", "public_research"],
                        "requested": requested},
         })
     registry = _data_registry_or_503(request.app)
     run = await _run_data_probe(request.app, requested[:1], allow_reuse=False)
     return {
         "ok": True,
+        "schemaVersion": CAPABILITY_SCHEMA_VERSION,
         "generatedAt": datetime.now().isoformat(timespec="seconds"),
         "run": run,
         "summary": registry.summary(),

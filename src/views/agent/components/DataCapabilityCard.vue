@@ -159,6 +159,7 @@
             <div><span>时点</span><b>{{ cap.pitRequired ? '需发布时点（PIT）' : '无要求' }}</b></div>
             <div v-if="deliveryBadge(cap)"><span>运行时</span><b>{{ deliveryText(cap) }}</b></div>
             <div><span>字段</span><b>{{ capFieldsText(cap) }}</b></div>
+            <div v-if="cap.sourceLabel"><span>来源</span><b>{{ cap.sourceLabel }}</b></div>
             <div><span>最近成功</span><b>{{ capLastOk(cap) || '尚无成功记录' }}</b></div>
           </div>
           <p v-if="capError(cap)" class="dc-pop-error">失败原因：{{ capError(cap) }}</p>

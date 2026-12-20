@@ -34,9 +34,11 @@ from .importer import (
 from .probe import (
     PROBE_CASES,
     PUBLIC_PROBE_CASES,
+    KKDATE_RESEARCH_PROBE_CASES,
     ProbeResult,
     classify_exception,
     probe_fqgate,
+    probe_kkdate_research,
     probe_public_research,
 )
 from .registry import (
@@ -51,8 +53,9 @@ from .store import DataStore, canonical_symbol
 
 __all__ = [
     "CAPABILITIES", "CAPABILITY_BY_ID", "Capability", "get_capability",
-    "PROBE_CASES", "PUBLIC_PROBE_CASES", "ProbeResult", "classify_exception",
-    "probe_fqgate", "probe_public_research",
+    "PROBE_CASES", "PUBLIC_PROBE_CASES", "KKDATE_RESEARCH_PROBE_CASES",
+    "ProbeResult", "classify_exception",
+    "probe_fqgate", "probe_public_research", "probe_kkdate_research",
     "PROVIDERS", "PROVIDER_BY_ID", "STATUS_LABELS", "DataRegistry", "Provider",
     "BarResolution", "DataResolver", "DataStore", "canonical_symbol",
     "FILE_IMPORT_SPECS", "FileImportError", "FileImporter",

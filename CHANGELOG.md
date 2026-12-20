@@ -9,6 +9,9 @@
 
 ### 新增
 
+- **数据能力契约 v1.1 与 `throttled` 状态**：能力矩阵增量输出来源/截至时间/单位/限制/降级原因/可交付性；新增经 kkdate 的 PB-19~21 `kkdate_research` 探测（`valuation.history`、`sector.member`、`fundamental.report`），未启用/未注册明确报 unsupported；限频/日限归 `throttled` 且日限 `retryable=false`；数据能力卡片展示来源。`RUNTIME_CAPABILITIES` 白名单保持 fail-closed，不开放新研究源投递。
+- **Fuyao 导出导入适配**：导入器补齐同花顺/Fuyao 字段别名（thscode、trade_date/ts、估值与龙虎榜字段），新增 `valuation.history` 与 `fuyao.dragon_tiger` 导入规格（不冒充 `lhb.detail` 营业部席位），失败导入不落空数据集。quant-desk 全量 1700 passed/4 skipped，前端 `vue-tsc` 与 339 文件 2203 项单测通过。
+
 - **行情取数自报家门，用量页认得出来是谁**：`KKDateClient` 原先只发 `Accept`，httpx 默认 UA 是 `python-httpx/…`，kkdate 的「终端接入与用量」把整台桌面端记成「Python 脚本」，和一段脚本分不开。现在固定带 `User-Agent: kkquant-desktop/…` 与 `X-KKDate-Client`（`KK量化 桌面端`，非 ASCII 一律 percent-encode——2.0.11 就是直接塞中文把整个桌面端搞成连不上网关）。新增 `set_session(account=…, token=…)`，登记后每次取数都带 `X-KKDate-Account` / `X-KKDate-Token`，账号维度与终端维度互不覆盖。配套新增 `POST /api/market/identity`（`{account, token}`，传空 account 即退出登录）供登录回调登记身份；不复用 `/api/market/login`，那是行情服务登录（同花顺遗留，还被 MCP 工具占着语义）。账号在 kkdate 侧标「自报」，除非带的是真的会话令牌。`tests/test_kkdate_identity.py` 4 例、`tests/test_market_identity_api.py` 1 例。
 
 - **交易日历的第二条来源：指数日线反推**：`/v1/market/calendar/trading-days` 只有行情网关（fqgate）才有，而本机默认跑的是 kkdate 网关——它没有这条端点，于是「同步日历」在这台机器上永远只能报「暂不提供该能力」，P1-1 的快照一直填不进去。现在 `sync_calendar` 先问网关日历，拿不到就按**上证指数日线**反推日期序列（指数不停牌，每个开市日都有 K 线；个股日线并集会因停牌误判，指数不会），落库时 `source` 记为 `index.kline:SH.000001`，返回值带 `derived` 与 `priorError`（网关那边的失败原因照实带上，不吞）。快照来源分三类说清楚：`gateway`（本地网关日历）、`index`（反推，界面写「上证指数日线反推」）、`mixed`（两次同步区间不同导致一份快照里两种来源并存，`snapshot.sources` 按行统计各有多少天，提示用同一区间再同步一次统一）。反推的边界写在文案里：能证明「哪天开市」，不能证明「哪天休市」，也排不出未来的开市日（只覆盖到最近一个已收盘交易日）。探测 PB-10 同步改成「端点不通就反推」，能力矩阵不再把日历记成「该来源不支持」；两条都断时保留网关原话。`tests/test_calendar_snapshot.py` 17 例、`tests/test_data_probe.py` 9 例、`src/utils/calendar-source.ts` 9 例。

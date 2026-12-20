@@ -53,7 +53,7 @@ class FileImportError(Exception):
 # 字段别名只用于「自动猜列」，用户显式传 mapping 时以显式值为准。
 _COMMON_ALIASES: dict[str, tuple[str, ...]] = {
     "symbol": ("symbol", "code", "ticker", "ts_code", "sec_code", "security_code",
-               "股票代码", "证券代码", "代码"),
+               "thscode", "股票代码", "证券代码", "代码"),
     "report_period": ("report_period", "report_date", "reportdate", "end_date",
                       "enddate", "period", "报告期", "报告日期", "截止日期", "日期"),
     "announce_date": ("announce_date", "ann_date", "announcement_date", "公告日期",
@@ -66,11 +66,12 @@ _COMMON_ALIASES: dict[str, tuple[str, ...]] = {
     "net_profit_yoy": ("net_profit_yoy", "profit_growth", "净利润同比"),
     "eps": ("eps", "earnings_per_share", "每股收益"),
     "sector": ("sector", "sector_id", "sector_name", "industry", "行业", "板块",
-               "概念", "板块名称", "所属行业"),
-    "as_of": ("as_of", "date", "trade_date", "effective_date", "日期", "生效日期"),
+               "概念", "板块名称", "所属行业", "index_code", "index_name"),
+    "as_of": ("as_of", "date", "trade_date", "effective_date", "ts",
+              "日期", "生效日期", "交易日期", "交易日"),
     "weight": ("weight", "权重", "市值权重"),
     "limit_type": ("limit_type", "type", "status", "类型", "涨停类型", "状态"),
-    "streak": ("streak", "limit_streak", "连板天数", "连板"),
+    "streak": ("streak", "limit_streak", "continue_day_cnt", "连板天数", "连板"),
     "broken": ("broken", "is_broken", "炸板", "是否炸板"),
     "name": ("name", "security_name", "stock_name", "名称", "股票名称", "证券名称"),
     "market": ("market", "exchange", "市场", "交易所"),
@@ -81,6 +82,26 @@ _COMMON_ALIASES: dict[str, tuple[str, ...]] = {
                  "每股现金分红", "现金分红"),
     "split_ratio": ("split_ratio", "split", "stk_div", "送转比例", "每股送转",
                     "送转股数"),
+    # Fuyao / 同花顺导出字段（估值、特色盘面）
+    "pe_ttm": ("pe_ttm", "peTTM", "市盈率TTM"),
+    "pe_mrq": ("pe_mrq", "peMRQ"),
+    "pb_mrq": ("pb_mrq", "pb", "pbMRQ"),
+    "ps_ttm": ("ps_ttm", "ps", "psTTM"),
+    "pcf_ttm": ("pcf_ttm", "pcfTTM"),
+    "limit_up_reason": ("limit_up_reason", "reason", "涨停原因", "上榜原因"),
+    "change_pct": ("change_pct", "price_change_ratio_pct", "涨跌幅"),
+    "limit_up_time": ("limit_up_time", "涨停时间", "封板时间"),
+    "seal_money": ("seal_money", "封单额"),
+    "max_seal_money": ("max_seal_money", "最大封单额"),
+    "is_st": ("is_st", "是否ST"),
+    "is_new": ("is_new", "是否新股"),
+    "net_buy": ("net_buy", "net_value", "净买额"),
+    "net_rate": ("net_rate", "净买占比"),
+    "hot_rank": ("hot_rank", "人气排名"),
+    "buy_value": ("buy_value", "买入额"),
+    "sell_value": ("sell_value", "卖出额"),
+    "range_days": ("range_days", "上榜天数"),
+    "board_type": ("board_type", "榜单类型"),
 }
 
 FILE_IMPORT_SPECS: dict[str, dict[str, Any]] = {
@@ -100,7 +121,24 @@ FILE_IMPORT_SPECS: dict[str, dict[str, Any]] = {
     "limit.pool": {
         "label": "涨停/跌停池",
         "required": ("symbol", "as_of"),
-        "optional": ("limit_type", "streak", "broken"),
+        "optional": ("limit_type", "streak", "broken", "name", "limit_up_reason",
+                     "change_pct", "limit_up_time", "seal_money", "max_seal_money",
+                     "is_st", "is_new"),
+        "dateField": "as_of",
+    },
+    "valuation.history": {
+        "label": "估值快照（Fuyao 导出）",
+        "required": ("symbol", "as_of"),
+        "optional": ("name", "pe_ttm", "pe_mrq", "pb_mrq", "ps_ttm", "pcf_ttm"),
+        "dateField": "as_of",
+    },
+    # 同花顺龙虎榜是股票维度榜单，不含营业部席位；不冒充 lhb.detail，作为独立导入数据集留存。
+    "fuyao.dragon_tiger": {
+        "label": "龙虎榜榜单（同花顺股票维度）",
+        "required": ("symbol", "as_of"),
+        "optional": ("board_type", "name", "change_pct", "net_buy", "net_rate",
+                     "hot_rank", "buy_value", "sell_value", "limit_up_reason",
+                     "range_days"),
         "dateField": "as_of",
     },
     "universe.cn": {
@@ -142,12 +180,34 @@ FIELD_LABELS = {
     "pre_close": "除权前收盘价",
     "cash_div": "每股现金分红",
     "split_ratio": "送转比例（每股送转股数）",
+    "pe_ttm": "PE(TTM)",
+    "pe_mrq": "PE(MRQ)",
+    "pb_mrq": "PB(MRQ)",
+    "ps_ttm": "PS(TTM)",
+    "pcf_ttm": "PCF(TTM)",
+    "limit_up_reason": "涨停/上榜原因",
+    "change_pct": "涨跌幅(%)",
+    "limit_up_time": "涨停时间",
+    "seal_money": "封单额（元）",
+    "max_seal_money": "最大封单额（元）",
+    "is_st": "是否 ST",
+    "is_new": "是否新股",
+    "net_buy": "净买额（元）",
+    "net_rate": "净买占比（小数）",
+    "hot_rank": "人气排名",
+    "buy_value": "买入额（元）",
+    "sell_value": "卖出额（元）",
+    "range_days": "上榜天数",
+    "board_type": "榜单类型（all/org）",
 }
 
 _NUMERIC_TARGETS = {
     "revenue", "net_profit", "roe", "debt_ratio", "revenue_yoy",
     "net_profit_yoy", "eps", "weight", "streak",
     "pre_close", "cash_div", "split_ratio",
+    "pe_ttm", "pe_mrq", "pb_mrq", "ps_ttm", "pcf_ttm", "change_pct",
+    "seal_money", "max_seal_money", "net_buy", "net_rate", "hot_rank",
+    "buy_value", "sell_value", "range_days",
 }
 _FALSY_TEXT = {"", "nan", "none", "null", "nat"}
 

@@ -133,7 +133,7 @@ def test_unknown_provider_is_rejected(api) -> None:
     assert res.status_code == 422
     detail = res.json()["detail"]
     assert detail["code"] == "PROVIDER_NOT_PROBEABLE"
-    assert detail["detail"]["supported"] == ["fqgate", "public_research"]
+    assert detail["detail"]["supported"] == ["fqgate", "kkdate_research", "public_research"]
 
 
 def test_providers_endpoint_lists_declared_and_planned(api) -> None:

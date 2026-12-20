@@ -67,7 +67,7 @@ export function capabilityLabel(id: string): string {
 }
 
 /** 真缺失：这几种状态不会自己好，界面要红标；unknown 只是还没探测，不吓人 */
-const MISSING_STATUSES = new Set(['absent', 'auth', 'unsupported', 'unconfigured'])
+const MISSING_STATUSES = new Set(['absent', 'auth', 'unsupported', 'unconfigured', 'throttled'])
 
 export function isCapabilityMissing(status?: string | null): boolean {
   return Boolean(status && MISSING_STATUSES.has(status))

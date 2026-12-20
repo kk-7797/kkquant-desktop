@@ -249,7 +249,14 @@ class KKDateClient:
             raise KKDateUnavailable(
                 f"kkdate 返回非 JSON（HTTP {resp.status_code}）：{resp.text[:200]}") from exc
         if resp.status_code >= 400:
-            raise KKDateUnavailable(f"kkdate HTTP {resp.status_code}")
+            if isinstance(body, dict):
+                message = body.get("message") or body.get("detail") or body.get("error") or ""
+                code = body.get("code") or body.get("error_code") or ""
+                detail = f"{code}：{message}" if code else str(message)
+            else:
+                detail = resp.text[:200]
+            raise KKDateUnavailable(
+                f"kkdate HTTP {resp.status_code}：{detail or resp.text[:200]}")
         return body if isinstance(body, dict) else {"data": body}
 
     # --- 健康 ---------------------------------------------------------------
@@ -269,6 +276,10 @@ class KKDateClient:
         except KKDateUnavailable:
             return False
         return str(data.get("status") or "") == "ok"
+
+    async def capabilities(self) -> dict[str, Any]:
+        """kkdate 当前已注册 provider 与数据集能力清单（只读）。"""
+        return await self._get("/v1/capabilities")
 
     # --- 实时快照 -----------------------------------------------------------
 

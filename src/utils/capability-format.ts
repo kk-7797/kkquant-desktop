@@ -11,7 +11,7 @@ export type CapTone = 'ok' | 'warn' | 'error' | 'muted'
 /** 能力状态 → 行内色调徽标 */
 export function capTone(status: string): CapTone {
   if (status === 'ok') return 'ok'
-  if (status === 'degraded') return 'warn'
+  if (status === 'degraded' || status === 'throttled') return 'warn'
   if (status === 'unknown' || status === 'planned' || status === 'unconfigured') return 'muted'
   return 'error'
 }
@@ -35,14 +35,14 @@ export function capLastOk(cap: CapabilityItem): string {
     cap.providers.find((p) => p.lastOkAt && p.status === 'ok') ||
     cap.providers.find((p) => p.lastOkAt) ||
     null
-  const stamp = cell?.lastOkAt
+  const stamp = cap.asOf || cell?.lastOkAt
   return stamp ? stamp.replace('T', ' ').slice(0, 16) : ''
 }
 
 /** 悬停里的失败原因：取第一个带 errorMessage 的来源 */
 export function capError(cap: CapabilityItem): string {
   const cell = cap.providers.find((p) => p.errorMessage) || null
-  return cell ? cell.errorMessage : ''
+  return cap.degradedReason || (cell ? cell.errorMessage : '')
 }
 
 /** 来源自带的使用限制（公共源）：悬停里说清楚，别让人以为可以随便再分发 */

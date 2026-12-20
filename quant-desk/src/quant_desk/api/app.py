@@ -79,6 +79,7 @@ from ..data import (
     DataStore,
     attach_derived,
     probe_fqgate,
+    probe_kkdate_research,
 )
 from ..data.bundle import build_bundle
 from ..data.gate import gate_enabled
@@ -791,6 +792,13 @@ async def _warm_data_capabilities(registry: DataRegistry, client: KKDateClient) 
         raise
     except Exception as exc:  # noqa: BLE001 - 探测故障不允许拖垮引擎
         logger.warning("数据能力预热探测失败：%s", exc)
+    try:
+        research = await probe_kkdate_research(client)
+        registry.save_results("kkdate_research", research)
+    except asyncio.CancelledError:
+        raise
+    except Exception as exc:  # noqa: BLE001 - 研究源探测失败不影响行情预热
+        logger.warning("kkdate 研究数据预热探测失败：%s", exc)
 
 
 @asynccontextmanager

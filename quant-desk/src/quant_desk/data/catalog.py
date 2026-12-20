@@ -171,7 +171,8 @@ CAPABILITIES: tuple[Capability, ...] = (
     ),
     Capability(
         id="fundamental.report", label="财务报表",
-        description="营收、净利润、ROE、负债率与发布时点（PIT）；可由本地文件导入，或开启公共研究源后按需抓取",
+        description=("营收、净利润、ROE、负债率与发布时点（PIT）；可由本地文件导入，"
+                     "或经 kkdate 读取扶摇报表/指标，或开启公共研究源后按需抓取"),
         grain=("symbol", "report_period"),
         fields=("revenue", "net_profit", "roe", "debt_ratio",
                 "revenue_yoy", "profit_yoy", "eps", "published_at"),
@@ -191,7 +192,8 @@ CAPABILITIES: tuple[Capability, ...] = (
     ),
     Capability(
         id="valuation.history", label="估值历史",
-        description="按交易日的 PE(TTM)/PB/PS 与市值，用于估值分位与历史对照",
+        description=("估值数据，用于估值分位与历史对照；可由公共研究源按需抓取历史，"
+                     "或经 kkdate 读取扶摇最新估值快照（PE/PB/PS/PCF，非历史序列）"),
         grain=("symbol", "date"),
         fields=("pe_ttm", "pe_lyr", "pb", "ps", "close", "market_cap"),
         frequency="1d", history_depth_days=1825, adjust_supported=("none",),
@@ -201,8 +203,8 @@ CAPABILITIES: tuple[Capability, ...] = (
     Capability(
         id="sector.member", label="板块/概念成分",
         description=("板块与成分股及权重，横截面与板块强弱策略的前提；"
-                     "行业目录与成分已可由公共源按板块抓取（仅当日快照、无权重，"
-                     "运行时尚未投递）"),
+                     "行业目录与成分可由公共源按板块抓取，或经 kkdate 读取同花顺指数目录/成分"
+                     "（仅当日快照、无权重，运行时尚未投递）"),
         grain=("sector", "date", "symbol"),
         fields=("sector_id", "symbol", "weight"),
         frequency="1d", history_depth_days=1825, adjust_supported=("none",),
@@ -231,7 +233,8 @@ CAPABILITIES: tuple[Capability, ...] = (
     ),
     Capability(
         id="lhb.detail", label="龙虎榜",
-        description="营业部买卖席位与上榜原因，事件型策略使用",
+        description=("营业部买卖席位与上榜原因，事件型策略使用；"
+                     "同花顺股票维度龙虎榜榜单不冒充本能力（字段无席位），仍保持后续占位"),
         grain=("symbol", "date"),
         fields=("seat", "buy", "sell", "reason"),
         frequency="1d", history_depth_days=1825, adjust_supported=("none",),
