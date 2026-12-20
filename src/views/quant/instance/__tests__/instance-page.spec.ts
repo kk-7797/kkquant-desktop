@@ -28,9 +28,12 @@ vi.mock('@/composables/useQuantStream', () => ({
   INSTANCE_STATUS_TEXT: {},
   INSTANCE_STATUS_TYPE: {},
 }))
-vi.mock('@/views/quant/instance/composables/useMarketStates', () => ({
-  useMarketStates: () => marketMock,
-}))
+vi.mock('@/views/quant/instance/composables/useMarketStates', async () => {
+  const { ref } = await import('vue')
+  return {
+    useMarketStates: () => ({ ...marketMock, marketStatesError: ref('') }),
+  }
+})
 vi.mock('@/views/quant/instance/composables/useStartDialog', async () => {
   const { ref, reactive, computed } = await import('vue')
   return {

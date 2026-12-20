@@ -1,4 +1,4 @@
-import { shallowReactive } from 'vue'
+import { ref, shallowReactive } from 'vue'
 import { getInstanceStateList } from '@/api/modules/quant'
 
 /** 行情流状态（market_state）映射文本 */
@@ -13,6 +13,7 @@ export const MARKET_STATE_TEXT: Record<string, string> = {
 
 export interface UseMarketStatesReturn {
   marketStates: Record<string, string>
+  marketStatesError: ReturnType<typeof ref<string>>
   loadMarketStates: () => Promise<void>
   marketStateText: (instanceId: string) => string
   marketStateTextClass: (instanceId: string) => string
@@ -25,15 +26,23 @@ export interface UseMarketStatesReturn {
  */
 export function useMarketStates(): UseMarketStatesReturn {
   const marketStates = shallowReactive<Record<string, string>>({})
+  const marketStatesError = ref('')
 
   async function loadMarketStates() {
-    const res = await getInstanceStateList()
-    const raw = res.data?.data ?? res.data
-    const list = Array.isArray(raw) ? raw : (raw?.records ?? [])
-    Object.keys(marketStates).forEach(k => delete marketStates[k])
-    list.forEach((s: { instanceId?: string; marketState?: string }) => {
-      if (s.instanceId && s.marketState) marketStates[s.instanceId] = s.marketState
-    })
+    marketStatesError.value = ''
+    try {
+      const res = await getInstanceStateList()
+      const raw = res.data?.data ?? res.data
+      const list = Array.isArray(raw) ? raw : (raw?.records ?? [])
+      Object.keys(marketStates).forEach(k => delete marketStates[k])
+      list.forEach((s: { instanceId?: string; marketState?: string }) => {
+        if (s.instanceId && s.marketState) marketStates[s.instanceId] = s.marketState
+      })
+    } catch (e: unknown) {
+      Object.keys(marketStates).forEach(k => delete marketStates[k])
+      const anyErr = e as { response?: { data?: { msg?: string } }; message?: string } | null
+      marketStatesError.value = anyErr?.response?.data?.msg || anyErr?.message || '读取失败'
+    }
   }
 
   function marketStateText(instanceId: string): string {
@@ -57,6 +66,7 @@ export function useMarketStates(): UseMarketStatesReturn {
 
   return {
     marketStates,
+    marketStatesError,
     loadMarketStates,
     marketStateText,
     marketStateTextClass,

@@ -24,6 +24,10 @@
       </div>
     </div>
 
+    <el-alert v-if="marketStatesError" type="warning" :closable="false" show-icon :title="`行情流状态读取失败（实例行情降级标识可能缺失）：${marketStatesError}`" style="margin-bottom: 12px">
+      <el-button size="small" plain @click="loadMarketStates">重试</el-button>
+    </el-alert>
+
     <!-- 实例总览图表 -->
     <InstanceOverviewCharts :instances="instances" :heartbeats="heartbeats" />
 
@@ -189,7 +193,7 @@ const deletingIds = reactive(new Set<string>())
 
 // ==================== 行情流状态 ====================
 const {
-  marketStateText, marketStateTextClass, marketStateRowClass, loadMarketStates,
+  marketStateText, marketStateTextClass, marketStateRowClass, marketStatesError, loadMarketStates,
 } = useMarketStates()
 
 // ==================== 信号记录抽屉 ====================
@@ -263,7 +267,7 @@ async function loadInstances() {
     })
     instances.value = list
     // P0 加固 2.4：并行拉实例状态快照（含 market_state），供卡片显示行情降级/恢复提示
-    loadMarketStates().catch(() => {})
+    void loadMarketStates()
   } catch (e) {
     // 加载失败不能落成“暂无实例”，否则用户会以为实例被清空/重复启动
     instances.value = []
