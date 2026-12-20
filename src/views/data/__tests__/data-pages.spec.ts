@@ -33,6 +33,7 @@ const api = vi.hoisted(() => ({
   previewExport: vi.fn(),
   lineageParse: vi.fn(),
   lineageGraph: vi.fn(),
+  dataAuditPage: vi.fn(),
 }))
 vi.mock('@/api/modules/data', () => api)
 
@@ -46,6 +47,7 @@ import PermissionPage from '../permission/index.vue'
 import SourcePage from '../source/index.vue'
 import PreviewPage from '../preview/index.vue'
 import LineagePage from '../lineage/index.vue'
+import AuditPage from '../audit/index.vue'
 
 const stubs = {
   TitleArea: { props: ['title'], template: '<header class="title-stub">{{ title }}</header>' },
@@ -83,6 +85,7 @@ const stubs = {
   'el-descriptions-item': { props: ['label'], template: '<div><slot /></div>' },
   'el-table': { template: '<div><slot /></div>' },
   'el-input-number': true,
+  'el-date-picker': true,
 }
 
 const mountPage = (comp: unknown) => mount(comp as never, { global: { stubs, directives: { loading: {} } } })
@@ -190,6 +193,21 @@ describe('数据域后台页加载失败可重试', () => {
     await flushPromises()
     expect(w.find('.state-stub').exists()).toBe(false)
     expect(w.find('.graph-svg').exists()).toBe(true)
+    w.unmount()
+  })
+
+  it('数据审计：加载失败不再抛未处理异常，显式提示并可重试', async () => {
+    api.dataAuditPage
+      .mockRejectedValueOnce(new Error('audit 500'))
+      .mockResolvedValueOnce({ data: { data: { records: [{ auditId: 1, operator: 'admin', operationType: 'QUERY' }], total: 1 } } })
+    const w = mountPage(AuditPage)
+    await flushPromises()
+    expect(w.text()).toContain('数据审计加载失败：audit 500')
+    expect(w.find('.table-stub').exists()).toBe(false)
+    await w.find('.alert-stub .btn-stub').trigger('click')
+    await flushPromises()
+    expect(w.text()).not.toContain('数据审计加载失败')
+    expect(w.find('.table-stub').attributes('data-count')).toBe('1')
     w.unmount()
   })
 })

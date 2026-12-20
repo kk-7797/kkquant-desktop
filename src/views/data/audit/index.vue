@@ -12,7 +12,17 @@
         <el-button :icon="Refresh" @click="reset">重置</el-button>
       </div>
 
-      <DataTable :data="list" :loading="loading" stripe @refresh="load">
+      <el-alert
+        v-if="loadError"
+        type="error"
+        :closable="false"
+        show-icon
+        style="margin-bottom: 12px"
+        :title="`数据审计加载失败：${loadError}`"
+      >
+        <el-button size="small" plain @click="load">重试</el-button>
+      </el-alert>
+      <DataTable v-else :data="list" :loading="loading" stripe @refresh="load">
         <el-table-column prop="auditId" label="ID" width="90" />
         <el-table-column prop="operator" label="操作人" width="120" />
         <el-table-column prop="operatorType" label="操作人类型" width="120" />
@@ -26,7 +36,7 @@
           </template>
         </el-table-column>
       </DataTable>
-      <pagination-bar v-model:current-page="query.pageNum" v-model:page-size="query.pageSize" :total="total" @change="load" />
+      <pagination-bar v-if="!loadError" v-model:current-page="query.pageNum" v-model:page-size="query.pageSize" :total="total" @change="load" />
     </el-card>
 
     <el-dialog v-model="detailVisible" title="审计详情" width="680px" append-to-body>
@@ -46,6 +56,7 @@ import PaginationBar from '@/components/business/PaginationBar.vue'
 defineOptions({ name: 'DataAuditIndex' })
 
 const loading = ref(false)
+const loadError = ref('')
 const list = ref<any[]>([])
 const total = ref(0)
 const query = reactive({ pageNum: 1, pageSize: 15, operator: '', operationType: '', sourceCode: '' })
@@ -54,8 +65,14 @@ const timeRange = ref<[string, string] | null>(null)
 const detailVisible = ref(false)
 const detailText = ref('')
 
+function errTextOf(e: unknown, fallback: string): string {
+  const err = e as { response?: { data?: { msg?: string } }; message?: string } | null
+  return err?.response?.data?.msg || err?.message || fallback
+}
+
 async function load() {
   loading.value = true
+  loadError.value = ''
   try {
     const params: any = { pageNum: query.pageNum, pageSize: query.pageSize, operator: query.operator || undefined, operationType: query.operationType || undefined, sourceCode: query.sourceCode || undefined }
     if (timeRange.value) { params.startTime = timeRange.value[0]; params.endTime = timeRange.value[1] }
@@ -63,6 +80,10 @@ async function load() {
     const d = (r as any)?.data?.data
     list.value = d?.records || []
     total.value = d?.total ?? list.value.length
+  } catch (e) {
+    list.value = []
+    total.value = 0
+    loadError.value = errTextOf(e, '未知错误')
   } finally { loading.value = false }
 }
 function reset() { query.operator = ''; query.operationType = ''; query.sourceCode = ''; timeRange.value = null; load() }
