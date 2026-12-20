@@ -3,6 +3,10 @@
     <TitleArea title="设备管理" description="本地 guling-trader / 同花顺客户端 设备登记、密钥对与解绑" :loading="loading" show-refresh @refresh="loadData" />
 
     <el-card shadow="never" class="section-card">
+      <StateBlock v-if="loadError" type="error" :title="`设备列表加载失败：${loadError}`">
+        <el-button type="primary" @click="loadData">重试</el-button>
+      </StateBlock>
+      <template v-else>
       <DataTable :data="devices" :loading="loading" stripe @refresh="loadData">
         <template #toolbar>
           <el-button v-permission="'relay:devices:add'" type="primary" :icon="Plus" @click="openAdd">新增设备</el-button>
@@ -61,6 +65,7 @@
           @size-change="loadData"
         />
       </div>
+      </template>
     </el-card>
 
     <!-- 新增设备 -->
@@ -144,9 +149,11 @@ import { ElMessage } from 'element-plus'
 import TitleArea from '@/components/business/TitleArea.vue'
 import DataTable from '@/components/business/DataTable.vue'
 import BrokerSelect from '@/components/business/BrokerSelect.vue'
+import StateBlock from '@/components/common/StateBlock.vue'
 import { formatTime, statusTagType, copyText } from '@/utils/relay-ui'
 
 const loading = ref(false)
+const loadError = ref('')
 const submitting = ref(false)
 const devices = ref<any[]>([])
 const pageNum = ref(1)
@@ -155,6 +162,7 @@ const total = ref(0)
 
 async function loadData() {
   loading.value = true
+  loadError.value = ''
   try {
     const res = (await userRelayApi.listDevices({ pageNum: pageNum.value, pageSize: pageSize.value })) as any
     const list = res?.devices ?? res?.records ?? res?.list ?? []
@@ -162,7 +170,8 @@ async function loadData() {
     total.value = res?.total ?? devices.value.length
   } catch (e: any) {
     devices.value = []
-    ElMessage.error(e?.response?.data?.msg || e?.message || '设备列表加载失败')
+    total.value = 0
+    loadError.value = e?.response?.data?.msg || e?.message || '设备列表加载失败'
   } finally {
     loading.value = false
   }

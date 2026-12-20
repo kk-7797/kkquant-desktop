@@ -20,6 +20,10 @@
         <el-button v-permission="'relay:sm2:add'" type="success" :icon="Plus" @click="openCreate">新增配对</el-button>
       </div>
 
+      <StateBlock v-if="loadError" type="error" :title="`SM2 配对记录加载失败：${loadError}`">
+        <el-button type="primary" @click="loadData">重试</el-button>
+      </StateBlock>
+      <template v-else>
       <DataTable :data="devices" :loading="loading" stripe @refresh="loadData">
         <template #empty>
           <el-empty description="暂无 SM2 配对记录" />
@@ -76,6 +80,7 @@
           @size-change="loadData"
         />
       </div>
+      </template>
     </el-card>
 
     <!-- 新增 / 编辑 -->
@@ -123,11 +128,13 @@ import { ElMessage } from 'element-plus'
 import { useUserStore } from '@/stores/user'
 import TitleArea from '@/components/business/TitleArea.vue'
 import DataTable from '@/components/business/DataTable.vue'
+import StateBlock from '@/components/common/StateBlock.vue'
 import { formatTime } from '@/utils/relay-ui'
 
 const canEditSm2 = computed(() => useUserStore().permissions.includes('relay:sm2:update'))
 
 const loading = ref(false)
+const loadError = ref('')
 const submitting = ref(false)
 const devices = ref<any[]>([])
 const total = ref(0)
@@ -164,6 +171,7 @@ const form = reactive<{
 
 async function loadData() {
   loading.value = true
+  loadError.value = ''
   try {
     const enabled = enabledFilter.value === '' ? undefined : enabledFilter.value === 'true'
     const res = (await userRelayApi.listSm2Devices({
@@ -177,7 +185,8 @@ async function loadData() {
     total.value = res?.total ?? devices.value.length
   } catch (e: any) {
     devices.value = []
-    ElMessage.error(e?.response?.data?.msg || e?.message || 'SM2 列表加载失败')
+    total.value = 0
+    loadError.value = e?.response?.data?.msg || e?.message || 'SM2 列表加载失败'
   } finally {
     loading.value = false
   }
@@ -224,8 +233,9 @@ async function onTenantChange(tenantId: string) {
   try {
     const res = (await userRelayApi.sm2UserOptions(tenantId)) as any
     userOptions.value = res?.options ?? res?.data?.options ?? []
-  } catch {
+  } catch (e: any) {
     userOptions.value = []
+    ElMessage.error(e?.response?.data?.msg || e?.message || '用户列表加载失败')
   }
 }
 

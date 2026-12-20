@@ -6,6 +6,11 @@
       以下为只读快照，由 kk-quant 从 sys_config 与启动参数聚合。修改中继 API Key / Device 请在对应页面操作并「推送」热生效。
     </el-alert>
 
+    <StateBlock v-if="loadError" type="error" :title="`配置加载失败：${loadError}`">
+      <el-button type="primary" @click="load">重试</el-button>
+    </StateBlock>
+
+    <template v-else>
     <el-card shadow="never" v-loading="loading" class="section-card">
       <template #header><span>链路准备度</span></template>
       <el-row :gutter="16">
@@ -34,16 +39,18 @@
         </el-descriptions-item>
       </el-descriptions>
     </el-card>
+    </template>
   </div>
 </template>
 
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
 import { userRelayApi } from '@/api/modules/user-relay'
-import { ElMessage } from 'element-plus'
 import TitleArea from '@/components/business/TitleArea.vue'
+import StateBlock from '@/components/common/StateBlock.vue'
 
 const loading = ref(false)
+const loadError = ref('')
 const data = ref<any>({})
 const lights = ref<any[]>([])
 
@@ -63,11 +70,14 @@ function buildLights(d: any) {
 
 async function load() {
   loading.value = true
+  loadError.value = ''
   try {
     data.value = (await userRelayApi.getConfig()) as any
     buildLights(data.value)
   } catch (e: any) {
-    ElMessage.error(e?.response?.data?.msg || e?.message || '配置加载失败')
+    data.value = {}
+    lights.value = []
+    loadError.value = e?.response?.data?.msg || e?.message || '配置加载失败'
   } finally {
     loading.value = false
   }

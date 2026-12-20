@@ -3,7 +3,10 @@
     <TitleArea title="API Key 管理" description="中继访问密钥的创建、推送与吊销（明文仅创建时展示一次）" :loading="loading" show-refresh @refresh="loadData" />
 
     <el-card shadow="never" class="section-card">
-      <DataTable :data="keys" :loading="loading" stripe @refresh="loadData">
+      <StateBlock v-if="loadError" type="error" :title="`API Key 列表加载失败：${loadError}`">
+        <el-button type="primary" @click="loadData">重试</el-button>
+      </StateBlock>
+      <DataTable v-else :data="keys" :loading="loading" stripe @refresh="loadData">
         <template #toolbar>
           <el-button v-permission="'relay:apikey:add'" type="primary" :icon="Plus" @click="openCreate">创建 Key</el-button>
         </template>
@@ -102,9 +105,11 @@ import { userRelayApi } from '@/api/modules/user-relay'
 import { ElMessage } from 'element-plus'
 import TitleArea from '@/components/business/TitleArea.vue'
 import DataTable from '@/components/business/DataTable.vue'
+import StateBlock from '@/components/common/StateBlock.vue'
 import { formatTime, copyText } from '@/utils/relay-ui'
 
 const loading = ref(false)
+const loadError = ref('')
 const submitting = ref(false)
 const keys = ref<any[]>([])
 
@@ -112,12 +117,13 @@ const scopes = ['DEVICE', 'READ', 'TRADE', 'ADMIN', 'ALL']
 
 async function loadData() {
   loading.value = true
+  loadError.value = ''
   try {
     const res = (await userRelayApi.listApiKeys()) as any
     keys.value = Array.isArray(res) ? res : (res?.list ?? res?.rows ?? [])
   } catch (e: any) {
     keys.value = []
-    ElMessage.error(e?.response?.data?.msg || e?.message || 'API Key 列表加载失败')
+    loadError.value = e?.response?.data?.msg || e?.message || 'API Key 列表加载失败'
   } finally {
     loading.value = false
   }

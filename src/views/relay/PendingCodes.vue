@@ -11,7 +11,10 @@
     </el-alert>
 
     <el-card shadow="never" class="section-card">
-      <DataTable :data="codes" :loading="loading" stripe @refresh="loadData">
+      <StateBlock v-if="loadError" type="error" :title="`配对码列表加载失败：${loadError}`">
+        <el-button type="primary" @click="loadData">重试</el-button>
+      </StateBlock>
+      <DataTable v-else :data="codes" :loading="loading" stripe @refresh="loadData">
         <template #empty>
           <el-empty description="当前无待确认的配对码" />
         </template>
@@ -67,6 +70,7 @@ import { userRelayApi } from '@/api/modules/user-relay'
 import { ElMessage } from 'element-plus'
 import TitleArea from '@/components/business/TitleArea.vue'
 import DataTable from '@/components/business/DataTable.vue'
+import StateBlock from '@/components/common/StateBlock.vue'
 import { usePolling } from '@/composables/core/usePolling'
 
 /**
@@ -106,6 +110,7 @@ function errorMessage(e: unknown, fallback: string): string {
 
 const codes = ref<PendingCodeRow[]>([])
 const loading = ref(false)
+const loadError = ref('')
 
 /**
  * 统一时间解析（秒）。
@@ -139,6 +144,7 @@ function timeLeft(expiresAt: number | string | null | undefined) {
 
 async function loadData() {
   loading.value = true
+  loadError.value = ''
   try {
     const res: unknown = await userRelayApi.listPendingCodes()
     const payload = (res ?? {}) as Record<string, unknown>
@@ -159,16 +165,20 @@ async function loadData() {
     }
   } catch (e: unknown) {
     codes.value = []
-    ElMessage.error(errorMessage(e, '配对码列表加载失败'))
+    loadError.value = errorMessage(e, '配对码列表加载失败')
   } finally {
     loading.value = false
   }
 }
 
 async function handleRevoke(code: string) {
-  await userRelayApi.revokePendingCode(code)
-  ElMessage.success('配对码已撤销')
-  await loadData()
+  try {
+    await userRelayApi.revokePendingCode(code)
+    ElMessage.success('配对码已撤销')
+    await loadData()
+  } catch (e: unknown) {
+    ElMessage.error(errorMessage(e, '撤销失败'))
+  }
 }
 
 async function handleConfirm(code: string) {
