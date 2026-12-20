@@ -93,20 +93,7 @@
         @open-caps="openDataCapabilities"
       />
 
-      <section class="wb-card">
-        <header class="wb-card-head">
-          <span class="wb-card-title">实盘持仓风险</span>
-          <span class="wb-card-hint">仅券商快照口径</span>
-        </header>
-        <div v-if="liveRiskView" class="wb-metrics">
-          <div v-for="m in liveRiskView.metrics" :key="m.label" class="wb-metric">
-            <span class="wb-metric-value" :class="'tone-' + m.tone">{{ m.value }}</span>
-            <span class="wb-metric-label">{{ m.label }}</span>
-          </div>
-        </div>
-        <div v-else class="wb-empty">{{ liveRiskEmpty }}</div>
-        <p v-if="liveRiskView" class="wb-note">{{ liveRiskView.note }}</p>
-      </section>
+      <LiveRiskCard :view="liveRiskView" :empty-text="liveRiskEmpty" />
 
       <section class="wb-card wb-live-actions">
         <header class="wb-card-head">
@@ -460,6 +447,7 @@ import {
 } from '@/utils/confirm-card'
 import AccountOverviewCard from './components/AccountOverviewCard.vue'
 import RiskOverviewCard from './components/RiskOverviewCard.vue'
+import LiveRiskCard from './components/LiveRiskCard.vue'
 import StrategyLibraryCard from './components/StrategyLibraryCard.vue'
 import AdviceReviewCard from './components/AdviceReviewCard.vue'
 import AlertsBanner from './components/AlertsBanner.vue'
