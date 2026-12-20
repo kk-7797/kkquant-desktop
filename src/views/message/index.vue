@@ -2,6 +2,9 @@
   <div class="page-container">
     <PageHeader title="我的消息" description="站内信与通知公告统一收件箱" />
 
+    <el-alert v-if="summaryError" type="warning" :closable="false" show-icon :title="`未读汇总读取失败（未读统计显示为 0）：${summaryError}`" style="margin-bottom: 12px">
+      <el-button size="small" plain @click="loadSummary">重试</el-button>
+    </el-alert>
     <el-row :gutter="16" class="summary-row">
       <el-col :span="8">
         <StatCard label="站内信未读" :value="summary.messageUnread" :decimals="0" />
@@ -146,6 +149,7 @@ const total = ref(0)
 const pageNum = ref(1)
 const pageSize = ref(20)
 const summary = reactive({ messageUnread: 0, noticeUnread: 0, total: 0 })
+const summaryError = ref('')
 
 const drawer = ref(false)
 const detailLoading = ref(false)
@@ -167,14 +171,18 @@ function errTextOf(e: unknown, fallback: string): string {
 }
 
 async function loadSummary() {
+  summaryError.value = ''
   try {
     const res = await getUnreadSummary()
     const d = unwrapApi<{ messageUnread?: number; noticeUnread?: number; total?: number }>(res) ?? {}
     summary.messageUnread = d.messageUnread ?? 0
     summary.noticeUnread = d.noticeUnread ?? 0
     summary.total = d.total ?? 0
-  } catch {
-    /* 未读数加载失败不阻塞列表 */
+  } catch (e) {
+    summary.messageUnread = 0
+    summary.noticeUnread = 0
+    summary.total = 0
+    summaryError.value = errTextOf(e, '未知错误')
   }
 }
 

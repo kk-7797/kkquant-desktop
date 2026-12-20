@@ -37,7 +37,7 @@ import NoticeCenter from '../index.vue'
 import MessageInbox from '@/views/message/index.vue'
 
 const stubs = {
-  TitleArea: { props: ['title'], template: '<header class="title-stub">{{ title }}</header>' },
+  TitleArea: { props: ['title', 'description'], template: '<header class="title-stub">{{ title }} {{ description }}</header>' },
   PageHeader: { props: ['title'], template: '<header class="title-stub">{{ title }}</header>' },
   PageCard: { template: '<section class="el-card-stub"><slot /></section>' },
   StatCard: { props: ['label'], template: '<div class="stat-stub">{{ label }}</div>' },
@@ -105,6 +105,38 @@ describe('通知与消息页加载失败可重试', () => {
     await flushPromises()
     expect(w.find('.state-stub').exists()).toBe(false)
     expect(w.find('.table-stub').attributes('data-count')).toBe('1')
+    w.unmount()
+  })
+
+  it('通知中心：未读数量读取失败显式告警，重试后恢复', async () => {
+    noticeApi.getNoticeViewList.mockResolvedValue({ data: { data: { records: [], total: 0 } } })
+    noticeApi.getUnreadCount
+      .mockRejectedValueOnce(new Error('unread 500'))
+      .mockResolvedValueOnce({ data: { data: 3 } })
+    const w = mountPage(NoticeCenter)
+    await flushPromises()
+    expect(w.text()).toContain('未读数量读取失败')
+    expect(w.text()).toContain('unread 500')
+    expect(w.text()).toContain('企业通知未读数读取失败')
+    await w.find('.alert-stub .btn-stub').trigger('click')
+    await flushPromises()
+    expect(w.text()).not.toContain('未读数量读取失败')
+    expect(w.text()).toContain('企业通知 3 条未读')
+    w.unmount()
+  })
+
+  it('我的消息：未读汇总读取失败显式告警，重试后恢复', async () => {
+    messageApi.getUnreadSummary
+      .mockRejectedValueOnce(new Error('summary 500'))
+      .mockResolvedValueOnce({ data: { data: { messageUnread: 2, noticeUnread: 1, total: 3 } } })
+    messageApi.getMessageViewList.mockResolvedValue({ data: { data: { records: [], total: 0 } } })
+    const w = mountPage(MessageInbox)
+    await flushPromises()
+    expect(w.text()).toContain('未读汇总读取失败')
+    expect(w.text()).toContain('summary 500')
+    await w.find('.alert-stub .btn-stub').trigger('click')
+    await flushPromises()
+    expect(w.text()).not.toContain('未读汇总读取失败')
     w.unmount()
   })
 })

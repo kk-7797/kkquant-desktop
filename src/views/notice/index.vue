@@ -15,6 +15,16 @@
       title="单机模式不连接服务端"
       description="本页只显示本机运行告警。企业通知（公告/提醒/系统消息）存在云端，需切到在线模式并登录后查看。"
     />
+    <el-alert
+      v-if="!cloudLocked && unreadError"
+      class="toolbar-card"
+      type="warning"
+      :closable="false"
+      show-icon
+      :title="`未读数量读取失败（全部已读按钮状态与副标题可能不准）：${unreadError}`"
+    >
+      <el-button size="small" plain @click="loadUnread">重试</el-button>
+    </el-alert>
 
     <!-- 本机运行告警：侧栏徽标 = 未读企业通知 + 未确认告警，两段都在本页出现，
          才不会出现「徽标 15、点进来却是空表」 -->
@@ -180,7 +190,8 @@ const alertsLoading = ref(false)
 
 const subtitleText = computed(() => {
   const parts: string[] = []
-  parts.push(unreadCount.value > 0 ? `企业通知 ${unreadCount.value} 条未读` : '企业通知全部已读')
+  if (unreadError.value) parts.push('企业通知未读数读取失败')
+  else parts.push(unreadCount.value > 0 ? `企业通知 ${unreadCount.value} 条未读` : '企业通知全部已读')
   if (localAlerts.value.length) parts.push(`本机告警 ${localAlerts.value.length} 个事件未确认`)
   return parts.join(' · ')
 })
@@ -219,6 +230,7 @@ const loadError = ref('')
 const list = ref<NoticeViewDTO[]>([])
 const total = ref(0)
 const unreadCount = ref(0)
+const unreadError = ref('')
 const query = reactive({
   pageNum: 1,
   pageSize: 15,
@@ -266,13 +278,15 @@ async function load() {
 }
 
 async function loadUnread() {
+  unreadError.value = ''
   try {
     const res = await getUnreadCount()
     // base.ts 拦截器返回 AxiosResponse：res.data = R<T> body，业务数据在 body.data
     const payload = (res as any)?.data?.data ?? (res as any)?.data
     unreadCount.value = Number(payload ?? 0)
-  } catch {
-    /* ignore */
+  } catch (e: any) {
+    unreadCount.value = 0
+    unreadError.value = e?.response?.data?.msg || e?.message || '未知错误'
   }
 }
 
