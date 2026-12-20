@@ -6,19 +6,9 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Refresh, Setting, Tools, Star, VideoPlay } from '@element-plus/icons-vue'
 import { useUserStore } from '@/stores/user'
-import { useAppStore } from '@/stores/app'
 import { useSettingsStore } from '@/stores/settings'
 import { useAgentModelStore } from '@/stores/agent'
 import { useChatStore } from '@/stores/chat'
-import {
-  listAgentTokens,
-  createAgentToken,
-  revokeAgentToken,
-  rotateAgentToken,
-  type AgentTokenRow,
-  type CreatedAgentToken
-} from '@/api/modules/agent-token'
-import { unwrapApi } from '@/utils/api-response'
 import { SPONSOR_CARDS } from '@/constants/sponsor'
 import { syncMcpMode } from '@/agent/runtime'
 import { getLocalHealth, getLocalTrust, getPythonChoice, purgeAllLocalData, type LocalHealth, type PythonChoiceInfo } from '@/api/modules/local'
@@ -46,17 +36,10 @@ import {
 } from '@/api/modules/data-capability'
 import { adjustHeadline } from '@/utils/adjust-check'
 import { calendarSourceLabel, calendarSyncOutcome } from '@/utils/calendar-source'
-import {
-  breadthHeadline,
-  breadthSegments,
-  limitHeadline,
-  marketCaveat,
-  turnoverLine
-} from '@/utils/market-breadth'
 import { invoke, isTauri } from '@/composables/useTauri'
 import { engineContractState } from '@/utils/engine-contract'
 import { resolveRuntimeView } from '@/utils/settings-runtime'
-import { capabilityGroups, capabilityHint, capabilityTone, dataStoreTone as storeToneView } from '@/utils/data-caps-view'
+import { dataStoreTone as storeToneView } from '@/utils/data-caps-view'
 import { spaceLabelText } from '@/utils/user-space'
 import { marketStatusText } from '@/utils/personal-workbench'
 import AiModelDialog from '@/components/ai-gen/AiModelDialog.vue'
@@ -64,34 +47,19 @@ import GuestDataAdoptDialog from '@/components/business/GuestDataAdoptDialog.vue
 import { useGuestDataAdopt } from '@/composables/useGuestDataAdopt'
 import { useCapabilitySummary } from '@/composables/useCapabilitySummary'
 import { adoptEntryDesc, adoptProbeFeedback } from '@/utils/standalone-adopt'
-import { deliveryBadge, deliveryText } from '@/utils/runtime-modes'
 import MemoryPanel from '@/views/agent/components/MemoryPanel.vue'
 import EnvironmentSetupDialog from '@/components/business/EnvironmentSetupDialog.vue'
 import SettingsPreferencesCards from './components/SettingsPreferencesCards.vue'
 import LocalDataStoreCard from './components/LocalDataStoreCard.vue'
+import DataCapabilityCard from './components/DataCapabilityCard.vue'
 import SettingsAdvancedSection from './components/SettingsAdvancedSection.vue'
-import {
-  CAP_ACTION_LABELS,
-  capDetailText,
-  resolveCapAction,
-  type CapActionKey
-} from '@/utils/capability-action'
-import {
-  capTone,
-  capSource,
-  capLastOk,
-  capError,
-  capCompliance,
-  capFieldsText,
-  capHistoryText
-} from '@/utils/capability-format'
+import type { CapActionKey } from '@/utils/capability-action'
 import ClearLocalDataDialog from '@/components/business/ClearLocalDataDialog.vue'
 import { clearLocalPersistedData } from '@/utils/clear-local-data'
 
 const router = useRouter()
 const route = useRoute()
 const user = useUserStore()
-const app = useAppStore()
 const settingsStore = useSettingsStore()
 const models = useAgentModelStore()
 const chat = useChatStore()
@@ -308,24 +276,6 @@ async function reprobeDataCaps() {
     dataCapsProbing.value = false
   }
 }
-
-const dataCapsHint = computed(() => capabilityHint(dataCaps.value))
-
-// 12 项可落地能力是主体；6 项"后续"单独折叠展示，让用户分得清"没有"与"有计划没接"
-const capGroups = computed(() => capabilityGroups(dataCaps.value?.capabilities ?? []))
-const showPlanned = ref(false)
-const dataCapsOk = computed(() => dataCaps.value?.summary.ok ?? 0)
-const dataCapsTotal = computed(() => dataCaps.value?.summary.total ?? 0)
-const dataCapsTone = computed(() => capabilityTone(dataCaps.value?.summary, dataCaps.value?.lastProbe))
-
-// 详情抽屉与"说明"：用户在应用里就能知道这些能力是什么，不用去翻仓库文档
-const capHelpOpen = ref(false)
-
-interface CapAction {
-  label: string
-  run: () => void
-}
-
 /** 动作的"点下去干什么"留在页面里（要碰 ElMessage / 路由 / 抽屉），
  *  "这一行该给哪个动作"的判定在 utils/capability-action.ts，那边有单测。 */
 const CAP_ACTION_RUNNERS: Record<CapActionKey, () => void> = {
@@ -338,29 +288,24 @@ const CAP_ACTION_RUNNERS: Record<CapActionKey, () => void> = {
   derive_limit_pool: deriveLocalLimitPool,
   derive_profile: deriveLocalProfile,
   derive_adj_factor: deriveLocalAdjFactor,
-  // 占位：实际按行调用，见下面 capAction 里的特例
   import_file: () => openDataImport('fundamental.report')
 }
 
-/** 每行最多给一个"能立刻做"的动作，其余引导写在文案里，避免一排按钮 */
-function capAction(cap: CapabilityItem): CapAction | null {
-  const key = resolveCapAction(cap)
-  if (!key) return null
-  const run = key === 'import_file'
-    ? () => openDataImport(cap.id)
-    : CAP_ACTION_RUNNERS[key]
-  return { label: CAP_ACTION_LABELS[key], run }
+/** 上游已按能力行给出动作 key，这里只负责执行对应 runner */
+function runCapAction(key: CapActionKey, cap: CapabilityItem) {
+  const run = key === 'import_file' ? () => openDataImport(cap.id) : CAP_ACTION_RUNNERS[key]
+  run()
 }
 
 // 从工作台 chip 跳过来：滚到能力卡片并短暂高亮，避免用户落地后找不到
-const capCardRef = ref<HTMLElement | null>(null)
+const capCardRef = ref<InstanceType<typeof DataCapabilityCard> | null>(null)
 const capCardFocus = ref(false)
 
 function focusCapabilityCard() {
   if (route.query.focus !== 'data-capability') return
   void nextTick(() => {
     window.setTimeout(() => {
-      capCardRef.value?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+      capCardRef.value?.scrollIntoView()
       capCardFocus.value = true
       window.setTimeout(() => {
         capCardFocus.value = false
@@ -368,7 +313,6 @@ function focusCapabilityCard() {
     }, 350)
   })
 }
-
 // ── 本地数据仓（P2）：断网回测到底有没有数 ───────────────────
 // 在线回测成功后会自动写穿；这里只展示覆盖与质量问题，不提供批量下载入口，
 // 避免用户误以为能「一键补齐全市场」——补数需要明确标的与区间。
@@ -689,7 +633,6 @@ async function enablePublicResearch() {
 }
 
 /** 能力行的补充说明：公共源关着时那句「去哪开」就挂在这里（实现在 utils 里） */
-const capDetail = capDetailText
 
 async function changeInterval(value: number | undefined) {  if (!value) return
   try {
@@ -850,206 +793,26 @@ onMounted(() => {
     </section>
 
     <!-- 数据能力（P0）：把「本机有什么数据」说清楚，避免策略跑不起来时靠猜 -->
-    <section ref="capCardRef" class="st-card span-2" :class="{ 'dc-card--focus': capCardFocus }">
-      <header class="st-card-head">
-        <span>数据能力</span>
-        <span class="st-pill" :class="`pill--${dataCapsTone}`">
-          {{ dataCaps ? `可用 ${dataCapsOk}/${dataCapsTotal}` : '读取中' }}
-        </span>
-        <el-button link type="primary" class="dc-help-btn" @click="capHelpOpen = true">说明</el-button>
-      </header>
-      <div class="st-row">
-        <div class="row-main">
-          <div class="row-title">本机行情数据清单</div>
-          <div class="row-desc">
-            <template v-if="dataCapsError">{{ dataCapsError }}</template>
-            <template v-else-if="!dataCaps">正在读取本机能力…</template>
-            <template v-else>
-              可用 {{ dataCaps.summary.ok }} 项 · 异常 {{ dataCaps.summary.error ?? 0 }} 项 ·
-              该源不支持 {{ dataCaps.summary.unsupported ?? 0 }} 项 · 待生成
-              {{ dataCaps.summary.empty ?? 0 }} 项<template
-                v-if="dataCaps.summary.unavailable"
-              > · 网关不可用 {{ dataCaps.summary.unavailable }} 项</template> · 规划中
-              {{ dataCaps.summary.planned }} 项。实时行情统一来自 kkdate；回测可优先读本地仓。缺失项不会被静默替代；{{ dataCaps.gateEnabled ? '数据门禁已开启，依赖缺失能力的策略会在运行前被拦下。' : '数据门禁未开启（下方开关或 QD_DATA_GATE=1 可开启），缺失只在回测/启动前提示。' }}
-            </template>
-          </div>
-          <div v-if="dataCapsHint" class="row-desc dc-hint">{{ dataCapsHint }}</div>
-        </div>
-        <div class="row-action">
-          <el-button
-            size="small"
-            plain
-            :icon="Refresh"
-            :loading="dataCapsLoading && !dataCaps"
-            @click="loadDataCaps(true)"
-          >
-            刷新
-          </el-button>
-          <el-button size="small" type="primary" plain :loading="dataCapsProbing" @click="reprobeDataCaps">
-            重新探测
-          </el-button>
-        </div>
-      </div>
-      <div class="st-row">
-        <div class="row-main">
-          <div class="row-title">策略数据门禁</div>
-          <div class="row-desc">
-            开启后，依赖缺失能力的策略在运行/运行实例启动前被直接拦下（fail-closed）；关闭时只提示不拦截。
-            该开关只在本机生效，不同步到云端。
-          </div>
-        </div>
-        <div class="row-action">
-          <el-switch
-            :model-value="settingsStore.isOn('data.gate')"
-            :loading="settingsStore.saving"
-            @change="(v) => toggleDataSwitch('data.gate', Boolean(v))"
-          />
-        </div>
-      </div>
-      <div class="st-row">
-        <div class="row-main">
-          <div class="row-title">启动时自动探测数据源</div>
-          <div class="row-desc">
-            每次启动引擎顺手探一轮 kkdate（约 8 秒，后台跑），首屏能力清单直接有结论；
-            关掉后要手动点「重新探测」。
-          </div>
-        </div>
-        <div class="row-action">
-          <el-switch
-            :model-value="settingsStore.isOn('data.probe.auto')"
-            :loading="settingsStore.saving"
-            @change="(v) => toggleDataSwitch('data.probe.auto', Boolean(v))"
-          />
-        </div>
-      </div>
-      <div class="st-row">
-        <div class="row-main">
-          <div class="row-title">公共研究源（财报 / 一致预期 / 估值历史 / 公告）</div>
-          <div class="row-desc">
-            开启后可按需抓取东方财富公开接口的四类研究数据：财报摘要、机构一致预期、
-            市盈率历史、公告索引。默认关闭；抓取结果只落在本机数据仓，仅供自用，
-            不得再分发或对外提供。该开关只在本机生效，不同步到云端。
-          </div>
-        </div>
-        <div class="row-action">
-          <el-switch
-            :model-value="settingsStore.isOn('data.public_sources')"
-            :loading="settingsStore.saving"
-            @change="(v) => toggleDataSwitch('data.public_sources', Boolean(v))"
-          />
-        </div>
-      </div>
-      <div
-        v-if="settingsStore.isOn('data.public_sources')"
-        class="st-row"
-      >
-        <div class="row-main">
-          <div class="row-title">市场宽度（涨跌分布 / 成交额榜）</div>
-          <div class="row-desc">
-            涨跌分布来自东财 push2ex（只给家数），成交额榜来自新浪 hs_a（单位元、来源不给交易日期）。
-            两家统计范围不同，不能拼在一起算；这两条只用于看当日市场，不进策略数据线。
-          </div>
-          <div v-if="marketBreadth?.summary.total" class="mw-bars">
-            <span
-              v-for="seg in breadthSegments(marketBreadth.summary)"
-              :key="seg.key"
-              class="mw-seg"
-              :class="`mw-seg--${seg.key}`"
-              :style="{ width: `${seg.pct}%` }"
-              :title="`${seg.key} ${seg.count}`"
-            />
-          </div>
-          <div class="mw-text">{{ breadthHeadline(marketBreadth?.summary) }}</div>
-          <div v-if="limitHeadline(marketBreadth?.summary)" class="mw-text mw-text--muted">
-            {{ limitHeadline(marketBreadth?.summary) }}
-            <span v-if="marketBreadth?.asOf"> · {{ marketBreadth.asOf }}</span>
-          </div>
-          <div v-if="marketTurnover?.items.length" class="dc-list">
-            <div v-for="row in marketTurnover.items.slice(0, 5)" :key="row.symbol" class="dc-row">
-              <span class="dc-label">{{ row.symbol }}</span>
-              <span class="dc-source">{{ turnoverLine(row) }}</span>
-            </div>
-          </div>
-          <div class="dc-note">{{ marketCaveat() }}</div>
-        </div>
-        <div class="row-action">
-          <el-button size="small" plain :loading="marketLoading" @click="loadMarket(true)">
-            取一次
-          </el-button>
-        </div>
-      </div>
-      <div v-if="capGroups.ready.length" class="dc-list">
-        <el-popover
-          v-for="cap in capGroups.ready"
-          :key="cap.id"
-          placement="right"
-          :width="330"
-          trigger="hover"
-          :show-after="120"
-          popper-class="dc-popover"
-        >
-          <template #reference>
-            <div class="dc-row" :title="`${cap.label}：悬停查看详情`">
-              <span class="dc-dot" :class="`dc-dot--${capTone(cap.status)}`" />
-              <span class="dc-label">{{ cap.label }}</span>
-              <span class="dc-source">{{ capSource(cap) }}</span>
-              <span class="dc-state" :class="`dc-state--${capTone(cap.status)}`">{{ cap.statusLabel }}</span>
-              <span v-if="deliveryBadge(cap)" class="dc-state dc-state--muted">{{ deliveryBadge(cap)?.text }}</span>
-            </div>
-          </template>
-          <div class="dc-pop">
-            <div class="dc-pop-head">
-              <span class="dc-pop-name">{{ cap.label }}</span>
-              <code class="dc-pop-id">{{ cap.id }}</code>
-              <span class="dc-pop-state" :class="`dc-state--${capTone(cap.status)}`">{{ cap.statusLabel }}</span>
-            </div>
-            <p class="dc-pop-desc">{{ cap.description }}</p>
-            <div class="dc-pop-meta">
-              <div><span>频率</span><b>{{ cap.frequency }}</b></div>
-              <div><span>历史</span><b>{{ capHistoryText(cap) }}</b></div>
-              <div><span>时点</span><b>{{ cap.pitRequired ? '需发布时点（PIT）' : '无要求' }}</b></div>
-              <div v-if="deliveryBadge(cap)"><span>运行时</span><b>{{ deliveryText(cap) }}</b></div>
-              <div><span>字段</span><b>{{ capFieldsText(cap) }}</b></div>
-              <div><span>最近成功</span><b>{{ capLastOk(cap) || '尚无成功记录' }}</b></div>
-            </div>
-            <p v-if="capError(cap)" class="dc-pop-error">失败原因：{{ capError(cap) }}</p>
-            <p v-if="capDetail(cap)" class="dc-pop-error">{{ capDetail(cap) }}</p>
-            <p v-if="capCompliance(cap)" class="dc-pop-error">使用限制：{{ capCompliance(cap) }}</p>
-            <div class="dc-pop-actions">
-              <el-button size="small" :loading="dataCapsProbing" @click="reprobeDataCaps">重新探测</el-button>
-              <el-button
-                v-if="capAction(cap)"
-                size="small"
-                type="primary"
-                plain
-                @click="capAction(cap)?.run()"
-              >
-                {{ capAction(cap)?.label }}
-              </el-button>
-            </div>
-          </div>
-        </el-popover>
-      </div>
-
-      <button
-        v-if="capGroups.planned.length"
-        type="button"
-        class="dc-planned-toggle"
-        @click="showPlanned = !showPlanned"
-      >
-        <span>后续规划（{{ capGroups.planned.length }}）· 当前不可用</span>
-        <span class="dc-planned-chevron" :class="{ 'is-open': showPlanned }">▾</span>
-      </button>
-      <div v-if="showPlanned && capGroups.planned.length" class="dc-list dc-list--planned">
-        <div v-for="cap in capGroups.planned" :key="cap.id" class="dc-row">
-          <span class="dc-dot dc-dot--muted" />
-          <span class="dc-label">{{ cap.label }}</span>
-          <span class="dc-source">{{ cap.description }}</span>
-          <span class="dc-state">未接入</span>
-        </div>
-      </div>
-    </section>
-
+    <DataCapabilityCard
+      ref="capCardRef"
+      :data-caps="dataCaps"
+      :data-caps-loading="dataCapsLoading"
+      :data-caps-probing="dataCapsProbing"
+      :data-caps-error="dataCapsError"
+      :gate-on="settingsStore.isOn('data.gate')"
+      :probe-auto-on="settingsStore.isOn('data.probe.auto')"
+      :public-sources-on="settingsStore.isOn('data.public_sources')"
+      :settings-saving="settingsStore.saving"
+      :market-breadth="marketBreadth"
+      :market-turnover="marketTurnover"
+      :market-loading="marketLoading"
+      :focus="capCardFocus"
+      @refresh="loadDataCaps(true)"
+      @reprobe="reprobeDataCaps"
+      @toggle-data="toggleDataSwitch"
+      @fetch-market="loadMarket(true)"
+      @cap-action="runCapAction"
+    />
     <!-- 本地数据仓（P2）：断网回测有没有数、哪些数据降级过 -->
     <LocalDataStoreCard
       :data-store-tone="dataStoreTone"
@@ -1068,7 +831,6 @@ onMounted(() => {
       :data-store-gaps="dataStoreGaps"
       v-model:data-import-open="dataImportOpen"
       :data-import-capability="dataImportCapability"
-      v-model:cap-help-open="capHelpOpen"
       @sync-local-bars="syncLocalBars"
       @open-data-import="openDataImport"
       @load-data-store="loadDataStore"
@@ -1078,7 +840,8 @@ onMounted(() => {
       @check-forward="checkForward"
       @sync-calendar="syncCalendar"
       @imported="onDataImported"
-    />    <SettingsPreferencesCards
+    />
+    <SettingsPreferencesCards
       :toggle-setting="toggleSetting"
       :change-interval="changeInterval"
       :retry-setting-sync="retrySettingSync"
@@ -1256,9 +1019,6 @@ onMounted(() => {
     justify-content: flex-start;
   }
 
-  .st-card .dc-list {
-    grid-template-columns: 1fr;
-  }
 }
 
 .st-card-head {
@@ -1427,262 +1187,5 @@ onMounted(() => {
 }
 
 /* 设置同步状态（F09）：三态之一，禁止把"本机生效"画成"已同步" */
-/* 数据能力：12 项能力两列铺开，避免设置页被一条长竖列拉得过高 */
-.dc-hint {
-  color: var(--el-color-warning);
-}
-
-.dc-list {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  border-top: 1px solid var(--kk-border-card);
-}
-
-.dc-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  padding: 8px 16px;
-  font-size: var(--kk-font-size-sm);
-
-  &:nth-child(odd) {
-    border-right: 1px solid var(--kk-a-xffffff-045);
-  }
-
-  &:nth-child(n + 3) {
-    border-top: 1px solid var(--kk-a-xffffff-045);
-  }
-}
-
-.dc-dot {
-  flex: none;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--kk-text-muted);
-}
-
-.dc-dot--ok {
-  background: var(--el-color-success);
-}
-
-.dc-dot--warn {
-  background: var(--el-color-warning);
-}
-
-.dc-dot--error {
-  background: var(--el-color-danger);
-}
-
-.dc-label {
-  flex: none;
-  color: var(--kk-text-primary);
-  white-space: nowrap;
-}
-
-.dc-source {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  color: var(--kk-text-muted);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.dc-state {
-  flex: none;
-  color: var(--kk-text-muted);
-}
-
-.dc-state--ok {
-  color: var(--el-color-success);
-}
-
-.dc-state--warn {
-  color: var(--el-color-warning);
-}
-
-.dc-state--error {
-  color: var(--el-color-danger);
-}
-
-@media (max-width: 720px) {
-  .dc-list {
-    grid-template-columns: 1fr;
-  }
-
-  .dc-row:nth-child(odd) {
-    border-right: none;
-  }
-
-  .dc-row:nth-child(n + 2) {
-    border-top: 1px solid var(--kk-a-xffffff-045);
-  }
-}
-
-/* 数据能力明细：行内只看状态，内容/最近成功/失败原因放悬停，避免一行塞成小作文 */
-.dc-help-btn {
-  margin-left: auto;
-  font-size: var(--kk-font-size-sm);
-}
-
-.dc-card--focus {
-  box-shadow: 0 0 0 2px var(--kk-color-primary, var(--el-color-primary));
-  transition: box-shadow 0.3s ease;
-}
-
-.dc-planned-toggle {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  width: 100%;
-  padding: 8px 16px;
-  font-size: var(--kk-font-size-sm);
-  color: var(--kk-text-muted);
-  cursor: pointer;
-  background: transparent;
-  border: none;
-  border-top: 1px solid var(--kk-border-card);
-
-  &:hover {
-    color: var(--kk-text-secondary);
-  }
-}
-
-.dc-planned-chevron {
-  transition: transform 0.2s ease;
-
-  &.is-open {
-    transform: rotate(180deg);
-  }
-}
-
-.dc-list--planned {
-  opacity: 0.72;
-}
-
-.dc-dot--muted {
-  background: var(--kk-text-muted);
-}
-
-.dc-note {
-  color: var(--kk-text-muted);
-  font-size: var(--kk-font-size-xs);
-  line-height: 1.5;
-}
-
-/* 涨/平/跌 三段堆叠条：只表达占比，不加图例——下面一行文字给家数 */
-.mw-bars {
-  display: flex;
-  gap: 2px;
-  height: 6px;
-  margin: 8px 0 6px;
-  border-radius: var(--kk-radius-3xs);
-  overflow: hidden;
-  background: var(--kk-bg-sunken);
-}
-
-.mw-seg {
-  display: block;
-  height: 100%;
-}
-
-.mw-seg--up {
-  background: var(--kk-finance-up);
-}
-
-.mw-seg--flat {
-  background: var(--kk-text-muted);
-}
-
-.mw-seg--down {
-  background: var(--kk-finance-down);
-}
-
-.mw-text {
-  color: var(--kk-text-primary);
-  font-size: var(--kk-font-size-sm);
-  line-height: 1.6;
-}
-
-.mw-text--muted {
-  color: var(--kk-text-muted);
-  font-size: var(--kk-font-size-xs);
-}
-
-.dc-pop {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  font-size: var(--kk-font-size-sm);
-}
-
-.dc-pop-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-
-.dc-pop-name {
-  font-size: var(--kk-font-size-body);
-  font-weight: 600;
-  color: var(--kk-text-primary);
-}
-
-.dc-pop-id {
-  padding: 1px 6px;
-  font-size: var(--kk-font-size-xs);
-  color: var(--kk-text-muted);
-  background: var(--kk-bg-card-hover);
-  border-radius: var(--kk-radius-2xs);
-}
-
-.dc-pop-state {
-  margin-left: auto;
-}
-
-.dc-pop-desc {
-  margin: 0;
-  line-height: 1.6;
-  color: var(--kk-text-secondary);
-}
-
-.dc-pop-meta {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 6px 12px;
-
-  div {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    min-width: 0;
-  }
-
-  span {
-    font-size: var(--kk-font-size-xs);
-    color: var(--kk-text-muted);
-  }
-
-  b {
-    font-weight: 500;
-    color: var(--kk-text-primary);
-    word-break: break-word;
-  }
-}
-
-.dc-pop-error {
-  margin: 0;
-  line-height: 1.5;
-  color: var(--el-color-danger);
-}
-
-.dc-pop-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-}
 </style>
 

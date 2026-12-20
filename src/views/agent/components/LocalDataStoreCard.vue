@@ -157,7 +157,6 @@
     />
 
     <!-- 数据能力说明：应用内自查，不要求用户去翻仓库文档 -->
-    <DataCapHelpDrawer :open="capHelpOpen" @update:open="$emit('update:capHelpOpen', $event)" />
   </section>
 </template>
 
@@ -172,7 +171,6 @@ import type { DataQualityResponse } from '@/api/modules/data-capability'
 import { adjustCaveat, adjustHeadline, jumpText } from '@/utils/adjust-check'
 import { qualityEventText, gapReasonText } from '@/utils/data-quality-text'
 import DataImportDialog from '@/components/business/DataImportDialog.vue'
-import DataCapHelpDrawer from './DataCapHelpDrawer.vue'
 
 defineProps<{
   dataStoreTone: string
@@ -191,7 +189,6 @@ defineProps<{
   dataStoreGaps: NonNullable<DataQualityResponse['gaps']>
   dataImportOpen: boolean
   dataImportCapability: string
-  capHelpOpen: boolean
 }>()
 
 defineEmits<{
@@ -205,7 +202,6 @@ defineEmits<{
   (e: 'sync-calendar'): void
   (e: 'imported'): void
   (e: 'update:dataImportOpen', v: boolean): void
-  (e: 'update:capHelpOpen', v: boolean): void
 }>()
 </script>
 

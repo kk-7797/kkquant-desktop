@@ -8,11 +8,6 @@ const stubs = {
     emits: ['update:open', 'imported'],
     template: '<button class="import-stub" @click="$emit(\'update:open\', false); $emit(\'imported\')">{{ initialCapability }}</button>',
   },
-  DataCapHelpDrawer: {
-    props: ['open'],
-    emits: ['update:open'],
-    template: '<button class="help-stub" @click="$emit(\'update:open\', false)">help</button>',
-  },
   'el-button': {
     props: ['disabled', 'loading'],
     emits: ['click'],
@@ -38,7 +33,6 @@ function baseProps(overrides: Record<string, unknown> = {}) {
     dataStoreGaps: [] as never,
     dataImportOpen: false,
     dataImportCapability: 'fundamental.report',
-    capHelpOpen: false,
     ...overrides,
   }
 }
@@ -62,7 +56,7 @@ describe('LocalDataStoreCard 本地数据仓卡', () => {
     wrapper.unmount()
   })
 
-  it('有缓存时展示派生/复权/日历区与对应动作，并保留导入和说明弹层事件', async () => {
+  it('有缓存时展示派生/复权/日历区与对应动作，并保留导入弹层事件', async () => {
     const wrapper = mount(LocalDataStoreCard, {
       props: baseProps({
         dataStoreInfo: {
@@ -105,8 +99,6 @@ describe('LocalDataStoreCard 本地数据仓卡', () => {
     await wrapper.find('.import-stub').trigger('click')
     expect(wrapper.emitted('imported')).toEqual([[]])
     expect(wrapper.emitted('update:dataImportOpen')).toEqual([[false]])
-    await wrapper.find('.help-stub').trigger('click')
-    expect(wrapper.emitted('update:capHelpOpen')).toEqual([[false]])
     wrapper.unmount()
   })
 })
