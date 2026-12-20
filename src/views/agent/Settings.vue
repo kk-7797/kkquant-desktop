@@ -70,6 +70,7 @@ import { useCapabilitySummary } from '@/composables/useCapabilitySummary'
 import { adoptEntryDesc, adoptProbeFeedback } from '@/utils/standalone-adopt'
 import { deliveryBadge, deliveryText } from '@/utils/runtime-modes'
 import MemoryPanel from '@/views/agent/components/MemoryPanel.vue'
+import TokenIssuedDialog from '@/views/agent/components/TokenIssuedDialog.vue'
 import EnvironmentSetupDialog from '@/components/business/EnvironmentSetupDialog.vue'
 import DataImportDialog from '@/components/business/DataImportDialog.vue'
 import DataCapHelpDrawer from './components/DataCapHelpDrawer.vue'
@@ -796,17 +797,6 @@ async function submitToken() {
     ElMessage.error(`签发失败：${(e as Error)?.message || '接口异常'}`)
   } finally {
     creating.value = false
-  }
-}
-
-async function copyToken() {
-  const text = created.value?.token
-  if (!text) return
-  try {
-    await navigator.clipboard.writeText(text)
-    ElMessage.success('已复制到剪贴板')
-  } catch {
-    ElMessage.warning('复制失败，请手动选中复制')
   }
 }
 
@@ -1775,15 +1765,7 @@ onMounted(() => {
       <p class="sponsor-footnote">扫码前请核对收款主体；打赏后不提供发票与订单凭证。</p>
     </el-dialog>
 
-    <el-dialog v-model="createdVisible" title="令牌已签发（只显示这一次）" width="520px">
-      <p class="muted">请立即复制保存；关闭本窗口后无法再查看明文，丢失只能吊销重签。</p>
-      <el-input :model-value="created?.token" readonly>
-        <template #append>
-          <el-button @click="copyToken">复制</el-button>
-        </template>
-      </el-input>
-      <p class="muted" v-if="created?.expiresAt">到期时间：{{ created.expiresAt }}</p>
-    </el-dialog>
+    <TokenIssuedDialog :open="createdVisible" :token="created" @update:open="createdVisible = $event" />
 
     <AiModelDialog ref="modelDialogRef" />
     <EnvironmentSetupDialog :open="envSetupOpen" @update:open="onEnvOpenChange" />
