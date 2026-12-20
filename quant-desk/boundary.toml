@@ -7,9 +7,11 @@
 
 public = [
   "api",        # HTTP 契约面（L1/L2）
+  "calc",       # 确定性计算库（财报序列/公式/展示格式化），纯计算无 I/O
   "clients",    # 对 kkdate / kktrade 的客户端封装
   "contracts",  # 客户端与内核共享的 DTO / 常量 / 异常（B3，不含业务逻辑）
   "data",       # 行情落库与读取
+  "factor",     # 因子研究纯函数（IC/IR、分层回测、因子横评），api/routers/factor.py 直接依赖
   "local",      # 本地设置、诊断、日志
   "relay",      # 本机行情上云的中继客户端
   "trading",    # 通道协议规格 + 可达性探测 + 契约校验（与前端/Java 侧共享，随客户端分发）
@@ -17,6 +19,8 @@ public = [
 
 private = [
   "kkcore",    # 内核服务进程：承载私有模块，客户端产物不得包含
+  "catalog",   # Agent 能力目录：控制面单一真值，随 console 归入私有
+  "console",   # Agent 控制面：自然语言/语音操作量化系统的装配单元
   "strategy",  # 策略运行时：核心资产
   "risk",      # 风控规则与阈值
   "backtest",  # 回测口径与撮合假设

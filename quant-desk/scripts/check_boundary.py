@@ -108,10 +108,8 @@ def facade_violations() -> list[str]:
 def public_import_violations(public: list[str], private: list[str]) -> list[str]:
     """public 模块只能依赖 public：这是「客户端产物只含 public」的静态前提。"""
     names = "|".join(re.escape(name) for name in private)
-    pattern = re.compile(
-        r"from \.{1,5}(?:" + names + r")\b"
-        r"|from quant_desk\.(?:" + names + r")\b"
-    )
+    relative = re.compile(r"^\s*from\s+(\.+)(?:" + names + r")\b")
+    absolute = re.compile(r"\bfrom\s+quant_desk\.(?:" + names + r")\b")
     hits: list[str] = []
     for module in public:
         if module == "api":  # 由 facade_violations 单独检查，避免重复报
@@ -120,10 +118,19 @@ def public_import_violations(public: list[str], private: list[str]) -> list[str]
         if not directory.is_dir():
             continue
         for file in directory.rglob("*.py"):
+            # 相对导入按所在包解析：`data/gate.py` 的 `from .catalog` 是
+            # quant_desk.data.catalog（public），不是顶层私有模块 catalog；
+            # 只有点数爬出 public 包、回到 quant_desk 顶层时才构成越界。
+            package_parts = file.relative_to(SRC).parent.parts
             for number, line in enumerate(
                 file.read_text(encoding="utf-8").splitlines(), 1
             ):
-                if pattern.search(line):
+                match = relative.match(line)
+                if match:
+                    climb = len(match.group(1)) - 1
+                    if len(package_parts) - climb == 0:
+                        hits.append(f"{file.relative_to(ROOT)}:{number}")
+                elif absolute.search(line):
                     hits.append(f"{file.relative_to(ROOT)}:{number}")
     return hits
 
