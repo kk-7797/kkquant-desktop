@@ -7,7 +7,10 @@
     </PageHeader>
 
     <PageCard title="组合列表">
-      <DataTable :data="portfolioList" :loading="loading" border stripe @current-change="handleSelectPortfolio">
+      <StateBlock v-if="listError" type="error" :title="`组合列表加载失败：${listError}`">
+        <el-button type="primary" size="small" @click="loadList">重试</el-button>
+      </StateBlock>
+      <DataTable v-else :data="portfolioList" :loading="loading" border stripe @current-change="handleSelectPortfolio">
         <el-table-column prop="name" label="组合名称" min-width="150" />
         <el-table-column prop="benchmark" label="基准" width="120" />
         <el-table-column prop="status" label="状态" width="100" />
@@ -15,7 +18,7 @@
       </DataTable>
     </PageCard>
 
-    <ChartCard v-if="selectedPortfolio" :title="`净值曲线 — ${selectedPortfolio.name}`" :empty="navEmpty" :empty-text="'该组合暂无净值记录'" style="margin-top: 16px">
+    <ChartCard v-if="selectedPortfolio" :title="`净值曲线 — ${selectedPortfolio.name}`" :empty="!navError && navEmpty" :empty-text="'该组合暂无净值记录'" style="margin-top: 16px">
       <template #actions>
         <el-select v-model="period" size="small" style="width: 100px" @change="loadNav" aria-label="period">
           <el-option label="日" value="D" />
@@ -25,7 +28,10 @@
           <el-option label="年" value="Y" />
         </el-select>
       </template>
-      <div ref="navChartRef" style="height: 100%" />
+      <StateBlock v-if="navError" type="error" :title="`组合净值加载失败：${navError}`">
+        <el-button type="primary" size="small" @click="loadNav">重试</el-button>
+      </StateBlock>
+      <div v-else ref="navChartRef" style="height: 100%" />
     </ChartCard>
 
     <PageCard v-if="selectedPortfolio" title="Brinson 归因分析" style="margin-top: 16px">
@@ -80,6 +86,7 @@ import PageHeader from '@/components/business/PageHeader.vue'
 import PageCard from '@/components/business/PageCard.vue'
 import ChartCard from '@/components/business/ChartCard.vue'
 import DataTable from '@/components/business/DataTable.vue'
+import StateBlock from '@/components/common/StateBlock.vue'
 import { unwrapApi } from '@/utils/api-response'
 
 echarts.use([LineChart, GridComponent, TooltipComponent, LegendComponent, DataZoomComponent, CanvasRenderer])
@@ -120,6 +127,8 @@ const portfolioList = ref<Portfolio[]>([])
 const selectedPortfolio = ref<Portfolio | null>(null)
 const period = ref('D')
 const navEmpty = ref(false)
+const listError = ref('')
+const navError = ref('')
 const navChartRef = ref<HTMLElement>()
 let navChart: echarts.ECharts | null = null
 
@@ -131,8 +140,14 @@ const createForm = ref<{ name: string; benchmark: string; holdings: Holding[] }>
 })
 const weightSum = computed(() => createForm.value.holdings.reduce((s, h) => s + h.weight, 0))
 
+function errText(e: unknown, fallback: string) {
+  if (e instanceof Error && e.message) return e.message
+  return fallback
+}
+
 const loadList = async () => {
   loading.value = true
+  listError.value = ''
   try {
     const res = await request.get('/quant/portfolio/list')
     const raw = unwrapApi<RawPortfolio[]>(res) || []
@@ -146,8 +161,9 @@ const loadList = async () => {
         createTime: p.createTime,
       }))
       .filter((p) => Number.isFinite(p.id) && (p.id as number) > 0)
-  } catch {
+  } catch (e: unknown) {
     portfolioList.value = []
+    listError.value = errText(e, '未知错误')
   } finally {
     loading.value = false
   }
@@ -162,6 +178,7 @@ const handleSelectPortfolio = (row: Portfolio | null) => {
 
 const loadNav = async () => {
   if (!selectedPortfolio.value?.id) return
+  navError.value = ''
   try {
     const res = await request.get(`/quant/portfolio/${selectedPortfolio.value.id}/nav`)
     const records = unwrapApi<PortfolioNavRecord[]>(res) || []
@@ -183,8 +200,9 @@ const loadNav = async () => {
         { name: '超额收益', type: 'line', data: records.map((r) => Number(r.excessReturn ?? 0)) },
       ],
     }, true)
-  } catch {
-    navEmpty.value = true
+  } catch (e: unknown) {
+    navEmpty.value = false
+    navError.value = errText(e, '未知错误')
     navChart?.clear()
   }
 }

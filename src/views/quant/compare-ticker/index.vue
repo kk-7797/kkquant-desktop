@@ -53,6 +53,9 @@
     </PageCard>
 
     <el-drawer v-model="poolVisible" title="加入股票池" direction="rtl" size="400px" :append-to-body="true">
+      <el-alert v-if="poolError" type="warning" :closable="false" :title="poolError" style="margin-bottom: 12px">
+        <el-button link type="primary" @click="loadPools">重试</el-button>
+      </el-alert>
       <el-form label-width="80px">
         <el-form-item label="股票池">
           <el-select v-model="selectedPoolId" placeholder="选择股票池" style="width:100%" aria-label="股票池">
@@ -185,18 +188,27 @@ const handleCompare = async () => {
 // ── 加入股票池 ──────────────────────────────────────────────
 const poolVisible = ref(false)
 const pools = ref<StockPool[]>([])
+const poolError = ref('')
 const selectedPoolId = ref<number | undefined>()
 const poolSaving = ref(false)
 const poolTickers = computed<string[]>(() => result.value?.tickers ?? [])
+
+async function loadPools() {
+  poolError.value = ''
+  try {
+    const res = await listStockPools()
+    pools.value = res.data?.data || res.data || []
+  } catch (e: unknown) {
+    pools.value = []
+    poolError.value = '股票池列表加载失败：' + (e instanceof Error && e.message ? e.message : '未知错误')
+  }
+}
 
 async function openPoolDialog() {
   poolVisible.value = true
   selectedPoolId.value = undefined
   pools.value = []
-  try {
-    const res = await listStockPools()
-    pools.value = res.data?.data || res.data || []
-  } catch { pools.value = [] }
+  await loadPools()
 }
 
 async function confirmAddToPool() {
