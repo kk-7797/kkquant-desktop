@@ -43,6 +43,17 @@
         </el-button>
       </template>
 
+      <el-alert
+        v-if="screenError"
+        type="error"
+        :closable="false"
+        show-icon
+        style="margin-bottom: 12px"
+        :title="`筛选失败：${screenError}`"
+      >
+        <el-button size="small" plain @click="handleScreen">重试</el-button>
+      </el-alert>
+
       <ScreenerResultCharts :result-list="resultList" />
 
       <DataTable
@@ -102,14 +113,18 @@
     <el-dialog v-model="poolDialogVisible" title="导出至股票池" width="400px">
       <el-form label-width="80px">
         <el-form-item label="股票池">
-          <el-select v-model="selectedPoolId" placeholder="选择股票池" style="width: 100%" aria-label="选择股票池">
+          <el-select v-model="selectedPoolId" placeholder="选择股票池" style="width: 100%" :loading="poolListLoading" aria-label="选择股票池">
             <el-option v-for="pool in poolList" :key="pool.poolId" :label="pool.poolName" :value="pool.poolId!" />
           </el-select>
         </el-form-item>
       </el-form>
+      <div v-if="poolError" class="pool-error" style="color: var(--el-color-danger); font-size: var(--kk-font-size-sm); line-height: 1.6;">
+        · 股票池列表加载失败：{{ poolError }}
+        <el-button link type="primary" size="small" @click="loadPoolList">重试</el-button>
+      </div>
       <template #footer>
         <el-button @click="poolDialogVisible = false">取消</el-button>
-        <el-button type="primary" @click="handleConfirmExport">确认导出</el-button>
+        <el-button type="primary" :loading="poolExporting" @click="handleConfirmExport">确认导出</el-button>
       </template>
     </el-dialog>
   </div>
@@ -148,6 +163,7 @@ interface ScreenerRow {
 
 const loading = ref(false)
 const resultList = ref<ScreenerRow[]>([])
+const screenError = ref('')
 const selectedRows = ref<ScreenerRow[]>([])
 const total = ref(0)
 const pageNum = ref(1)
@@ -182,7 +198,29 @@ onMounted(() => {
 
 const poolDialogVisible = ref(false)
 const poolList = ref<StockPool[]>([])
+const poolListLoading = ref(false)
+const poolError = ref('')
+const poolExporting = ref(false)
 const selectedPoolId = ref<number>()
+
+function errTextOf(e: unknown, fallback: string): string {
+  const err = e as { response?: { data?: { msg?: string } }; message?: string } | null
+  return err?.response?.data?.msg || err?.message || fallback
+}
+
+const loadPoolList = async () => {
+  poolListLoading.value = true
+  poolError.value = ''
+  try {
+    const res = await listStockPools()
+    poolList.value = res.data?.data || res.data || []
+  } catch (e) {
+    poolList.value = []
+    poolError.value = errTextOf(e, '未知错误')
+  } finally {
+    poolListLoading.value = false
+  }
+}
 
 const handleScreen = async () => {
   saveFilter({
@@ -194,14 +232,18 @@ const handleScreen = async () => {
     marketCapMax: conditions.marketCapMax,
   })
   loading.value = true
+  screenError.value = ''
   try {
     const res = await screen(conditions, { pageNum: pageNum.value, pageSize: pageSize.value })
     const page = res.data?.data ?? res.data
     resultList.value = Array.isArray(page) ? page : (page?.records ?? page?.list ?? [])
     // 总数优先取服务端分页口径；后端未返回 total 时回退为当前结果长度，避免把当前页长度误当全量
     total.value = page && !Array.isArray(page) && typeof page.total === 'number' ? page.total : resultList.value.length
-  } catch {
-    ElMessage.error('筛选失败')
+  } catch (e) {
+    resultList.value = []
+    total.value = 0
+    selectedRows.value = []
+    screenError.value = errTextOf(e, '未知错误')
   } finally {
     loading.value = false
   }
@@ -227,6 +269,7 @@ const handleReset = () => {
   pageNum.value = 1
   resultList.value = []
   selectedRows.value = []
+  screenError.value = ''
   saveFilter({ keyword: '', industry: '', peMin: undefined, peMax: undefined, marketCapMin: undefined, marketCapMax: undefined })
 }
 
@@ -241,6 +284,7 @@ function handleResetPrefs() {
   pageNum.value = 1
   resultList.value = []
   selectedRows.value = []
+  screenError.value = ''
 }
 
 const handleSaveTemplate = async () => {
@@ -250,8 +294,8 @@ const handleSaveTemplate = async () => {
       conditionsJson: JSON.stringify(conditions),
     })
     ElMessage.success('模板保存成功')
-  } catch {
-    ElMessage.error('模板保存失败')
+  } catch (e) {
+    ElMessage.error('模板保存失败：' + errTextOf(e, '未知错误'))
   }
 }
 
@@ -260,23 +304,27 @@ const handleExportToPool = async () => {
     ElMessage.warning('请先勾选要导出的标的')
     return
   }
-  const res = await listStockPools()
-  poolList.value = res.data?.data || res.data || []
+  selectedPoolId.value = undefined
   poolDialogVisible.value = true
+  await loadPoolList()
 }
 
 const handleConfirmExport = async () => {
+  if (poolExporting.value) return
   if (!selectedPoolId.value) {
     ElMessage.warning('请选择股票池')
     return
   }
   const thscodes = selectedRows.value.map(r => r.thscode)
+  poolExporting.value = true
   try {
     await importFromScreen(selectedPoolId.value, thscodes)
     ElMessage.success('导出成功')
     poolDialogVisible.value = false
-  } catch {
-    ElMessage.error('导出失败')
+  } catch (e) {
+    ElMessage.error('导出失败：' + errTextOf(e, '未知错误'))
+  } finally {
+    poolExporting.value = false
   }
 }
 </script>

@@ -70,6 +70,7 @@ function stubs(initialSelection: Array<{ thscode: string }> = []) {
     'el-button': { props: ['type', 'disabled', 'size'], emits: ['click'], template: '<button class="btn-stub" :disabled="disabled" @click="$emit(\'click\')"><slot /></button>' },
     'el-tag': { props: ['type', 'size'], template: '<span class="tag-stub"><slot /></span>' },
     'el-dialog': { props: ['modelValue', 'title'], template: '<div class="dialog-stub"><slot /><slot name="footer" /></div>' },
+    'el-alert': { props: ['title', 'type'], template: '<div class="alert-stub">{{ title }}<slot /></div>' },
   }
 }
 
@@ -137,6 +138,35 @@ describe('标的筛选器页', () => {
     await flushPromises()
     expect(message.warning).toHaveBeenCalled()
     expect(pool.importFromScreen).not.toHaveBeenCalled()
+    w.unmount()
+  })
+
+  it('筛选失败清空旧结果并显式告警，重试成功后恢复', async () => {
+    screener.screen.mockRejectedValueOnce(new Error('screen 500'))
+    const w = page()
+    await flushPromises()
+    await w.findAll('.btn-stub').find((b) => b.text().includes('筛选'))!.trigger('click')
+    await flushPromises()
+    expect(w.text()).toContain('筛选失败：screen 500')
+    expect(w.find('.table-stub').attributes('data-count')).toBe('0')
+    await w.find('.alert-stub .btn-stub').trigger('click')
+    await flushPromises()
+    expect(w.text()).not.toContain('筛选失败')
+    expect(w.find('.table-stub').attributes('data-count')).toBe('2')
+    w.unmount()
+  })
+
+  it('股票池列表读取失败不抛未处理异常，弹窗内显式提示并可重试', async () => {
+    pool.listStockPools.mockRejectedValueOnce(new Error('pools 500'))
+    const w = page([{ thscode: '600519.SH' }])
+    await flushPromises()
+    await w.findAll('.btn-stub').find((b) => b.text().includes('导出至股票池'))!.trigger('click')
+    await flushPromises()
+    expect(w.text()).toContain('股票池列表加载失败：pools 500')
+    await w.find('.pool-error .btn-stub').trigger('click')
+    await flushPromises()
+    expect(w.text()).not.toContain('股票池列表加载失败')
+    expect(pool.listStockPools).toHaveBeenCalledTimes(2)
     w.unmount()
   })
 })
