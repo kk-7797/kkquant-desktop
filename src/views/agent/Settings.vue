@@ -72,7 +72,7 @@ import { deliveryBadge, deliveryText } from '@/utils/runtime-modes'
 import MemoryPanel from '@/views/agent/components/MemoryPanel.vue'
 import EnvironmentSetupDialog from '@/components/business/EnvironmentSetupDialog.vue'
 import DataImportDialog from '@/components/business/DataImportDialog.vue'
-import { DATA_CAPABILITY_HELP } from '@/constants/data-capability-help'
+import DataCapHelpDrawer from './components/DataCapHelpDrawer.vue'
 import {
   CAP_ACTION_LABELS,
   capDetailText,
@@ -1397,17 +1397,7 @@ onMounted(() => {
       />
 
     <!-- 数据能力说明：应用内自查，不要求用户去翻仓库文档 -->
-    <el-drawer v-model="capHelpOpen" title="数据能力说明" size="420px" append-to-body>
-      <div class="dc-help">
-        <section v-for="sec in DATA_CAPABILITY_HELP" :key="sec.title">
-          <h4>{{ sec.title }}</h4>
-          <p v-for="p in sec.paragraphs" :key="p">{{ p }}</p>
-          <ul v-if="sec.bullets?.length">
-            <li v-for="b in sec.bullets" :key="b">{{ b }}</li>
-          </ul>
-        </section>
-      </div>
-    </el-drawer>
+    <DataCapHelpDrawer :open="capHelpOpen" @update:open="capHelpOpen = $event" />
     </section>
     <section class="st-card">
       <header class="st-card-head"><span>外观</span></header>
@@ -2525,35 +2515,6 @@ onMounted(() => {
   display: flex;
   justify-content: flex-end;
   gap: 8px;
-}
-
-.dc-help {
-  font-size: var(--kk-font-size-body);
-  line-height: 1.7;
-  color: var(--kk-text-secondary);
-
-  section + section {
-    margin-top: 18px;
-  }
-
-  h4 {
-    margin: 0 0 6px;
-    font-size: var(--kk-font-size-body);
-    color: var(--kk-text-primary);
-  }
-
-  p {
-    margin: 0 0 8px;
-  }
-
-  ul {
-    margin: 0;
-    padding-left: 18px;
-  }
-
-  li {
-    margin-bottom: 4px;
-  }
 }
 </style>
 
