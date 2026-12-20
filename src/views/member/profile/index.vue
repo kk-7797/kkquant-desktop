@@ -18,6 +18,9 @@
         <el-button :icon="Refresh" @click="reset">重置</el-button>
       </div>
 
+      <el-alert v-if="levelsError" type="warning" :closable="false" show-icon :title="`会员等级读取失败（列表等级显示原始ID）：${levelsError}`" style="margin-bottom: 12px">
+        <el-button size="small" plain @click="loadLevels">重试</el-button>
+      </el-alert>
       <StateBlock v-if="loadError" type="error" :title="`会员列表加载失败：${loadError}`">
         <el-button type="primary" @click="load">重试</el-button>
       </StateBlock>
@@ -63,6 +66,9 @@
     </el-card>
 
     <el-dialog v-model="dialogVisible" title="编辑会员" width="520px">
+      <el-alert v-if="levelsError" type="warning" :closable="false" show-icon :title="`会员等级读取失败：${levelsError}`" style="margin-bottom: 12px">
+        <el-button size="small" plain @click="loadLevels">重试</el-button>
+      </el-alert>
       <el-form :model="form" label-width="90px">
         <el-form-item label="昵称"><el-input v-model="form.nickname" /></el-form-item>
         <el-form-item label="会员等级">
@@ -122,6 +128,7 @@ const list = ref<any[]>([])
 const total = ref(0)
 const query = reactive({ pageNum: 1, pageSize: 15, nickname: '', status: '' })
 const levels = ref<any[]>([])
+const levelsError = ref('')
 
 const dialogVisible = ref(false)
 const saving = ref(false)
@@ -150,7 +157,16 @@ async function load() {
   } finally { loading.value = false }
 }
 function reset() { query.nickname = ''; query.status = ''; load() }
-async function loadLevels() { try { const res = await getMemberLevels(); levels.value = (res as any)?.data?.data || [] } catch { /* 等级选项不影响列表 */ } }
+async function loadLevels() {
+  levelsError.value = ''
+  try {
+    const res = await getMemberLevels()
+    levels.value = (res as any)?.data?.data || []
+  } catch (e: any) {
+    levels.value = []
+    levelsError.value = errText(e, '读取失败')
+  }
+}
 function openEdit(row: any) { Object.assign(form, { ...row, points: row.points || 0 }); dialogVisible.value = true }
 async function save() {
   if (!form.nickname) { ElMessage.warning('请输入昵称'); return }
