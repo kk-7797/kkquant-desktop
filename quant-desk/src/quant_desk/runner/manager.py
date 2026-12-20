@@ -457,7 +457,7 @@ class RunManager:
             channel = (channel or "").strip().lower()
             if channel not in LIVE_CHANNELS:
                 raise ValueError(
-                    "实盘通道只支持 KKTrade 本机网关（channel=fqgate）"
+                    "实盘通道只支持 KKTrade 本机网关"
                     f"（当前：{channel or '未选择'}）")
             gate = await self.channel_readiness(channel)
             if not gate["ready"]:
@@ -471,7 +471,7 @@ class RunManager:
                 # 否则会拿默认/手填额度去算下单量，真实可用不足时连续被柜台拒单。
                 if channel == "fqgate":
                     raise ValueError(
-                        f"读不到券商可用资金（{funds_source}）：先在 FQGate 完成交易端登录并刷新资金后重试")
+                        f"读不到券商可用资金（{funds_source}）：先在 KKTrade 完成交易端登录并刷新资金后重试")
                 raise ValueError(
                     f"读不到受控端可用资金（{funds_source}）：先在 guling-trader 受控端登录并刷新资金后重试")
             elif synced_cash <= 0:
@@ -2082,7 +2082,7 @@ class RunManager:
                 data = result.get("data") or {}
                 cash = data.get("availableAmount")
                 if isinstance(cash, (int, float)):
-                    return float(cash), "fqgate.summary.availableAmount"
+                    return float(cash), "kktrade.summary.availableAmount"
                 return None, "summary 未返回 availableAmount（交易端未登录？）"
             if channel == "guling":
                 result = await self._io("balance", {"channel": channel})

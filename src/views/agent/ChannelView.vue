@@ -602,7 +602,7 @@ onUnmounted(() => {
           <div class="channel-top">
             <div class="channel-name">
               <b>{{ c.label }}</b>
-              <span class="code">{{ c.code }}</span>
+              <span v-if="c.code !== 'fqgate' && c.code !== 'quantdesk-fqgate'" class="code">{{ c.code }}</span>
             </div>
             <el-tag size="small" :type="readyType(c)" effect="light">{{ readyText(c) }}</el-tag>
           </div>

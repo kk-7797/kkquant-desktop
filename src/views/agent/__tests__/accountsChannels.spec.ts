@@ -321,6 +321,7 @@ describe('渠道管理页 · 单机模式', () => {
     const text = wrapper.text()
     expect(text).toContain('渠道管理')
     expect(text).toContain('KKTrade 本机交易网关')
+    expect(text).not.toContain('fqgate')
     expect(text).toContain('只预演不发包')
     // allow_live 的修法指向卡片上的开关，不再让用户改环境变量
     expect(text).toContain('在本卡片打开「实盘发包」开关')
@@ -376,6 +377,7 @@ describe('渠道管理页 · 在线模式', () => {
     expect(text).toContain('服务端 · 与网页端同步')
     expect(text).toContain('服务端 /quant/broker')
     expect(text).toContain('KKTrade 本机交易网关')
+    expect(text).not.toContain('fqgate')
     expect(text).toContain('QD_CHANNEL_TOKEN 未配置')
     expect(text).toContain('1 / 2 可用')
     expect(getLocalHealth).not.toHaveBeenCalled()
