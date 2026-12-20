@@ -312,8 +312,10 @@ onMounted(async () => {
       if (!accepted) {
         await riskDialogRef.value?.open()
       }
-    } catch {
-      // ignore store errors, proceed without risk check
+    } catch (e) {
+      // fail-closed：读不到同意状态时按未同意处理，仍展示风险声明，不静默绕过
+      console.warn('[Layout] 读取风险声明同意状态失败，按未同意处理并展示声明', e)
+      await riskDialogRef.value?.open()
     }
   }
 })

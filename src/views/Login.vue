@@ -74,6 +74,9 @@
               </div>
             </div>
           </div>
+          <div v-if="captchaError" class="captcha-hint" style="color: var(--el-color-danger)">
+            {{ captchaError }}，点击「换一张」重试
+          </div>
           <div class="captcha-hint" @click="loadCaptcha">看不清？换一张</div>
         </el-form-item>
         <el-form-item>
@@ -146,6 +149,7 @@ const loading = ref(false)
 const captchaEnabled = ref(false)
 const captchaImg = ref('')
 const captchaLoading = ref(false)
+const captchaError = ref('')
 const isTauri = isTauriEnv()
 const serverDialogVisible = ref(false)
 const serverUrlInput = ref('')
@@ -171,26 +175,36 @@ const form = ref({
   rememberMe: false
 })
 
+function captchaErrText(e: unknown): string {
+  const err = e as { response?: { data?: { msg?: string } }; message?: string } | null
+  return err?.response?.data?.msg || err?.message || '请求异常'
+}
+
 onMounted(async () => {
   try {
     const res: any = await getCaptchaConfig()
     captchaEnabled.value = res.data?.data?.enabled ?? res.data?.enabled ?? true
     if (captchaEnabled.value) await loadCaptcha()
-  } catch {
-    captchaEnabled.value = false
+  } catch (e) {
+    // 配置读取失败不能当作「不需要验证码」直接隐藏输入框，按开启处理并提示原因
+    captchaEnabled.value = true
+    captchaError.value = `验证码配置读取失败：${captchaErrText(e)}`
+    await loadCaptcha()
   }
 })
 
 async function loadCaptcha() {
   if (captchaLoading.value) return
   captchaLoading.value = true
+  captchaError.value = ''
   try {
     const res: any = await getCaptcha()
     const payload = res.data?.data ?? res.data ?? {}
     captchaImg.value = payload.captchaImage || payload.img || ''
     form.value.captchaKey = payload.captchaKey || payload.key || ''
-  } catch {
+  } catch (e) {
     captchaImg.value = ''
+    captchaError.value = `验证码加载失败：${captchaErrText(e)}`
   } finally {
     captchaLoading.value = false
   }
