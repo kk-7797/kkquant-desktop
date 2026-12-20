@@ -17,17 +17,14 @@ import { requestWizardOpen } from '@/composables/useFirstRunWizard'
 import {
   checkForwardAdjust,
   getDataCalendar,
-  getDataCapabilities,
   getDataQuality,
   getDataStore,
   getMarketBreadth,
   getMarketTurnover,
   deriveLocalData,
-  probeDataCapabilities,
   syncDataStore,
   type CapabilityItem,
   type DataCalendarResponse,
-  type DataCapabilitiesResponse,
   type DataQualityResponse,
   type DataStoreResponse,
   type AdjustCheckResponse,
@@ -46,6 +43,7 @@ import AiModelDialog from '@/components/ai-gen/AiModelDialog.vue'
 import GuestDataAdoptDialog from '@/components/business/GuestDataAdoptDialog.vue'
 import { useGuestDataAdopt } from '@/composables/useGuestDataAdopt'
 import { useCapabilitySummary } from '@/composables/useCapabilitySummary'
+import { useDataCapabilities } from '@/composables/useDataCapabilities'
 import { adoptEntryDesc, adoptProbeFeedback } from '@/utils/standalone-adopt'
 import MemoryPanel from '@/views/agent/components/MemoryPanel.vue'
 import EnvironmentSetupDialog from '@/components/business/EnvironmentSetupDialog.vue'
@@ -222,60 +220,15 @@ async function startMarket() {
 // ── 数据能力（P0）：本机到底有哪些行情数据 ───────────────────
 // 引擎启动时会后台探一遍；首屏可能还没探完，这里最多再补轮询 3 次（只读，不打网关），
 // 避免用户一进设置页看到「0 项可用」就以为坏了。
-const dataCaps = ref<DataCapabilitiesResponse | null>(null)
-const dataCapsLoading = ref(false)
-const dataCapsProbing = ref(false)
-const dataCapsError = ref('')
-let dataCapsTimer: ReturnType<typeof setTimeout> | null = null
-
-async function loadDataCaps(refresh = false, retries = 0) {
-  if (dataCapsTimer) {
-    clearTimeout(dataCapsTimer)
-    dataCapsTimer = null
-  }
-  dataCapsLoading.value = true
-  dataCapsError.value = ''
-  try {
-    dataCaps.value = await getDataCapabilities(refresh)
-    // 页面自己拿到了新矩阵，工作台 chip 的缓存同步失效（不额外多发一次请求）
-    invalidateCapabilityCache()
-    // 只在「还没探测」时补轮询；已有结论就别反复读
-    const pending = !dataCaps.value.lastProbe && dataCaps.value.summary.ok === 0
-    if (!refresh && retries > 0 && pending) {
-      dataCapsTimer = setTimeout(() => void loadDataCaps(false, retries - 1), 2500)
-    }
-  } catch (e) {
-    dataCapsError.value = (e as Error)?.message || '读取数据能力失败'
-  } finally {
-    dataCapsLoading.value = false
-  }
-}
-
-async function reprobeDataCaps() {
-  dataCapsProbing.value = true
-  try {
-    const res = await probeDataCapabilities()
-    if (dataCaps.value) {
-      dataCaps.value = {
-        ...dataCaps.value,
-        generatedAt: res.generatedAt,
-        summary: res.summary,
-        capabilities: res.capabilities,
-        providers: res.providers,
-        lastProbe: res.run,
-        probeError: ''
-      }
-    } else {
-      await loadDataCaps()
-    }
-    invalidateCapabilityCache()
-    ElMessage.success(`探测完成：${res.run.ok}/${res.run.total} 项通过`)
-  } catch (e) {
-    ElMessage.error(`探测失败：${(e as Error)?.message || '接口异常'}`)
-  } finally {
-    dataCapsProbing.value = false
-  }
-}
+const {
+  caps: dataCaps,
+  loading: dataCapsLoading,
+  probing: dataCapsProbing,
+  error: dataCapsError,
+  load: loadDataCaps,
+  reprobe: reprobeDataCaps,
+  dispose: disposeDataCaps
+} = useDataCapabilities({ invalidate: invalidateCapabilityCache })
 /** 动作的"点下去干什么"留在页面里（要碰 ElMessage / 路由 / 抽屉），
  *  "这一行该给哪个动作"的判定在 utils/capability-action.ts，那边有单测。 */
 const CAP_ACTION_RUNNERS: Record<CapActionKey, () => void> = {
@@ -551,7 +504,7 @@ const dataStoreGaps = computed(() => (dataQuality.value?.gaps ?? []).slice(0, 2)
 const dataStoreTone = computed(() => storeToneView(dataStoreError.value, dataStoreInfo.value?.summary))
 
 onBeforeUnmount(() => {
-  if (dataCapsTimer) clearTimeout(dataCapsTimer)
+  disposeDataCaps()
 })
 
 const spaceLabel = computed(() => spaceLabelText(user.spaceType, user.isStandalone))
