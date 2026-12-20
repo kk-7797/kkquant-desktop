@@ -71,6 +71,7 @@ import { adoptEntryDesc, adoptProbeFeedback } from '@/utils/standalone-adopt'
 import { deliveryBadge, deliveryText } from '@/utils/runtime-modes'
 import MemoryPanel from '@/views/agent/components/MemoryPanel.vue'
 import TokenIssuedDialog from '@/views/agent/components/TokenIssuedDialog.vue'
+import ChannelsHealthTable, { type ChannelVO } from '@/views/agent/components/ChannelsHealthTable.vue'
 import EnvironmentSetupDialog from '@/components/business/EnvironmentSetupDialog.vue'
 import DataImportDialog from '@/components/business/DataImportDialog.vue'
 import DataCapHelpDrawer from './components/DataCapHelpDrawer.vue'
@@ -92,18 +93,6 @@ import {
 import { qualityEventText, gapReasonText } from '@/utils/data-quality-text'
 import ClearLocalDataDialog from '@/components/business/ClearLocalDataDialog.vue'
 import { clearLocalPersistedData } from '@/utils/clear-local-data'
-
-interface ChannelVO {
-  channelId?: string
-  channelName?: string
-  providerCode?: string
-  model?: string
-  healthStatus?: string
-  hasApiKey?: boolean
-  apiKeyMasked?: string
-  scenes?: string[]
-  lastTest?: { testedAt?: string; message?: string; ok?: boolean }
-}
 
 const router = useRouter()
 const route = useRoute()
@@ -1554,48 +1543,7 @@ onMounted(() => {
                   <el-button size="small" plain :loading="healthLoading" @click="loadChannels">重试</el-button>
                 </div>
               </div>
-              <el-table v-else :data="channels" size="small" empty-text="暂无渠道">
-                <el-table-column label="渠道" min-width="150">
-                  <template #default="{ row }">
-                    <div class="ch-name">{{ row.channelName || row.channelId }}</div>
-                    <div class="ch-sub">{{ row.model || row.providerCode }}</div>
-                  </template>
-                </el-table-column>
-                <el-table-column label="健康 / 测试" width="130">
-                  <template #default="{ row }">
-                    <div class="health-cell">
-                      <el-tag size="small" :type="row.healthStatus === 'UP' ? 'success' : 'danger'">
-                        {{ row.healthStatus || '—' }}
-                      </el-tag>
-                      <el-button
-                        size="small"
-                        link
-                        type="primary"
-                        :loading="testing === (row.channelId || '')"
-                        @click="runChannelTest(row.channelId)"
-                      >
-                        测试
-                      </el-button>
-                    </div>
-                  </template>
-                </el-table-column>
-                <el-table-column label="密钥" width="130">
-                  <template #default="{ row }">
-                    <el-tag v-if="row.hasApiKey && row.apiKeyMasked" size="small" type="info">
-                      {{ row.apiKeyMasked }}
-                    </el-tag>
-                    <el-tag v-else size="small" type="warning">未配置密钥</el-tag>
-                  </template>
-                </el-table-column>
-                <el-table-column label="最近测试" min-width="180" show-overflow-tooltip>
-                  <template #default="{ row }">
-                    <span v-if="row.lastTest?.testedAt" class="ch-sub">
-                      {{ row.lastTest.testedAt }} · {{ row.lastTest.message || (row.lastTest.ok ? 'OK' : '失败') }}
-                    </span>
-                    <span v-else class="ch-sub">未测试</span>
-                  </template>
-                </el-table-column>
-              </el-table>
+              <ChannelsHealthTable v-else :channels="channels" :testing="testing" @test="runChannelTest" />
             </div>
 
             <div class="adv-block">
@@ -2140,22 +2088,6 @@ onMounted(() => {
   line-height: 1.6;
   color: var(--kk-text-faint, var(--kk-text-muted));
   text-align: center;
-}
-
-.health-cell {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.ch-name {
-  font-size: var(--kk-font-size-sm);
-  color: var(--kk-text-primary);
-}
-
-.ch-sub {
-  font-size: var(--kk-font-size-xs);
-  color: var(--kk-text-muted);
 }
 
 .muted {
