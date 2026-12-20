@@ -17,6 +17,10 @@
         <el-button :icon="Refresh" @click="reset">重置</el-button>
       </div>
 
+      <StateBlock v-if="loadError" type="error" :title="`执行日志加载失败：${loadError}`">
+        <el-button type="primary" @click="load">重试</el-button>
+      </StateBlock>
+      <template v-else>
       <DataTable :data="list" :loading="loading" stripe @refresh="load">
         <el-table-column prop="instanceId" label="实例ID" width="90" />
         <el-table-column prop="jobId" label="任务ID" width="90" />
@@ -34,6 +38,7 @@
         </el-table-column>
       </DataTable>
       <pagination-bar v-model:current-page="query.pageNum" v-model:page-size="query.pageSize" :total="total" @change="load" />
+      </template>
     </el-card>
 
     <el-dialog v-model="visible" title="执行详情" width="680px">
@@ -46,7 +51,7 @@
         <el-descriptions-item label="结束">{{ detail.endTime }}</el-descriptions-item>
         <el-descriptions-item label="错误信息" :span="2">{{ detail.errorMessage || '-' }}</el-descriptions-item>
       </el-descriptions>
-      <pre class="log">{{ detail.logContent || '无日志' }}</pre>
+      <pre v-if="detail" class="log">{{ detail.logContent || '无日志' }}</pre>
     </el-dialog>
   </div>
 </template>
@@ -59,10 +64,16 @@ import { getInstancePage, getInstanceById } from '@/api/modules/scheduler'
 import TitleArea from '@/components/business/TitleArea.vue'
 import DataTable from '@/components/business/DataTable.vue'
 import PaginationBar from '@/components/business/PaginationBar.vue'
+import StateBlock from '@/components/common/StateBlock.vue'
 
 defineOptions({ name: 'SchedulerExecution' })
 
+function errText(e: any, fallback: string): string {
+  return e?.response?.data?.msg || e?.message || fallback
+}
+
 const loading = ref(false)
+const loadError = ref('')
 const list = ref<any[]>([])
 const total = ref(0)
 const query = reactive({ pageNum: 1, pageSize: 15, jobName: '', status: '' })
@@ -79,6 +90,7 @@ function statusType(s: string) {
 
 async function load() {
   loading.value = true
+  loadError.value = ''
   try {
     const res = await getInstancePage({
       pageNum: query.pageNum, pageSize: query.pageSize,
@@ -88,11 +100,19 @@ async function load() {
     const data = (res as any)?.data?.data
     list.value = data?.records || []
     total.value = data?.total ?? list.value.length
+  } catch (e) {
+    list.value = []
+    total.value = 0
+    loadError.value = errText(e, '执行日志加载失败')
   } finally { loading.value = false }
 }
 function reset() { query.jobName = ''; query.status = ''; dateRange.value = null; load() }
 async function view(row: any) {
-  try { const res = await getInstanceById(row.instanceId); detail.value = (res as any)?.data?.data || row; visible.value = true } catch { detail.value = row; visible.value = true }
+  try { const res = await getInstanceById(row.instanceId); detail.value = (res as any)?.data?.data || row; visible.value = true } catch (e) {
+    detail.value = row
+    visible.value = true
+    ElMessage.error('执行详情加载失败：' + errText(e, '未知错误'))
+  }
 }
 onMounted(load)
 </script>

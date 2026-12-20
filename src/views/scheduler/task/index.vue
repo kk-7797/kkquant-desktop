@@ -22,6 +22,10 @@
         <el-button :icon="Refresh" @click="reset">重置</el-button>
       </div>
 
+      <StateBlock v-if="loadError" type="error" :title="`任务定义加载失败：${loadError}`">
+        <el-button type="primary" @click="load">重试</el-button>
+      </StateBlock>
+      <template v-else>
       <DataTable :data="list" :loading="loading" stripe @refresh="load">
         <el-table-column prop="taskId" label="ID" width="80" />
         <el-table-column prop="taskName" label="任务名称" min-width="160" show-overflow-tooltip />
@@ -41,6 +45,7 @@
         </el-table-column>
       </DataTable>
       <pagination-bar v-model:current-page="query.pageNum" v-model:page-size="query.pageSize" :total="total" @change="load" />
+      </template>
     </el-card>
 
     <el-dialog v-model="dialogVisible" :title="editing ? '编辑任务定义' : '新增任务定义'" width="560px">
@@ -69,8 +74,13 @@ import { getTaskDefinitionPage, addTaskDefinition, updateTaskDefinition, deleteT
 import TitleArea from '@/components/business/TitleArea.vue'
 import DataTable from '@/components/business/DataTable.vue'
 import PaginationBar from '@/components/business/PaginationBar.vue'
+import StateBlock from '@/components/common/StateBlock.vue'
 
 defineOptions({ name: 'SchedulerTask' })
+
+function errText(e: any, fallback: string): string {
+  return e?.response?.data?.msg || e?.message || fallback
+}
 
 const taskTypeOptions = [
   { label: 'Java任务', value: 'JAVA' },
@@ -79,6 +89,7 @@ const taskTypeOptions = [
 ]
 
 const loading = ref(false)
+const loadError = ref('')
 const list = ref<any[]>([])
 const total = ref(0)
 const query = reactive({ pageNum: 1, pageSize: 15, taskName: '', taskType: '', status: '' })
@@ -89,11 +100,16 @@ const form = reactive<any>({ taskId: undefined, taskName: '', taskType: '', desc
 
 async function load() {
   loading.value = true
+  loadError.value = ''
   try {
     const res = await getTaskDefinitionPage({ pageNum: query.pageNum, pageSize: query.pageSize, taskName: query.taskName || undefined, taskType: query.taskType || undefined, status: query.status || undefined })
     const data = (res as any)?.data?.data
     list.value = data?.records || []
     total.value = data?.total ?? list.value.length
+  } catch (e) {
+    list.value = []
+    total.value = 0
+    loadError.value = errText(e, '任务定义加载失败')
   } finally { loading.value = false }
 }
 function reset() { query.taskName = ''; query.taskType = ''; query.status = ''; load() }
@@ -102,9 +118,9 @@ function openEdit(row: any) { editing.value = true; Object.assign(form, { ...row
 async function save() {
   if (!form.taskName) { ElMessage.warning('请输入任务名称'); return }
   saving.value = true
-  try { if (editing.value) await updateTaskDefinition(form); else await addTaskDefinition(form); ElMessage.success('已保存'); dialogVisible.value = false; await load() } finally { saving.value = false }
+  try { if (editing.value) await updateTaskDefinition(form); else await addTaskDefinition(form); ElMessage.success('已保存'); dialogVisible.value = false; await load() } catch (e) { ElMessage.error(errText(e, '保存失败')) } finally { saving.value = false }
 }
-async function remove(row: any) { try { await deleteTaskDefinition(row.taskId); ElMessage.success('已删除'); await load() } catch { /* ignore */ } }
+async function remove(row: any) { try { await deleteTaskDefinition(row.taskId); ElMessage.success('已删除'); await load() } catch (e) { ElMessage.error(errText(e, '删除失败')) } }
 onMounted(load)
 </script>
 

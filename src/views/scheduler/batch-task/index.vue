@@ -15,6 +15,10 @@
             <el-button type="success" :icon="Plus" @click="openAdd">新增任务</el-button>
           </div>
 
+          <StateBlock v-if="jobsError" type="error" :title="`定时任务加载失败：${jobsError}`">
+            <el-button type="primary" @click="loadJobs">重试</el-button>
+          </StateBlock>
+          <template v-else>
           <DataTable :data="jobs" :loading="loading" stripe @refresh="loadJobs">
             <el-table-column prop="jobId" label="ID" width="80" />
             <el-table-column prop="jobName" label="任务名称" min-width="160" show-overflow-tooltip />
@@ -43,6 +47,7 @@
             </el-table-column>
           </DataTable>
           <pagination-bar v-model:current-page="query.pageNum" v-model:page-size="query.pageSize" :total="jobTotal" @change="loadJobs" />
+          </template>
         </el-tab-pane>
 
         <el-tab-pane label="执行日志" name="logs">
@@ -55,6 +60,10 @@
             <el-button type="primary" :icon="Search" @click="loadInstances">查询</el-button>
             <el-button :icon="Refresh" @click="resetInst">重置</el-button>
           </div>
+          <StateBlock v-if="instError" type="error" :title="`执行日志加载失败：${instError}`">
+            <el-button type="primary" @click="loadInstances">重试</el-button>
+          </StateBlock>
+          <template v-else>
           <DataTable :data="instances" :loading="instLoading" stripe @refresh="loadInstances">
             <el-table-column prop="instanceId" label="实例ID" width="90" />
             <el-table-column prop="jobName" label="任务" min-width="150" />
@@ -74,6 +83,7 @@
             </el-table-column>
           </DataTable>
           <pagination-bar v-model:current-page="instQuery.pageNum" v-model:page-size="instQuery.pageSize" :total="instTotal" @change="loadInstances" />
+          </template>
         </el-tab-pane>
       </el-tabs>
     </el-card>
@@ -121,7 +131,7 @@
         <el-descriptions-item label="开始">{{ logDetail.startTime }}</el-descriptions-item>
         <el-descriptions-item label="结束">{{ logDetail.endTime }}</el-descriptions-item>
       </el-descriptions>
-      <pre class="log">{{ logDetail.logContent || logDetail.errorMessage || '无日志' }}</pre>
+      <pre v-if="logDetail" class="log">{{ logDetail.logContent || logDetail.errorMessage || '无日志' }}</pre>
     </el-dialog>
   </div>
 </template>
@@ -134,16 +144,23 @@ import { getJobPage, addJob, updateJob, deleteJob, changeJobStatus, triggerJob, 
 import TitleArea from '@/components/business/TitleArea.vue'
 import DataTable from '@/components/business/DataTable.vue'
 import PaginationBar from '@/components/business/PaginationBar.vue'
+import StateBlock from '@/components/common/StateBlock.vue'
 
 defineOptions({ name: 'SchedulerBatchTask' })
 
+function errText(e: any, fallback: string): string {
+  return e?.response?.data?.msg || e?.message || fallback
+}
+
 const activeTab = ref('jobs')
 const loading = ref(false)
+const jobsError = ref('')
 const jobs = ref<any[]>([])
 const jobTotal = ref(0)
 const query = reactive({ pageNum: 1, pageSize: 15, jobName: '', status: '' })
 
 const instLoading = ref(false)
+const instError = ref('')
 const instances = ref<any[]>([])
 const instTotal = ref(0)
 const instQuery = reactive({ pageNum: 1, pageSize: 15, jobName: '', status: '' })
@@ -169,21 +186,31 @@ function instType(s: string) {
 
 async function loadJobs() {
   loading.value = true
+  jobsError.value = ''
   try {
     const res = await getJobPage({ pageNum: query.pageNum, pageSize: query.pageSize, jobName: query.jobName || undefined, status: query.status || undefined })
     const data = (res as any)?.data?.data
     jobs.value = data?.records || []
     jobTotal.value = data?.total ?? jobs.value.length
+  } catch (e) {
+    jobs.value = []
+    jobTotal.value = 0
+    jobsError.value = errText(e, '定时任务加载失败')
   } finally { loading.value = false }
 }
 function resetJobs() { query.jobName = ''; query.status = ''; loadJobs() }
 async function loadInstances() {
   instLoading.value = true
+  instError.value = ''
   try {
     const res = await getInstancePage({ pageNum: instQuery.pageNum, pageSize: instQuery.pageSize, jobName: instQuery.jobName || undefined, status: instQuery.status || undefined })
     const data = (res as any)?.data?.data
     instances.value = data?.records || []
     instTotal.value = data?.total ?? instances.value.length
+  } catch (e) {
+    instances.value = []
+    instTotal.value = 0
+    instError.value = errText(e, '执行日志加载失败')
   } finally { instLoading.value = false }
 }
 function resetInst() { instQuery.jobName = ''; instQuery.status = ''; loadInstances() }
@@ -192,15 +219,15 @@ function openEdit(row: any) { editing.value = true; Object.assign(form, { ...row
 async function save() {
   if (!form.jobName || !form.invokeTarget || !form.cronExpression) { ElMessage.warning('请填写名称/调用目标/Cron'); return }
   saving.value = true
-  try { if (editing.value) await updateJob(form); else await addJob(form); ElMessage.success('已保存'); dialogVisible.value = false; await loadJobs() } finally { saving.value = false }
+  try { if (editing.value) await updateJob(form); else await addJob(form); ElMessage.success('已保存'); dialogVisible.value = false; await loadJobs() } catch (e) { ElMessage.error(errText(e, '保存失败')) } finally { saving.value = false }
 }
 async function toggleStatus(row: any) {
   const next = row.status === 0 ? 1 : 0
-  try { await changeJobStatus(row.jobId, String(next)); ElMessage.success('已更新'); await loadJobs() } catch { /* ignore */ }
+  try { await changeJobStatus(row.jobId, String(next)); ElMessage.success('已更新'); await loadJobs() } catch (e) { ElMessage.error(errText(e, '状态更新失败')) }
 }
-async function trigger(row: any) { try { await triggerJob(row.jobId); ElMessage.success('已触发执行') } catch { /* ignore */ } }
-async function remove(row: any) { try { await deleteJob(row.jobId); ElMessage.success('已删除'); await loadJobs() } catch { /* ignore */ } }
-async function viewLog(row: any) { try { const res = await getInstanceById(row.instanceId); logDetail.value = (res as any)?.data?.data || row; logVisible.value = true } catch { logDetail.value = row; logVisible.value = true } }
+async function trigger(row: any) { try { await triggerJob(row.jobId); ElMessage.success('已触发执行') } catch (e) { ElMessage.error(errText(e, '触发执行失败')) } }
+async function remove(row: any) { try { await deleteJob(row.jobId); ElMessage.success('已删除'); await loadJobs() } catch (e) { ElMessage.error(errText(e, '删除失败')) } }
+async function viewLog(row: any) { try { const res = await getInstanceById(row.instanceId); logDetail.value = (res as any)?.data?.data || row; logVisible.value = true } catch (e) { logDetail.value = row; logVisible.value = true; ElMessage.error('执行详情加载失败：' + errText(e, '未知错误')) } }
 
 onMounted(() => { loadJobs(); loadInstances() })
 </script>
