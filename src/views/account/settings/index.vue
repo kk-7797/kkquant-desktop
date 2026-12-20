@@ -208,8 +208,10 @@ const serverUrl = ref('')
 const savingUrl = ref(false)
 const fingerprint = ref<DeviceFingerprint | null>(null)
 const fingerprintLoaded = ref(false)
+const fingerprintError = ref('')
 const license = ref<LicenseStatus | null>(null)
 const licenseLoaded = ref(false)
+const licenseError = ref('')
 const importingLicense = ref(false)
 const desktopEnv = isTauriEnv()
 const enforced = isLicenseEnforcementEnabled()
@@ -217,6 +219,7 @@ const clipboard = useClipboard()
 
 const fingerprintText = computed(() => {
   if (fingerprint.value) return fingerprint.value.fingerprint
+  if (fingerprintError.value) return `读取失败：${fingerprintError.value}`
   if (!fingerprintLoaded.value) return '读取中…'
   return '仅桌面客户端可用'
 })
@@ -230,6 +233,7 @@ const LICENSE_REASON_TEXT: Record<string, string> = {
 
 const licenseText = computed(() => {
   const status = license.value
+  if (!status && licenseError.value) return `许可状态读取失败：${licenseError.value}`
   if (!status) return licenseLoaded.value ? '仅桌面客户端可用' : '读取中…'
   if (status.authorized) {
     const expiry = status.expiresAt ? `至 ${status.expiresAt.slice(0, 10)}` : '永久'
@@ -241,11 +245,33 @@ const licenseText = computed(() => {
   return enforced ? reason : `${reason}（当前未开启许可校验，不影响使用）`
 })
 
+function readErrText(e: unknown, fallback: string): string {
+  const err = e as { response?: { data?: { msg?: string } }; message?: string } | null
+  return err?.response?.data?.msg || err?.message || fallback
+}
+
 async function loadFingerprint() {
-  fingerprint.value = await getDeviceFingerprint()
-  fingerprintLoaded.value = true
-  license.value = await getLicenseStatus()
-  licenseLoaded.value = true
+  fingerprintError.value = ''
+  try {
+    fingerprint.value = await getDeviceFingerprint()
+  } catch (e) {
+    fingerprint.value = null
+    fingerprintError.value = readErrText(e, '读取失败')
+  } finally {
+    fingerprintLoaded.value = true
+  }
+}
+
+async function loadLicenseInfo() {
+  licenseError.value = ''
+  try {
+    license.value = await getLicenseStatus()
+  } catch (e) {
+    license.value = null
+    licenseError.value = readErrText(e, '读取失败')
+  } finally {
+    licenseLoaded.value = true
+  }
 }
 
 async function importLicense() {
@@ -280,6 +306,7 @@ async function copyFingerprint() {
 onMounted(() => {
   serverUrl.value = isTauriEnv() ? getApiBaseUrl() : ''
   void loadFingerprint()
+  void loadLicenseInfo()
 })
 async function saveServerUrl() {
   savingUrl.value = true

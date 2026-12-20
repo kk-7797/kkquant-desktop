@@ -91,6 +91,17 @@ describe('账户设置页：主题四态对齐（D9）', () => {
     wrapper.unmount()
   })
 
+  it('设备指纹与许可状态读取失败不再卡在读取中或抛未处理异常，显式显示失败原因', async () => {
+    deviceApi.getDeviceFingerprint.mockRejectedValueOnce(new Error('fp500'))
+    licenseApi.getLicenseStatus.mockRejectedValueOnce(new Error('lic500'))
+    const wrapper = mountPage()
+    await flushPromises()
+    expect(wrapper.text()).toContain('读取失败：fp500')
+    expect(wrapper.text()).toContain('许可状态读取失败：lic500')
+    expect(wrapper.text()).not.toContain('读取中…')
+    wrapper.unmount()
+  })
+
   it.each([
     ['ink', '黑金'],
     ['system', '跟随系统'],
