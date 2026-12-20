@@ -24,6 +24,10 @@
     </SearchArea>
 
     <!-- 表格（树形 + 操作栏） -->
+    <StateBlock v-if="loadError" type="error" :title="`菜单列表加载失败：${loadError}`">
+      <el-button type="primary" @click="loadData">重试</el-button>
+    </StateBlock>
+    <template v-else>
     <DataTable
       :key="tableKey"
       :data="tableData"
@@ -74,6 +78,7 @@
         </template>
       </el-table-column>
     </DataTable>
+    </template>
 
     <!-- 新增/编辑对话框 -->
     <el-dialog v-model="dialogVisible" :title="dialogTitle" width="640px" append-to-body>
@@ -154,6 +159,7 @@ import {
   deleteMenu,
   type SysMenu
 } from '@/api/modules/menu'
+import StateBlock from '@/components/common/StateBlock.vue'
 
 defineOptions({ name: 'SysMenuIndex' })
 
@@ -164,6 +170,7 @@ const menuTypeMap: Record<string, { text: string; type: any }> = {
 }
 
 const loading = ref(false)
+const loadError = ref('')
 const allMenuList = ref<SysMenu[]>([])
 const tableData = ref<SysMenu[]>([])
 const menuTreeData = ref<any[]>([])
@@ -199,16 +206,21 @@ const rules: FormRules = {
   orderNum: [{ required: true, message: '请输入显示顺序', trigger: 'blur' }]
 }
 
+function errText(e: any, fallback: string) {
+  return e?.response?.data?.msg || e?.message || fallback
+}
 async function loadData() {
   loading.value = true
+  loadError.value = ''
   try {
     const res = await getMenuList()
-    if (res.data?.code === 200) {
-      allMenuList.value = res.data.data || []
-      applyFilter()
-    }
+    if (res.data?.code !== 200) throw new Error(res.data?.msg || '获取菜单列表失败')
+    allMenuList.value = res.data.data || []
+    applyFilter()
   } catch (e: unknown) {
-    ElMessage.error(e instanceof Error ? e.message : '获取菜单列表失败')
+    allMenuList.value = []
+    tableData.value = []
+    loadError.value = errText(e, '获取菜单列表失败')
   } finally {
     loading.value = false
   }
@@ -312,18 +324,23 @@ async function handleSubmit() {
   }
 }
 
-function handleDelete(row: any) {
+async function handleDelete(row: any) {
   if (row.children?.length) {
     ElMessage.warning('请先删除子菜单')
     return
   }
-  ElMessageBox.confirm(`确认删除菜单「${row.menuName}」吗？`, '警告', { type: 'warning' })
-    .then(async () => {
-      await deleteMenu(row.menuId!)
-      ElMessage.success('删除成功')
-      loadData()
-    })
-    .catch(() => {})
+  try {
+    await ElMessageBox.confirm(`确认删除菜单「${row.menuName}」吗？`, '警告', { type: 'warning' })
+  } catch {
+    return
+  }
+  try {
+    await deleteMenu(row.menuId!)
+    ElMessage.success('删除成功')
+    loadData()
+  } catch (e: unknown) {
+    ElMessage.error(errText(e, '删除失败'))
+  }
 }
 
 loadData()

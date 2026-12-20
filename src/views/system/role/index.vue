@@ -20,6 +20,10 @@
     </SearchArea>
 
     <!-- 表格（含操作栏 + 骨架屏） -->
+    <StateBlock v-if="loadError" type="error" :title="`角色列表加载失败：${loadError}`">
+      <el-button type="primary" @click="loadData">重试</el-button>
+    </StateBlock>
+    <template v-else>
     <DataTable
       :data="tableData"
       :loading="loading"
@@ -77,6 +81,7 @@
       :total="total"
       @change="loadData"
     />
+    </template>
 
     <!-- 新增/编辑对话框 -->
     <el-dialog v-model="dialogVisible" :title="dialogTitle" width="600px" append-to-body>
@@ -170,11 +175,13 @@ import { usePermissionStore } from '@/stores/permission'
 import { getRoleList, addRole, updateRole, deleteRole, changeRoleStatus, assignRoleMenu, getRoleAuthMenu, exportRole, copyRole, type SysRole, type RoleQuery } from '@/api/modules/role'
 import { getMenuTree } from '@/api/modules/menu'
 import { downloadBlob } from '@/utils/download'
+import StateBlock from '@/components/common/StateBlock.vue'
 
 const permStore = usePermissionStore()
 const hasPermission = (perm: string) => permStore.hasPermission(perm)
 
 const loading = ref(false)
+const loadError = ref('')
 const tableData = ref<SysRole[]>([])
 const total = ref(0)
 const selectedIds = ref<number[]>([])
@@ -249,15 +256,22 @@ function handleCollapseAll() {
   applyTreeExpandAll(false)
 }
 
+function errText(e: any, fallback: string) {
+  return e?.response?.data?.msg || e?.message || fallback
+}
 async function loadData() {
   loading.value = true
+  loadError.value = ''
   try {
     const res = await getRoleList(queryParams)
-    if (res.data?.code === 200) {
-      tableData.value = res.data.data?.records || []
-      total.value = res.data.data?.total || 0
-    }
-  } catch (e: unknown) { ElMessage.error(e instanceof Error ? e.message : '获取角色列表失败') }
+    if (res.data?.code !== 200) throw new Error(res.data?.msg || '获取角色列表失败')
+    tableData.value = res.data.data?.records || []
+    total.value = res.data.data?.total || 0
+  } catch (e: unknown) {
+    tableData.value = []
+    total.value = 0
+    loadError.value = errText(e, '获取角色列表失败')
+  }
   finally { loading.value = false }
 }
 
@@ -288,13 +302,19 @@ function handleSelectionChange(rows: SysRole[]) {
   selectedIds.value = rows.map(r => r.roleId!)
 }
 
-function handleBatchDelete() {
-  ElMessageBox.confirm(`确认删除选中的 ${selectedIds.value.length} 条记录吗？`, '警告', { type: 'warning' })
-    .then(async () => {
-      await deleteRole(selectedIds.value.join(','))
-      ElMessage.success('删除成功')
-      loadData()
-    }).catch(() => {})
+async function handleBatchDelete() {
+  try {
+    await ElMessageBox.confirm(`确认删除选中的 ${selectedIds.value.length} 条记录吗？`, '警告', { type: 'warning' })
+  } catch {
+    return
+  }
+  try {
+    await deleteRole(selectedIds.value.join(','))
+    ElMessage.success('删除成功')
+    loadData()
+  } catch (e: unknown) {
+    ElMessage.error(errText(e, '删除失败'))
+  }
 }
 
 function handleEdit(row: any) {
@@ -303,21 +323,24 @@ function handleEdit(row: any) {
   dialogVisible.value = true
 }
 
-function handleCopy(row: any) {
-  ElMessageBox.prompt('请输入新角色名称', '复制角色', {
-    confirmButtonText: '确定',
-    cancelButtonText: '取消',
-    inputValue: `${row.roleName}_副本`,
-    inputValidator: (val) => !!val?.trim() || '角色名称不能为空'
-  })
-    .then(async ({ value }) => {
-      try {
-        await copyRole(row.roleId!, value.trim())
-        ElMessage.success('复制成功')
-        loadData()
-      } catch (e: unknown) { ElMessage.error(e instanceof Error ? e.message : '复制失败') }
+async function handleCopy(row: any) {
+  let value: string
+  try {
+    const res = await ElMessageBox.prompt('请输入新角色名称', '复制角色', {
+      confirmButtonText: '确定',
+      cancelButtonText: '取消',
+      inputValue: `${row.roleName}_副本`,
+      inputValidator: (val) => !!val?.trim() || '角色名称不能为空'
     })
-    .catch(() => {})
+    value = res.value
+  } catch {
+    return
+  }
+  try {
+    await copyRole(row.roleId!, value.trim())
+    ElMessage.success('复制成功')
+    loadData()
+  } catch (e: unknown) { ElMessage.error(errText(e, '复制失败')) }
 }
 
 async function handleSubmit() {
@@ -341,13 +364,19 @@ async function handleStatusChange(row: any) {
   } catch { ElMessage.error('修改失败'); row.status = row.status === '0' ? '1' : '0' }
 }
 
-function handleDelete(row: any) {
-  ElMessageBox.confirm(`确认删除角色「${row.roleName}」吗？`, '警告', { type: 'warning' })
-    .then(async () => {
-      await deleteRole(String(row.roleId))
-      ElMessage.success('删除成功')
-      loadData()
-    }).catch(() => {})
+async function handleDelete(row: any) {
+  try {
+    await ElMessageBox.confirm(`确认删除角色「${row.roleName}」吗？`, '警告', { type: 'warning' })
+  } catch {
+    return
+  }
+  try {
+    await deleteRole(String(row.roleId))
+    ElMessage.success('删除成功')
+    loadData()
+  } catch (e: unknown) {
+    ElMessage.error(errText(e, '删除失败'))
+  }
 }
 
 async function handleAssignMenu(row: any) {
@@ -370,6 +399,8 @@ async function handleAssignMenu(row: any) {
     if (authResult.status === 'fulfilled' && authResult.value.data?.code === 200) {
       const checkedKeys: number[] = authResult.value.data.data || []
       menuTreeRef.value?.setCheckedKeys(checkedKeys)
+    } else {
+      ElMessage.error('加载角色已分配菜单失败')
     }
   } catch (e: unknown) { ElMessage.error(e instanceof Error ? e.message : '加载菜单数据失败') }
 }

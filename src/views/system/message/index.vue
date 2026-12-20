@@ -28,6 +28,10 @@
       </SearchArea>
     <!-- 操作栏 -->
     <!-- 表格（含操作栏 + 骨架屏） -->
+    <StateBlock v-if="loadError" type="error" :title="`消息列表加载失败：${loadError}`">
+      <el-button type="primary" @click="loadData">重试</el-button>
+    </StateBlock>
+    <template v-else>
     <DataTable
       :data="tableData"
       :loading="loading"
@@ -95,6 +99,7 @@
         :total="total"
         @change="loadData"
       />
+    </template>
     <!-- 发送弹窗 -->
     <MessageSendDialog v-model="sendVisible" @success="loadData" />
     <!-- 详情抽屉 -->
@@ -113,7 +118,9 @@ import {
 import { getDictDataByType } from '@/api/modules/dict'
 import MessageSendDialog from './components/MessageSendDialog.vue'
 import MessageDetailDrawer from './components/MessageDetailDrawer.vue'
+import StateBlock from '@/components/common/StateBlock.vue'
 const loading = ref(false)
+const loadError = ref('')
 const tableData = ref<SysMessage[]>([])
 const total = ref(0)
 const queryParams = reactive<MessageQuery>({ pageNum: 1, pageSize: 20 })
@@ -136,15 +143,22 @@ async function loadDicts() {
     statusDict.value = statusRes.data?.data || []
   } catch { /* ignore */ }
 }
+function errText(e: any, fallback: string) {
+  return e?.response?.data?.msg || e?.message || fallback
+}
 async function loadData() {
   loading.value = true
+  loadError.value = ''
   try {
     const res = await getMessageList(queryParams)
-    if (res.data?.code === 200) {
-      tableData.value = res.data.data?.records || []
-      total.value = res.data.data?.total || 0
-    }
-  } catch (e: unknown) { ElMessage.error(e instanceof Error ? e.message : '获取消息列表失败') }
+    if (res.data?.code !== 200) throw new Error(res.data?.msg || '获取消息列表失败')
+    tableData.value = res.data.data?.records || []
+    total.value = res.data.data?.total || 0
+  } catch (e: unknown) {
+    tableData.value = []
+    total.value = 0
+    loadError.value = errText(e, '获取消息列表失败')
+  }
   finally { loading.value = false }
 }
 function onDateRangeChange(val: [string, string] | null) {
@@ -167,21 +181,33 @@ function handleDetail(row: any) {
   detailId.value = row.messageId
   detailVisible.value = true
 }
-function handleDelete(row: any) {
-  ElMessageBox.confirm(`确认删除消息「${row.messageTitle}」吗？`, '警告', { type: 'warning' })
-    .then(async () => {
-      await deleteMessage(String(row.messageId))
-      ElMessage.success('删除成功')
-      loadData()
-    }).catch(() => {})
+async function handleDelete(row: any) {
+  try {
+    await ElMessageBox.confirm(`确认删除消息「${row.messageTitle}」吗？`, '警告', { type: 'warning' })
+  } catch {
+    return
+  }
+  try {
+    await deleteMessage(String(row.messageId))
+    ElMessage.success('删除成功')
+    loadData()
+  } catch (e: unknown) {
+    ElMessage.error(errText(e, '删除失败'))
+  }
 }
-function handleRevoke(row: any) {
-  ElMessageBox.confirm(`确认撤回消息「${row.messageTitle}」吗？撤回后所有接收人将无法查看。`, '撤回确认', { type: 'warning' })
-    .then(async () => {
-      await revokeMessage(row.messageId!)
-      ElMessage.success('撤回成功')
-      loadData()
-    }).catch(() => {})
+async function handleRevoke(row: any) {
+  try {
+    await ElMessageBox.confirm(`确认撤回消息「${row.messageTitle}」吗？撤回后所有接收人将无法查看。`, '撤回确认', { type: 'warning' })
+  } catch {
+    return
+  }
+  try {
+    await revokeMessage(row.messageId!)
+    ElMessage.success('撤回成功')
+    loadData()
+  } catch (e: unknown) {
+    ElMessage.error(errText(e, '撤回失败'))
+  }
 }
 function getDictLabel(dict: any[], value: string) {
   return dict.find(d => d.dictValue === value)?.dictLabel || value

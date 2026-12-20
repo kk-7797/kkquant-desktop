@@ -17,6 +17,10 @@
       </SearchArea>
     <!-- 操作栏 -->
     <!-- 表格（含操作栏 + 骨架屏） -->
+    <StateBlock v-if="loadError" type="error" :title="`租户列表加载失败：${loadError}`">
+      <el-button type="primary" @click="loadData">重试</el-button>
+    </StateBlock>
+    <template v-else>
     <DataTable
       :data="tableData"
       :loading="loading"
@@ -65,6 +69,7 @@
         :total="total"
         @change="loadData"
       />
+    </template>
 
     <!-- 新增/编辑对话框 -->
     <el-dialog v-model="dialogVisible" :title="dialogTitle" width="600px" append-to-body>
@@ -144,7 +149,9 @@ import {
   type TenantQuery
 } from '@/api/modules/tenant'
 import { getUserList, type SysUser } from '@/api/modules/user'
+import StateBlock from '@/components/common/StateBlock.vue'
 const loading = ref(false)
+const loadError = ref('')
 const tableData = ref<TenantInfo[]>([])
 const total = ref(0)
 const selectedIds = ref<string[]>([])
@@ -193,16 +200,21 @@ function getStatusLabel(row: TenantInfo): string {
   }
   return row.status === '0' ? '正常' : '停用'
 }
+function errText(e: any, fallback: string) {
+  return e?.response?.data?.msg || e?.message || fallback
+}
 async function loadData() {
   loading.value = true
+  loadError.value = ''
   try {
     const res = await getTenantPage(queryParams)
-    if (res.data?.code === 200) {
-      tableData.value = res.data.data?.records || []
-      total.value = res.data.data?.total || 0
-    }
+    if (res.data?.code !== 200) throw new Error(res.data?.msg || '获取租户列表失败')
+    tableData.value = res.data.data?.records || []
+    total.value = res.data.data?.total || 0
   } catch (e: unknown) {
-    ElMessage.error(e instanceof Error ? e.message : '获取租户列表失败')
+    tableData.value = []
+    total.value = 0
+    loadError.value = errText(e, '获取租户列表失败')
   } finally {
     loading.value = false
   }
@@ -267,27 +279,37 @@ function handleManageUsers(row: TenantInfo) {
   currentTenant.value = row
   userDialogVisible.value = true
 }
-function handleDelete(row: TenantInfo) {
-  ElMessageBox.confirm(`确认删除租户「${row.tenantName}」吗？`, '警告', { type: 'warning' })
-    .then(async () => {
-      await deleteTenant(row.id!)
-      ElMessage.success('删除成功')
-      loadData()
-    })
-    .catch(() => {})
+async function handleDelete(row: TenantInfo) {
+  try {
+    await ElMessageBox.confirm(`确认删除租户「${row.tenantName}」吗？`, '警告', { type: 'warning' })
+  } catch {
+    return
+  }
+  try {
+    await deleteTenant(row.id!)
+    ElMessage.success('删除成功')
+    loadData()
+  } catch (e: unknown) {
+    ElMessage.error(errText(e, '删除失败'))
+  }
 }
 function handleSelectionChange(rows: TenantInfo[]) {
   selectedIds.value = rows.map(r => r.id!)
 }
-function handleBatchDelete() {
-  ElMessageBox.confirm(`确认删除选中的 ${selectedIds.value.length} 条记录吗？`, '警告', { type: 'warning' })
-    .then(async () => {
-      await Promise.all(selectedIds.value.map(id => deleteTenant(id)))
-      ElMessage.success('批量删除成功')
-      selectedIds.value = []
-      loadData()
-    })
-    .catch(() => {})
+async function handleBatchDelete() {
+  try {
+    await ElMessageBox.confirm(`确认删除选中的 ${selectedIds.value.length} 条记录吗？`, '警告', { type: 'warning' })
+  } catch {
+    return
+  }
+  try {
+    await Promise.all(selectedIds.value.map(id => deleteTenant(id)))
+    ElMessage.success('批量删除成功')
+    selectedIds.value = []
+    loadData()
+  } catch (e: unknown) {
+    ElMessage.error(errText(e, '批量删除失败'))
+  }
 }
 async function handleExport() {
   if (tableData.value.length === 0) {
@@ -306,16 +328,20 @@ async function handleExport() {
     '状态': getStatusLabel(item),
     '创建时间': item.createTime
   }))
-  const ExcelJS = await import('exceljs')
-  const wb = new ExcelJS.Workbook()
-  const ws = wb.addWorksheet('租户列表')
-  const keys = Object.keys(exportData[0] || {})
-  ws.columns = keys.map(key => ({ header: key, key }))
-  ws.addRows(exportData)
-  const wbout = await wb.xlsx.writeBuffer()
-  const blob = new Blob([wbout], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })
-  downloadBlob(blob, '租户列表.xlsx')
-  ElMessage.success('导出成功')
+  try {
+    const ExcelJS = await import('exceljs')
+    const wb = new ExcelJS.Workbook()
+    const ws = wb.addWorksheet('租户列表')
+    const keys = Object.keys(exportData[0] || {})
+    ws.columns = keys.map(key => ({ header: key, key }))
+    ws.addRows(exportData)
+    const wbout = await wb.xlsx.writeBuffer()
+    const blob = new Blob([wbout], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })
+    downloadBlob(blob, '租户列表.xlsx')
+    ElMessage.success('导出成功')
+  } catch (e: unknown) {
+    ElMessage.error(errText(e, '导出失败'))
+  }
 }
 // 全部用户列表（供用户管理面板选择）
 const allUsers = ref<SysUser[]>([])

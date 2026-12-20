@@ -21,6 +21,10 @@
       </SearchArea>
     <!-- 操作栏 -->
     <!-- 表格（含操作栏 + 骨架屏） -->
+    <StateBlock v-if="loadError" type="error" :title="`公告列表加载失败：${loadError}`">
+      <el-button type="primary" @click="loadData">重试</el-button>
+    </StateBlock>
+    <template v-else>
     <DataTable
       :data="tableData"
       :loading="loading"
@@ -71,6 +75,7 @@
         :total="total"
         @change="loadData"
       />
+    </template>
     <!-- 新增/编辑对话框 -->
     <el-dialog v-model="formVisible" :title="formTitle" width="700px" append-to-body>
       <el-form ref="formRef" :model="form" :rules="rules" label-width="100px">
@@ -152,7 +157,9 @@ import {
 import { getDictDataByType } from '@/api/modules/dict'
 import { getRoleList } from '@/api/modules/role'
 import { getDeptList } from '@/api/modules/dept'
+import StateBlock from '@/components/common/StateBlock.vue'
 const loading = ref(false)
+const loadError = ref('')
 const tableData = ref<SysNotice[]>([])
 const total = ref(0)
 const queryParams = reactive<NoticeQuery>({ pageNum: 1, pageSize: 20 })
@@ -199,15 +206,22 @@ async function loadOptions() {
     deptOptions.value = deptRes.data?.data || []
   } catch { /* ignore */ }
 }
+function errText(e: any, fallback: string) {
+  return e?.response?.data?.msg || e?.message || fallback
+}
 async function loadData() {
   loading.value = true
+  loadError.value = ''
   try {
     const res = await getNoticeList(queryParams)
-    if (res.data?.code === 200) {
-      tableData.value = res.data.data?.records || []
-      total.value = res.data.data?.total || 0
-    }
-  } catch (e: unknown) { ElMessage.error(e instanceof Error ? e.message : '获取公告列表失败') }
+    if (res.data?.code !== 200) throw new Error(res.data?.msg || '获取公告列表失败')
+    tableData.value = res.data.data?.records || []
+    total.value = res.data.data?.total || 0
+  } catch (e: unknown) {
+    tableData.value = []
+    total.value = 0
+    loadError.value = errText(e, '获取公告列表失败')
+  }
   finally { loading.value = false }
 }
 function handleQuery() { queryParams.pageNum = 1; loadData() }
@@ -219,11 +233,14 @@ function handleAdd() {
 }
 async function handleEdit(row: any) {
   formTitle.value = '编辑公告'
-  const res = await getNotice(row.noticeId!)
-  if (res.data?.code === 200) {
+  try {
+    const res = await getNotice(row.noticeId!)
+    if (res.data?.code !== 200) throw new Error(res.data?.msg || '获取公告详情失败')
     const d = res.data.data
     Object.assign(form, { noticeId: d.noticeId, noticeTitle: d.noticeTitle, noticeType: d.noticeType, noticeContent: d.noticeContent, pushWay: d.pushWay, targetRoleIds: d.targetRoleIds || [], targetDeptIds: d.targetDeptIds || [], isTop: d.isTop, publishWay: d.publishWay || '0', publishTime: d.publishTime, expireTime: d.expireTime, version: d.version })
     formVisible.value = true
+  } catch (e: unknown) {
+    ElMessage.error(errText(e, '获取公告详情失败'))
   }
 }
 function onPushWayChange() {
@@ -238,21 +255,33 @@ async function handleSubmit() {
     loadData()
   } catch (e: unknown) { ElMessage.error(e instanceof Error ? e.message : '保存失败') }
 }
-function handlePublish(row: any) {
-  ElMessageBox.confirm(`确认发布公告「${row.noticeTitle}」吗？`, '提示', { type: 'warning' })
-    .then(async () => {
-      await publishNotice(row.noticeId!)
-      ElMessage.success('发布成功')
-      loadData()
-    }).catch(() => {})
+async function handlePublish(row: any) {
+  try {
+    await ElMessageBox.confirm(`确认发布公告「${row.noticeTitle}」吗？`, '提示', { type: 'warning' })
+  } catch {
+    return
+  }
+  try {
+    await publishNotice(row.noticeId!)
+    ElMessage.success('发布成功')
+    loadData()
+  } catch (e: unknown) {
+    ElMessage.error(errText(e, '发布失败'))
+  }
 }
-function handleRevoke(row: any) {
-  ElMessageBox.confirm(`确认撤回公告「${row.noticeTitle}」吗？`, '提示', { type: 'warning' })
-    .then(async () => {
-      await revokeNotice(row.noticeId!)
-      ElMessage.success('撤回成功')
-      loadData()
-    }).catch(() => {})
+async function handleRevoke(row: any) {
+  try {
+    await ElMessageBox.confirm(`确认撤回公告「${row.noticeTitle}」吗？`, '提示', { type: 'warning' })
+  } catch {
+    return
+  }
+  try {
+    await revokeNotice(row.noticeId!)
+    ElMessage.success('撤回成功')
+    loadData()
+  } catch (e: unknown) {
+    ElMessage.error(errText(e, '撤回失败'))
+  }
 }
 async function handleToggleTop(row: any) {
   try {
@@ -261,19 +290,28 @@ async function handleToggleTop(row: any) {
   } catch (e: unknown) { ElMessage.error(e instanceof Error ? e.message : '操作失败') }
 }
 async function handleDetail(row: any) {
-  const res = await getNotice(row.noticeId!)
-  if (res.data?.code === 200) {
+  try {
+    const res = await getNotice(row.noticeId!)
+    if (res.data?.code !== 200) throw new Error(res.data?.msg || '获取公告详情失败')
     detailData.value = res.data.data
     detailVisible.value = true
+  } catch (e: unknown) {
+    ElMessage.error(errText(e, '获取公告详情失败'))
   }
 }
-function handleDelete(row: any) {
-  ElMessageBox.confirm(`确认删除公告「${row.noticeTitle}」吗？`, '警告', { type: 'warning' })
-    .then(async () => {
-      await deleteNotice(String(row.noticeId), row.status === '1')
-      ElMessage.success('删除成功')
-      loadData()
-    }).catch(() => {})
+async function handleDelete(row: any) {
+  try {
+    await ElMessageBox.confirm(`确认删除公告「${row.noticeTitle}」吗？`, '警告', { type: 'warning' })
+  } catch {
+    return
+  }
+  try {
+    await deleteNotice(String(row.noticeId), row.status === '1')
+    ElMessage.success('删除成功')
+    loadData()
+  } catch (e: unknown) {
+    ElMessage.error(errText(e, '删除失败'))
+  }
 }
 function getDictLabel(dict: any[], value: string) {
   return dict.find(d => d.dictValue === value)?.dictLabel || value

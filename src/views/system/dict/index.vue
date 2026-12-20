@@ -23,6 +23,10 @@
     </SearchArea>
 
     <!-- 表格（含操作栏 + 骨架屏） -->
+    <StateBlock v-if="loadError" type="error" :title="`字典列表加载失败：${loadError}`">
+      <el-button type="primary" @click="loadData">重试</el-button>
+    </StateBlock>
+    <template v-else>
     <DataTable
       :data="tableData"
       :loading="loading"
@@ -65,6 +69,7 @@
       :total="total"
       @change="loadData"
     />
+    </template>
 
     <!-- 新增/编辑对话框 -->
     <el-dialog v-model="dialogVisible" :title="dialogTitle" width="480px" append-to-body>
@@ -105,7 +110,11 @@
         </div>
       </div>
       <!-- 数据表格 -->
-      <DataTable :data="dataTable" :loading="dataLoading" stripe border size="small" @selection-change="handleDataSelectionChange">
+      <StateBlock v-if="dataError" type="error" :title="`字典数据加载失败：${dataError}`">
+          <el-button type="primary" @click="loadDictData">重试</el-button>
+        </StateBlock>
+        <template v-else>
+        <DataTable :data="dataTable" :loading="dataLoading" stripe border size="small" @selection-change="handleDataSelectionChange">
         <el-table-column type="selection" width="45" align="center" />
         <el-table-column label="字典编码" prop="dictCode" width="100" align="center" />
         <el-table-column label="字典标签" prop="dictLabel" min-width="140" />
@@ -134,6 +143,7 @@
         :total="dataTotal"
         @change="loadDictData"
       />
+      </template>
     </el-dialog>
 
     <!-- 字典数据新增/编辑对话框 -->
@@ -185,6 +195,7 @@ import {
   type SysDictType, type DictTypeQuery, type SysDictData, type DictDataQuery
 } from '@/api/modules/dict'
 import { downloadBlob } from '@/utils/download'
+import StateBlock from '@/components/common/StateBlock.vue'
 
 const permStore = usePermissionStore()
 const hasPermission = (perm: string) => permStore.hasPermission(perm)
@@ -196,6 +207,7 @@ const DICT_STATUS_MAP: Record<string, { text: string; tone: 'ok' | 'warn' | 'err
 
 // ========== 字典类型 ==========
 const loading = ref(false)
+const loadError = ref('')
 const tableData = ref<SysDictType[]>([])
 const total = ref(0)
 const selectedIds = ref<number[]>([])
@@ -212,8 +224,12 @@ const rules: FormRules = {
   dictType: [{ required: true, message: '请输入字典类型', trigger: 'blur' }]
 }
 
+function errText(e: any, fallback: string) {
+  return e?.response?.data?.msg || e?.message || fallback
+}
 async function loadData() {
   loading.value = true
+  loadError.value = ''
   try {
     const res = await getDictTypeList(queryParams)
     if (res.data?.code === 200) {
@@ -229,8 +245,14 @@ async function loadData() {
         tableData.value = []
         total.value = 0
       }
+    } else {
+      throw new Error(res.data?.msg || '获取字典列表失败')
     }
-  } catch (e: unknown) { ElMessage.error(e instanceof Error ? e.message : '获取字典列表失败') }
+  } catch (e: unknown) {
+    tableData.value = []
+    total.value = 0
+    loadError.value = errText(e, '获取字典列表失败')
+  }
   finally { loading.value = false }
 }
 
@@ -267,26 +289,38 @@ function handleSelectionChange(rows: SysDictType[]) {
   selectedIds.value = rows.map(r => r.dictId!)
 }
 
-function handleBatchDelete() {
-  ElMessageBox.confirm(`确认删除选中的 ${selectedIds.value.length} 条记录吗？`, '警告', { type: 'warning' })
-    .then(async () => {
-      await deleteDictType(selectedIds.value.join(','))
-      ElMessage.success('删除成功')
-      loadData()
-    }).catch(() => {})
+async function handleBatchDelete() {
+  try {
+    await ElMessageBox.confirm(`确认删除选中的 ${selectedIds.value.length} 条记录吗？`, '警告', { type: 'warning' })
+  } catch {
+    return
+  }
+  try {
+    await deleteDictType(selectedIds.value.join(','))
+    ElMessage.success('删除成功')
+    loadData()
+  } catch (e: unknown) {
+    ElMessage.error(errText(e, '删除失败'))
+  }
 }
 
 function handleDataSelectionChange(rows: SysDictData[]) {
   selectedDataIds.value = rows.map(r => r.dictCode!)
 }
 
-function handleBatchDeleteData() {
-  ElMessageBox.confirm(`确认删除选中的 ${selectedDataIds.value.length} 条记录吗？`, '警告', { type: 'warning' })
-    .then(async () => {
-      await deleteDictData(selectedDataIds.value.join(','))
-      ElMessage.success('删除成功')
-      loadDictData()
-    }).catch(() => {})
+async function handleBatchDeleteData() {
+  try {
+    await ElMessageBox.confirm(`确认删除选中的 ${selectedDataIds.value.length} 条记录吗？`, '警告', { type: 'warning' })
+  } catch {
+    return
+  }
+  try {
+    await deleteDictData(selectedDataIds.value.join(','))
+    ElMessage.success('删除成功')
+    loadDictData()
+  } catch (e: unknown) {
+    ElMessage.error(errText(e, '删除失败'))
+  }
 }
 
 function handleEdit(row: any) {
@@ -305,13 +339,19 @@ async function handleSubmit() {
   } catch (e: unknown) { ElMessage.error(e instanceof Error ? e.message : '保存失败') }
 }
 
-function handleDelete(row: any) {
-  ElMessageBox.confirm(`确认删除字典「${row.dictName}」吗？`, '警告', { type: 'warning' })
-    .then(async () => {
-      await deleteDictType(String(row.dictId))
-      ElMessage.success('删除成功')
-      loadData()
-    }).catch(() => {})
+async function handleDelete(row: any) {
+  try {
+    await ElMessageBox.confirm(`确认删除字典「${row.dictName}」吗？`, '警告', { type: 'warning' })
+  } catch {
+    return
+  }
+  try {
+    await deleteDictType(String(row.dictId))
+    ElMessage.success('删除成功')
+    loadData()
+  } catch (e: unknown) {
+    ElMessage.error(errText(e, '删除失败'))
+  }
 }
 
 async function handleRefreshCache() {
@@ -333,6 +373,7 @@ const dataParams = reactive<DictDataQuery>({ pageNum: 1, pageSize: 20, dictType:
 const dataTable = ref<SysDictData[]>([])
 const dataTotal = ref(0)
 const dataLoading = ref(false)
+const dataError = ref('')
 const dataForm = reactive<any>({ dictCode: undefined, dictType: '', dictLabel: '', dictValue: '', dictSort: 0, status: '0', isDefault: 'N', remark: '' })
 const dataRules: FormRules = {
   dictLabel: [{ required: true, message: '请输入字典标签', trigger: 'blur' }],
@@ -350,6 +391,7 @@ function handleData(row: any) {
 
 async function loadDictData() {
   dataLoading.value = true
+  dataError.value = ''
   try {
     const res = await getDictDataList(dataParams)
     if (res.data?.code === 200) {
@@ -365,8 +407,14 @@ async function loadDictData() {
         dataTable.value = []
         dataTotal.value = 0
       }
+    } else {
+      throw new Error(res.data?.msg || '获取字典数据失败')
     }
-  } catch (e: unknown) { ElMessage.error(e instanceof Error ? e.message : '获取字典数据失败') }
+  } catch (e: unknown) {
+    dataTable.value = []
+    dataTotal.value = 0
+    dataError.value = errText(e, '获取字典数据失败')
+  }
   finally { dataLoading.value = false }
 }
 
@@ -392,13 +440,19 @@ async function handleDataSubmit() {
   } catch (e: unknown) { ElMessage.error(e instanceof Error ? e.message : '保存失败') }
 }
 
-function handleDeleteData(row: any) {
-  ElMessageBox.confirm(`确认删除字典数据「${row.dictLabel}」吗？`, '警告', { type: 'warning' })
-    .then(async () => {
-      await deleteDictData(String(row.dictCode))
-      ElMessage.success('删除成功')
-      loadDictData()
-    }).catch(() => {})
+async function handleDeleteData(row: any) {
+  try {
+    await ElMessageBox.confirm(`确认删除字典数据「${row.dictLabel}」吗？`, '警告', { type: 'warning' })
+  } catch {
+    return
+  }
+  try {
+    await deleteDictData(String(row.dictCode))
+    ElMessage.success('删除成功')
+    loadDictData()
+  } catch (e: unknown) {
+    ElMessage.error(errText(e, '删除失败'))
+  }
 }
 
 loadData()

@@ -20,6 +20,10 @@
     </SearchArea>
 
     <!-- 表格（含操作栏 + 骨架屏） -->
+    <StateBlock v-if="loadError" type="error" :title="`参数列表加载失败：${loadError}`">
+      <el-button type="primary" @click="loadData">重试</el-button>
+    </StateBlock>
+    <template v-else>
     <DataTable
       :data="tableData"
       :loading="loading"
@@ -61,6 +65,7 @@
       :total="total"
       @change="loadData"
     />
+    </template>
 
     <!-- 新增/编辑对话框 -->
     <el-dialog v-model="dialogVisible" :title="dialogTitle" width="480px" append-to-body>
@@ -103,9 +108,11 @@ import {
   type SysConfig, type ConfigQuery
 } from '@/api/modules/config'
 import { downloadBlob } from '@/utils/download'
+import StateBlock from '@/components/common/StateBlock.vue'
 
 // ========== 参数配置 ==========
 const loading = ref(false)
+const loadError = ref('')
 const tableData = ref<SysConfig[]>([])
 const total = ref(0)
 const selectedIds = ref<number[]>([])
@@ -122,8 +129,12 @@ const rules: FormRules = {
   configValue: [{ required: true, message: '请输入参数键值', trigger: 'blur' }]
 }
 
+function errText(e: any, fallback: string) {
+  return e?.response?.data?.msg || e?.message || fallback
+}
 async function loadData() {
   loading.value = true
+  loadError.value = ''
   try {
     const res = await getConfigList(queryParams)
     if (res.data?.code === 200) {
@@ -139,8 +150,14 @@ async function loadData() {
         tableData.value = []
         total.value = 0
       }
+    } else {
+      throw new Error(res.data?.msg || '获取参数列表失败')
     }
-  } catch (e: unknown) { ElMessage.error(e instanceof Error ? e.message : '获取参数列表失败') }
+  } catch (e: unknown) {
+    tableData.value = []
+    total.value = 0
+    loadError.value = errText(e, '获取参数列表失败')
+  }
   finally { loading.value = false }
 }
 
@@ -173,22 +190,34 @@ function handleSelectionChange(rows: SysConfig[]) {
   selectedIds.value = rows.map(r => r.configId!)
 }
 
-function handleBatchDelete() {
-  ElMessageBox.confirm(`确认删除选中的 ${selectedIds.value.length} 条记录吗？`, '警告', { type: 'warning' })
-    .then(async () => {
-      await deleteConfig(selectedIds.value.join(','))
-      ElMessage.success('删除成功')
-      loadData()
-    }).catch(() => {})
+async function handleBatchDelete() {
+  try {
+    await ElMessageBox.confirm(`确认删除选中的 ${selectedIds.value.length} 条记录吗？`, '警告', { type: 'warning' })
+  } catch {
+    return
+  }
+  try {
+    await deleteConfig(selectedIds.value.join(','))
+    ElMessage.success('删除成功')
+    loadData()
+  } catch (e: unknown) {
+    ElMessage.error(errText(e, '删除失败'))
+  }
 }
 
-function handleDelete(row: any) {
-  ElMessageBox.confirm(`确认删除参数「${row.configName}」吗？`, '警告', { type: 'warning' })
-    .then(async () => {
-      await deleteConfig(String(row.configId))
-      ElMessage.success('删除成功')
-      loadData()
-    }).catch(() => {})
+async function handleDelete(row: any) {
+  try {
+    await ElMessageBox.confirm(`确认删除参数「${row.configName}」吗？`, '警告', { type: 'warning' })
+  } catch {
+    return
+  }
+  try {
+    await deleteConfig(String(row.configId))
+    ElMessage.success('删除成功')
+    loadData()
+  } catch (e: unknown) {
+    ElMessage.error(errText(e, '删除失败'))
+  }
 }
 
 async function handleExport() {

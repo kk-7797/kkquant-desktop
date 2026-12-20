@@ -22,6 +22,10 @@
       </el-form-item>
     </SearchArea>
     <!-- 表格（含操作栏 + 骨架屏） -->
+    <StateBlock v-if="loadError" type="error" :title="`API 映射列表加载失败：${loadError}`">
+      <el-button type="primary" @click="loadData">重试</el-button>
+    </StateBlock>
+    <template v-else>
     <DataTable
       :data="tableData"
       :loading="loading"
@@ -57,6 +61,7 @@
       :total="total"
       @change="handlePageChange"
     />
+    </template>
   </div>
 </template>
 <script setup lang="ts">
@@ -65,6 +70,7 @@ import { Refresh, Delete, DataLine } from '@element-plus/icons-vue'
 import ElMessage from 'element-plus/es/components/message/index'
 import ElMessageBox from 'element-plus/es/components/message-box/index'
 import request from '@/api/base'
+import StateBlock from '@/components/common/StateBlock.vue'
 
 defineOptions({ name: 'SysApiMappingIndex' })
 
@@ -81,6 +87,7 @@ interface ApiMapping {
 }
 
 const loading = ref(false)
+const loadError = ref('')
 const syncLoading = ref(false)
 const tableData = ref<(ApiMapping & { _syncing?: boolean })[]>([])
 const allData = ref<ApiMapping[]>([])
@@ -104,19 +111,25 @@ function extractCount(data: any): number {
   return data.count ?? 0
 }
 
+function errText(e: any, fallback: string) {
+  return e?.response?.data?.msg || e?.message || fallback
+}
 async function loadData() {
   loading.value = true
+  loadError.value = ''
   try {
     const res = await request.get('/system/api-mapping/list', {
       params: { serviceName: queryParams.serviceName, apiPath: queryParams.apiPath }
     })
-    if (res.data?.code === 200) {
-      allData.value = res.data.data || []
-      total.value = allData.value.length
-      slicePage()
-    }
+    if (res.data?.code !== 200) throw new Error(res.data?.msg || '获取API映射列表失败')
+    allData.value = res.data.data || []
+    total.value = allData.value.length
+    slicePage()
   } catch (e: unknown) {
-    ElMessage.error(e instanceof Error ? e.message : '获取API映射列表失败')
+    allData.value = []
+    tableData.value = []
+    total.value = 0
+    loadError.value = errText(e, '获取API映射列表失败')
   } finally {
     loading.value = false
   }
@@ -152,78 +165,78 @@ function resetQuery() {
   loadData()
 }
 
-function handleSyncAll() {
-  ElMessageBox.confirm('确认同步全部API映射到Redis吗？', '提示', { type: 'warning' })
-    .then(async () => {
-      syncLoading.value = true
-      try {
-        const res = await request.post('/system/api-mapping/sync')
-        if (res.data?.code === 200) {
-          ElMessage.success(`同步成功，共 ${extractCount(res.data.data)} 条`)
-          loadCount()
-          loadData()
-        }
-      } catch (e: unknown) {
-        ElMessage.error(e instanceof Error ? e.message : '同步失败')
-      } finally {
-        syncLoading.value = false
-      }
-    })
-    .catch(() => {})
+async function handleSyncAll() {
+  try {
+    await ElMessageBox.confirm('确认同步全部API映射到Redis吗？', '提示', { type: 'warning' })
+  } catch {
+    return
+  }
+  syncLoading.value = true
+  try {
+    const res = await request.post('/system/api-mapping/sync')
+    if (res.data?.code !== 200) throw new Error(res.data?.msg || '同步失败')
+    ElMessage.success(`同步成功，共 ${extractCount(res.data.data)} 条`)
+    loadCount()
+    loadData()
+  } catch (e: unknown) {
+    ElMessage.error(errText(e, '同步失败'))
+  } finally {
+    syncLoading.value = false
+  }
 }
 
-function handleClearAll() {
-  ElMessageBox.confirm('确认清除全部API映射吗？此操作不可逆！', '警告', { type: 'warning' })
-    .then(async () => {
-      try {
-        const res = await request.delete('/system/api-mapping')
-        if (res.data?.code === 200) {
-          ElMessage.success('清除成功')
-          loadCount()
-          loadData()
-        }
-      } catch (e: unknown) {
-        ElMessage.error(e instanceof Error ? e.message : '清除失败')
-      }
-    })
-    .catch(() => {})
+async function handleClearAll() {
+  try {
+    await ElMessageBox.confirm('确认清除全部API映射吗？此操作不可逆！', '警告', { type: 'warning' })
+  } catch {
+    return
+  }
+  try {
+    const res = await request.delete('/system/api-mapping')
+    if (res.data?.code !== 200) throw new Error(res.data?.msg || '清除失败')
+    ElMessage.success('清除成功')
+    loadCount()
+    loadData()
+  } catch (e: unknown) {
+    ElMessage.error(errText(e, '清除失败'))
+  }
 }
 
-function handleSyncByService(row: any) {
-  ElMessageBox.confirm(`确认同步服务「${row.serviceName}」的API映射吗？`, '提示', { type: 'warning' })
-    .then(async () => {
-      row._syncing = true
-      try {
-        const res = await request.post(`/system/api-mapping/sync/${row.serviceName}`)
-        if (res.data?.code === 200) {
-          ElMessage.success(`同步成功，共 ${extractCount(res.data.data)} 条`)
-          loadCount()
-          loadData()
-        }
-      } catch (e: unknown) {
-        ElMessage.error(e instanceof Error ? e.message : '同步失败')
-      } finally {
-        row._syncing = false
-      }
-    })
-    .catch(() => {})
+async function handleSyncByService(row: any) {
+  try {
+    await ElMessageBox.confirm(`确认同步服务「${row.serviceName}」的API映射吗？`, '提示', { type: 'warning' })
+  } catch {
+    return
+  }
+  row._syncing = true
+  try {
+    const res = await request.post(`/system/api-mapping/sync/${row.serviceName}`)
+    if (res.data?.code !== 200) throw new Error(res.data?.msg || '同步失败')
+    ElMessage.success(`同步成功，共 ${extractCount(res.data.data)} 条`)
+    loadCount()
+    loadData()
+  } catch (e: unknown) {
+    ElMessage.error(errText(e, '同步失败'))
+  } finally {
+    row._syncing = false
+  }
 }
 
-function handleDelete(row: any) {
-  ElMessageBox.confirm(`确认删除服务「${row.serviceName}」的全部API映射吗？`, '警告', { type: 'warning' })
-    .then(async () => {
-      try {
-        const res = await request.delete(`/system/api-mapping/${row.serviceName}`)
-        if (res.data?.code === 200) {
-          ElMessage.success('删除成功')
-          loadCount()
-          loadData()
-        }
-      } catch (e: unknown) {
-        ElMessage.error(e instanceof Error ? e.message : '删除失败')
-      }
-    })
-    .catch(() => {})
+async function handleDelete(row: any) {
+  try {
+    await ElMessageBox.confirm(`确认删除服务「${row.serviceName}」的全部API映射吗？`, '警告', { type: 'warning' })
+  } catch {
+    return
+  }
+  try {
+    const res = await request.delete(`/system/api-mapping/${row.serviceName}`)
+    if (res.data?.code !== 200) throw new Error(res.data?.msg || '删除失败')
+    ElMessage.success('删除成功')
+    loadCount()
+    loadData()
+  } catch (e: unknown) {
+    ElMessage.error(errText(e, '删除失败'))
+  }
 }
 
 loadCount()

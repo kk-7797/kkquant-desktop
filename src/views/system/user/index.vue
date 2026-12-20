@@ -23,6 +23,10 @@
     </SearchArea>
 
     <!-- 表格（含操作栏 + 骨架屏） -->
+    <StateBlock v-if="loadError" type="error" :title="`用户列表加载失败：${loadError}`">
+      <el-button type="primary" @click="loadData">重试</el-button>
+    </StateBlock>
+    <template v-else>
     <DataTable
       :data="tableData"
       :loading="loading"
@@ -75,6 +79,7 @@
       :total="total"
       @change="loadData"
     />
+    </template>
 
     <!-- 新增/编辑对话框 -->
     <el-dialog v-model="dialogVisible" :title="dialogTitle" width="680px" append-to-body>
@@ -178,11 +183,13 @@ import {
 } from '@/api/modules/user'
 import { getDeptTree } from '@/api/modules/dept'
 import { getAllRoles } from '@/api/modules/role'
+import StateBlock from '@/components/common/StateBlock.vue'
 
 const permStore = usePermissionStore()
 const hasPermission = (perm: string) => permStore.hasPermission(perm)
 
 const loading = ref(false)
+const loadError = ref('')
 const tableData = ref<SysUser[]>([])
 const total = ref(0)
 const selectedIds = ref<number[]>([])
@@ -218,15 +225,22 @@ const rules: FormRules = {
 const resetPwdVisible = ref(false)
 const resetPwdForm = reactive({ userId: 0, userName: '', password: '' })
 
+function errText(e: any, fallback: string) {
+  return e?.response?.data?.msg || e?.message || fallback
+}
 async function loadData() {
   loading.value = true
+  loadError.value = ''
   try {
     const res = await getUserList(queryParams)
-    if (res.data?.code === 200) {
-      tableData.value = res.data.data?.records || []
-      total.value = res.data.data?.total || 0
-    }
-  } catch (e: unknown) { ElMessage.error(e instanceof Error ? e.message : '获取用户列表失败') }
+    if (res.data?.code !== 200) throw new Error(res.data?.msg || '获取用户列表失败')
+    tableData.value = res.data.data?.records || []
+    total.value = res.data.data?.total || 0
+  } catch (e: unknown) {
+    tableData.value = []
+    total.value = 0
+    loadError.value = errText(e, '获取用户列表失败')
+  }
   finally { loading.value = false }
 }
 
@@ -292,7 +306,8 @@ async function handleEdit(row: any) {
         password: '',  // 编辑时不显示密码
       })
     } else {
-      // 详情失败的兜底，用表格行先填
+      // 详情失败时回退列表行数据，并明确提示用户可能不完整
+      ElMessage.warning('用户详情加载失败，已回退列表数据')
       Object.assign(form, {
         ...DEFAULT_FORM(),
         ...row,
@@ -300,7 +315,8 @@ async function handleEdit(row: any) {
         roleIds: row.roleIds || [],
       })
     }
-  } catch {
+  } catch (e: unknown) {
+    ElMessage.warning('用户详情加载失败，已回退列表数据')
     Object.assign(form, {
       ...DEFAULT_FORM(),
       ...row,
@@ -344,29 +360,34 @@ async function handleStatusChange(row: any) {
   } catch { ElMessage.error('修改失败'); row.status = row.status === '0' ? '1' : '0' }
 }
 
-function handleDelete(row: any) {
-  ElMessageBox.confirm(`确认删除用户「${row.userName}」吗？`, '警告', { type: 'warning' })
-    .then(async () => {
-      await deleteUser(String(row.userId))
-      ElMessage.success('删除成功')
-      loadData()
-    }).catch((err) => {
-      // 用户取消弹窗不提示，仅删除失败时给出反馈
-      if (err === 'cancel' || err === 'close') return
-      ElMessage.error('删除失败，请重试')
-    })
+async function handleDelete(row: any) {
+  try {
+    await ElMessageBox.confirm(`确认删除用户「${row.userName}」吗？`, '警告', { type: 'warning' })
+  } catch {
+    return
+  }
+  try {
+    await deleteUser(String(row.userId))
+    ElMessage.success('删除成功')
+    loadData()
+  } catch (e: unknown) {
+    ElMessage.error(errText(e, '删除失败，请重试'))
+  }
 }
 
-function handleBatchDelete() {
-  ElMessageBox.confirm(`确认删除选中的 ${selectedIds.value.length} 条记录吗？`, '警告', { type: 'warning' })
-    .then(async () => {
-      await deleteUser(selectedIds.value.join(','))
-      ElMessage.success('删除成功')
-      loadData()
-    }).catch((err) => {
-      if (err === 'cancel' || err === 'close') return
-      ElMessage.error('删除失败，请重试')
-    })
+async function handleBatchDelete() {
+  try {
+    await ElMessageBox.confirm(`确认删除选中的 ${selectedIds.value.length} 条记录吗？`, '警告', { type: 'warning' })
+  } catch {
+    return
+  }
+  try {
+    await deleteUser(selectedIds.value.join(','))
+    ElMessage.success('删除成功')
+    loadData()
+  } catch (e: unknown) {
+    ElMessage.error(errText(e, '删除失败，请重试'))
+  }
 }
 
 function handleResetPwd(row: any) {

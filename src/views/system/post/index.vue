@@ -20,6 +20,10 @@
       </SearchArea>
     <!-- 操作栏 -->
     <!-- 表格（含操作栏 + 骨架屏） -->
+    <StateBlock v-if="loadError" type="error" :title="`岗位列表加载失败：${loadError}`">
+      <el-button type="primary" @click="loadData">重试</el-button>
+    </StateBlock>
+    <template v-else>
     <DataTable
       :data="tableData"
       :loading="loading"
@@ -58,6 +62,7 @@
         :total="total"
         @change="loadData"
       />
+    </template>
     <!-- 新增/编辑对话框 -->
     <el-dialog v-model="dialogVisible" :title="dialogTitle" width="480px" append-to-body>
       <el-form ref="formRef" :model="form" :rules="rules" label-width="90px">
@@ -96,9 +101,11 @@ import type { FormInstance, FormRules } from 'element-plus'
 import { usePermissionStore } from '@/stores/permission'
 import { getPostList, addPost, updatePost, deletePost, exportPost, type SysPost, type PostQuery } from '@/api/modules/post'
 import { downloadBlob } from '@/utils/download'
+import StateBlock from '@/components/common/StateBlock.vue'
 const permStore = usePermissionStore()
 const hasPermission = (perm: string) => permStore.hasPermission(perm)
 const loading = ref(false)
+const loadError = ref('')
 const tableData = ref<SysPost[]>([])
 const total = ref(0)
 const selectedIds = ref<number[]>([])
@@ -112,8 +119,12 @@ const rules: FormRules = {
   postName: [{ required: true, message: '请输入岗位名称', trigger: 'blur' }],
   postSort: [{ required: true, message: '请输入排序', trigger: 'blur' }]
 }
+function errText(e: any, fallback: string) {
+  return e?.response?.data?.msg || e?.message || fallback
+}
 async function loadData() {
   loading.value = true
+  loadError.value = ''
   try {
     const res = await getPostList(queryParams)
     if (res.data?.code === 200) {
@@ -129,8 +140,14 @@ async function loadData() {
         tableData.value = []
         total.value = 0
       }
+    } else {
+      throw new Error(res.data?.msg || '获取岗位列表失败')
     }
-  } catch (e: unknown) { ElMessage.error(e instanceof Error ? e.message : '获取岗位列表失败') }
+  } catch (e: unknown) {
+    tableData.value = []
+    total.value = 0
+    loadError.value = errText(e, '获取岗位列表失败')
+  }
   finally { loading.value = false }
 }
 function handleQuery() { queryParams.pageNum = 1; loadData() }
@@ -152,13 +169,19 @@ async function handleExport() {
 function handleSelectionChange(rows: SysPost[]) {
   selectedIds.value = rows.map(r => r.postId!)
 }
-function handleBatchDelete() {
-  ElMessageBox.confirm(`确认删除选中的 ${selectedIds.value.length} 条记录吗？`, '警告', { type: 'warning' })
-    .then(async () => {
-      await deletePost(selectedIds.value.join(','))
-      ElMessage.success('删除成功')
-      loadData()
-    }).catch(() => {})
+async function handleBatchDelete() {
+  try {
+    await ElMessageBox.confirm(`确认删除选中的 ${selectedIds.value.length} 条记录吗？`, '警告', { type: 'warning' })
+  } catch {
+    return
+  }
+  try {
+    await deletePost(selectedIds.value.join(','))
+    ElMessage.success('删除成功')
+    loadData()
+  } catch (e: unknown) {
+    ElMessage.error(errText(e, '删除失败'))
+  }
 }
 function handleEdit(row: any) {
   dialogTitle.value = '编辑岗位'
@@ -174,13 +197,19 @@ async function handleSubmit() {
     loadData()
   } catch (e: unknown) { ElMessage.error(e instanceof Error ? e.message : '保存失败') }
 }
-function handleDelete(row: any) {
-  ElMessageBox.confirm(`确认删除岗位「${row.postName}」吗？`, '警告', { type: 'warning' })
-    .then(async () => {
-      await deletePost(String(row.postId))
-      ElMessage.success('删除成功')
-      loadData()
-    }).catch(() => {})
+async function handleDelete(row: any) {
+  try {
+    await ElMessageBox.confirm(`确认删除岗位「${row.postName}」吗？`, '警告', { type: 'warning' })
+  } catch {
+    return
+  }
+  try {
+    await deletePost(String(row.postId))
+    ElMessage.success('删除成功')
+    loadData()
+  } catch (e: unknown) {
+    ElMessage.error(errText(e, '删除失败'))
+  }
 }
 loadData()
 </script>

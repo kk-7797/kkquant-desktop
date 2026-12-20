@@ -17,6 +17,10 @@
       </SearchArea>
     <!-- 操作栏 -->
     <!-- 表格（含操作栏 + 骨架屏） -->
+    <StateBlock v-if="loadError" type="error" :title="`部门数据加载失败：${loadError}`">
+      <el-button type="primary" @click="loadData">重试</el-button>
+    </StateBlock>
+    <template v-else>
     <DataTable
       :data="deptList"
       :loading="loading"
@@ -55,6 +59,7 @@
           </template>
         </el-table-column>
     </DataTable>
+    </template>
     <!-- 新增/编辑对话框 -->
     <el-dialog v-model="dialogVisible" :title="dialogTitle" width="560px" append-to-body>
       <el-form ref="formRef" :model="form" :rules="rules" label-width="100px">
@@ -112,9 +117,11 @@ import {
   type SysDept, type DeptQuery
 } from '@/api/modules/dept'
 import { downloadBlob } from '@/utils/download'
+import StateBlock from '@/components/common/StateBlock.vue'
 const permStore = usePermissionStore()
 const hasPermission = (perm: string) => permStore.hasPermission(perm)
 const loading = ref(false)
+const loadError = ref('')
 const deptList = ref<SysDept[]>([])
 const deptTree = ref<any[]>([])
 const queryParams = reactive<DeptQuery>({ deptName: undefined, status: undefined })
@@ -129,15 +136,22 @@ const rules: FormRules = {
   deptName: [{ required: true, message: '请输入部门名称', trigger: 'blur' }],
   orderNum: [{ required: true, message: '请输入排序', trigger: 'blur' }]
 }
+function errText(e: any, fallback: string) {
+  return e?.response?.data?.msg || e?.message || fallback
+}
 async function loadData() {
   loading.value = true
+  loadError.value = ''
   try {
     const res = await getDeptTree()
-    if (res.data?.code === 200) {
-      deptTree.value = res.data.data || []
-      deptList.value = res.data.data || []
-    }
-  } catch (e: unknown) { ElMessage.error(e instanceof Error ? e.message : '获取部门数据失败') }
+    if (res.data?.code !== 200) throw new Error(res.data?.msg || '获取部门数据失败')
+    deptTree.value = res.data.data || []
+    deptList.value = res.data.data || []
+  } catch (e: unknown) {
+    deptTree.value = []
+    deptList.value = []
+    loadError.value = errText(e, '获取部门数据失败')
+  }
   finally { loading.value = false }
 }
 function handleQuery() { loadData() }
@@ -177,17 +191,23 @@ async function handleSubmit() {
     loadData()
   } catch (e: unknown) { ElMessage.error(e instanceof Error ? e.message : '保存失败') }
 }
-function handleDelete(row: any) {
+async function handleDelete(row: any) {
   if (row.children?.length) {
     ElMessage.warning('请先删除子部门')
     return
   }
-  ElMessageBox.confirm(`确认删除部门「${row.deptName}」吗？`, '警告', { type: 'warning' })
-    .then(async () => {
-      await deleteDept(row.deptId!)
-      ElMessage.success('删除成功')
-      loadData()
-    }).catch(() => {})
+  try {
+    await ElMessageBox.confirm(`确认删除部门「${row.deptName}」吗？`, '警告', { type: 'warning' })
+  } catch {
+    return
+  }
+  try {
+    await deleteDept(row.deptId!)
+    ElMessage.success('删除成功')
+    loadData()
+  } catch (e: unknown) {
+    ElMessage.error(errText(e, '删除失败'))
+  }
 }
 loadData()
 </script>

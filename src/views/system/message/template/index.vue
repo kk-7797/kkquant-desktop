@@ -17,6 +17,10 @@
         </el-select>
       </el-form-item>
     </SearchArea>
+    <StateBlock v-if="loadError" type="error" :title="`模板列表加载失败：${loadError}`">
+      <el-button type="primary" @click="loadData">重试</el-button>
+    </StateBlock>
+    <template v-else>
     <DataTable
       :data="tableData"
       :loading="loading"
@@ -71,6 +75,7 @@
       :total="total"
       @change="loadData"
     />
+    </template>
     <!-- 新增/编辑弹窗 -->
     <el-dialog v-model="editVisible" :title="isEdit ? '编辑模板' : '新增模板'" width="720px" append-to-body @close="resetForm">
       <el-form ref="formRef" :model="form" :rules="rules" label-width="100px">
@@ -165,8 +170,10 @@ import {
 } from '@/api/modules/message'
 import { getDictDataByType } from '@/api/modules/dict'
 import { sanitizeRichText } from '@/utils/sanitize'
+import StateBlock from '@/components/common/StateBlock.vue'
 
 const loading = ref(false)
+const loadError = ref('')
 const tableData = ref<MessageTemplate[]>([])
 const total = ref(0)
 const selectedIds = ref<number[]>([])
@@ -248,15 +255,22 @@ async function loadDicts() {
   } catch { /* ignore */ }
 }
 
+function errText(e: any, fallback: string) {
+  return e?.response?.data?.msg || e?.message || fallback
+}
 async function loadData() {
   loading.value = true
+  loadError.value = ''
   try {
     const res = await getMessageTemplateList(queryParams)
-    if (res.data?.code === 200) {
-      tableData.value = res.data.data?.records || []
-      total.value = res.data.data?.total || 0
-    }
-  } catch (e: unknown) { ElMessage.error(e instanceof Error ? e.message : '获取模板列表失败') }
+    if (res.data?.code !== 200) throw new Error(res.data?.msg || '获取模板列表失败')
+    tableData.value = res.data.data?.records || []
+    total.value = res.data.data?.total || 0
+  } catch (e: unknown) {
+    tableData.value = []
+    total.value = 0
+    loadError.value = errText(e, '获取模板列表失败')
+  }
   finally { loading.value = false }
 }
 
@@ -327,23 +341,35 @@ async function handleSubmit() {
   }
 }
 
-function handleDelete(row: any) {
-  ElMessageBox.confirm(`确认删除模板「${row.templateName}」吗？`, '警告', { type: 'warning' })
-    .then(async () => {
-      await deleteMessageTemplate(String(row.templateId))
-      ElMessage.success('删除成功')
-      loadData()
-    }).catch(() => {})
+async function handleDelete(row: any) {
+  try {
+    await ElMessageBox.confirm(`确认删除模板「${row.templateName}」吗？`, '警告', { type: 'warning' })
+  } catch {
+    return
+  }
+  try {
+    await deleteMessageTemplate(String(row.templateId))
+    ElMessage.success('删除成功')
+    loadData()
+  } catch (e: unknown) {
+    ElMessage.error(errText(e, '删除失败'))
+  }
 }
 
-function handleBatchDelete() {
+async function handleBatchDelete() {
   if (selectedIds.value.length === 0) return
-  ElMessageBox.confirm(`确认删除选中的 ${selectedIds.value.length} 个模板吗？`, '警告', { type: 'warning' })
-    .then(async () => {
-      await deleteMessageTemplate(selectedIds.value.join(','))
-      ElMessage.success('删除成功')
-      loadData()
-    }).catch(() => {})
+  try {
+    await ElMessageBox.confirm(`确认删除选中的 ${selectedIds.value.length} 个模板吗？`, '警告', { type: 'warning' })
+  } catch {
+    return
+  }
+  try {
+    await deleteMessageTemplate(selectedIds.value.join(','))
+    ElMessage.success('删除成功')
+    loadData()
+  } catch (e: unknown) {
+    ElMessage.error(errText(e, '删除失败'))
+  }
 }
 
 function getDictLabel(dict: any[], value: string) {

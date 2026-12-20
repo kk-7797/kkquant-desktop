@@ -6,7 +6,10 @@
       <!-- 通道 -->
       <el-tab-pane label="AI 通道" name="channels">
         <el-card shadow="never">
-          <DataTable :data="channels" :loading="loading" stripe>
+          <StateBlock v-if="channelsError" type="error" :title="`AI 通道加载失败：${channelsError}`">
+              <el-button type="primary" @click="loadChannels">重试</el-button>
+            </StateBlock>
+            <DataTable v-else :data="channels" :loading="loading" stripe>
             <el-table-column prop="channelId" label="通道 ID" width="120" />
             <el-table-column prop="channelName" label="通道名称" min-width="160" />
             <el-table-column prop="channelType" label="类型" width="140" />
@@ -25,7 +28,10 @@
       <!-- 智能体 -->
       <el-tab-pane label="智能体" name="agents">
         <el-card shadow="never">
-          <DataTable :data="agents" :loading="loading" stripe>
+          <StateBlock v-if="agentsError" type="error" :title="`智能体列表加载失败：${agentsError}`">
+              <el-button type="primary" @click="loadAgents">重试</el-button>
+            </StateBlock>
+            <DataTable v-else :data="agents" :loading="loading" stripe>
             <el-table-column prop="agentId" label="ID" width="100" />
             <el-table-column prop="agentName" label="名称" min-width="180" />
             <el-table-column prop="agentKey" label="标识" width="160" />
@@ -50,7 +56,10 @@
               <el-button type="primary" size="small" :icon="Plus" @click="openCreate">新建模板</el-button>
             </div>
           </template>
-          <DataTable :data="prompts" :loading="loading" stripe>
+          <StateBlock v-if="promptsError" type="error" :title="`提示词模板加载失败：${promptsError}`">
+              <el-button type="primary" @click="loadPrompts">重试</el-button>
+            </StateBlock>
+            <DataTable v-else :data="prompts" :loading="loading" stripe>
             <el-table-column prop="promptId" label="ID" width="100" />
             <el-table-column prop="promptName" label="名称" min-width="180" />
             <el-table-column prop="scene" label="场景" width="140" />
@@ -105,6 +114,7 @@ import {
 } from '@/api/modules/ai'
 import TitleArea from '@/components/business/TitleArea.vue'
 import DataTable from '@/components/business/DataTable.vue'
+import StateBlock from '@/components/common/StateBlock.vue'
 
 defineOptions({ name: 'AiConfig' })
 
@@ -120,6 +130,9 @@ const sceneOptions = [
 
 const activeTab = ref('channels')
 const loading = ref(false)
+const channelsError = ref('')
+const agentsError = ref('')
+const promptsError = ref('')
 const channels = ref<ChannelVO[]>([])
 const agents = ref<SysAgentVO[]>([])
 const prompts = ref<SysPromptVO[]>([])
@@ -133,25 +146,40 @@ const rules: FormRules = {
   content: [{ required: true, message: '模板内容不能为空', trigger: 'blur' }]
 }
 
+function errText(e: any, fallback: string) {
+  return e?.response?.data?.msg || e?.message || fallback
+}
 async function loadChannels() {
   loading.value = true
+  channelsError.value = ''
   try {
     const res = await getAiChannels()
     channels.value = (res.data?.data as ChannelVO[]) || []
+  } catch (e) {
+    channels.value = []
+    channelsError.value = errText(e, 'AI 通道加载失败')
   } finally { loading.value = false }
 }
 async function loadAgents() {
   loading.value = true
+  agentsError.value = ''
   try {
     const res = await getAgentPage({ pageSize: 100, enabled: 1 })
     agents.value = ((res.data?.data as { records?: SysAgentVO[] })?.records) || []
+  } catch (e) {
+    agents.value = []
+    agentsError.value = errText(e, '智能体列表加载失败')
   } finally { loading.value = false }
 }
 async function loadPrompts() {
   loading.value = true
+  promptsError.value = ''
   try {
     const res = await getPromptPage({ pageNum: 1, pageSize: 100 })
     prompts.value = ((res.data?.data as { records?: SysPromptVO[] })?.records) || []
+  } catch (e) {
+    prompts.value = []
+    promptsError.value = errText(e, '提示词模板加载失败')
   } finally { loading.value = false }
 }
 

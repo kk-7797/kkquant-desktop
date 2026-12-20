@@ -12,12 +12,16 @@
             </el-form-item>
           </SearchArea>
         <!-- 表格（含操作栏 + 骨架屏） -->
-    <DataTable
-      :data="tableData"
-      :loading="loading"
-      stripe
-      @refresh="loadData"
-    >
+    <StateBlock v-if="loadError" type="error" :title="`表配置加载失败：${loadError}`">
+        <el-button type="primary" @click="loadData">重试</el-button>
+      </StateBlock>
+      <template v-else>
+      <DataTable
+        :data="tableData"
+        :loading="loading"
+        stripe
+        @refresh="loadData"
+      >
       <template #toolbar>
         <el-button v-permission="['system:gen:add']" type="primary" :icon="Plus" @click="handleImport">
               导入表
@@ -44,9 +48,13 @@
         :total="total"
         @change="loadData"
       />
+      </template>
       </el-tab-pane>
       <el-tab-pane label="数据库表" name="db">
-      <DataTable :data="dbTableData" :loading="dbLoading" stripe border>
+      <StateBlock v-if="dbError" type="error" :title="`数据库表加载失败：${dbError}`">
+        <el-button type="primary" @click="loadDbTables">重试</el-button>
+      </StateBlock>
+      <DataTable v-else :data="dbTableData" :loading="dbLoading" stripe border>
             <el-table-column label="表名" prop="tableName" min-width="200" show-overflow-tooltip />
             <el-table-column label="表描述" prop="tableComment" min-width="200" show-overflow-tooltip />
             <el-table-column label="操作" min-width="120" align="center">
@@ -105,9 +113,12 @@ import {
   updateGen, deleteGen, previewCode, generateCode,
   type GenTable, type GenQuery
 } from '@/api/modules/gen'
+import StateBlock from '@/components/common/StateBlock.vue'
 const activeTab = ref('config')
 const loading = ref(false)
+const loadError = ref('')
 const dbLoading = ref(false)
+const dbError = ref('')
 const tableData = ref<GenTable[]>([])
 const dbTableData = ref<any[]>([])
 const total = ref(0)
@@ -121,21 +132,36 @@ const previewData = ref<Record<string, string>>({})
 const previewTab = ref('')
 const editVisible = ref(false)
 const editForm = reactive<GenTable>({} as GenTable)
+function errText(e: any, fallback: string) {
+  return e?.response?.data?.msg || e?.message || fallback
+}
+function isCancel(e: unknown) {
+  return e === 'cancel' || e === 'close'
+}
 const loadData = async () => {
   loading.value = true
+  loadError.value = ''
   try {
     const res = await getGenPage(queryParams)
     tableData.value = res.data.records || []
     total.value = res.data.total || 0
+  } catch (e) {
+    tableData.value = []
+    total.value = 0
+    loadError.value = errText(e, '表配置加载失败')
   } finally {
     loading.value = false
   }
 }
 const loadDbTables = async () => {
   dbLoading.value = true
+  dbError.value = ''
   try {
     const res = await listDbTables()
     dbTableData.value = res.data || []
+  } catch (e) {
+    dbTableData.value = []
+    dbError.value = errText(e, '数据库表加载失败')
   } finally {
     dbLoading.value = false
   }
@@ -153,39 +179,81 @@ const handleImport = () => {
   loadDbTables()
 }
 const handleImportTable = async (row: any) => {
-  await ElMessageBox.confirm(`确认导入表 ${row.tableName} ?`, '提示', { type: 'warning' })
-  const res = await importTable(row.tableName)
-  ElMessage.success('导入成功')
-  activeTab.value = 'config'
-  loadData()
+  try {
+    await ElMessageBox.confirm(`确认导入表 ${row.tableName} ?`, '提示', { type: 'warning' })
+  } catch (e) {
+    if (isCancel(e)) return
+    ElMessage.error(errText(e, '确认框打开失败'))
+    return
+  }
+  try {
+    await importTable(row.tableName)
+    ElMessage.success('导入成功')
+    activeTab.value = 'config'
+    loadData()
+  } catch (e) {
+    ElMessage.error(errText(e, '导入失败'))
+  }
 }
 const handlePreview = async (row: any) => {
-  const res = await previewCode(row.tableId!)
-  previewData.value = res.data || {}
-  previewTab.value = Object.keys(previewData.value)[0] || ''
-  previewVisible.value = true
+  try {
+    const res = await previewCode(row.tableId!)
+    previewData.value = res.data || {}
+    previewTab.value = Object.keys(previewData.value)[0] || ''
+    previewVisible.value = true
+  } catch (e) {
+    ElMessage.error(errText(e, '预览失败'))
+  }
 }
 const handleEdit = async (row: any) => {
-  const res = await getGenById(row.tableId!)
-  Object.assign(editForm, res.data)
-  editVisible.value = true
+  try {
+    const res = await getGenById(row.tableId!)
+    Object.assign(editForm, res.data)
+    editVisible.value = true
+  } catch (e) {
+    ElMessage.error(errText(e, '加载表配置失败'))
+  }
 }
 const submitEdit = async () => {
-  await updateGen(editForm)
-  ElMessage.success('修改成功')
-  editVisible.value = false
-  loadData()
+  try {
+    await updateGen(editForm)
+    ElMessage.success('修改成功')
+    editVisible.value = false
+    loadData()
+  } catch (e) {
+    ElMessage.error(errText(e, '修改失败'))
+  }
 }
 const handleGenerate = async (row: any) => {
-  await ElMessageBox.confirm(`确认为表 ${row.tableName} 生成代码?`, '提示', { type: 'warning' })
-  const res = await generateCode(row.tableId!)
-  ElMessage.success(`已生成 ${res.data.length} 个文件`)
+  try {
+    await ElMessageBox.confirm(`确认为表 ${row.tableName} 生成代码?`, '提示', { type: 'warning' })
+  } catch (e) {
+    if (isCancel(e)) return
+    ElMessage.error(errText(e, '确认框打开失败'))
+    return
+  }
+  try {
+    const res = await generateCode(row.tableId!)
+    ElMessage.success(`已生成 ${res.data.length} 个文件`)
+  } catch (e) {
+    ElMessage.error(errText(e, '生成失败'))
+  }
 }
 const handleDelete = async (row: any) => {
-  await ElMessageBox.confirm(`确认删除表 ${row.tableName} 的配置?`, '提示', { type: 'warning' })
-  await deleteGen(row.tableId!)
-  ElMessage.success('删除成功')
-  loadData()
+  try {
+    await ElMessageBox.confirm(`确认删除表 ${row.tableName} 的配置?`, '提示', { type: 'warning' })
+  } catch (e) {
+    if (isCancel(e)) return
+    ElMessage.error(errText(e, '确认框打开失败'))
+    return
+  }
+  try {
+    await deleteGen(row.tableId!)
+    ElMessage.success('删除成功')
+    loadData()
+  } catch (e) {
+    ElMessage.error(errText(e, '删除失败'))
+  }
 }
 onMounted(() => {
   loadData()
