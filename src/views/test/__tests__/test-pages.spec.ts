@@ -23,6 +23,7 @@ vi.mock('element-plus/es/components/message/index', () => ({ default: message })
 import AutoTestPage from '../auto/index.vue'
 import TestCasePage from '../case/index.vue'
 import TestReportPage from '../report/index.vue'
+import TestSessionPage from '../session/index.vue'
 
 const stubs = {
   TitleArea: { props: ['title'], template: '<header class="title-stub">{{ title }}</header>' },
@@ -102,6 +103,21 @@ describe('自测域三页加载失败可重试', () => {
     await w.find('.state-stub .btn-stub').trigger('click')
     await flushPromises()
     expect(w.find('.state-stub').exists()).toBe(false)
+    expect(w.find('.table-stub').attributes('data-count')).toBe('1')
+    w.unmount()
+  })
+
+  it('测试运行：列表加载失败不再抛未处理异常，显式提示并可重试', async () => {
+    api.autoTestRunPage
+      .mockRejectedValueOnce(new Error('run 500'))
+      .mockResolvedValueOnce({ data: { data: { records: [{ runId: 9, taskId: 2, status: 'SUCCESS' }], total: 1 } } })
+    const w = mountPage(TestSessionPage)
+    await flushPromises()
+    expect(w.text()).toContain('测试运行记录加载失败：run 500')
+    expect(w.find('.table-stub').exists()).toBe(false)
+    await w.find('.alert-stub .btn-stub').trigger('click')
+    await flushPromises()
+    expect(w.text()).not.toContain('测试运行记录加载失败')
     expect(w.find('.table-stub').attributes('data-count')).toBe('1')
     w.unmount()
   })

@@ -11,7 +11,17 @@
         <el-button type="primary" :icon="Search" @click="load">查询</el-button>
       </div>
 
-      <DataTable :data="list" :loading="loading" stripe @refresh="load">
+      <el-alert
+        v-if="loadError"
+        type="error"
+        :closable="false"
+        show-icon
+        style="margin-bottom: 12px"
+        :title="`测试运行记录加载失败：${loadError}`"
+      >
+        <el-button size="small" plain @click="load">重试</el-button>
+      </el-alert>
+      <DataTable v-else :data="list" :loading="loading" stripe @refresh="load">
         <el-table-column prop="runId" label="运行ID" width="90" />
         <el-table-column prop="taskId" label="任务ID" width="90" />
         <el-table-column prop="status" label="状态" width="110">
@@ -28,7 +38,7 @@
           </template>
         </el-table-column>
       </DataTable>
-      <pagination-bar v-model:current-page="query.pageNum" v-model:page-size="query.pageSize" :total="total" @change="load" />
+      <pagination-bar v-if="!loadError" v-model:current-page="query.pageNum" v-model:page-size="query.pageSize" :total="total" @change="load" />
     </el-card>
 
     <el-dialog v-model="reportVisible" title="执行报告与修复记录" width="720px" append-to-body>
@@ -50,6 +60,7 @@ import PaginationBar from '@/components/business/PaginationBar.vue'
 defineOptions({ name: 'TestSessionIndex' })
 
 const loading = ref(false)
+const loadError = ref('')
 const list = ref<any[]>([])
 const total = ref(0)
 const query = reactive({ pageNum: 1, pageSize: 15, taskId: '', status: '' })
@@ -60,11 +71,16 @@ const reportText = ref('')
 
 async function load() {
   loading.value = true
+  loadError.value = ''
   try {
     const r = await autoTestRunPage({ pageNum: query.pageNum, pageSize: query.pageSize, taskId: query.taskId ? Number(query.taskId) : undefined, status: query.status || undefined })
     const d = (r as any)?.data?.data
     list.value = d?.records || []
     total.value = d?.total ?? list.value.length
+  } catch (e: any) {
+    list.value = []
+    total.value = 0
+    loadError.value = e?.response?.data?.msg || e?.message || '未知错误'
   } finally { loading.value = false }
 }
 
