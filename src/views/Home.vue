@@ -419,6 +419,8 @@ usePolling(refreshAll, { intervalMs: 5_000 })
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
   padding: 4px 0;
 }
 .welcome-text h2 {
@@ -435,7 +437,13 @@ usePolling(refreshAll, { intervalMs: 5_000 })
 }
 .quick-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 12px;
+}
+@media (max-width: 720px) {
+  .welcome-row { align-items: flex-start; }
+  .quick-actions { width: 100%; }
+  .quick-actions .btn-outline { flex: 1 1 140px; justify-content: center; }
 }
 .btn-outline {
   display: inline-flex;
