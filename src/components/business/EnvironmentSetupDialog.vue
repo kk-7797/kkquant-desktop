@@ -267,6 +267,8 @@ async function runDiag() {
   diagLoading.value = true
   try {
     diagText.value = await diagnoseLocalRuntime()
+  } catch (e) {
+    diagText.value = `环境自检失败：${(e as Error)?.message || String(e) || '请求异常'}`
   } finally {
     diagLoading.value = false
   }

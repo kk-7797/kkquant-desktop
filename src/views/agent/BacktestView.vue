@@ -300,8 +300,13 @@ async function handleBacktestFailure(msg: string, prefix = '回测失败') {
     if (r.ok) {
       ElMessage.success('本机引擎已修复，回到这里再点一次回测即可')
     } else {
+      failure.value = `本机引擎修复未完成：${r.detail || '请查看运行环境设置中的自检结果'}`
       void ElMessageBox.alert(r.detail, '修复未完成', { confirmButtonText: '知道了' })
     }
+  } catch (e) {
+    const msg = (e as Error)?.message || '修复请求异常'
+    failure.value = `本机引擎修复失败：${msg}`
+    ElMessage.error(`本机引擎修复失败：${msg}`)
   } finally {
     busy.close()
   }

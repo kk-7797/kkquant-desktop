@@ -66,6 +66,18 @@ beforeEach(() => {
 })
 
 describe('单机模式入口灰显', () => {
+  it('环境自检失败显式显示失败原因，不抛未处理异常也不停在自检中', async () => {
+    const local = await import('@/api/modules/local')
+    vi.mocked(local.diagnoseLocalRuntime).mockRejectedValueOnce(new Error('diag 500'))
+    const wrapper = mount(StandaloneHome)
+    await flushPromises()
+    await wrapper.find('.gh-diag-link').trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('环境自检失败：diag 500')
+    expect(wrapper.find('.gh-diag-link').text()).not.toContain('自检中')
+    wrapper.unmount()
+  })
+
   it('四项客观不可用的入口全部列出并标记为不可用（不列支付/充值/提现，实盘已开放）', async () => {
     const wrapper = mount(StandaloneHome)
     await flushPromises()
