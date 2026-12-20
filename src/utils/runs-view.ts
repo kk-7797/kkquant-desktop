@@ -1,6 +1,7 @@
 /**
  * B3-4-4 RunsView 纯展示/格式化函数（从 `views/agent/RunsView.vue` 下沉，行为不变）。
  */
+import { channelLabelText } from './channel-label'
 
 export function modeMeta(mode: string): { label: string; tag: 'success' | 'danger' } {
   return mode === 'live'
@@ -59,4 +60,34 @@ export function symbolText(row: { symbols?: string[] | null; symbolsSource?: str
   const joined = (row.symbols || []).join('、')
   if (joined) return joined
   return row.symbolsSource === 'auto' ? '自动选股' : '策略自带'
+}
+
+/** sim 走本地账本；live 显示通道名（白名单内通道才有值） */
+export function channelText(run: { mode?: string; channel?: string | null }): string {
+  if (run.mode !== 'live') return '本地模拟盘'
+  return channelLabelText(run.channel)
+}
+
+/** 详情/事件 detail JSON 解析：解析失败回退空对象，不让详情页抛错 */
+export function safeDetail(raw: string): Record<string, unknown> {
+  try {
+    return JSON.parse(raw) as Record<string, unknown>
+  } catch {
+    return {}
+  }
+}
+
+/** 执行账户展示名：未指定给占位；找到账户优先名称，缺名退回账户序号；找不到回退 slot */
+export function accountLabel(
+  accounts: Array<{ slot?: number; name?: string }>,
+  slot?: number
+): string {
+  if (!slot) return '未指定'
+  const a = accounts.find((x) => x.slot === slot)
+  return a ? `${a.name || '账户 ' + a.slot}（slot ${slot}）` : `slot ${slot}`
+}
+
+/** 列表里是否有运行中的实盘：有就一直挂红色横幅 */
+export function hasLiveRunning(runs: Array<{ mode?: string; status?: string }>): boolean {
+  return runs.some((r) => r.mode === 'live' && r.status === 'running')
 }

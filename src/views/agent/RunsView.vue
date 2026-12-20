@@ -45,10 +45,14 @@ import LiveFundsCard from './components/LiveFundsCard.vue'
 import { channelLabelText } from '@/utils/channel-label'
 import { cloudBlockedText, cloudStrategyIdOf } from '@/utils/run-cloud-gate'
 import {
+  accountLabel,
+  channelText,
   crossSymbolsOf,
+  hasLiveRunning,
   modeMeta,
   moneyText,
   roundMoney,
+  safeDetail,
   statusMeta,
   strategySymbolOf,
   symbolText
@@ -117,10 +121,7 @@ const visibleRuns = computed(() =>
 // 实盘资金以券商端为准（见下方「实盘资金（FQGate 同步）」一节）。
 
 /** 列表里是否有运行中的实盘：有就一直挂红色横幅 */
-/** 列表里是否有运行中的实盘：有就一直挂红色横幅 */
-const liveRunning = computed(() =>
-  runs.value.some((r) => r.mode === 'live' && r.status === 'running')
-)
+const liveRunning = computed(() => hasLiveRunning(runs.value))
 
 // --- 启动弹窗 ---------------------------------------------------------------
 
@@ -363,12 +364,6 @@ function asRun(row: unknown): LocalRun {
   return row as LocalRun
 }
 
-/** sim 走本地账本；live 显示通道名（fqgate / guling-trader 白名单内才有值） */
-function channelText(run: LocalRun): string {
-  if (run.mode !== 'live') return '本地模拟盘'
-  return channelLabelText(run.channel)
-}
-
 async function load() {
   loading.value = true
   lastError.value = ''
@@ -510,12 +505,6 @@ function onAccountChange(slot: number) {
   const acct = accounts.value.find((a) => a.slot === slot)
   const cap = Number(acct?.capital ?? 0)
   if (cap > 0) form.value.capital = cap
-}
-
-function accountLabel(slot: number | undefined): string {
-  if (!slot) return '未指定'
-  const a = accounts.value.find((x) => x.slot === slot)
-  return a ? `${a.name || '账户 ' + a.slot}（slot ${slot}）` : `slot ${slot}`
 }
 
 const symbolWillAuto = computed(() => !form.value.symbols.trim())
@@ -771,14 +760,6 @@ function eventText(ev: LocalRunEvent): string {
     return `本次跳过${symbol ? `（${symbol}）` : ''}：${reason || '未知原因'}`
   }
   return ev.detail || '—'
-}
-
-function safeDetail(raw: string): Record<string, unknown> {
-  try {
-    return JSON.parse(raw) as Record<string, unknown>
-  } catch {
-    return {}
-  }
 }
 
 const EVENT_TAG: Record<string, 'success' | 'danger' | 'warning' | 'info'> = {
@@ -1113,7 +1094,7 @@ onUnmounted(() => {
         <template #default="{ row }">{{ symbolText(row as LocalRun) }}</template>
       </el-table-column>
       <el-table-column label="执行账户" width="130" show-overflow-tooltip>
-        <template #default="{ row }">{{ accountLabel(row.accountSlot) }}</template>
+        <template #default="{ row }">{{ accountLabel(accounts, row.accountSlot) }}</template>
       </el-table-column>
       <el-table-column label="运行额度" width="100">
         <template #default="{ row }">{{ moneyText(row.capital) }}</template>
@@ -1496,7 +1477,7 @@ onUnmounted(() => {
           <div><span>策略</span><b>{{ detailRun.strategyName }}</b></div>
           <div><span>模式</span><b>{{ modeMeta(detailRun.mode).label }}</b></div>
           <div><span>通道</span><b>{{ channelText(detailRun) }}</b></div>
-          <div><span>执行账户</span><b>{{ accountLabel(detailRun.accountSlot) }}</b></div>
+          <div><span>执行账户</span><b>{{ accountLabel(accounts, detailRun.accountSlot) }}</b></div>
           <div><span>运行额度</span><b>{{ moneyText(detailRun.capital) }}</b></div>
           <div><span>标的</span><b>{{ symbolText(detailRun) }}</b></div>
           <div>

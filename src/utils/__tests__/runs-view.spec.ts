@@ -1,10 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import {
+  accountLabel,
+  channelText,
   crossSymbolsOf,
+  hasLiveRunning,
   liveFundsText,
   modeMeta,
   moneyText,
   roundMoney,
+  safeDetail,
   statusMeta,
   strategySymbolOf,
   symbolText,
@@ -50,5 +54,33 @@ describe('RunsView 纯展示口径', () => {
     expect(symbolText({ symbols: ['600000', '000001'] })).toBe('600000、000001')
     expect(symbolText({ symbols: [], symbolsSource: 'auto' })).toBe('自动选股')
     expect(symbolText({ symbols: [] })).toBe('策略自带')
+  })
+
+  it('通道文案：模拟盘本地账本，实盘取通道人话标签', () => {
+    expect(channelText({ mode: 'sim' })).toBe('本地模拟盘')
+    expect(channelText({ mode: 'live', channel: 'fqgate' })).toBe('KKTrade 本机网关')
+    expect(channelText({ mode: 'live', channel: 'unknown-x' })).toBe('unknown-x')
+  })
+
+  it('safeDetail：合法 JSON 解析成对象，非法回退空对象', () => {
+    expect(safeDetail('{"a":1}')).toEqual({ a: 1 })
+    expect(safeDetail('not-json')).toEqual({})
+  })
+
+  it('账户展示名：未指定占位；找到账户优先名称，缺名退回序号，找不到回退 slot', () => {
+    const accounts = [
+      { slot: 1, name: '主账户' },
+      { slot: 2, name: '' },
+    ]
+    expect(accountLabel(accounts, undefined)).toBe('未指定')
+    expect(accountLabel(accounts, 1)).toBe('主账户（slot 1）')
+    expect(accountLabel(accounts, 2)).toBe('账户 2（slot 2）')
+    expect(accountLabel(accounts, 9)).toBe('slot 9')
+  })
+
+  it('hasLiveRunning：仅实盘且运行中才挂横幅', () => {
+    expect(hasLiveRunning([{ mode: 'live', status: 'running' }])).toBe(true)
+    expect(hasLiveRunning([{ mode: 'sim', status: 'running' }])).toBe(false)
+    expect(hasLiveRunning([{ mode: 'live', status: 'stopped' }])).toBe(false)
   })
 })
