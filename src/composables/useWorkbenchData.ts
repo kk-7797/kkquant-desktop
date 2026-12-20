@@ -45,6 +45,7 @@ import {
   fmtMoney,
   signClass,
   numOrNull,
+  snapshotTimeLabel,
 } from '@/utils/workbench-format'
 import {
   runningRunsOf,
@@ -406,14 +407,7 @@ export function useWorkbenchData() {
   }
 
   // ---- 派生视图（只读 composable ref，不碰引擎单例/决策流） ----
-  const liveSnapshotTime = computed(() => {
-    const raw = liveAccount.value?.account.observedAtUtc
-    if (!raw) return '—'
-    const d = new Date(raw)
-    return Number.isNaN(d.getTime())
-      ? String(raw)
-      : d.toLocaleTimeString('zh-CN', { hour12: false, hour: '2-digit', minute: '2-digit' })
-  })
+  const liveSnapshotTime = computed(() => snapshotTimeLabel(liveAccount.value?.account.observedAtUtc))
 
   const runningRuns = computed(() => runningRunsOf(runs.value, isLive.value))
 

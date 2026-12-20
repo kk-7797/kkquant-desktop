@@ -3,6 +3,7 @@ import {
   fmtMoney,
   signClass,
   shortTime,
+  snapshotTimeLabel,
   runPhaseText,
   strAt,
   numAt,
@@ -50,6 +51,23 @@ describe('shortTime 抽取时分', () => {
 
   it('匹配不到时分则返回原始串', () => {
     expect(shortTime('昨天')).toBe('昨天')
+  })
+})
+
+describe('snapshotTimeLabel 快照时间标签', () => {
+  it('空值 → —', () => {
+    expect(snapshotTimeLabel(null)).toBe('—')
+    expect(snapshotTimeLabel(undefined)).toBe('—')
+    expect(snapshotTimeLabel('')).toBe('—')
+  })
+
+  it('可解析时间返回 HH:mm（本地时区）', () => {
+    const out = snapshotTimeLabel('2026-12-20T14:32:05Z')
+    expect(out).toMatch(/^\d{2}:\d{2}$/)
+  })
+
+  it('坏串解析失败原样返回，不输出 Invalid Date', () => {
+    expect(snapshotTimeLabel('昨天')).toBe('昨天')
   })
 })
 

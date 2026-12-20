@@ -32,6 +32,18 @@ export function shortTime(iso?: string | null): string {
   return m ? m[1] : iso
 }
 
+/**
+ * 券商快照时间标签：空值 → `—`；可解析的时间按本地 `HH:mm` 展示；
+ * 解析不通过（坏串）原样返回，不把坏日期渲染成 Invalid Date。
+ */
+export function snapshotTimeLabel(raw?: string | null): string {
+  if (!raw) return PLACEHOLDER.metric
+  const d = new Date(raw)
+  return Number.isNaN(d.getTime())
+    ? String(raw)
+    : d.toLocaleTimeString('zh-CN', { hour12: false, hour: '2-digit', minute: '2-digit' })
+}
+
 /** 运行阶段文案；入参只需 phase 与 status 两个字段（结构类型，避免反向依赖 API 类型）。 */
 export function runPhaseText(r: { phase?: string; status: string }): string {
   if (r.phase === 'waiting_open') return '等开盘'
