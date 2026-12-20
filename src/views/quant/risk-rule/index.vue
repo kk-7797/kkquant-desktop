@@ -19,8 +19,16 @@
           <el-option label="启用" :value="1" />
           <el-option label="停用" :value="0" />
         </el-select>
+        <span v-if="ruleTypesError" class="type-error">
+          规则类型读取失败：{{ ruleTypesError }}
+          <el-button link type="primary" size="small" @click="loadRuleTypes">重试</el-button>
+        </span>
       </div>
 
+      <StateBlock v-if="loadError" type="error" :title="`风控规则读取失败：${loadError}`">
+        <el-button type="primary" size="small" @click="load">重试</el-button>
+      </StateBlock>
+      <template v-else>
       <DataTable :data="list" :loading="loading" stripe @refresh="load">
         <el-table-column prop="ruleCode" label="规则编码" width="160" />
         <el-table-column prop="ruleName" label="规则名称" min-width="180" show-overflow-tooltip />
@@ -63,6 +71,7 @@
         </el-table-column>
       </DataTable>
       <PaginationBar v-model:current-page="query.pageNum" v-model:page-size="query.pageSize" :total="total" @change="load" />
+      </template>
     </PageCard>
 
     <el-dialog v-model="dialogVisible" :title="editing ? '编辑规则' : '新建规则'" width="620px" append-to-body>
@@ -120,6 +129,7 @@ import PageCard from '@/components/business/PageCard.vue'
 import DataTable from '@/components/business/DataTable.vue'
 import PaginationBar from '@/components/business/PaginationBar.vue'
 import StatusTag from '@/components/business/StatusTag.vue'
+import StateBlock from '@/components/common/StateBlock.vue'
 import { unwrapApi } from '@/utils/api-response'
 
 defineOptions({ name: 'QuantRiskRule' })
@@ -156,6 +166,8 @@ const scopeOptions = [
 const loading = ref(false)
 const list = ref<RiskRuleVO[]>([])
 const total = ref(0)
+const loadError = ref('')
+const ruleTypesError = ref('')
 const query = reactive({ pageNum: 1, pageSize: 15, ruleType: '', enabled: undefined as number | undefined })
 const ruleTypes = ref<RiskRuleTypeVO[]>([])
 
@@ -177,6 +189,7 @@ const rules: FormRules = {
 
 async function load() {
   loading.value = true
+  loadError.value = ''
   try {
     const res = await listRiskRules({
       pageNum: query.pageNum, pageSize: query.pageSize,
@@ -185,13 +198,21 @@ async function load() {
     const data = unwrapApi<{ records?: RiskRuleVO[]; list?: RiskRuleVO[]; total?: number }>(res)
     list.value = data.records ?? data.list ?? []
     total.value = data.total ?? list.value.length
+  } catch (e) {
+    list.value = []
+    total.value = 0
+    loadError.value = (e as Error)?.message || '接口异常'
   } finally { loading.value = false }
 }
 async function loadRuleTypes() {
+  ruleTypesError.value = ''
   try {
     const res = await listRuleTypes()
     ruleTypes.value = unwrapApi<RiskRuleTypeVO[]>(res) || []
-  } catch { /* ignore */ }
+  } catch (e) {
+    ruleTypes.value = []
+    ruleTypesError.value = (e as Error)?.message || '接口异常'
+  }
 }
 async function initPreset() {
   initLoading.value = true
@@ -200,7 +221,7 @@ async function initPreset() {
     const d = unwrapApi<RiskRuleInitResultVO>(res)
     ElMessage.success(`预置初始化完成：成功 ${d?.successCount ?? 0} / 跳过 ${d?.skippedCount ?? 0} / 失败 ${d?.failedCount ?? 0}`)
     await load()
-  } catch { ElMessage.error('预置初始化失败') }
+  } catch (e) { ElMessage.error(`预置初始化失败：${(e as Error)?.message || '接口异常'}`) }
   finally { initLoading.value = false }
 }
 function openCreate() {
@@ -238,7 +259,7 @@ async function handleSave() {
       ElMessage.success('保存成功')
       dialogVisible.value = false
       await load()
-    } catch { ElMessage.error('保存失败') }
+    } catch (e) { ElMessage.error(`保存失败：${(e as Error)?.message || '接口异常'}`) }
     finally { saving.value = false }
   })
 }
@@ -253,7 +274,10 @@ async function toggle(row: RiskRuleVO, val: boolean | string | number) {
     await toggleRiskRule(row.id, on ? 1 : 0)
     row.enabled = on ? 1 : 0
     ElMessage.success('状态已更新')
-  } catch { /* ignore */ }
+  } catch (e) {
+    row.enabled = on ? 0 : 1
+    ElMessage.error(`状态更新失败：${(e as Error)?.message || '接口异常'}`)
+  }
 }
 async function remove(row: RiskRuleVO) {
   if (row.id == null) return
@@ -261,7 +285,9 @@ async function remove(row: RiskRuleVO) {
     await deleteRiskRule(row.id)
     ElMessage.success('已删除')
     await load()
-  } catch { /* ignore */ }
+  } catch (e) {
+    ElMessage.error(`删除失败：${(e as Error)?.message || '接口异常'}`)
+  }
 }
 
 onMounted(() => { loadRuleTypes(); load() })
@@ -269,6 +295,7 @@ onMounted(() => { loadRuleTypes(); load() })
 
 <style scoped>
 .risk-rule-page { padding: 20px; }
-.filters { display: flex; gap: 12px; margin-bottom: 16px; flex-wrap: wrap; }
+.filters { display: flex; gap: 12px; margin-bottom: 16px; align-items: center; flex-wrap: wrap; }
+.type-error { font-size: var(--el-font-size-extra-small); color: var(--el-color-warning); }
 .scope-strategy { margin-left: 6px; color: var(--el-text-color-secondary); font-size: var(--kk-font-size-sm); }
 </style>
