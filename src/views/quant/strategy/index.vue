@@ -101,6 +101,9 @@
       :append-to-body="true"
       @closed="activeDetailTab = 'info'"
     >
+      <el-alert v-if="detailLoadError" type="warning" :closable="false" show-icon style="margin-bottom: 12px" :title="`策略最新详情读取失败：${detailLoadError}`">
+        <el-button size="small" @click="handleView(detail)">重试</el-button>
+      </el-alert>
       <el-tabs v-model="activeDetailTab">
         <el-tab-pane label="基本信息" name="info">
           <div class="strategy-info-row">
@@ -155,7 +158,10 @@
           />
           <div class="recent-backtest">
             <div class="section-title">最近回测记录</div>
-            <el-table :data="recentBacktests" v-loading="backtestLoading" stripe size="small">
+            <StateBlock v-if="recentBacktestsError" type="error" :title="`最近回测记录加载失败：${recentBacktestsError}`">
+              <el-button type="primary" size="small" @click="loadRecentBacktests(detail.strategyId!)">重试</el-button>
+            </StateBlock>
+            <el-table v-else :data="recentBacktests" v-loading="backtestLoading" stripe size="small">
               <el-table-column label="任务ID" prop="taskId" width="90" align="center" />
               <el-table-column label="回测区间" min-width="170">
                 <template #default="{ row }">{{ row.startDate }} ~ {{ row.endDate }}</template>
@@ -167,7 +173,7 @@
               </el-table-column>
               <el-table-column label="完成时间" prop="finishAt" width="170" />
             </el-table>
-            <StateBlock v-if="!backtestLoading && recentBacktests.length === 0" type="empty" title="暂无回测记录" />
+            <StateBlock v-if="!backtestLoading && !recentBacktestsError && recentBacktests.length === 0" type="empty" title="暂无回测记录" />
           </div>
         </el-tab-pane>
 
@@ -184,8 +190,11 @@
               <div class="section-title">版本快照</div>
               <el-button size="small" :loading="versionsLoading" @click="loadVersions(detail.strategyId!)">刷新</el-button>
             </div>
+            <StateBlock v-if="versionsError" type="error" :title="`版本历史加载失败：${versionsError}`">
+              <el-button type="primary" size="small" @click="loadVersions(detail.strategyId!)">重试</el-button>
+            </StateBlock>
             <StateBlock
-              v-if="!versionsLoading && versions.length === 0"
+              v-else-if="!versionsLoading && versions.length === 0"
               type="empty"
               title="暂无版本快照"
               description="创建 / 编辑 / 复制 / 发布 / 下线策略时会自动记录快照"
@@ -361,7 +370,13 @@ const recentBacktests = ref<QuantBacktestTask[]>([])
 const backtestLoading = ref(false)
 const versions = ref<QuantStrategyVersion[]>([])
 const versionsLoading = ref(false)
+const versionsError = ref('')
+const recentBacktestsError = ref('')
+const detailLoadError = ref('')
 const selectedVersion = ref<QuantStrategyVersion | null>(null)
+function errTextOf(e: unknown, fallback: string) {
+  return e instanceof Error && e.message ? e.message : fallback
+}
 
 const VERSION_ACTION_LABELS: Record<string, string> = {
   CREATE: '创建策略',
@@ -379,12 +394,14 @@ function actionLabel(action?: string): string {
 
 async function loadVersions(sid: number) {
   versionsLoading.value = true
+  versionsError.value = ''
   try {
     const res = await getStrategyVersions(sid)
     const list = res.data?.data ?? res.data
     versions.value = Array.isArray(list) ? list : []
-  } catch {
+  } catch (e: unknown) {
     versions.value = []
+    versionsError.value = errTextOf(e, '未知错误')
   } finally {
     versionsLoading.value = false
   }
@@ -403,18 +420,25 @@ async function openVersion(v: QuantStrategyVersion) {
 
 async function loadRecentBacktests(sid: number) {
   backtestLoading.value = true
+  recentBacktestsError.value = ''
   try {
     const res = await getBacktestList({ strategyId: sid, pageNum: 1, pageSize: 5 })
     recentBacktests.value = res.data?.data?.records || []
-  } catch { recentBacktests.value = [] }
-  finally { backtestLoading.value = false }
+  } catch (e: unknown) {
+    recentBacktests.value = []
+    recentBacktestsError.value = errTextOf(e, '未知错误')
+  } finally { backtestLoading.value = false }
 }
 
 async function handleView(row: QuantStrategy) {
+  detailLoadError.value = ''
   try {
     const res = await getStrategy(row.strategyId!)
     detail.value = res.data?.data || res.data || row
-  } catch { detail.value = row }
+  } catch (e: unknown) {
+    detail.value = row
+    detailLoadError.value = errTextOf(e, '未知错误')
+  }
   activeDetailTab.value = 'info'
   selectedVersion.value = null
   detailVisible.value = true

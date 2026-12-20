@@ -175,6 +175,14 @@
             :disabled="!ch.available || channelHardBlocked(ch.name)"
           />
         </el-select>
+        <div v-if="execChannelLoadError || tradeChannelDetailError" class="form-hint form-hint--danger">
+          <div v-if="execChannelLoadError">· 执行通道加载失败：{{ execChannelLoadError }}
+            <el-button link type="primary" size="small" @click="loadExecChannels">重试</el-button>
+          </div>
+          <div v-if="tradeChannelDetailError">· 通道启用前置明细加载失败（就绪原因可能不完整）：{{ tradeChannelDetailError }}
+            <el-button link type="primary" size="small" @click="loadExecChannels">重试</el-button>
+          </div>
+        </div>
         <div v-if="execChannelHints.length" class="form-hint form-hint--danger">
           <div v-for="(h, i) in execChannelHints" :key="i">· {{ h }}</div>
         </div>
@@ -201,6 +209,10 @@
             :value="c.credentialId"
           />
         </el-select>
+        <div v-if="brokerCredentialsError" class="form-hint form-hint--danger">
+          · 券商凭证加载失败：{{ brokerCredentialsError }}
+          <el-button link type="primary" size="small" @click="loadBrokerCredentials">重试</el-button>
+        </div>
       </el-form-item>
       <el-form-item label="初始资金">
         <el-input-number v-model="form.initialCapital" :min="1000" style="width:100%" aria-label="initialCapital" />
@@ -271,12 +283,18 @@ const liveStartClosed = true
 
 const brokerCredentials = ref<any[]>([])
 const brokerLoading = ref(false)
+const brokerCredentialsError = ref('')
+function errTextOf(e: unknown, fallback: string) {
+  return e instanceof Error && e.message ? e.message : fallback
+}
 async function loadBrokerCredentials() {
   brokerLoading.value = true
+  brokerCredentialsError.value = ''
   try {
     brokerCredentials.value = await brokerApi.listCredentials()
-  } catch {
+  } catch (e: unknown) {
     brokerCredentials.value = []
+    brokerCredentialsError.value = errTextOf(e, '未知错误')
   } finally {
     brokerLoading.value = false
   }
@@ -303,21 +321,27 @@ const execChannelItems = ref<TradeChannelItem[]>([])
 /** trade-channels 顶层元信息：unreachable / javaEnabled 决定"引擎是否可达"，直连通道校验要用 */
 const tradeChannelsMeta = ref<TradeChannelsResult | null>(null)
 const channelLoading = ref(false)
+const execChannelLoadError = ref('')
+const tradeChannelDetailError = ref('')
 async function loadExecChannels() {
   channelLoading.value = true
+  execChannelLoadError.value = ''
+  tradeChannelDetailError.value = ''
   try {
     execChannels.value = (await brokerApi.getChannels()).filter((c) => DESKTOP_CHANNEL_WHITELIST.has(c.name))
-  } catch {
+  } catch (e: unknown) {
     execChannels.value = []
+    execChannelLoadError.value = errTextOf(e, '未知错误')
   }
   // 就绪明细单独取：失败只影响"原因"展示，不影响通道列表本身
   try {
     const res = await brokerApi.getTradeChannels()
     tradeChannelsMeta.value = res ?? null
     execChannelItems.value = res?.channels ?? []
-  } catch {
+  } catch (e: unknown) {
     tradeChannelsMeta.value = null
     execChannelItems.value = []
+    tradeChannelDetailError.value = errTextOf(e, '未知错误')
   }
   channelLoading.value = false
 }

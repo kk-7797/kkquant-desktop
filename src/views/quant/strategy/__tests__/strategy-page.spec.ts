@@ -63,10 +63,10 @@ const stubs = {
   },
   PaginationBar: { props: ['total'], template: '<div class="pagination-stub" />' },
   StatusTag: { props: ['status', 'map'], template: '<span class="tag-stub" :data-status="status">{{ status }}</span>' },
-  StateBlock: { props: ['type', 'title'], template: '<div class="state-stub" />' },
+  StateBlock: { props: ['type', 'title'], template: '<div class="state-stub">{{ title }}<slot /></div>' },
   StrategyPerfChart: { props: ['strategyId', 'backtests'], template: '<div class="perf-stub" />' },
   GridEnginePanel: { props: ['strategyId'], template: '<div class="grid-engine-stub" :data-strategy-id="strategyId" />' },
-  'el-alert': { props: ['title'], template: '<div class="alert-stub">{{ title }}</div>' },
+  'el-alert': { props: ['title'], template: '<div class="alert-stub">{{ title }}<slot /></div>' },
   'el-drawer': { props: ['modelValue', 'title'], template: '<div class="drawer-stub"><slot /><slot name="footer" /></div>' },
   'el-tabs': { template: '<div class="tabs-stub"><slot /></div>' },
   'el-tab-pane': { props: ['label'], template: '<div class="tab-pane-stub"><slot /></div>' },
@@ -179,6 +179,27 @@ describe('策略管理页', () => {
     expect(api.cloneStrategy).toHaveBeenCalledWith(7)
     expect(message.success).toHaveBeenCalledWith('已复制为草稿策略 #8')
     expect(api.getStrategyList).toHaveBeenCalledTimes(2)
+    w.unmount()
+  })
+
+  it('详情回退、最近回测与版本历史失败均显式提示并可重试', async () => {
+    api.getStrategy.mockRejectedValueOnce(new Error('detail500'))
+    api.getStrategyVersions.mockRejectedValueOnce(new Error('ver500'))
+    api.getBacktestList.mockRejectedValueOnce(new Error('bt500'))
+    const w = page()
+    await flushPromises()
+    await w.findAll('.btn-stub').find((b) => b.text().includes('详情'))!.trigger('click')
+    await flushPromises()
+    expect(w.text()).toContain('策略最新详情读取失败：detail500')
+    expect(w.text()).toContain('最近回测记录加载失败：bt500')
+    expect(w.text()).toContain('版本历史加载失败：ver500')
+    for (const b of w.findAll('.state-stub .btn-stub')) await b.trigger('click')
+    const detailRetry = w.findAll('.btn-stub').find((b) => b.text().includes('重试') && b.element.closest('.alert-stub'))
+    if (detailRetry) await detailRetry.trigger('click')
+    await flushPromises()
+    expect(w.text()).not.toContain('detail500')
+    expect(w.text()).not.toContain('bt500')
+    expect(w.text()).not.toContain('ver500')
     w.unmount()
   })
 
