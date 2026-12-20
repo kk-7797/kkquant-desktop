@@ -14,7 +14,10 @@
         </div>
       </template>
 
-      <el-alert v-if="!columns.length" type="info" :closable="false" title="暂无该业务日期的节点预展示记录" style="margin-bottom: 12px" />
+      <el-alert v-if="loadError" type="error" :closable="false" show-icon :title="`清算流程监控加载失败：${loadError}`" style="margin-bottom: 12px">
+        <el-button size="small" plain @click="load">重试</el-button>
+      </el-alert>
+      <el-alert v-else-if="!columns.length" type="info" :closable="false" title="暂无该业务日期的节点预展示记录" style="margin-bottom: 12px" />
 
       <DataTable v-else :data="rows" :loading="loading" stripe @refresh="load">
         <el-table-column
@@ -45,6 +48,7 @@ import DataTable from '@/components/business/DataTable.vue'
 defineOptions({ name: 'SchedulerClearingMonitor' })
 
 const loading = ref(false)
+const loadError = ref('')
 const bizDate = ref(new Date().toISOString().slice(0, 10))
 const rows = ref<any[]>([])
 
@@ -63,9 +67,13 @@ function statusType(s: string) {
 
 async function load() {
   loading.value = true
+  loadError.value = ''
   try {
     const res = await getTaskFlowDisplay(bizDate.value)
     rows.value = (res as any)?.data?.data || []
+  } catch (e: any) {
+    rows.value = []
+    loadError.value = e?.response?.data?.msg || e?.message || '未知错误'
   } finally { loading.value = false }
 }
 onMounted(load)

@@ -32,6 +32,7 @@ const api = vi.hoisted(() => ({
   offlineTaskFlow: vi.fn(),
   changeTaskFlowEnabled: vi.fn(),
   triggerTaskFlow: vi.fn(),
+  getTaskFlowDisplay: vi.fn(),
 }))
 vi.mock('@/api/modules/scheduler', () => api)
 
@@ -44,6 +45,7 @@ import BatchTaskPage from '../batch-task/index.vue'
 import SqlQueryPage from '../sql-query/index.vue'
 import FlowDesignerPage from '../flow-designer/index.vue'
 import SchedulePage from '../schedule/index.vue'
+import ClearingMonitorPage from '../clearing-monitor/index.vue'
 
 const stubs = {
   TitleArea: { props: ['title'], template: '<header class="title-stub">{{ title }}</header>' },
@@ -174,6 +176,21 @@ describe('调度域四页加载失败可重试', () => {
     await flushPromises()
     expect(w.text()).not.toContain('调度概览加载失败')
     expect(w.find('.stats').exists()).toBe(true)
+    expect(w.find('.table-stub').attributes('data-count')).toBe('1')
+    w.unmount()
+  })
+
+  it('清算流程监控：加载失败不伪装成“暂无记录”，显式提示并可重试', async () => {
+    api.getTaskFlowDisplay
+      .mockRejectedValueOnce(new Error('flow 500'))
+      .mockResolvedValueOnce({ data: { data: [{ node: '日终清算', status: 'SUCCESS' }] } })
+    const w = mountPage(ClearingMonitorPage)
+    await flushPromises()
+    expect(w.text()).toContain('清算流程监控加载失败：flow 500')
+    expect(w.text()).not.toContain('暂无该业务日期的节点预展示记录')
+    await w.find('.alert-stub .btn-stub').trigger('click')
+    await flushPromises()
+    expect(w.text()).not.toContain('清算流程监控加载失败')
     expect(w.find('.table-stub').attributes('data-count')).toBe('1')
     w.unmount()
   })
