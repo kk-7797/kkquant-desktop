@@ -4,12 +4,11 @@
 import { ref, computed, nextTick, onMounted, onBeforeUnmount, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Refresh, Setting, Tools, Star, VideoPlay } from '@element-plus/icons-vue'
+import { Refresh, Setting, Tools, VideoPlay } from '@element-plus/icons-vue'
 import { useUserStore } from '@/stores/user'
 import { useSettingsStore } from '@/stores/settings'
 import { useAgentModelStore } from '@/stores/agent'
 import { useChatStore } from '@/stores/chat'
-import { SPONSOR_CARDS } from '@/constants/sponsor'
 import { syncMcpMode } from '@/agent/runtime'
 import { getLocalHealth, getLocalTrust, getPythonChoice, purgeAllLocalData, type LocalHealth, type PythonChoiceInfo } from '@/api/modules/local'
 import { startMarketApp } from '@/api/modules/market-app'
@@ -51,6 +50,7 @@ import SettingsPreferencesCards from './components/SettingsPreferencesCards.vue'
 import LocalDataStoreCard from './components/LocalDataStoreCard.vue'
 import DataCapabilityCard from './components/DataCapabilityCard.vue'
 import SettingsAdvancedSection from './components/SettingsAdvancedSection.vue'
+import SettingsSponsorCard from './components/SettingsSponsorCard.vue'
 import type { CapActionKey } from '@/utils/capability-action'
 import ClearLocalDataDialog from '@/components/business/ClearLocalDataDialog.vue'
 import { clearLocalPersistedData } from '@/utils/clear-local-data'
@@ -510,13 +510,6 @@ onBeforeUnmount(() => {
 const spaceLabel = computed(() => spaceLabelText(user.spaceType, user.isStandalone))
 
 // ── 支持作者（打赏收款码）────────────────────────────────────
-// 卡片配置与「打赏作者」页共用 src/constants/sponsor.ts，避免两处各写一份后漂移。
-const sponsorCards = SPONSOR_CARDS
-const sponsorOpen = ref(false)
-function openSponsor() {
-  sponsorOpen.value = true
-}
-
 function logout() {
   chat.close()
   user.resetToken()
@@ -845,20 +838,7 @@ onMounted(() => {
       </div>
     </section>
 
-    <!-- 支持作者（打赏） -->
-    <section class="st-card sponsor-card span-2">
-      <div class="st-row">
-        <div class="row-main">
-          <div class="row-title">支持作者</div>
-          <div class="row-desc">
-            本工具免费开放；若对你有帮助，可扫码打赏。所得款项将用于云端线上部署与服务维护。
-          </div>
-        </div>
-        <div class="row-action">
-          <el-button size="small" type="primary" plain :icon="Star" @click="openSponsor">查看收款码</el-button>
-        </div>
-      </div>
-    </section>
+    <SettingsSponsorCard />
 
     <div class="st-memory span-2">
       <MemoryPanel />
@@ -873,25 +853,6 @@ onMounted(() => {
     />
 
     <ClearLocalDataDialog ref="clearDialogRef" />
-
-    <el-dialog v-model="sponsorOpen" title="支持作者" width="420px" align-center>
-      <p class="sponsor-note">
-        打赏纯属自愿，不影响任何功能使用。所得款项将用于云端线上部署、服务器与模型网关等服务维护。
-      </p>
-      <div class="sponsor-grid">
-        <figure v-for="card in sponsorCards" :key="card.key" class="sponsor-item">
-          <div class="sponsor-qr">
-            <img v-if="card.src" :src="card.src" :alt="`${card.label}收款码`" class="sponsor-img" />
-            <div v-else class="sponsor-placeholder">
-              <span class="sp-placeholder-tip">收款码待添加</span>
-              <span class="sp-placeholder-sub">{{ card.label }} · {{ card.hint }}</span>
-            </div>
-          </div>
-          <figcaption>{{ card.label }}</figcaption>
-        </figure>
-      </div>
-      <p class="sponsor-footnote">扫码前请核对收款主体；打赏后不提供发票与订单凭证。</p>
-    </el-dialog>
 
     <AiModelDialog ref="modelDialogRef" />
     <EnvironmentSetupDialog :open="envSetupOpen" @update:open="onEnvOpenChange" />
@@ -1061,82 +1022,6 @@ onMounted(() => {
 
 .st-memory {
   margin-top: 22px;
-}
-
-/* 支持作者 */
-.sponsor-card {
-  border-color: var(--kk-border-card);
-}
-
-.sponsor-note {
-  margin: 0 0 16px;
-  font-size: var(--kk-font-size-dense-md);
-  line-height: 1.65;
-  color: var(--kk-text-muted);
-}
-
-.sponsor-grid {
-  display: flex;
-  justify-content: center;
-  gap: 24px;
-  flex-wrap: wrap;
-}
-
-.sponsor-item {
-  margin: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
-
-  figcaption {
-    font-size: var(--kk-font-size-sm);
-    color: var(--kk-text-secondary);
-  }
-}
-
-.sponsor-qr {
-  width: 188px;
-  height: 188px;
-  border-radius: var(--kk-radius-md);
-  border: 1px solid var(--kk-border-card);
-  background: var(--kk-bg-card);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  overflow: hidden;
-}
-
-.sponsor-img {
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
-}
-
-.sponsor-placeholder {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 6px;
-  color: var(--kk-text-muted);
-}
-
-.sp-placeholder-tip {
-  font-size: var(--kk-font-size-body);
-  font-weight: 600;
-}
-
-.sp-placeholder-sub {
-  font-size: var(--kk-font-size-xs);
-  color: var(--kk-text-faint, var(--kk-text-muted));
-}
-
-.sponsor-footnote {
-  margin: 16px 0 0;
-  font-size: var(--kk-font-size-dense-sm);
-  line-height: 1.6;
-  color: var(--kk-text-faint, var(--kk-text-muted));
-  text-align: center;
 }
 
 /* 设置同步状态（F09）：三态之一，禁止把"本机生效"画成"已同步" */
