@@ -103,6 +103,7 @@ vi.mock('@/utils/strategy-data-check', () => ({ preflightStrategyData: vi.fn() }
 
 import RunsView from '../RunsView.vue'
 import OnlineRunsPanel from '../components/OnlineRunsPanel.vue'
+import RunsEmergencyPanel from '../components/RunsEmergencyPanel.vue'
 
 function mountRuns() {
   return shallowMount(RunsView, {
@@ -157,11 +158,11 @@ describe('策略运行页挂载安全网', () => {
 
     expect(wrapper.text()).toContain('策略运行')
     expect(wrapper.findComponent(OnlineRunsPanel).exists()).toBe(false)
+    expect(wrapper.findComponent(RunsEmergencyPanel).exists()).toBe(true)
 
     expect(mocks.listLocalRuns).toHaveBeenCalledTimes(1)
     expect(mocks.listLocalRunChannels).toHaveBeenCalledTimes(1)
     expect(mocks.getLocalAccounts).toHaveBeenCalledTimes(1)
-    expect(mocks.getEmergencyAudit).toHaveBeenCalledTimes(1)
     // 共享库离线不可用，回退本机策略列表
     expect(mocks.listLibraryStrategies).toHaveBeenCalledTimes(1)
     expect(mocks.listLocalStrategies).toHaveBeenCalledTimes(1)
