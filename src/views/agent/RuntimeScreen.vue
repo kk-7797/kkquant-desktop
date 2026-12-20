@@ -66,6 +66,7 @@ interface CloudRun {
 }
 const cloudRuns = ref<CloudRun[]>([])
 const cloudError = ref('')
+const cloudNamesError = ref('')
 const paperError = ref('')
 const eventsError = ref('')
 
@@ -88,16 +89,22 @@ function num(v: unknown): number {
 
 let cloudNameLoaded = false
 
-/** 兼容裸数组 / records / data / data.records 四种返回形态 */
+/**
+ * 兼容裸数组 / records / list 以及多层 data 包装（axios 响应 → 后端 R 包装 → 分页对象）
+ * 注意：这里吃到的是 request 返回的完整 axios 响应，少剥一层就会让在线模式的云端实例恒为空。
+ */
 function rowsOf(v: unknown): Array<Record<string, unknown>> {
-  if (Array.isArray(v)) return v as Array<Record<string, unknown>>
-  const x = v as { records?: unknown; data?: unknown } | null
-  if (Array.isArray(x?.records)) return x.records as Array<Record<string, unknown>>
-  const d = x?.data as { records?: unknown; list?: unknown } | unknown[] | undefined
-  if (Array.isArray(d)) return d as Array<Record<string, unknown>>
-  if (Array.isArray((d as { records?: unknown })?.records)) return (d as { records: Array<Record<string, unknown>> }).records
-  if (Array.isArray((d as { list?: unknown })?.list)) return (d as { list: Array<Record<string, unknown>> }).list
-  return []
+  const walk = (x: unknown, depth: number): Array<Record<string, unknown>> => {
+    if (depth > 4) return []
+    if (Array.isArray(x)) return x as Array<Record<string, unknown>>
+    if (!x || typeof x !== 'object') return []
+    const obj = x as { records?: unknown; list?: unknown; data?: unknown }
+    if (Array.isArray(obj.records)) return obj.records as Array<Record<string, unknown>>
+    if (Array.isArray(obj.list)) return obj.list as Array<Record<string, unknown>>
+    if (obj.data !== undefined) return walk(obj.data, depth + 1)
+    return []
+  }
+  return walk(v, 0)
 }
 
 /** 云端实例接口不带 strategyName：按策略列表补名称，补不到就写「策略 #id（不在策略库）」 */
@@ -110,12 +117,15 @@ async function loadCloudNames(ids: number[]): Promise<Map<number, string>> {
       const rows = rowsOf(list)
       rememberStrategyNames(rows as Array<{ strategyId?: number | string | null; strategyName?: string | null }>)
       cloudNameLoaded = true
-    } catch {
-      // 名称不是主数据，失败就先用缓存/兜底
+      cloudNamesError.value = ''
+    } catch (e: unknown) {
+      const err = e as { response?: { data?: { msg?: string } }; message?: string } | null
+      cloudNamesError.value = err?.response?.data?.msg || err?.message || '读取失败'
     }
   }
+  const fallbackNote = cloudNamesError.value ? '名称未加载' : '不在策略库'
   for (const id of ids) {
-    map.set(id, strategyDisplayName(id, null, '不在策略库'))
+    map.set(id, strategyDisplayName(id, null, fallbackNote))
   }
   return map
 }
@@ -134,6 +144,7 @@ async function loadCloudRuns(): Promise<void> {
   if (!userStore.isOnline) {
     cloudRuns.value = []
     cloudError.value = ''
+    cloudNamesError.value = ''
     return
   }
   try {
@@ -593,6 +604,10 @@ onUnmounted(() => {
     </div>
     <div v-if="cloudError" class="rs-source-note rs-source-note--warn">
       云端实例读取失败：{{ cloudError }}。当前只显示本机引擎实例。
+    </div>
+    <div v-if="cloudNamesError" class="rs-source-note rs-source-note--warn">
+      云端策略名称读取失败：{{ cloudNamesError }}。实例名称暂按编号展示。
+      <button class="rs-note-retry" @click="loadCloudRuns">重试</button>
     </div>
     <div v-if="paperError && !lastError" class="rs-source-note rs-source-note--warn">
       本机模拟盘账本读取失败：{{ paperError }}。资金与持仓暂按空值展示。

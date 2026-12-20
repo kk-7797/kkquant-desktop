@@ -15,9 +15,8 @@ vi.mock('@/api/modules/local', () => localApi)
 vi.mock('@/api/modules/quant', () => quantApi)
 vi.mock('@/api/modules/quant-sim-trading', () => simApi)
 vi.mock('vue-router', () => ({ useRouter: () => ({ push: vi.fn() }) }))
-vi.mock('@/stores/user', () => ({
-  useUserStore: () => ({ sessionMode: 'STANDALONE', isStandalone: true, isOnline: false }),
-}))
+const userStoreMock = vi.hoisted(() => ({ sessionMode: 'STANDALONE', isStandalone: true, isOnline: false }))
+vi.mock('@/stores/user', () => ({ useUserStore: () => userStoreMock }))
 vi.mock('@/config/echarts', () => ({}))
 vi.mock('vue-echarts', () => ({ default: { name: 'VChart', template: '<div class="chart-stub" />' } }))
 
@@ -26,6 +25,10 @@ import RuntimeScreen from '../RuntimeScreen.vue'
 describe('RuntimeScreen 读取失败显式提示', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    localStorage.clear()
+    userStoreMock.sessionMode = 'STANDALONE'
+    userStoreMock.isStandalone = true
+    userStoreMock.isOnline = false
     localApi.listLocalRuns.mockResolvedValue({
       items: [{ id: 'r1', strategyId: 1, strategyName: '策略A', status: 'running', symbols: ['SH600000'] }],
     })
@@ -59,6 +62,33 @@ describe('RuntimeScreen 读取失败显式提示', () => {
     expect(w.text()).not.toContain('事件流读取失败')
     expect(localApi.getLocalPaperSummary).toHaveBeenCalledTimes(2)
     expect(localApi.getLocalRunDetail).toHaveBeenCalledTimes(2)
+    w.unmount()
+  })
+
+  it('在线模式云端策略名称读取失败显式告警，不误报“不在策略库”，重试后恢复名称', async () => {
+    userStoreMock.sessionMode = 'ONLINE'
+    userStoreMock.isStandalone = false
+    userStoreMock.isOnline = true
+    quantApi.getInstanceList.mockResolvedValue({ data: { data: { records: [{ instanceId: 'c1', strategyId: 7, status: 'RUNNING', initialCapital: 100000 }] } } })
+    quantApi.getStrategyList
+      .mockRejectedValueOnce(new Error('names 500'))
+      .mockResolvedValueOnce({ data: { data: { records: [{ strategyId: 7, strategyName: '趋势策略' }] } } })
+    const w = mount(RuntimeScreen, {
+      global: {
+        stubs: {
+          VChart: { props: ['option'], template: '<pre class="chart-option">{{ JSON.stringify(option) }}</pre>' },
+        },
+      },
+    })
+    await flushPromises()
+    expect(w.text()).toContain('云端策略名称读取失败：names 500')
+    expect(w.text()).toContain('策略 #7（名称未加载）')
+    expect(w.text()).not.toContain('策略 #7（不在策略库）')
+
+    await w.find('.rs-source-note--warn .rs-note-retry').trigger('click')
+    await flushPromises()
+    expect(w.text()).not.toContain('云端策略名称读取失败')
+    expect(w.text()).toContain('趋势策略')
     w.unmount()
   })
 })
