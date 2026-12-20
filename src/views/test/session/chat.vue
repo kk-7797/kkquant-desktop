@@ -24,6 +24,10 @@
           <el-select v-if="mode === 'team'" v-model="teamId" size="small" placeholder="选择 Agent Team" filterable style="width: 200px">
             <el-option v-for="t in teamOptions" :key="t.teamId" :label="t.teamName" :value="t.teamId" />
           </el-select>
+          <span v-if="optionsError" class="options-error">
+            {{ optionsError }}
+            <el-button link type="primary" size="small" @click="loadOptions">重试</el-button>
+          </span>
         </div>
       </template>
       <div ref="msgListRef" class="test-msg-list">
@@ -98,6 +102,41 @@ const { renderMarkdown } = useMarkdown()
 const channelOptions = ref<ChannelVO[]>([])
 const agentOptions = ref<SysAgentVO[]>([])
 const teamOptions = ref<{ teamId: number; teamName: string }[]>([])
+const optionsError = ref('')
+
+function optErrText(e: unknown) {
+  const anyErr = e as { response?: { data?: { msg?: string } }; message?: string } | null
+  return anyErr?.response?.data?.msg || anyErr?.message || '请求失败'
+}
+
+async function loadOptions() {
+  optionsError.value = ''
+  const [ch, ag, tm] = await Promise.allSettled([
+    getAiChannels(),
+    getAgentPage({ pageSize: 100, enabled: 1 }),
+    getAgentTeamPage({ pageSize: 100, enabled: 1 })
+  ])
+  const failed: string[] = []
+  if (ch.status === 'fulfilled') {
+    channelOptions.value = (ch.value.data?.data as ChannelVO[]) || []
+  } else {
+    channelOptions.value = []
+    failed.push(`AI 渠道（${optErrText(ch.reason)}）`)
+  }
+  if (ag.status === 'fulfilled') {
+    agentOptions.value = (ag.value.data?.data as { records?: SysAgentVO[] })?.records || []
+  } else {
+    agentOptions.value = []
+    failed.push(`Agent（${optErrText(ag.reason)}）`)
+  }
+  if (tm.status === 'fulfilled') {
+    teamOptions.value = (tm.value.data?.data as { records?: { teamId: number; teamName: string }[] })?.records || []
+  } else {
+    teamOptions.value = []
+    failed.push(`Agent Team（${optErrText(tm.reason)}）`)
+  }
+  if (failed.length) optionsError.value = `选项读取失败：${failed.join('；')}`
+}
 
 const templateSelectorVisible = ref(false)
 function onTemplateApply(content: string) { input.value = content }
@@ -142,19 +181,8 @@ async function handleSaveTemplate() {
   })
 }
 
-onMounted(async () => {
-  try {
-    const chRes = await getAiChannels()
-    channelOptions.value = (chRes.data?.data as ChannelVO[]) || []
-  } catch { /* ignore */ }
-  try {
-    const agRes = await getAgentPage({ pageSize: 100, enabled: 1 })
-    agentOptions.value = (agRes.data?.data as { records?: SysAgentVO[] })?.records || []
-  } catch { /* ignore */ }
-  try {
-    const tmRes = await getAgentTeamPage({ pageSize: 100, enabled: 1 })
-    teamOptions.value = (tmRes.data?.data as { records?: { teamId: number; teamName: string }[] })?.records || []
-  } catch { /* ignore */ }
+onMounted(() => {
+  loadOptions()
 })
 </script>
 
@@ -176,6 +204,13 @@ onMounted(async () => {
 .test-chat-title { font-size: var(--kk-font-size-md); font-weight: 600; }
 .test-chat-header-right { display: flex; align-items: center; gap: 8px; }
 .test-chat-toolbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding-top: 8px; }
+.options-error {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: var(--kk-font-size-sm);
+  color: var(--kk-warning);
+}
 .test-msg-list { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; padding: 4px 8px 12px; }
 .test-msg { display: flex; gap: 10px; align-items: flex-start;
   &.user { flex-direction: row-reverse; .test-msg-body { align-items: flex-end; } .test-msg-text { background: var(--el-color-primary); color: var(--kk-text-invert); border-radius: var(--kk-radius-md) var(--kk-radius-2xs) var(--kk-radius-md) var(--kk-radius-md); } }
