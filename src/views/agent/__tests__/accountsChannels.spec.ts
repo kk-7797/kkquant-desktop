@@ -100,8 +100,8 @@ import AccountsView from '@/views/agent/AccountsView.vue'
 import ChannelView from '@/views/agent/ChannelView.vue'
 
 const stubs = {
-  'el-button': { template: '<button><slot /></button>' },
-  'el-alert': { template: '<div class="stub-alert">{{ title }}</div>', props: ['title'] },
+  'el-button': { emits: ['click'], template: '<button class="stub-btn" @click="$emit(\'click\')"><slot /></button>' },
+  'el-alert': { props: ['title'], template: '<div class="stub-alert">{{ title }}<slot /></div>' },
   'el-tag': { template: '<span class="stub-tag"><slot /></span>' },
   'el-switch': { template: '<span class="stub-switch" />' },
   'el-dialog': { template: '<div><slot /></div>' },
@@ -209,6 +209,21 @@ describe('账户管理页 · 单机模式', () => {
     await flushPromises()
 
     expect(wrapper.text()).toContain('本机引擎不可用')
+    expect(wrapper.text()).toContain('模拟账户汇总加载失败：offline')
+    wrapper.unmount()
+  })
+
+  it('模拟账户汇总失败显式告警，重试后恢复账本区块', async () => {
+    getLocalPaperSummaryTyped.mockRejectedValueOnce(new Error('paper 500')).mockResolvedValueOnce(paperPayload)
+    const wrapper = mount(AccountsView, { global: { stubs } })
+    await flushPromises()
+    expect(wrapper.text()).toContain('模拟账户汇总加载失败：paper 500')
+    const retry = wrapper.findAll('.stub-btn').find((b) => b.text().includes('重试'))
+    expect(retry).toBeTruthy()
+    await retry!.trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('模拟账户汇总加载失败')
+    expect(wrapper.text()).toContain('900,000.00')
     wrapper.unmount()
   })
 

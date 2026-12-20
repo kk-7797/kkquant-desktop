@@ -67,6 +67,7 @@ const serverAccounts = ref<ServerQuantAccount[]>([])
 const paper = ref<LocalPaperSummary | null>(null)
 const loading = ref(false)
 const lastError = ref('')
+const paperError = ref('')
 const fallbackReason = ref('')
 const switching = ref<number | null>(null)
 
@@ -250,6 +251,7 @@ async function load() {
   // 资金快照按模式二选一：模拟态不碰券商接口，实盘态不读模拟账本。
   // 之前两边无条件双读再并列展示，正是"切了实盘还看见模拟数字"的来源。
   paper.value = null
+  paperError.value = ''
   liveAccount.value = null
   liveAccountError.value = ''
   if (tradingMode.isLive) {
@@ -257,8 +259,9 @@ async function load() {
   } else {
     try {
       paper.value = await getLocalPaperSummaryTyped()
-    } catch {
+    } catch (e) {
       paper.value = null
+      paperError.value = (e as Error)?.message || '模拟账户汇总读取失败'
     }
   }
   loading.value = false
@@ -313,12 +316,14 @@ const reconcileBusy = ref(false)
 const reconcileOpen = ref(false)
 const reconcileDiffs = ref<ReconcileDiff[]>([])
 const reconcileResult = ref<ReconcileRunResult | null>(null)
+const reconcileError = ref('')
 
 const reconcileWarn = computed(
   () => reconcileDiffs.value.filter((d) => (d.severity || '').toUpperCase() === 'WARN').length
 )
 
 const reconcileTitle = computed(() => {
+  if (reconcileError.value) return `对账状态读取失败：${reconcileError.value}`
   if (!reconcileResult.value && !reconcileDiffs.value.length) return '今日尚未对账'
   const warn = reconcileWarn.value
   if (warn > 0) return `对账发现 ${warn} 项需要处理（共 ${reconcileDiffs.value.length} 项待确认）`
@@ -336,6 +341,7 @@ function reconcileToday() {
 
 async function refreshReconcile(autoRun = false) {
   if (source.value !== 'server') return
+  reconcileError.value = ''
   const today = reconcileToday()
   // 每天只自动跑一次：run 是幂等 upsert，但没必要每次进页面都写一遍
   const lastRun = localStorage.getItem('kk.reconcile.lastRun')
@@ -343,20 +349,23 @@ async function refreshReconcile(autoRun = false) {
     try {
       reconcileResult.value = await reconcileApi.run(today)
       localStorage.setItem('kk.reconcile.lastRun', today)
-    } catch {
-      // 权限不足/服务不可达：不阻断账户页，用户仍可手动点
+    } catch (e) {
+      // 权限不足/服务不可达：不阻断账户页，用户仍可手动点，但需显式告知
+      reconcileError.value = (e as Error)?.message || '自动对账失败'
     }
   }
   try {
     reconcileDiffs.value = await reconcileApi.diffs({ status: 'OPEN', limit: 50 })
-  } catch {
+  } catch (e) {
     reconcileDiffs.value = []
+    reconcileError.value = (e as Error)?.message || '对账差异读取失败'
   }
 }
 
 async function runReconcile() {
   if (reconcileBusy.value) return
   reconcileBusy.value = true
+  reconcileError.value = ''
   try {
     const today = reconcileToday()
     reconcileResult.value = await reconcileApi.run(today)
@@ -365,6 +374,7 @@ async function runReconcile() {
     if (reconcileDiffs.value.length === 0) ElMessage.success('对账通过：没有发现漏账或勾稽不平')
     else ElMessage.warning(`对账完成：${reconcileDiffs.value.length} 项待确认（其中 ${reconcileWarn.value} 项需要处理）`)
   } catch (e) {
+    reconcileError.value = (e as Error)?.message || '对账失败'
     ElMessage.error((e as Error)?.message || '对账失败')
   } finally {
     reconcileBusy.value = false
@@ -903,6 +913,9 @@ onMounted(() => {
     <el-alert v-if="lastError" type="warning" :closable="false" show-icon :title="lastError" class="note">
       <el-button size="small" plain @click="load">重试</el-button>
     </el-alert>
+    <el-alert v-if="paperError" type="warning" :closable="false" show-icon :title="`模拟账户汇总加载失败：${paperError}`" class="note">
+      <el-button size="small" plain @click="load">重试</el-button>
+    </el-alert>
 
     <el-alert
       v-if="outbox && (outbox.pending > 0 || outbox.failed > 0 || outbox.blocked > 0 || outbox.skipped > 0)"
@@ -971,7 +984,7 @@ onMounted(() => {
     <el-alert
       v-if="source === 'server'"
       class="note"
-      :type="reconcileWarn > 0 ? 'warning' : 'info'"
+      :type="reconcileError ? 'error' : reconcileWarn > 0 ? 'warning' : 'info'"
       :closable="false"
       show-icon
       :title="reconcileTitle"
@@ -979,6 +992,9 @@ onMounted(() => {
       <div class="outbox-actions">
         <el-button size="small" type="primary" plain :loading="reconcileBusy" @click="runReconcile">
           今日对账
+        </el-button>
+        <el-button v-if="reconcileError" size="small" plain @click="refreshReconcile(false)">
+          重试读取
         </el-button>
         <el-button size="small" plain :disabled="!reconcileDiffs.length" @click="reconcileOpen = true">
           查看差异（{{ reconcileDiffs.length }}）
