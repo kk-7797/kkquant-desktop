@@ -43,6 +43,7 @@ const previewing = ref(false)
 const importing = ref(false)
 const errorText = ref('')
 const datasets = ref<DataImportDataset[]>([])
+const datasetsError = ref('')
 
 const currentSpec = computed(
   () => capabilities.value.find((c) => c.capability === capability.value) || null
@@ -86,28 +87,38 @@ function cellText(value: unknown): string {
 async function loadSpecs() {
   loadingSpecs.value = true
   errorText.value = ''
+  datasetsError.value = ''
   try {
-    const [specRes, datasetRes] = await Promise.all([
+    const [specRes, datasetRes] = await Promise.allSettled([
       getDataImportSpecs(),
       getDataImportDatasets()
     ])
-    capabilities.value = specRes.capabilities
-    datasets.value = datasetRes.datasets
-    if (!capabilities.value.some((c) => c.capability === capability.value)) {
-      capability.value = capabilities.value[0]?.capability || ''
+    if (specRes.status === 'fulfilled') {
+      capabilities.value = specRes.value.capabilities
+      if (!capabilities.value.some((c) => c.capability === capability.value)) {
+        capability.value = capabilities.value[0]?.capability || ''
+      }
+    } else {
+      capabilities.value = []
+      errorText.value = (specRes.reason as Error)?.message || '读取导入配置失败'
     }
-  } catch (e) {
-    errorText.value = (e as Error)?.message || '读取导入配置失败'
+    if (datasetRes.status === 'fulfilled') {
+      datasets.value = datasetRes.value.datasets
+    } else {
+      datasets.value = []
+      datasetsError.value = (datasetRes.reason as Error)?.message || '读取失败'
+    }
   } finally {
     loadingSpecs.value = false
   }
 }
 
 async function refreshDatasets() {
+  datasetsError.value = ''
   try {
     datasets.value = (await getDataImportDatasets()).datasets
-  } catch {
-    // 列表失败不回滚已导入结果，下次打开会再读
+  } catch (e) {
+    datasetsError.value = (e as Error)?.message || '读取失败'
   }
 }
 
@@ -334,7 +345,17 @@ watch(capability, () => {
       </template>
 
       <div class="di-section-title di-datasets-title">已导入数据集</div>
-      <div v-if="!datasets.length" class="di-empty">还没有导入任何文件。</div>
+      <el-alert
+        v-if="datasetsError"
+        :title="`数据集列表刷新失败：${datasetsError}`"
+        type="warning"
+        :closable="false"
+        show-icon
+        class="di-alert"
+      >
+        <el-button size="small" plain @click="refreshDatasets">重试</el-button>
+      </el-alert>
+      <div v-else-if="!datasets.length" class="di-empty">还没有导入任何文件。</div>
       <div v-for="row in datasets" :key="row.id" class="di-dataset">
         <div class="di-dataset-main">
           <div class="di-dataset-name">{{ row.name }}</div>
