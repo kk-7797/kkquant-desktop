@@ -67,7 +67,11 @@
     </el-row>
 
     <PageCard title="龙虎榜" style="margin-top: 16px">
-      <DataTable :data="lhb.list" :loading="loading" :density="lhbPrefs.density.value" stripe @refresh="loadLhb">
+      <StateBlock v-if="lhbError" type="error" :title="`龙虎榜加载失败：${lhbError}`">
+          <el-button type="primary" size="small" @click="loadLhb">重试</el-button>
+        </StateBlock>
+        <template v-else>
+        <DataTable :data="lhb.list" :loading="loading" :density="lhbPrefs.density.value" stripe @refresh="loadLhb">
         <template #toolbar>
           <TablePrefsControl
             :columns="LHB_COLUMNS"
@@ -92,6 +96,7 @@
         <el-table-column v-if="!lhbPrefs.isHidden('reason')" prop="reason" label="上榜原因" min-width="200" show-overflow-tooltip />
       </DataTable>
       <PaginationBar v-model:current-page="lhb.page" v-model:page-size="lhb.size" :total="lhb.total" @change="loadLhb" />
+        </template>
     </PageCard>
   </div>
 </template>
@@ -116,6 +121,7 @@ import PageCard from '@/components/business/PageCard.vue'
 import StatCard from '@/components/business/StatCard.vue'
 import DataTable from '@/components/business/DataTable.vue'
 import PaginationBar from '@/components/business/PaginationBar.vue'
+import StateBlock from '@/components/common/StateBlock.vue'
 import NumberCell from '@/components/business/NumberCell.vue'
 import PnlText from '@/components/business/PnlText.vue'
 import TablePrefsControl from '@/components/business/TablePrefsControl.vue'
@@ -151,6 +157,7 @@ const tradeDate = ref('')
 const overview = ref<SentimentOverview>({})
 const themes = ref<SentimentTheme[]>([])
 const industries = ref<SentimentIndustry[]>([])
+const lhbError = ref('')
 const lhb = reactive<{ list: SentimentLhb[]; total: number; page: number; size: number }>({
   list: [],
   total: 0,
@@ -199,14 +206,16 @@ async function load() {
 }
 
 async function loadLhb() {
+  lhbError.value = ''
   try {
     const res = await sentimentLhb({ tradeDate: tradeDate.value || undefined, page: lhb.page, size: lhb.size })
     const d = unwrapApi<{ list: SentimentLhb[]; total: number }>(res) || { list: [], total: 0 }
     lhb.list = d.list || []
     lhb.total = d.total ?? lhb.list.length
-  } catch {
+  } catch (e) {
     lhb.list = []
     lhb.total = 0
+    lhbError.value = errTextOf(e, '未知错误')
   }
 }
 

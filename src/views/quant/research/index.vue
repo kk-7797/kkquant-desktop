@@ -12,7 +12,10 @@
               <el-button :icon="Refresh" size="small" @click="loadRanking">刷新</el-button>
             </div>
           </template>
-          <el-table :data="ranking" v-loading="loading.ranking" stripe>
+          <StateBlock v-if="rankingError" type="error" :title="`研究排行榜加载失败：${rankingError}`">
+              <el-button type="primary" size="small" @click="loadRanking">重试</el-button>
+            </StateBlock>
+            <el-table v-else :data="ranking" v-loading="loading.ranking" stripe>
             <el-table-column type="index" label="排名" width="64" align="center" />
             <el-table-column prop="strategyId" label="策略 ID" width="110" />
             <el-table-column prop="strategyVersion" label="版本" width="120" show-overflow-tooltip />
@@ -36,7 +39,10 @@
               <el-button :icon="Refresh" size="small" @click="loadBacktest">刷新</el-button>
             </div>
           </template>
-          <el-table :data="backtests" v-loading="loading.backtest" stripe>
+          <StateBlock v-if="backtestError" type="error" :title="`近期回测加载失败：${backtestError}`">
+              <el-button type="primary" size="small" @click="loadBacktest">重试</el-button>
+            </StateBlock>
+            <el-table v-else :data="backtests" v-loading="loading.backtest" stripe>
             <el-table-column prop="taskId" label="任务 ID" width="100" />
             <el-table-column prop="strategyId" label="策略 ID" width="110" />
             <el-table-column label="状态" width="100" align="center">
@@ -60,7 +66,10 @@
               <el-button :icon="Refresh" size="small" @click="loadCompare">刷新</el-button>
             </div>
           </template>
-          <el-table :data="compares" v-loading="loading.compare" stripe>
+          <StateBlock v-if="compareError" type="error" :title="`策略对比任务加载失败：${compareError}`">
+              <el-button type="primary" size="small" @click="loadCompare">重试</el-button>
+            </StateBlock>
+            <el-table v-else :data="compares" v-loading="loading.compare" stripe>
             <el-table-column prop="compareId" label="任务 ID" width="100" />
             <el-table-column prop="compareName" label="名称" min-width="180" show-overflow-tooltip />
             <el-table-column label="类型" width="160">
@@ -83,6 +92,7 @@ import {
   getBacktestList,
   getCompareList
 } from '@/api/modules/quant'
+import StateBlock from '@/components/common/StateBlock.vue'
 
 defineOptions({ name: 'QuantResearch' })
 
@@ -91,6 +101,14 @@ const ranking = ref<any[]>([])
 const backtests = ref<any[]>([])
 const compares = ref<any[]>([])
 const loading = reactive({ ranking: false, backtest: false, compare: false })
+const rankingError = ref('')
+const backtestError = ref('')
+const compareError = ref('')
+
+function errText(e: unknown, fallback: string) {
+  if (e instanceof Error && e.message) return e.message
+  return fallback
+}
 
 function gradeType(grade?: string): 'success' | 'info' | 'warning' | 'danger' | 'primary' {
   return ({ A: 'success', B: 'primary', C: 'warning', D: 'danger' } as Record<string, any>)[grade || ''] || 'info'
@@ -105,12 +123,14 @@ function statusType(status?: string): 'success' | 'info' | 'warning' | 'danger' 
 
 async function loadRanking() {
   loading.ranking = true
+  rankingError.value = ''
   try {
     const res = await getEvalRanking({ pageNum: 1, pageSize: 50 })
     const data = (res as any)?.data?.data
     ranking.value = data?.records || data?.list || data || []
-  } catch {
-    /* 静默失败，保留空态 */
+  } catch (e) {
+    ranking.value = []
+    rankingError.value = errText(e, '未知错误')
   } finally {
     loading.ranking = false
   }
@@ -118,12 +138,14 @@ async function loadRanking() {
 
 async function loadBacktest() {
   loading.backtest = true
+  backtestError.value = ''
   try {
     const res = await getBacktestList({ pageNum: 1, pageSize: 50 })
     const data = (res as any)?.data?.data
     backtests.value = data?.records || data?.list || data || []
-  } catch {
-    /* 静默失败 */
+  } catch (e) {
+    backtests.value = []
+    backtestError.value = errText(e, '未知错误')
   } finally {
     loading.backtest = false
   }
@@ -131,12 +153,14 @@ async function loadBacktest() {
 
 async function loadCompare() {
   loading.compare = true
+  compareError.value = ''
   try {
     const res = await getCompareList({ pageNum: 1, pageSize: 50 })
     const data = (res as any)?.data?.data
     compares.value = data?.records || data?.list || data || []
-  } catch {
-    /* 静默失败 */
+  } catch (e) {
+    compares.value = []
+    compareError.value = errText(e, '未知错误')
   } finally {
     loading.compare = false
   }

@@ -26,7 +26,11 @@
     <PageCard title="股票池" :description="`共 ${poolList.length} 个池`">
       <StockPoolOverview :pool-list="poolList" :items="items" :selected-pool="selectedPool" />
 
+      <StateBlock v-if="poolError" type="error" :title="`股票池加载失败：${poolError}`">
+        <el-button type="primary" size="small" @click="loadPools">重试</el-button>
+      </StateBlock>
       <DataTable
+        v-else
         :data="poolList"
         :loading="poolsLoading"
         :density="poolPrefs.density.value"
@@ -90,7 +94,11 @@
         style="margin-bottom: 12px"
       />
 
+      <StateBlock v-if="itemsError" type="error" :title="`标的明细加载失败：${itemsError}`">
+        <el-button type="primary" size="small" @click="selectedPool && loadItems(selectedPool)">重试</el-button>
+      </StateBlock>
       <DataTable
+        v-else
         :data="items"
         :loading="itemsLoading"
         :density="itemPrefs.density.value"
@@ -176,6 +184,7 @@ import StatusTag from '@/components/business/StatusTag.vue'
 import TickerCell from '@/components/business/TickerCell.vue'
 import NumberCell from '@/components/business/NumberCell.vue'
 import TablePrefsControl from '@/components/business/TablePrefsControl.vue'
+import StateBlock from '@/components/common/StateBlock.vue'
 import { useTablePrefs } from '@/composables/useTablePrefs'
 import {
   listStockPools,
@@ -210,6 +219,11 @@ const POOL_TYPE_MAP: Record<string, { text: string; tone: 'ok' | 'warn' | 'error
 
 const poolsLoading = ref(false)
 const itemsLoading = ref(false)
+const poolError = ref('')
+const itemsError = ref('')
+function errText(e: unknown, fallback: string) {
+  return e instanceof Error && e.message ? e.message : fallback
+}
 const saving = ref(false)
 const savingItems = ref(false)
 const poolList = ref<StockPool[]>([])
@@ -244,6 +258,7 @@ const poolRules: FormRules = {
 
 const loadPools = async () => {
   poolsLoading.value = true
+  poolError.value = ''
   try {
     const res = await listStockPools(poolTypeFilter.value || undefined)
     poolList.value = res.data?.data || res.data || []
@@ -253,8 +268,9 @@ const loadPools = async () => {
       if (!hit) items.value = []
       else loadItems(hit)
     }
-  } catch {
-    ElMessage.error('股票池列表加载失败')
+  } catch (e) {
+    poolList.value = []
+    poolError.value = errText(e, '未知错误')
   } finally {
     poolsLoading.value = false
   }
@@ -272,12 +288,14 @@ const selectPool = async (pool: StockPool) => {
 
 const loadItems = async (pool: StockPool) => {
   itemsLoading.value = true
+  itemsError.value = ''
   try {
     const res = await listPoolItems(pool.poolId!)
     items.value = res.data?.data || res.data || []
-  } catch {
-    ElMessage.error('标的明细加载失败')
+  } catch (e) {
+    ElMessage.error('标的明细加载失败：' + errText(e, '未知错误'))
     items.value = []
+    itemsError.value = errText(e, '未知错误')
   } finally {
     itemsLoading.value = false
   }
@@ -314,11 +332,15 @@ const handleSavePool = async () => {
 const handleDelete = async (row: StockPool) => {
   try {
     await ElMessageBox.confirm(`确认删除股票池「${row.poolName}」及其全部标的？`, '删除确认', { type: 'warning' })
+  } catch {
+    return
+  }
+  try {
     await deleteStockPool(row.poolId!)
     ElMessage.success('删除成功')
     loadPools()
-  } catch {
-    /* 取消或失败均不处理 */
+  } catch (e) {
+    ElMessage.error('删除失败：' + errText(e, '未知错误'))
   }
 }
 
@@ -346,11 +368,15 @@ const handleRemoveItems = async () => {
   if (selectedItemIds.value.length === 0) return
   try {
     await ElMessageBox.confirm(`确认从股票池移除所选 ${selectedItemIds.value.length} 个标的？`, '移除确认', { type: 'warning' })
+  } catch {
+    return
+  }
+  try {
     await removeTickers(selectedPool.value!.poolId!, selectedItemIds.value)
     ElMessage.success('移除成功')
     loadItems(selectedPool.value!)
-  } catch {
-    /* 取消或失败均不处理 */
+  } catch (e) {
+    ElMessage.error('移除失败：' + errText(e, '未知错误'))
   }
 }
 
