@@ -18,6 +18,10 @@
         <el-button :icon="Refresh" @click="reset">重置</el-button>
       </div>
 
+      <StateBlock v-if="loadError" type="error" :title="`会员列表加载失败：${loadError}`">
+        <el-button type="primary" @click="load">重试</el-button>
+      </StateBlock>
+      <template v-else>
       <DataTable :data="list" :loading="loading" stripe @refresh="load">
         <el-table-column prop="id" label="ID" width="80" />
         <el-table-column label="昵称" min-width="150">
@@ -54,7 +58,8 @@
           </template>
         </el-table-column>
       </DataTable>
-      <pagination-bar v-model:current-page="query.pageNum" v-model:page-size="query.pageSize" :total="total" @change="load" />
+        <pagination-bar v-model:current-page="query.pageNum" v-model:page-size="query.pageSize" :total="total" @change="load" />
+      </template>
     </el-card>
 
     <el-dialog v-model="dialogVisible" title="编辑会员" width="520px">
@@ -99,6 +104,7 @@ import {
 import TitleArea from '@/components/business/TitleArea.vue'
 import DataTable from '@/components/business/DataTable.vue'
 import PaginationBar from '@/components/business/PaginationBar.vue'
+import StateBlock from '@/components/common/StateBlock.vue'
 
 defineOptions({ name: 'MemberProfile' })
 
@@ -111,6 +117,7 @@ const memberSourceOptions = [
 ]
 
 const loading = ref(false)
+const loadError = ref('')
 const list = ref<any[]>([])
 const total = ref(0)
 const query = reactive({ pageNum: 1, pageSize: 15, nickname: '', status: '' })
@@ -124,35 +131,47 @@ function statusType(s: string) { return s === 'active' ? 'success' : s === 'froz
 function statusText(s: string) { return s === 'active' ? '正常' : s === 'frozen' ? '冻结' : s === 'expired' ? '过期' : s }
 function levelName(id: number) { const l = levels.value.find(x => x.levelId === id); return l ? l.levelName : id || '-' }
 
+function errText(e: any, fallback: string) {
+  return e?.response?.data?.msg || e?.message || fallback
+}
+
 async function load() {
   loading.value = true
+  loadError.value = ''
   try {
     const res = await getMemberPage({ pageNum: query.pageNum, pageSize: query.pageSize, nickname: query.nickname || undefined, status: query.status || undefined })
     const data = (res as any)?.data?.data
     list.value = data?.records || []
     total.value = data?.total ?? list.value.length
+  } catch (e) {
+    list.value = []
+    total.value = 0
+    loadError.value = errText(e, '会员列表加载失败')
   } finally { loading.value = false }
 }
 function reset() { query.nickname = ''; query.status = ''; load() }
-async function loadLevels() { try { const res = await getMemberLevels(); levels.value = (res as any)?.data?.data || [] } catch { /* ignore */ } }
+async function loadLevels() { try { const res = await getMemberLevels(); levels.value = (res as any)?.data?.data || [] } catch { /* 等级选项不影响列表 */ } }
 function openEdit(row: any) { Object.assign(form, { ...row, points: row.points || 0 }); dialogVisible.value = true }
 async function save() {
   if (!form.nickname) { ElMessage.warning('请输入昵称'); return }
   saving.value = true
-  try { await updateMember(form); ElMessage.success('已保存'); dialogVisible.value = false; await load() } finally { saving.value = false }
+  try { await updateMember(form); ElMessage.success('已保存'); dialogVisible.value = false; await load() } catch (e) { ElMessage.error(errText(e, '保存失败')) } finally { saving.value = false }
 }
 async function toggleFreeze(row: any) {
   const next = row.status === 'frozen' ? 'active' : 'frozen'
-  try { await changeMemberStatus(row.id, next); ElMessage.success('已更新'); await load() } catch { /* ignore */ }
+  try { await changeMemberStatus(row.id, next); ElMessage.success('已更新'); await load() } catch (e) { ElMessage.error(errText(e, '状态更新失败')) }
 }
 async function adjustPoints(row: any) {
+  let value: string
   try {
-    const { value } = await ElMessageBox.prompt('请输入积分调整值（正加负减）', '调整积分', { inputPattern: /^-?\d+$/, inputErrorMessage: '请输入整数' })
-    await adjustMemberPoints(row.id, Number(value))
-    ElMessage.success('积分已调整'); await load()
-  } catch { /* ignore */ }
+    const r = await ElMessageBox.prompt('请输入积分调整值（正加负减）', '调整积分', { inputPattern: /^-?\d+$/, inputErrorMessage: '请输入整数' })
+    value = r.value
+  } catch {
+    return
+  }
+  try { await adjustMemberPoints(row.id, Number(value)); ElMessage.success('积分已调整'); await load() } catch (e) { ElMessage.error(errText(e, '积分调整失败')) }
 }
-async function remove(row: any) { try { await deleteMember(row.id); ElMessage.success('已删除'); await load() } catch { /* ignore */ } }
+async function remove(row: any) { try { await deleteMember(row.id); ElMessage.success('已删除'); await load() } catch (e) { ElMessage.error(errText(e, '删除失败')) } }
 
 onMounted(() => { loadLevels(); load() })
 </script>

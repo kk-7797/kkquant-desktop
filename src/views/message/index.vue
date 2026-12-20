@@ -27,6 +27,10 @@
         <span class="tip">点击「查看」阅读详情并标记已读</span>
       </div>
 
+      <StateBlock v-if="loadError" type="error" :title="`消息加载失败：${loadError}`">
+        <el-button type="primary" @click="load">重试</el-button>
+      </StateBlock>
+      <template v-else>
       <DataTable :data="list" :loading="loading" stripe @refresh="load">
         <el-table-column label="标题" min-width="240" show-overflow-tooltip>
           <template #default="{ row }">
@@ -56,10 +60,15 @@
       </DataTable>
 
       <PaginationBar v-model:current-page="pageNum" v-model:page-size="pageSize" :total="total" @change="load" />
+      </template>
     </PageCard>
 
     <el-drawer v-model="drawer" size="40%" :title="detailTitle">
       <div v-loading="detailLoading" class="detail-body">
+        <el-alert v-if="detailError" type="error" :closable="false" show-icon class="detail-error">
+          {{ detailError }}
+          <el-button v-if="lastDetailRow" link type="primary" @click="openDetail(lastDetailRow)">重试</el-button>
+        </el-alert>
         <div class="detail-meta">
           <span>类型：{{ detail?.messageType || detail?.noticeType || '—' }}</span>
           <span>优先级：{{ detail?.priority || '—' }}</span>
@@ -80,6 +89,7 @@ import DataTable from '@/components/business/DataTable.vue'
 import PaginationBar from '@/components/business/PaginationBar.vue'
 import StatCard from '@/components/business/StatCard.vue'
 import StatusTag from '@/components/business/StatusTag.vue'
+import StateBlock from '@/components/common/StateBlock.vue'
 import { formatTime } from '@/utils/relay-ui'
 import { unwrapApi } from '@/utils/api-response'
 import {
@@ -129,6 +139,7 @@ const READ_STATE_MAP: Record<string, { text: string; tone: 'ok' | 'warn' | 'erro
 }
 
 const loading = ref(false)
+const loadError = ref('')
 const activeTab = ref<'message' | 'notice'>('message')
 const list = ref<MessageRow[]>([])
 const total = ref(0)
@@ -138,6 +149,8 @@ const summary = reactive({ messageUnread: 0, noticeUnread: 0, total: 0 })
 
 const drawer = ref(false)
 const detailLoading = ref(false)
+const detailError = ref('')
+const lastDetailRow = ref<MessageRow | null>(null)
 const detail = ref<MessageRow | null>(null)
 const detailTitle = ref('')
 
@@ -167,6 +180,7 @@ async function loadSummary() {
 
 async function load() {
   loading.value = true
+  loadError.value = ''
   try {
     const params = { pageNum: pageNum.value, pageSize: pageSize.value }
     const res =
@@ -179,7 +193,7 @@ async function load() {
   } catch (e) {
     list.value = []
     total.value = 0
-    ElMessage.error('消息加载失败：' + errTextOf(e, '未知错误'))
+    loadError.value = errTextOf(e, '未知错误')
   } finally {
     loading.value = false
   }
@@ -192,8 +206,10 @@ function onTabChange() {
 
 async function openDetail(row: unknown) {
   const r = row as MessageRow
+  lastDetailRow.value = r
   drawer.value = true
   detailLoading.value = true
+  detailError.value = ''
   detail.value = null
   detailTitle.value = r.messageTitle || r.noticeTitle || '详情'
   try {
@@ -209,7 +225,7 @@ async function openDetail(row: unknown) {
     await loadSummary()
     await load()
   } catch (e) {
-    ElMessage.error('详情加载失败：' + errTextOf(e, '未知错误'))
+    detailError.value = '详情加载失败：' + errTextOf(e, '未知错误')
   } finally {
     detailLoading.value = false
   }

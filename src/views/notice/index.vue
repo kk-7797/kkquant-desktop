@@ -85,6 +85,10 @@
     </el-card>
 
     <el-card v-if="!cloudLocked" shadow="never" class="list-card">
+      <StateBlock v-if="loadError" type="error" :title="`通知列表加载失败：${loadError}`">
+        <el-button type="primary" @click="load">重试</el-button>
+      </StateBlock>
+      <template v-else>
       <DataTable
         :data="list"
         :loading="loading"
@@ -119,10 +123,15 @@
         :total="total"
         @change="load"
       />
+      </template>
     </el-card>
 
     <el-drawer v-model="detailVisible" :title="current?.noticeTitle || '通知详情'" size="480px">
       <div v-loading="detailLoading">
+        <el-alert v-if="detailError" type="error" :closable="false" show-icon class="detail-error">
+          {{ detailError }}
+          <el-button link type="primary" @click="openDetail(current || {})">重试</el-button>
+        </el-alert>
         <div v-if="current" class="detail-meta">
           <el-tag size="small">{{ typeLabel(current.noticeType) }}</el-tag>
           <span class="meta-time">{{ current.publishTime }}</span>
@@ -148,6 +157,7 @@ import {
   type NoticeViewDTO
 } from '@/api/modules/notice'
 import { useRouter } from 'vue-router'
+import StateBlock from '@/components/common/StateBlock.vue'
 import { useUserStore } from '@/stores/user'
 import {
   ackLocalAlert,
@@ -205,6 +215,7 @@ function goAlerts() {
 }
 
 const loading = ref(false)
+const loadError = ref('')
 const list = ref<NoticeViewDTO[]>([])
 const total = ref(0)
 const unreadCount = ref(0)
@@ -220,6 +231,7 @@ type NoticeDetail = NoticeViewDTO & { noticeContent?: string }
 
 const detailVisible = ref(false)
 const detailLoading = ref(false)
+const detailError = ref('')
 const current = ref<NoticeDetail | null>(null)
 const sanitizedContent = computed(() =>
   current.value?.noticeContent ? DOMPurify.sanitize(current.value.noticeContent) : ''
@@ -231,6 +243,7 @@ function typeLabel(t?: string): string {
 
 async function load() {
   loading.value = true
+  loadError.value = ''
   try {
     const res = await getNoticeViewList({
       pageNum: query.pageNum,
@@ -243,6 +256,10 @@ async function load() {
     const payload = (res as any)?.data?.data ?? (res as any)?.data
     list.value = payload?.records || payload?.list || (Array.isArray(payload) ? payload : [])
     total.value = payload?.total ?? list.value.length
+  } catch (e: any) {
+    list.value = []
+    total.value = 0
+    loadError.value = e?.response?.data?.msg || e?.message || '通知列表加载失败'
   } finally {
     loading.value = false
   }
@@ -265,9 +282,12 @@ function reload() {
 }
 
 async function openDetail(row: any) {
-  current.value = row as NoticeDetail
+  if (row?.noticeId === undefined && !current.value) return
+  if (row?.noticeId !== undefined) current.value = row as NoticeDetail
+  if (!row?.noticeId && current.value) row = current.value
   detailVisible.value = true
   detailLoading.value = true
+  detailError.value = ''
   try {
     const res = await getNoticeViewDetail(row.noticeId)
     const detail = (res as any)?.data
@@ -277,6 +297,8 @@ async function openDetail(row: any) {
       unreadCount.value = Math.max(0, unreadCount.value - 1)
       markNoticeRead(row.noticeId).catch(() => {})
     }
+  } catch (e: any) {
+    detailError.value = e?.response?.data?.msg || e?.message || '通知详情加载失败'
   } finally {
     detailLoading.value = false
   }
