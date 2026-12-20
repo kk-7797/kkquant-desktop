@@ -10,6 +10,13 @@
     </PageHeader>
 
     <PageCard>
+      <StateBlock v-if="loadError" type="error" :title="`研报加载失败：${loadError}`">
+        <el-button type="primary" size="small" @click="loadReport">重试</el-button>
+      </StateBlock>
+      <template v-else>
+      <el-alert v-if="autoSaveError" type="warning" :closable="false" show-icon :title="`自动保存失败：${autoSaveError}`" style="margin-bottom: 16px">
+        <el-button size="small" plain @click="doAutoSave">重试保存</el-button>
+      </el-alert>
       <el-alert v-if="report.status === 'REJECTED'" type="warning" title="当前研报已被驳回，可修改正文或关联标的后重新提交审批" style="margin-bottom: 16px" />
       <el-alert v-else-if="report.status && !isEditable" type="warning" :title="`当前状态: ${report.status}，仅可查看`" style="margin-bottom: 16px" />
 
@@ -36,6 +43,7 @@
           </div>
         </el-form-item>
       </el-form>
+      </template>
     </PageCard>
   </div>
 </template>
@@ -52,6 +60,7 @@ import request from '@/api/base'
 import { sanitizeRichText, stripHtml } from '@/utils/sanitize'
 import PageHeader from '@/components/business/PageHeader.vue'
 import PageCard from '@/components/business/PageCard.vue'
+import StateBlock from '@/components/common/StateBlock.vue'
 import type { ResearchReport } from '@/api/modules/quant-report'
 import { unwrapApi } from '@/utils/api-response'
 
@@ -64,8 +73,11 @@ const tickers = ref<string[]>([])
 const newTicker = ref('')
 const isCreate = computed(() => !reportId)
 let lastSavedKey = ''
+const loadError = ref('')
+const autoSaveError = ref('')
+const autoSaveBusy = ref(false)
 const isRejected = computed(() => report.value.status === 'REJECTED')
-const isEditable = computed(() => !report.value.status || report.value.status === 'DRAFT' || report.value.status === 'REJECTED')
+const isEditable = computed(() => !loadError.value && (!report.value.status || report.value.status === 'DRAFT' || report.value.status === 'REJECTED'))
 
 const reportTypeOptions = [
   { label: '行业深度', value: 'INDUSTRY_DEEP' },
@@ -98,7 +110,10 @@ const handleAddTicker = async () => {
       ElMessage.error(`标的 ${newTicker.value} 已加入禁投池，无法关联`)
       return
     }
-  } catch { /* 拦截检查失败时允许添加，不阻塞编辑 */ }
+  } catch (e) {
+    // 禁投池校验失败时不阻塞编辑，但必须显式提示校验未完成
+    ElMessage.warning(`禁投池校验失败，未拦截本次添加：${errTextOf(e, '未知错误')}`)
+  }
   if (!tickers.value.includes(newTicker.value)) {
     tickers.value.push(newTicker.value)
   }
@@ -110,17 +125,24 @@ const handleRemoveTicker = (t: string) => {
 }
 
 const doAutoSave = async () => {
-  if (!isEditable.value || !reportId) return
+  if (!isEditable.value || !reportId || autoSaveBusy.value) return
   if (!stripHtml(contentJson.value).trim()) return
   const snapshotKey = `${contentJson.value}||${tickers.value.join(',')}`
   if (snapshotKey === lastSavedKey) return
+  autoSaveBusy.value = true
   try {
     await saveReport(reportId, {
       contentJson: sanitizeRichText(contentJson.value),
       relatedTickers: tickers.value.join(','),
     })
     lastSavedKey = snapshotKey
-  } catch { /* 自动保存失败不打断编辑 */ }
+    autoSaveError.value = ''
+  } catch (e) {
+    // 不打断编辑，但必须告知用户最新内容没有存到服务器
+    autoSaveError.value = errTextOf(e, '未知错误')
+  } finally {
+    autoSaveBusy.value = false
+  }
 }
 
 const goDetail = () => {
@@ -176,18 +198,24 @@ const handleSubmit = async () => {
   }
 }
 
-onMounted(async () => {
-  if (reportId) {
-    try {
-      const res = await getReport(reportId)
-      report.value = { ...report.value, ...(unwrapApi<ResearchReport>(res) ?? {}) }
-      contentJson.value = report.value.contentJson ?? ''
-      tickers.value = report.value.relatedTickers ? report.value.relatedTickers.split(',').filter(Boolean) : []
-      lastSavedKey = `${contentJson.value}||${tickers.value.join(',')}`
-    } catch (e) {
-      ElMessage.error('研报加载失败：' + errTextOf(e, '未知错误'))
-    }
+async function loadReport() {
+  if (!reportId) return
+  loadError.value = ''
+  try {
+    const res = await getReport(reportId)
+    report.value = { ...report.value, ...(unwrapApi<ResearchReport>(res) ?? {}) }
+    contentJson.value = report.value.contentJson ?? ''
+    tickers.value = report.value.relatedTickers ? report.value.relatedTickers.split(',').filter(Boolean) : []
+    lastSavedKey = `${contentJson.value}||${tickers.value.join(',')}`
+    autoSaveError.value = ''
+  } catch (e) {
+    loadError.value = errTextOf(e, '未知错误')
+    ElMessage.error('研报加载失败：' + loadError.value)
   }
+}
+
+onMounted(async () => {
+  if (reportId) await loadReport()
   autoSaveTimer = setInterval(doAutoSave, 30000)
 })
 

@@ -46,6 +46,7 @@ const stubs = {
   'el-option': { props: ['label', 'value'], template: '<span />' },
   'el-tag': { props: ['closable'], template: '<span class="tag-stub"><slot /></span>' },
   'el-button': { props: ['type', 'disabled', 'loading'], emits: ['click'], template: '<button class="btn-stub" :disabled="disabled" @click="$emit(\'click\')"><slot /></button>' },
+  StateBlock: { props: ['title'], template: '<div class="state-stub">{{ title }}<slot /></div>' },
 }
 
 function page() {
@@ -158,6 +159,54 @@ describe('研报编辑页', () => {
     await w.findAll('.btn-stub').find((b) => b.text() === '添加')!.trigger('click')
     await flushPromises()
     expect(w.findAll('.tag-stub').map((t) => t.text())).toContain('600000')
+    w.unmount()
+  })
+
+  it('禁投池校验失败时仍允许添加但显式告警', async () => {
+    requestMock.get.mockRejectedValue(new Error('barrier 500'))
+    const w = page()
+    await flushPromises()
+    const tickerInput = w.findAll('input')[1]
+    await tickerInput.setValue('600000')
+    await w.findAll('.btn-stub').find((b) => b.text() === '添加')!.trigger('click')
+    await flushPromises()
+    expect(message.warning).toHaveBeenCalledWith(expect.stringContaining('禁投池校验失败'))
+    expect(w.findAll('.tag-stub').map((t) => t.text())).toContain('600000')
+    w.unmount()
+  })
+
+  it('研报加载失败显示错误块并禁用提交，重试成功后恢复表单', async () => {
+    api.getReport.mockRejectedValueOnce(new Error('get 500'))
+    const w = page()
+    await flushPromises()
+    expect(w.text()).toContain('研报加载失败：get 500')
+    expect(w.find('.form-stub').exists()).toBe(false)
+    const submitBtn = w.findAll('.btn-stub').find((b) => b.text().includes('提交审批'))!
+    expect(submitBtn.attributes('disabled')).toBeDefined()
+
+    api.getReport.mockResolvedValueOnce({ data: { data: { title: '恢复稿', status: 'DRAFT', contentJson: '<p>正文</p>' } } })
+    await w.find('.state-stub .btn-stub').trigger('click')
+    await flushPromises()
+    expect(w.text()).not.toContain('研报加载失败')
+    expect(w.text()).toContain('恢复稿')
+    expect(w.find('.form-stub').exists()).toBe(true)
+    w.unmount()
+  })
+
+  it('自动保存失败显式告警，重试成功后告警消失', async () => {
+    const w = page()
+    await flushPromises()
+    await w.find('.editor-stub').setValue('<p>修改后的正文</p>')
+    api.saveReport.mockRejectedValueOnce(new Error('disk full'))
+    const vm = w.vm as unknown as { doAutoSave: () => Promise<void> }
+    await vm.doAutoSave()
+    await flushPromises()
+    expect(w.text()).toContain('自动保存失败：disk full')
+
+    api.saveReport.mockResolvedValueOnce({ data: { data: true } })
+    await vm.doAutoSave()
+    await flushPromises()
+    expect(w.text()).not.toContain('自动保存失败')
     w.unmount()
   })
 })
