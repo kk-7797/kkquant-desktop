@@ -43,6 +43,7 @@ import ExecutionPage from '../execution/index.vue'
 import BatchTaskPage from '../batch-task/index.vue'
 import SqlQueryPage from '../sql-query/index.vue'
 import FlowDesignerPage from '../flow-designer/index.vue'
+import SchedulePage from '../schedule/index.vue'
 
 const stubs = {
   TitleArea: { props: ['title'], template: '<header class="title-stub">{{ title }}</header>' },
@@ -75,6 +76,7 @@ const stubs = {
   'el-descriptions-item': { props: ['label'], template: '<div><slot /></div>' },
   'el-radio-group': { template: '<div><slot /></div>' },
   'el-radio': { template: '<span><slot /></span>' },
+  'el-alert': { props: ['title'], template: '<div class="alert-stub">{{ title }}<slot /></div>' },
 }
 
 const mountPage = (comp: unknown) => mount(comp as never, { global: { stubs, directives: { loading: {} } } })
@@ -155,6 +157,23 @@ describe('调度域四页加载失败可重试', () => {
     await w.find('.state-stub .btn-stub').trigger('click')
     await flushPromises()
     expect(w.find('.state-stub').exists()).toBe(false)
+    expect(w.find('.table-stub').attributes('data-count')).toBe('1')
+    w.unmount()
+  })
+
+  it('调度概览：加载失败不再抛未处理异常且不显示误导性零统计，重试后恢复', async () => {
+    api.getJobPage
+      .mockRejectedValueOnce(new Error('job 500'))
+      .mockResolvedValueOnce({ data: { data: { records: [{ jobId: 1, jobName: '日终对账', status: 0 }], total: 1 } } })
+    const w = mountPage(SchedulePage)
+    await flushPromises()
+    expect(w.text()).toContain('调度概览加载失败：job 500')
+    expect(w.find('.stats').exists()).toBe(false)
+    expect(w.find('.table-stub').exists()).toBe(false)
+    await w.find('.alert-stub .btn-stub').trigger('click')
+    await flushPromises()
+    expect(w.text()).not.toContain('调度概览加载失败')
+    expect(w.find('.stats').exists()).toBe(true)
     expect(w.find('.table-stub').attributes('data-count')).toBe('1')
     w.unmount()
   })

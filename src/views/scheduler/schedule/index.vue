@@ -2,6 +2,17 @@
   <div class="schedule-page">
     <TitleArea title="调度概览" subtitle="基于 sys_job 的定时任务调度总览（cron 配置与状态分布）" />
 
+    <el-alert
+      v-if="loadError"
+      type="error"
+      :closable="false"
+      show-icon
+      style="margin-bottom: 16px"
+      :title="`调度概览加载失败：${loadError}`"
+    >
+      <el-button size="small" plain @click="load">重试</el-button>
+    </el-alert>
+    <template v-else>
     <div class="stats">
       <el-card shadow="never" v-for="s in stats" :key="s.label">
         <div class="stat">
@@ -34,6 +45,7 @@
       </DataTable>
       <pagination-bar v-model:current-page="query.pageNum" v-model:page-size="query.pageSize" :total="total" @change="load" />
     </el-card>
+    </template>
   </div>
 </template>
 
@@ -48,6 +60,7 @@ import PaginationBar from '@/components/business/PaginationBar.vue'
 defineOptions({ name: 'SchedulerSchedule' })
 
 const loading = ref(false)
+const loadError = ref('')
 const list = ref<any[]>([])
 const total = ref(0)
 const query = reactive({ pageNum: 1, pageSize: 15 })
@@ -58,13 +71,23 @@ const stats = computed(() => [
   { label: '已暂停', value: list.value.filter(j => j.status === 1).length }
 ])
 
+function errTextOf(e: unknown, fallback: string): string {
+  const err = e as { response?: { data?: { msg?: string } }; message?: string } | null
+  return err?.response?.data?.msg || err?.message || fallback
+}
+
 async function load() {
   loading.value = true
+  loadError.value = ''
   try {
     const res = await getJobPage({ pageNum: query.pageNum, pageSize: query.pageSize })
     const data = (res as any)?.data?.data
     list.value = (data?.records || []).map((j: any) => ({ ...j, nextTriggerTip: j.triggerType === 'CRON' ? '按 Cron 周期触发' : '手动/触发' }))
     total.value = data?.total ?? list.value.length
+  } catch (e) {
+    list.value = []
+    total.value = 0
+    loadError.value = errTextOf(e, '未知错误')
   } finally { loading.value = false }
 }
 onMounted(load)
