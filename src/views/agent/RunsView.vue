@@ -42,14 +42,12 @@ import StateBlock from '@/components/common/StateBlock.vue'
 import OnlineRunsPanel from './components/OnlineRunsPanel.vue'
 import StrategyDataReqEditor from './components/StrategyDataReqEditor.vue'
 import LiveFundsCard from './components/LiveFundsCard.vue'
+import RunDetailDrawer from './components/RunDetailDrawer.vue'
 import { channelLabelText } from '@/utils/channel-label'
 import { cloudBlockedText, cloudStrategyIdOf } from '@/utils/run-cloud-gate'
 import {
   accountLabel,
-  channelText,
   crossSymbolsOf,
-  eventTagOf,
-  eventText,
   hasLiveRunning,
   modeMeta,
   moneyText,
@@ -1427,69 +1425,15 @@ onUnmounted(() => {
       </template>
     </el-dialog>
 
-    <!-- 详情抽屉：运行参数 + 事件时间线（15s 自动刷新） -->
-    <el-drawer v-model="drawerVisible" title="运行详情" size="460px">
-      <div v-if="detailRun" class="detail">
-        <div class="detail-grid">
-          <div><span>策略</span><b>{{ detailRun.strategyName }}</b></div>
-          <div><span>模式</span><b>{{ modeMeta(detailRun.mode).label }}</b></div>
-          <div><span>通道</span><b>{{ channelText(detailRun) }}</b></div>
-          <div><span>执行账户</span><b>{{ accountLabel(accounts, detailRun.accountSlot) }}</b></div>
-          <div><span>运行额度</span><b>{{ moneyText(detailRun.capital) }}</b></div>
-          <div><span>标的</span><b>{{ symbolText(detailRun) }}</b></div>
-          <div>
-            <span>状态</span>
-            <b>
-              {{ statusMeta(detailRun.status).label }}
-              <template v-if="detailRun.status === 'running' && detailRun.phase === 'waiting_open'">
-                · 等待开盘 {{ (detailRun.nextOpenAt || '').slice(11, 16) || '09:30' }}
-              </template>
-              <template v-else-if="detailRun.status === 'running' && detailRun.phase === 'trading'">
-                · 盯盘中
-              </template>
-            </b>
-          </div>
-          <div><span>tick 次数</span><b>{{ detailRun.tickCount }}</b></div>
-          <div><span>启动时间</span><b>{{ detailRun.createdAt?.slice(0, 19) || '—' }}</b></div>
-          <div>
-            <span>本 run 持仓</span>
-            <b>
-              {{ Object.entries(detailRun.positions || {}).map(([k, v]) => `${k}×${v}`).join('、') || '无' }}
-            </b>
-          </div>
-        </div>
-        <el-alert
-          v-if="detailRun.lastError"
-          type="warning"
-          :closable="false"
-          show-icon
-          class="confirm-card"
-          :title="detailRun.lastError"
-        />
-        <h4>事件记录（最近 {{ detailEvents.length }} 条）</h4>
-        <div v-if="detailLoading" class="muted">加载中…</div>
-        <el-timeline v-else-if="detailEvents.length">
-          <el-timeline-item
-            v-for="ev in detailEvents"
-            :key="ev.id"
-            :type="eventTagOf(ev.kind)"
-            :timestamp="ev.ts?.slice(0, 19)"
-          >
-            <div class="ev-line">
-              <el-tag v-if="ev.symbol" size="small" effect="plain">{{ ev.symbol }}</el-tag>
-              <span>{{ eventText(ev, detailRun || {}) }}</span>
-            </div>
-          </el-timeline-item>
-        </el-timeline>
-        <StateBlock
-          v-else
-          type="empty"
-          size="small"
-          title="还没有事件"
-          description="交易时段内产生信号后会在这里记录；也可以点列表里的「手动执行」验证链路"
-        />
-      </div>
-    </el-drawer>
+    <!-- 详情抽屉：运行参数 + 事件时间线（15s 自动刷新），只读展示抽为 RunDetailDrawer -->
+    <RunDetailDrawer
+      :open="drawerVisible"
+      @update:open="drawerVisible = $event"
+      :run="detailRun"
+      :accounts="accounts"
+      :events="detailEvents"
+      :loading="detailLoading"
+    />
   </div>
 </template>
 
@@ -1795,40 +1739,6 @@ onUnmounted(() => {
   font-size: var(--kk-font-size-sm);
   line-height: 1.5;
   color: var(--el-color-warning);
-}
-
-.detail-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px 16px;
-  margin-bottom: 14px;
-
-  div {
-    display: flex;
-    flex-direction: column;
-
-    span {
-      color: var(--el-text-color-secondary);
-      font-size: var(--kk-font-size-sm);
-    }
-
-    b {
-      font-size: var(--kk-font-size-body);
-      word-break: break-all;
-    }
-  }
-}
-
-h4 {
-  margin: 16px 0 8px;
-  font-size: var(--kk-font-size-body);
-}
-
-.ev-line {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: var(--kk-font-size-sm);
 }
 
 .emergency {
