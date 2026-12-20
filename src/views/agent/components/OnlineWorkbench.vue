@@ -600,12 +600,19 @@ async function loadDashboards(): Promise<void> {
       getDashboard('LIVE'),
       getDashboard('SIM'),
     ])
+    if (live.status === 'rejected') {
+      errors.value.push(`LIVE 看板读取失败：${String((live.reason as Error)?.message || live.reason)}`)
+    }
+    if (sim.status === 'rejected') {
+      errors.value.push(`SIM 看板读取失败：${String((sim.reason as Error)?.message || sim.reason)}`)
+    }
     dashboards.value = {
       LIVE: live.status === 'fulfilled' ? dashboardOf(live.value) : null,
       SIM: sim.status === 'fulfilled' ? dashboardOf(sim.value) : null,
     }
-  } catch {
+  } catch (e) {
     dashboards.value = { LIVE: null, SIM: null }
+    errors.value.push(`看板读取失败：${String((e as Error)?.message || e)}`)
   }
 }
 

@@ -188,6 +188,17 @@ describe('在线工作台 · 首屏', () => {
     wrapper.unmount()
   })
 
+  it('看板读取失败显式记入错误区，不静默弱化成空', async () => {
+    getDashboard.mockImplementationOnce(() => Promise.reject(new Error('dash 500')))
+    getDashboard.mockRejectedValueOnce(new Error('sim dash 500'))
+    const wrapper = mountPage()
+    await flushPromises()
+    expect(wrapper.find('.ow-error-block').exists()).toBe(true)
+    expect(wrapper.text()).toContain('LIVE 看板读取失败：dash 500')
+    expect(wrapper.text()).toContain('SIM 看板读取失败：sim dash 500')
+    wrapper.unmount()
+  })
+
   it('拆成本机账本 + 云端台账两个区域，单机/云端各自取数', async () => {
     const wrapper = mountPage()
     await flushPromises()
