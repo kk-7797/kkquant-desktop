@@ -3,6 +3,8 @@ import {
   accountLabel,
   channelText,
   crossSymbolsOf,
+  eventTagOf,
+  eventText,
   hasLiveRunning,
   liveFundsText,
   modeMeta,
@@ -82,5 +84,49 @@ describe('RunsView 纯展示口径', () => {
     expect(hasLiveRunning([{ mode: 'live', status: 'running' }])).toBe(true)
     expect(hasLiveRunning([{ mode: 'sim', status: 'running' }])).toBe(false)
     expect(hasLiveRunning([{ mode: 'live', status: 'stopped' }])).toBe(false)
+  })
+
+  it('事件标签色：已知类型查表，未知回退 info', () => {
+    expect(eventTagOf('signal')).toBe('success')
+    expect(eventTagOf('error')).toBe('danger')
+    expect(eventTagOf('order')).toBe('warning')
+    expect(eventTagOf('info')).toBe('info')
+    expect(eventTagOf('unknown')).toBe('info')
+  })
+
+  it('事件文案：信号/错误/启动/选股/停止/跳过/默认分支', () => {
+    expect(
+      eventText(
+        { kind: 'signal', side: 'buy', qty: 100, price: 12.34, detail: '{"signalDate":"2026-12-19"}' },
+        { mode: 'sim' }
+      )
+    ).toBe('买入 100 股 @ 12.34（信号日 2026-12-19）')
+    expect(
+      eventText({ kind: 'error', side: '', qty: 0, price: 0, detail: '{"reason":"通道未就绪"}' }, {})
+    ).toBe('通道未就绪')
+    expect(eventText({ kind: 'error', side: '', qty: 0, price: 0, detail: 'bad' }, {})).toBe('bad')
+    expect(eventText({ kind: 'error', side: '', qty: 0, price: 0, detail: '' }, {})).toBe('未知错误')
+    expect(
+      eventText(
+        { kind: 'info', side: '', qty: 0, price: 0, detail: '{"event":"started","mode":"sim","symbolsSource":"auto"}' },
+        { mode: 'sim' }
+      )
+    ).toBe('运行启动（模拟 · 本地模拟盘 · 自动选股）')
+    expect(
+      eventText(
+        { kind: 'info', side: '', qty: 0, price: 0, detail: '{"event":"auto_universe","selected":["600000","000001"]}' },
+        {}
+      )
+    ).toBe('自动选股完成：选中 2 只')
+    expect(
+      eventText({ kind: 'info', side: '', qty: 0, price: 0, detail: '{"event":"stopped"}' }, {})
+    ).toBe('运行停止')
+    expect(
+      eventText(
+        { kind: 'info', side: '', qty: 0, price: 0, detail: '{"event":"tick_skipped","items":[{"symbol":"600000","reason":"停牌"}]}' },
+        {}
+      )
+    ).toBe('本次跳过（600000）：停牌')
+    expect(eventText({ kind: 'info', side: '', qty: 0, price: 0, detail: 'hello' }, {})).toBe('hello')
   })
 })

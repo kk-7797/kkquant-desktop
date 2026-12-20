@@ -48,11 +48,12 @@ import {
   accountLabel,
   channelText,
   crossSymbolsOf,
+  eventTagOf,
+  eventText,
   hasLiveRunning,
   modeMeta,
   moneyText,
   roundMoney,
-  safeDetail,
   statusMeta,
   strategySymbolOf,
   symbolText
@@ -730,44 +731,6 @@ const detailLoading = ref(false)
 const detailRun = ref<LocalRun | null>(null)
 const detailEvents = ref<LocalRunEvent[]>([])
 let refreshTimer: number | undefined
-
-function eventText(ev: LocalRunEvent): string {
-  if (ev.kind === 'signal') {
-    const d = safeDetail(ev.detail)
-    return `${ev.side === 'buy' ? '买入' : '卖出'} ${ev.qty} 股 @ ${ev.price.toFixed(2)}（信号日 ${String(d.signalDate || '—')}）`
-  }
-  if (ev.kind === 'error') {
-    const d = safeDetail(ev.detail)
-    return String(d.reason || d.error || ev.detail || '未知错误')
-  }
-  const d = safeDetail(ev.detail)
-  if (d.event === 'started') {
-    const source = d.symbolsSource === 'strategy'
-      ? ' · 标的取自策略'
-      : d.symbolsSource === 'auto'
-        ? ' · 自动选股'
-        : ''
-    return `运行启动（${modeMeta(String(d.mode)).label} · ${channelText(detailRun.value || ({} as LocalRun))}${source}）`
-  }
-  if (d.event === 'auto_universe') {
-    return String(d.note || `自动选股完成：选中 ${(d.selected as unknown[] | undefined)?.length ?? 0} 只`)
-  }
-  if (d.event === 'stopped') return '运行停止'
-  if (d.event === 'tick_skipped') {
-    const items = Array.isArray(d.items) ? (d.items as Array<{ symbol?: string; reason?: string }>) : []
-    const reason = String(items[0]?.reason || '')
-    const symbol = String(items[0]?.symbol || '')
-    return `本次跳过${symbol ? `（${symbol}）` : ''}：${reason || '未知原因'}`
-  }
-  return ev.detail || '—'
-}
-
-const EVENT_TAG: Record<string, 'success' | 'danger' | 'warning' | 'info'> = {
-  signal: 'success',
-  error: 'danger',
-  order: 'warning',
-  info: 'info',
-}
 
 async function openDetail(run: LocalRun) {
   drawerVisible.value = true
@@ -1515,12 +1478,12 @@ onUnmounted(() => {
           <el-timeline-item
             v-for="ev in detailEvents"
             :key="ev.id"
-            :type="EVENT_TAG[ev.kind] || 'info'"
+            :type="eventTagOf(ev.kind)"
             :timestamp="ev.ts?.slice(0, 19)"
           >
             <div class="ev-line">
               <el-tag v-if="ev.symbol" size="small" effect="plain">{{ ev.symbol }}</el-tag>
-              <span>{{ eventText(ev) }}</span>
+              <span>{{ eventText(ev, detailRun || {}) }}</span>
             </div>
           </el-timeline-item>
         </el-timeline>

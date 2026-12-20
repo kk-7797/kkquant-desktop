@@ -91,3 +91,58 @@ export function accountLabel(
 export function hasLiveRunning(runs: Array<{ mode?: string; status?: string }>): boolean {
   return runs.some((r) => r.mode === 'live' && r.status === 'running')
 }
+
+type RunEventView = {
+  kind: string
+  side: string
+  qty: number
+  price: number
+  detail: string
+}
+
+const EVENT_TAG: Record<string, 'success' | 'danger' | 'warning' | 'info'> = {
+  signal: 'success',
+  error: 'danger',
+  order: 'warning',
+  info: 'info',
+}
+
+/** 事件时间线标签色：未知类型回退 info */
+export function eventTagOf(kind: string): 'success' | 'danger' | 'warning' | 'info' {
+  return EVENT_TAG[kind] || 'info'
+}
+
+/** 事件时间线文案；run 为当前详情运行（started 分支取通道名），行为与原页面函数一致 */
+export function eventText(
+  ev: RunEventView,
+  run: { mode?: string; channel?: string | null }
+): string {
+  if (ev.kind === 'signal') {
+    const d = safeDetail(ev.detail)
+    return `${ev.side === 'buy' ? '买入' : '卖出'} ${ev.qty} 股 @ ${ev.price.toFixed(2)}（信号日 ${String(d.signalDate || '—')}）`
+  }
+  if (ev.kind === 'error') {
+    const d = safeDetail(ev.detail)
+    return String(d.reason || d.error || ev.detail || '未知错误')
+  }
+  const d = safeDetail(ev.detail)
+  if (d.event === 'started') {
+    const source = d.symbolsSource === 'strategy'
+      ? ' · 标的取自策略'
+      : d.symbolsSource === 'auto'
+        ? ' · 自动选股'
+        : ''
+    return `运行启动（${modeMeta(String(d.mode)).label} · ${channelText(run)}${source}）`
+  }
+  if (d.event === 'auto_universe') {
+    return String(d.note || `自动选股完成：选中 ${(d.selected as unknown[] | undefined)?.length ?? 0} 只`)
+  }
+  if (d.event === 'stopped') return '运行停止'
+  if (d.event === 'tick_skipped') {
+    const items = Array.isArray(d.items) ? (d.items as Array<{ symbol?: string; reason?: string }>) : []
+    const reason = String(items[0]?.reason || '')
+    const symbol = String(items[0]?.symbol || '')
+    return `本次跳过${symbol ? `（${symbol}）` : ''}：${reason || '未知原因'}`
+  }
+  return ev.detail || '—'
+}
