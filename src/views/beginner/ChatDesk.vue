@@ -71,17 +71,29 @@ const accountRows = computed(() => {
 })
 
 const hasMessages = computed(() => chat.messages.length > 0)
+const paperError = ref('')
+const advicesError = ref('')
+const actionError = ref('')
+
+function sideErrText(e: unknown, fallback: string) {
+  const anyErr = e as { response?: { data?: { msg?: string } }; message?: string } | null
+  return anyErr?.response?.data?.msg || anyErr?.message || fallback
+}
 
 async function loadSide() {
+  paperError.value = ''
   try {
     paper.value = await getLocalPaperSummaryTyped()
-  } catch {
-    /* 引擎没起来：右栏保持空态 */
+  } catch (e: unknown) {
+    paper.value = null
+    paperError.value = sideErrText(e, '账户数据读取失败')
   }
+  advicesError.value = ''
   try {
     advices.value = (await listLocalAdvice({ status: 'proposed' })).items ?? []
-  } catch {
-    /* ignore */
+  } catch (e: unknown) {
+    advices.value = []
+    advicesError.value = sideErrText(e, '待拍板事项读取失败')
   }
 }
 
@@ -106,11 +118,12 @@ function acceptAdvice(a: LocalAdvice) {
 async function dismissAdvice(a: LocalAdvice) {
   if (actingId.value) return
   actingId.value = a.id
+  actionError.value = ''
   try {
     await decideLocalAdvice(a.id, 'reject', 'disagree_logic')
     advices.value = advices.value.filter((x) => x.id !== a.id)
-  } catch {
-    /* 失败就留在列表里，让用户重试 */
+  } catch (e: unknown) {
+    actionError.value = `驳回归档失败：${sideErrText(e, '请求失败')}`
   } finally {
     actingId.value = ''
   }
@@ -228,8 +241,13 @@ function sideOf(a: LocalAdvice) {
         <aside class="side-right">
           <div class="bk-card panel">
             <h3>等你拍板 <span class="count">{{ advices.length }}</span></h3>
-            <div v-if="!advices.length" class="panel-empty">暂时没有需要你拍板的事。</div>
-            <div v-for="a in advices" :key="a.id" class="queue-item">
+            <div v-if="advicesError" class="panel-error">
+              <span>待拍板事项读取失败：{{ advicesError }}</span>
+              <button class="bk-btn ghost sm" @click="loadSide">重试</button>
+            </div>
+            <template v-else>
+              <div v-if="!advices.length" class="panel-empty">暂时没有需要你拍板的事。</div>
+              <div v-for="a in advices" :key="a.id" class="queue-item">
               <div class="qi-top">
                 <span class="qi-name">{{ a.symbol }}</span>
                 <span class="qi-dir" :class="a.side">{{ sideOf(a) }}</span>
@@ -244,17 +262,27 @@ function sideOf(a: LocalAdvice) {
                   {{ actingId === a.id ? '处理中…' : '再想想' }}
                 </button>
               </div>
+              </div>
+            </template>
+            <div v-if="actionError" class="panel-error">
+              <span>{{ actionError }}</span>
             </div>
-            <p v-if="advices.length" class="panel-note">
+            <p v-if="!advicesError && advices.length" class="panel-note">
               同意会跳到工作台，先输确认 PIN 再记账，这里不会直接成交。
             </p>
           </div>
 
           <div class="bk-card panel">
             <h3>账户一览</h3>
-            <div v-for="r in accountRows" :key="r.label" class="acc-row">
-              <span>{{ r.label }}</span><b class="bk-mono">{{ r.value }}</b>
+            <div v-if="paperError" class="panel-error">
+              <span>账户数据读取失败：{{ paperError }}</span>
+              <button class="bk-btn ghost sm" @click="loadSide">重试</button>
             </div>
+            <template v-else>
+              <div v-for="r in accountRows" :key="r.label" class="acc-row">
+                <span>{{ r.label }}</span><b class="bk-mono">{{ r.value }}</b>
+              </div>
+            </template>
           </div>
         </aside>
       </div>
@@ -571,6 +599,15 @@ function sideOf(a: LocalAdvice) {
 .panel-empty {
   font-size: var(--kk-font-size-sm);
   color: var(--kk-text-tertiary);
+}
+.panel-error {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  font-size: var(--kk-font-size-sm);
+  color: var(--kk-warning);
+  margin-bottom: 8px;
 }
 .queue-item {
   border: 1px solid var(--kk-border);
