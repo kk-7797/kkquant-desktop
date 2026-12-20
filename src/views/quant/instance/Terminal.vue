@@ -123,6 +123,10 @@
           </el-button>
         </div>
         <div ref="signalListRef" class="signal-list">
+          <div v-if="signalHistoryError" class="empty-hint">
+            历史信号读取失败：{{ signalHistoryError }}
+            <el-button size="small" link @click="loadSignalHistory">重试</el-button>
+          </div>
           <div v-if="displaySignals.length" :style="{ height: `${signalTotalSize}px`, position: 'relative', width: '100%' }">
             <div
               v-for="item in signalVirtualItems"
@@ -138,7 +142,7 @@
               <span class="sig-qty">× {{ displaySignals[item.index]?.quantity ?? '-' }}</span>
             </div>
           </div>
-          <div v-else class="empty-hint">
+          <div v-else-if="!signalHistoryError" class="empty-hint">
             {{ loadingSignals ? '加载信号历史...' : '暂无信号（等待引擎推送）' }}
           </div>
         </div>
@@ -175,7 +179,12 @@
           <div v-if="instance?.message" class="engine-item engine-item-full">
             <span class="engine-label">状态消息</span><span class="engine-value warn">{{ instance.message }}</span>
           </div>
-          <div v-if="!instance && !loadingInstance" class="engine-item engine-item-full">
+          <div v-if="instanceLoadError" class="engine-item engine-item-full">
+            <span class="engine-label">实例读取失败</span>
+            <span class="engine-value warn">{{ instanceLoadError }}</span>
+            <el-button size="small" link @click="loadInstance">重试</el-button>
+          </div>
+          <div v-if="!instance && !loadingInstance && !instanceLoadError" class="engine-item engine-item-full">
             <span class="engine-value warn">未找到实例 {{ instanceId }}（可能已删除或无权访问）</span>
           </div>
         </div>
@@ -205,6 +214,10 @@
           </el-button>
         </div>
         <div ref="logListRef" class="log-list">
+          <div v-if="logLoadError" class="empty-hint">
+            日志读取失败：{{ logLoadError }}（将自动重试）
+            <el-button size="small" link @click="loadLogs">重试</el-button>
+          </div>
           <div v-if="displayLogs.length" :style="{ height: `${logTotalSize}px`, position: 'relative', width: '100%' }">
             <div
               v-for="item in logVirtualItems"
@@ -218,7 +231,7 @@
               <span class="log-msg" :title="displayLogs[item.index]?.msg">{{ displayLogs[item.index]?.msg }}</span>
             </div>
           </div>
-          <div v-else class="empty-hint">
+          <div v-else-if="!logLoadError" class="empty-hint">
             {{ logOffline ? '引擎日志暂不可用（Python 引擎未启动）' : '暂无日志' }}
           </div>
         </div>
@@ -323,6 +336,9 @@ const loadingSignals = ref(false)
 const klineLoading = ref(false)
 const klineTip = ref('')
 const logOffline = ref(false)
+const instanceLoadError = ref('')
+const signalHistoryError = ref('')
+const logLoadError = ref('')
 
 const signalListRef = ref<HTMLElement>()
 const logListRef = ref<HTMLElement>()
@@ -639,6 +655,7 @@ function parsePositions(snapshot?: string) {
 
 async function loadInstance() {
   loadingInstance.value = true
+  instanceLoadError.value = ''
   try {
     const res = await getInstanceList()
     const raw = unwrapApi<any>(res)
@@ -652,7 +669,9 @@ async function loadInstance() {
       // 列表接口不返回 strategyName，按 strategyId 补全
       fillStrategyName(instance.value.strategyId)
     }
-  } catch { /* ignore */ }
+  } catch (e) {
+    instanceLoadError.value = (e as Error)?.message || '本机引擎未连接'
+  }
   finally { loadingInstance.value = false }
 }
 
@@ -671,6 +690,7 @@ async function fillStrategyName(strategyId?: number) {
 /** 从信号全链路追踪回填历史信号（SSE 只推增量，刷新后需要历史） */
 async function loadSignalHistory() {
   loadingSignals.value = true
+  signalHistoryError.value = ''
   try {
     const res = await getInstanceTrace(instanceId, 100)
     const rows = unwrapApi<any[]>(res) || []
@@ -693,7 +713,9 @@ async function loadSignalHistory() {
         if (!symbol.value && detail.symbol) symbol.value = String(detail.symbol)
       })
     sortSignals()
-  } catch { /* ignore */ }
+  } catch (e) {
+    signalHistoryError.value = (e as Error)?.message || '接口异常'
+  }
   finally { loadingSignals.value = false }
 }
 
@@ -716,6 +738,7 @@ let lastLogId = 0
 async function loadLogs() {
   try {
     const res = await getEngineLogs({ instanceId, limit: 100, lastId: lastLogId || undefined })
+    logLoadError.value = ''
     const data = unwrapApi<any>(res) || {}
     logOffline.value = data?.status === 'offline'
     const items: unknown[] = Array.isArray(data?.logs) ? data.logs : []
@@ -739,7 +762,9 @@ async function loadLogs() {
 
     // 仅保留最近 300 条，防止长时间挂机内存膨胀
     if (logs.length > 300) logs.splice(0, logs.length - 300)
-  } catch { /* ignore */ }
+  } catch (e) {
+    logLoadError.value = (e as Error)?.message || '接口异常'
+  }
 }
 
 // ==================== K 线 ====================
