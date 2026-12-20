@@ -44,10 +44,13 @@ import { pnlCoverageNote } from '@/utils/pnl-coverage'
 import {
   fmtMoney,
   signClass,
-  strAt,
-  numAt,
   numOrNull,
 } from '@/utils/workbench-format'
+import {
+  runningRunsOf,
+  paperPositionsOf,
+  livePositionsOf,
+} from '@/utils/workbench-positions'
 import type { ConfirmCardAccount, ConfirmCardLimits } from '@/utils/confirm-card'
 import type { AccountOverview } from '@/views/agent/components/AccountOverviewCard.vue'
 import { useTradingModeStore } from '@/stores/trading-mode'
@@ -412,37 +415,14 @@ export function useWorkbenchData() {
       : d.toLocaleTimeString('zh-CN', { hour12: false, hour: '2-digit', minute: '2-digit' })
   })
 
-  const runningRuns = computed(() =>
-    runs.value.filter((r) => {
-      if (!(r.status === 'running' || r.phase === 'waiting_open')) return false
-      // 实盘只看 live run，模拟只看 sim；否则切到实盘还显示模拟策略在跑
-      return isLive.value ? r.mode === 'live' : r.mode !== 'live'
-    })
-  )
+  const runningRuns = computed(() => runningRunsOf(runs.value, isLive.value))
 
-  const paperPositions = computed(() =>
-    Object.entries(paperSummary.value?.positions ?? {}).map(([symbol, p]) => ({
-      symbol,
-      qty: Number(p.qty ?? 0),
-      avgCost: Number.isFinite(Number(p.avg_cost)) ? Number(p.avg_cost) : null,
-    }))
-  )
+  const paperPositions = computed(() => paperPositionsOf(paperSummary.value?.positions))
   const paperPositionCount = computed(() => paperPositions.value.length)
 
   /** 券商持仓字段各渠道命名不一，按多键名兼容；缺数量就跳过这一行 */
   const livePositions = computed(() =>
-    (liveAccount.value?.account.positions ?? [])
-      .map((raw) => {
-        const row = raw as Record<string, unknown>
-        const symbol = strAt(row, 'symbol', 'code', 'stockCode', 'secCode')
-        const qty = numAt(row, 'qty', 'quantity', 'volume', 'holdQty', 'position') ?? 0
-        return {
-          symbol: symbol || '—',
-          qty,
-          avgCost: numAt(row, 'avgCost', 'avg_cost', 'costPrice', 'cost', 'openPrice'),
-        }
-      })
-      .filter((p) => p.qty > 0 || p.symbol !== '—')
+    livePositionsOf(liveAccount.value?.account.positions ?? [])
   )
   const livePositionCount = computed(
     () => liveAccount.value?.account.positionRowCount ?? livePositions.value.length
