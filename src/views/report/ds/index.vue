@@ -13,6 +13,10 @@
         </el-form-item>
       </FilterBar>
 
+      <StateBlock v-if="loadError" type="error" :title="`数据源列表加载失败：${loadError}`">
+        <el-button type="primary" @click="load">重试</el-button>
+      </StateBlock>
+      <template v-else>
       <DataTable :data="list" :loading="loading" stripe @refresh="load">
         <el-table-column prop="datasourceId" label="ID" width="80" />
         <el-table-column prop="name" label="名称" min-width="160" show-overflow-tooltip />
@@ -36,6 +40,7 @@
         </el-table-column>
       </DataTable>
       <PaginationBar v-model:current-page="query.pageNum" v-model:page-size="query.pageSize" :total="total" @change="load" />
+      </template>
     </PageCard>
 
     <el-dialog v-model="dialogVisible" :title="editing ? '编辑数据源' : '新增数据源'" width="560px">
@@ -83,6 +88,7 @@ import FilterBar from '@/components/business/FilterBar.vue'
 import DataTable from '@/components/business/DataTable.vue'
 import PaginationBar from '@/components/business/PaginationBar.vue'
 import StatusTag from '@/components/business/StatusTag.vue'
+import StateBlock from '@/components/common/StateBlock.vue'
 import { unwrapApi } from '@/utils/api-response'
 
 defineOptions({ name: 'ReportDs' })
@@ -124,6 +130,7 @@ const DS_STATUS_MAP: Record<string, { text: string; tone: 'ok' | 'warn' | 'error
 }
 
 const loading = ref(false)
+const loadError = ref('')
 const list = ref<DsRow[]>([])
 const total = ref(0)
 const query = reactive({ pageNum: 1, pageSize: 15, name: '' })
@@ -143,6 +150,7 @@ function errTextOf(e: unknown, fallback: string): string {
 
 async function load() {
   loading.value = true
+  loadError.value = ''
   try {
     const res = await pageDatasources({ pageNum: query.pageNum, pageSize: query.pageSize, name: query.name || undefined })
     const data = unwrapApi<DsPage>(res)
@@ -151,7 +159,7 @@ async function load() {
   } catch (e) {
     list.value = []
     total.value = 0
-    ElMessage.error('数据源列表加载失败：' + errTextOf(e, '未知错误'))
+    loadError.value = errTextOf(e, '未知错误')
   } finally {
     loading.value = false
   }

@@ -18,6 +18,10 @@
         </el-form-item>
       </FilterBar>
 
+      <StateBlock v-if="loadError" type="error" :title="`报表列表加载失败：${loadError}`">
+        <el-button type="primary" @click="load">重试</el-button>
+      </StateBlock>
+      <template v-else>
       <DataTable :data="list" :loading="loading" stripe @refresh="load">
         <el-table-column prop="reportId" label="ID" width="80" />
         <el-table-column prop="code" label="编码" width="160" />
@@ -41,6 +45,7 @@
         </el-table-column>
       </DataTable>
       <PaginationBar v-model:current-page="query.pageNum" v-model:page-size="query.pageSize" :total="total" @change="load" />
+      </template>
     </PageCard>
 
     <el-dialog v-model="dialogVisible" :title="editing ? '编辑报表' : '新增报表'" width="560px">
@@ -86,6 +91,7 @@ import FilterBar from '@/components/business/FilterBar.vue'
 import DataTable from '@/components/business/DataTable.vue'
 import PaginationBar from '@/components/business/PaginationBar.vue'
 import StatusTag from '@/components/business/StatusTag.vue'
+import StateBlock from '@/components/common/StateBlock.vue'
 import { unwrapApi } from '@/utils/api-response'
 
 defineOptions({ name: 'ReportList' })
@@ -120,6 +126,7 @@ const REPORT_STATUS_MAP: Record<string, { text: string; tone: 'ok' | 'warn' | 'e
 }
 
 const loading = ref(false)
+const loadError = ref('')
 const list = ref<ReportRow[]>([])
 const total = ref(0)
 const query = reactive({ pageNum: 1, pageSize: 15, name: '', category: '' })
@@ -139,6 +146,7 @@ function errTextOf(e: unknown, fallback: string): string {
 
 async function load() {
   loading.value = true
+  loadError.value = ''
   try {
     const res = await listReports({ pageNum: query.pageNum, pageSize: query.pageSize, name: query.name || undefined, category: query.category || undefined })
     const data = unwrapApi<ReportPage>(res)
@@ -147,7 +155,7 @@ async function load() {
   } catch (e) {
     list.value = []
     total.value = 0
-    ElMessage.error('报表列表加载失败：' + errTextOf(e, '未知错误'))
+    loadError.value = errTextOf(e, '未知错误')
   } finally {
     loading.value = false
   }

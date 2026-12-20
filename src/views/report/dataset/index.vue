@@ -16,6 +16,10 @@
         <el-button :icon="Refresh" @click="() => { query.name = ''; load() }">重置</el-button>
       </div>
 
+      <StateBlock v-if="loadError" type="error" :title="`数据集加载失败：${loadError}`">
+        <el-button type="primary" @click="load">重试</el-button>
+      </StateBlock>
+      <template v-else>
       <DataTable :data="list" :loading="loading" stripe @refresh="load">
         <el-table-column prop="datasetId" label="ID" width="80" />
         <el-table-column prop="code" label="编码" width="160" />
@@ -43,6 +47,7 @@
         </el-table-column>
       </DataTable>
       <pagination-bar v-model:current-page="query.pageNum" v-model:page-size="query.pageSize" :total="total" @change="load" />
+      </template>
     </el-card>
 
     <el-dialog v-model="dialogVisible" :title="editing ? '编辑数据集' : '新增数据集'" width="600px">
@@ -95,10 +100,16 @@ import { listDatasets, addDataset, editDataset, deleteDataset, trialDataset } fr
 import TitleArea from '@/components/business/TitleArea.vue'
 import DataTable from '@/components/business/DataTable.vue'
 import PaginationBar from '@/components/business/PaginationBar.vue'
+import StateBlock from '@/components/common/StateBlock.vue'
 
 defineOptions({ name: 'ReportDataset' })
 
+function errText(e: any, fallback: string): string {
+  return e?.response?.data?.msg || e?.message || fallback
+}
+
 const loading = ref(false)
+const loadError = ref('')
 const list = ref<any[]>([])
 const total = ref(0)
 const query = reactive({ pageNum: 1, pageSize: 15, name: '' })
@@ -113,11 +124,16 @@ const trialResult = ref('')
 
 async function load() {
   loading.value = true
+  loadError.value = ''
   try {
     const res = await listDatasets({ pageNum: query.pageNum, pageSize: query.pageSize, name: query.name || undefined })
     const data = (res as any)?.data?.data
     list.value = data?.records || []
     total.value = data?.total ?? list.value.length
+  } catch (e) {
+    list.value = []
+    total.value = 0
+    loadError.value = errText(e, '数据集加载失败')
   } finally { loading.value = false }
 }
 function openAdd() {
@@ -139,6 +155,8 @@ async function save() {
     ElMessage.success('已保存')
     dialogVisible.value = false
     await load()
+  } catch (e) {
+    ElMessage.error(errText(e, '保存失败'))
   } finally { saving.value = false }
 }
 async function remove(row: any) {
@@ -146,14 +164,14 @@ async function remove(row: any) {
     await deleteDataset(row.datasetId)
     ElMessage.success('已删除')
     await load()
-  } catch { /* ignore */ }
+  } catch (e) { ElMessage.error(errText(e, '删除失败')) }
 }
 async function trial(row: any) {
   try {
     const res = await trialDataset(row.datasetId)
     trialResult.value = JSON.stringify((res as any)?.data?.data || {}, null, 2)
     trialVisible.value = true
-  } catch { /* ignore */ }
+  } catch (e) { ElMessage.error(errText(e, '试运行失败')) }
 }
 onMounted(load)
 </script>

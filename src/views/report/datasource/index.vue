@@ -18,6 +18,10 @@
         <el-button :icon="Refresh" @click="() => { query.name = ''; load() }">重置</el-button>
       </div>
 
+      <StateBlock v-if="loadError" type="error" :title="`报表数据源加载失败：${loadError}`">
+        <el-button type="primary" @click="load">重试</el-button>
+      </StateBlock>
+      <template v-else>
       <DataTable :data="list" :loading="loading" stripe @refresh="load">
         <el-table-column prop="datasourceId" label="ID" width="80" />
         <el-table-column prop="name" label="名称" min-width="160" show-overflow-tooltip />
@@ -40,6 +44,7 @@
         </el-table-column>
       </DataTable>
       <pagination-bar v-model:current-page="query.pageNum" v-model:page-size="query.pageSize" :total="total" @change="load" />
+      </template>
     </el-card>
 
     <el-dialog v-model="dialogVisible" :title="editing ? '编辑数据源' : '新增数据源'" width="560px">
@@ -84,8 +89,13 @@ import { listDatasources, addDatasource, editDatasource, deleteDatasource, testD
 import TitleArea from '@/components/business/TitleArea.vue'
 import DataTable from '@/components/business/DataTable.vue'
 import PaginationBar from '@/components/business/PaginationBar.vue'
+import StateBlock from '@/components/common/StateBlock.vue'
 
 defineOptions({ name: 'ReportDatasource' })
+
+function errText(e: any, fallback: string): string {
+  return e?.response?.data?.msg || e?.message || fallback
+}
 
 const dbTypeOptions = [
   { label: 'MySQL', value: 'MYSQL' },
@@ -95,6 +105,7 @@ const dbTypeOptions = [
 ]
 
 const loading = ref(false)
+const loadError = ref('')
 const list = ref<any[]>([])
 const total = ref(0)
 const query = reactive({ pageNum: 1, pageSize: 15, name: '' })
@@ -106,11 +117,16 @@ const form = reactive<any>({ datasourceId: undefined, name: '', type: 'MYSQL', u
 
 async function load() {
   loading.value = true
+  loadError.value = ''
   try {
     const res = await listDatasources({ pageNum: query.pageNum, pageSize: query.pageSize, name: query.name || undefined })
     const data = (res as any)?.data?.data
     list.value = data?.records || []
     total.value = data?.total ?? list.value.length
+  } catch (e) {
+    list.value = []
+    total.value = 0
+    loadError.value = errText(e, '报表数据源加载失败')
   } finally { loading.value = false }
 }
 function openAdd() {
@@ -132,6 +148,8 @@ async function save() {
     ElMessage.success('已保存')
     dialogVisible.value = false
     await load()
+  } catch (e) {
+    ElMessage.error(errText(e, '保存失败'))
   } finally { saving.value = false }
 }
 async function remove(row: any) {
@@ -139,13 +157,13 @@ async function remove(row: any) {
     await deleteDatasource(row.datasourceId)
     ElMessage.success('已删除')
     await load()
-  } catch { /* ignore */ }
+  } catch (e) { ElMessage.error(errText(e, '删除失败')) }
 }
 async function testConn(row: any) {
   try {
     await testDatasource(row.datasourceId)
     ElMessage.success('连接成功')
-  } catch { /* ignore */ }
+  } catch (e) { ElMessage.error(errText(e, '连接测试失败')) }
 }
 onMounted(load)
 </script>
