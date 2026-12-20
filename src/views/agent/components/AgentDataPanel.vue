@@ -15,7 +15,11 @@
               刷新
             </el-button>
           </div>
-          <div v-if="!quotes.length" class="muted">暂无行情数据</div>
+          <div v-if="quotesError" class="muted error-line">
+            行情读取失败：{{ quotesError }}
+            <el-button link size="small" @click="loadCnQuotes">重试</el-button>
+          </div>
+          <div v-else-if="!quotes.length" class="muted">暂无行情数据</div>
           <div v-for="q in quotes" :key="q.symbol" class="row">
             <span class="sym">{{ q.symbol }} <i class="nm">{{ q.name }}</i></span>
             <span class="num">{{ q.price.toLocaleString() }}</span>
@@ -29,7 +33,11 @@
         </el-tab-pane>
 
         <el-tab-pane label="持仓明细" name="positions">
-          <div v-if="!positions.length" class="muted">{{ positionHint }}</div>
+          <div v-if="positionsError" class="muted error-line">
+            持仓读取失败：{{ positionsError }}
+            <el-button link size="small" @click="loadPositionsAndRisks">重试</el-button>
+          </div>
+          <div v-else-if="!positions.length" class="muted">{{ positionHint }}</div>
           <div v-for="p in positions" :key="p.symbol + p.side" class="row">
             <span class="sym">{{ p.symbol }}</span>
             <span class="muted">{{ p.side === 'LONG' ? '多' : '空' }} {{ p.qty }}</span>
@@ -38,7 +46,11 @@
         </el-tab-pane>
 
         <el-tab-pane label="风控事件" name="risk">
-          <div v-if="!risks.length" class="muted">暂无风控事件</div>
+          <div v-if="risksError" class="muted error-line">
+            风控事件读取失败：{{ risksError }}
+            <el-button link size="small" @click="loadPositionsAndRisks">重试</el-button>
+          </div>
+          <div v-else-if="!risks.length" class="muted">暂无风控事件</div>
           <div v-for="(r, i) in risks" :key="r.id ?? i" class="row">
             <span :class="{ danger: r.level === 'DANGER', warn: r.level === 'WARN' }">{{ r.level }}</span>
             <span class="sym">{{ r.symbol }}</span>
@@ -47,7 +59,11 @@
         </el-tab-pane>
 
         <el-tab-pane label="引擎日志" name="log">
-          <div v-if="!logs.length" class="muted">暂无引擎日志</div>
+          <div v-if="logsError" class="muted error-line">
+            日志读取失败：{{ logsError }}
+            <el-button link size="small" @click="loadLogs">重试</el-button>
+          </div>
+          <div v-else-if="!logs.length" class="muted">暂无引擎日志</div>
           <pre class="log">{{ logsText }}</pre>
         </el-tab-pane>
       </el-tabs>
@@ -101,6 +117,10 @@ const positionHint = ref('暂无持仓')
 const realQuotes = ref<QuoteRow[]>([])
 const quoteFallback = ref(false)
 const loadingQuotes = ref(false)
+const quotesError = ref('')
+const positionsError = ref('')
+const risksError = ref('')
+const logsError = ref('')
 
 const quotes = computed<QuoteRow[]>(() =>
   market.id === 'cn' && realQuotes.value.length ? realQuotes.value : market.meta.quotes,
@@ -149,9 +169,13 @@ function pickNum(o: Record<string, unknown>, keys: string[]): number | null {
 
 /** A股行情：优先真实快照；后端返回空（数据源未就绪）时回退演示数据并明确标注。 */
 async function loadCnQuotes() {
-  if (market.id !== 'cn') return
+  if (market.id !== 'cn') {
+    quotesError.value = ''
+    return
+  }
   loadingQuotes.value = true
   quoteFallback.value = false
+  quotesError.value = ''
   try {
     const raw = unwrapApi<Record<string, unknown>[]>(await researchSnapshot(market.meta.watchSymbols))
     const rows = (Array.isArray(raw) ? raw : []).map((q) => {
@@ -169,9 +193,9 @@ async function loadCnQuotes() {
     })
     realQuotes.value = rows
     if (!rows.length) quoteFallback.value = true
-  } catch {
+  } catch (e) {
     realQuotes.value = []
-    quoteFallback.value = true
+    quotesError.value = (e as Error)?.message || '接口异常'
   } finally {
     loadingQuotes.value = false
   }
@@ -215,28 +239,33 @@ async function loadPositionsAndRisks() {
     return
   }
   positionHint.value = '暂无持仓'
+  positionsError.value = ''
+  risksError.value = ''
   try {
     syncMcpMode()
     const raw = unwrapApi<unknown>(await getMonitorPortfolio())
     positions.value = normalizePositions(raw)
     const fallback = (raw as Record<string, unknown> | null)?.fallback
     if (fallback) positionHint.value = '后端暂无持仓（返回 fallback 信号）'
-  } catch {
-    // 后端不可用时安静降级，面板不报错打断对话
+  } catch (e) {
     positions.value = []
+    positionsError.value = (e as Error)?.message || '接口异常'
   }
   try {
     risks.value = normalizeRisks(unwrapApi<unknown>(await getMonitorRiskEvents({ page: 1, size: 20 })))
-  } catch {
+  } catch (e) {
     risks.value = []
+    risksError.value = (e as Error)?.message || '接口异常'
   }
 }
 
 async function loadLogs() {
   if (!hasRealLogin()) {
     logs.value = []
+    logsError.value = ''
     return
   }
+  logsError.value = ''
   try {
     const raw = unwrapApi<unknown>(await getEngineLogs({ limit: 30 }))
     const list = (raw as Record<string, unknown> | null)?.logs ?? (raw as Record<string, unknown> | null)?.items ?? raw
@@ -259,8 +288,9 @@ async function loadLogs() {
         message: String(o.message ?? ''),
       }
     })
-  } catch {
+  } catch (e) {
     logs.value = []
+    logsError.value = (e as Error)?.message || '接口异常'
   }
 }
 
