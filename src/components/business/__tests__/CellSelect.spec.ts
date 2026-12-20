@@ -27,6 +27,10 @@ const stubs = {
     props: ['label', 'value'],
     template: '<span class="option-stub"><slot /></span>',
   },
+  'el-button': {
+    emits: ['click'],
+    template: '<button class="btn-stub" @click="$emit(\'click\')"><slot /></button>',
+  },
 }
 
 describe('StatusTag 状态标签', () => {
@@ -162,10 +166,17 @@ describe('StrategySelect 策略选择器', () => {
     expect((w.emitted('change')?.[0]?.[0] as any)?.id).toBe('s1')
     w.unmount()
 
-    local.listLocalStrategies.mockRejectedValue(new Error('net'))
+    local.listLocalStrategies
+      .mockRejectedValueOnce(new Error('net'))
+      .mockResolvedValueOnce({ items: [{ id: 's1', name: '双均线', status: 'draft' }] })
     const w2 = mount(StrategySelect, { global: { stubs } })
     await flushPromises()
     expect(w2.findAll('.option-stub')).toHaveLength(0)
+    expect(w2.text()).toContain('策略列表加载失败：net')
+    await w2.find('.select-load-error .btn-stub').trigger('click')
+    await flushPromises()
+    expect(w2.text()).not.toContain('策略列表加载失败')
+    expect(w2.findAll('.option-stub')).toHaveLength(1)
     w2.unmount()
   })
 })
@@ -193,10 +204,17 @@ describe('InstanceSelect 实例选择器', () => {
     expect((w.emitted('change')?.[0]?.[0] as any)?.instanceId).toBe('inst-2')
     w.unmount()
 
-    sim.listInstances.mockRejectedValue(new Error('net'))
+    sim.listInstances
+      .mockRejectedValueOnce(new Error('net'))
+      .mockResolvedValueOnce({ records: [{ instanceId: 'inst-2', id: 2, status: 'STOPPED' }] })
     const w2 = mount(InstanceSelect, { global: { stubs } })
     await flushPromises()
     expect(w2.findAll('.option-stub')).toHaveLength(0)
+    expect(w2.text()).toContain('实例列表加载失败：net')
+    await w2.find('.select-load-error .btn-stub').trigger('click')
+    await flushPromises()
+    expect(w2.text()).not.toContain('实例列表加载失败')
+    expect(w2.findAll('.option-stub')).toHaveLength(1)
     w2.unmount()
   })
 })

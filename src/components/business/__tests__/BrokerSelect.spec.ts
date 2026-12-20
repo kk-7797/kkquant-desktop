@@ -18,6 +18,10 @@ const stubs = {
     props: ['label', 'value'],
     template: '<span class="option-stub"><slot /></span>',
   },
+  'el-button': {
+    emits: ['click'],
+    template: '<button class="btn-stub" @click="$emit(\'click\')"><slot /></button>',
+  },
 }
 
 const brokers = [
@@ -57,11 +61,16 @@ describe('BrokerSelect 券商选择', () => {
     wrapper.unmount()
   })
 
-  it('接口抛错时降级为空选项，不抛异常', async () => {
-    relay.getBrokers.mockRejectedValue(new Error('network'))
+  it('接口抛错时清空选项并显式提示，重试后恢复', async () => {
+    relay.getBrokers.mockRejectedValueOnce(new Error('network')).mockResolvedValueOnce({ brokers })
     const wrapper = mount(BrokerSelect, { props: {}, global: { stubs } })
     await flushPromises()
     expect(wrapper.findAll('.option-stub')).toHaveLength(0)
+    expect(wrapper.text()).toContain('券商列表加载失败：network')
+    await wrapper.find('.select-load-error .btn-stub').trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('券商列表加载失败')
+    expect(wrapper.findAll('.option-stub')).toHaveLength(2)
     wrapper.unmount()
   })
 
