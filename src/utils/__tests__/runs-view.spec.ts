@@ -6,6 +6,7 @@ import {
   eventTagOf,
   eventText,
   hasLiveRunning,
+  isCrossSectionOf,
   liveFundsText,
   modeMeta,
   moneyText,
@@ -13,6 +14,7 @@ import {
   runPhaseText,
   safeDetail,
   statusMeta,
+  strategyDataNoteText,
   strategySymbolOf,
   symbolText,
 } from '../runs-view'
@@ -143,5 +145,26 @@ describe('RunsView 纯展示口径', () => {
     ).toBe('等待开盘 09:30 · 已执行 0 次 tick')
     expect(runPhaseText({ status: 'stopped', stoppedAt: '2026-12-20 15:00:00' })).toBe('停止于 2026-12-20 15:00:00')
     expect(runPhaseText({ status: 'stopped' })).toBe('停止于 —')
+  })
+
+  it('横截面判断：crossSection 为真，缺失/假值回退 false', () => {
+    expect(isCrossSectionOf({ crossSection: true })).toBe(true)
+    expect(isCrossSectionOf({ crossSection: false })).toBe(false)
+    expect(isCrossSectionOf(null)).toBe(false)
+    expect(isCrossSectionOf(undefined)).toBe(false)
+  })
+
+  it('数据契约摘要：必需/可选/推断与历史根数拼接，无需求回退空串', () => {
+    expect(strategyDataNoteText({ required: ['bar.daily'] })).toBe('数据需求：日线')
+    expect(strategyDataNoteText({ required: ['bar.daily'], optional: ['bar.minute'] })).toBe(
+      '数据需求：日线；可选：分钟线'
+    )
+    expect(
+      strategyDataNoteText({ required: ['bar.daily'], inferred: true, historyBars: 30 })
+    ).toBe('数据需求：日线（按存量策略推断 · 至少 30 根日线）')
+    expect(strategyDataNoteText({})).toBe('')
+    expect(strategyDataNoteText(null)).toBe('')
+    expect(strategyDataNoteText(undefined)).toBe('')
+    expect(strategyDataNoteText({ required: 'nope', optional: 123 })).toBe('')
   })
 })

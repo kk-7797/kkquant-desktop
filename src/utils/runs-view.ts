@@ -2,6 +2,7 @@
  * B3-4-4 RunsView 纯展示/格式化函数（从 `views/agent/RunsView.vue` 下沉，行为不变）。
  */
 import { channelLabelText } from './channel-label'
+import { capabilityLabel } from './capability-labels'
 
 export function modeMeta(mode: string): { label: string; tag: 'success' | 'danger' } {
   return mode === 'live'
@@ -169,4 +170,29 @@ export function runPhaseText(row: {
     return `${prefix}已执行 ${row.tickCount ?? 0} 次 tick${recent}`
   }
   return `停止于 ${row.stoppedAt ? row.stoppedAt.slice(0, 19) : '—'}`
+}
+
+export interface StrategyDataReqs {
+  required?: unknown
+  optional?: unknown
+  inferred?: boolean
+  historyBars?: number
+  crossSection?: boolean
+}
+
+/** 横截面策略：标的池作为整体传给策略，不能只填一只 */
+export function isCrossSectionOf(req: StrategyDataReqs | null | undefined): boolean {
+  return Boolean(req?.crossSection)
+}
+
+/** 数据契约摘要：启动前让用户看到策略到底要什么数据；无必需/可选项返回空串 */
+export function strategyDataNoteText(req: StrategyDataReqs | null | undefined): string {
+  const m = req ?? {}
+  const required = Array.isArray(m.required) ? m.required.map((c) => capabilityLabel(String(c))) : []
+  const optional = Array.isArray(m.optional) ? m.optional.map((c) => capabilityLabel(String(c))) : []
+  if (!required.length && !optional.length) return ''
+  const tail = [m.inferred ? '按存量策略推断' : '', m.historyBars ? `至少 ${m.historyBars} 根日线` : '']
+    .filter(Boolean)
+    .join(' · ')
+  return `数据需求：${required.join('、') || '无'}${optional.length ? `；可选：${optional.join('、')}` : ''}${tail ? `（${tail}）` : ''}`
 }

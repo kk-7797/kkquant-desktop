@@ -55,13 +55,14 @@ import {
   roundMoney,
   runPhaseText,
   statusMeta,
+  strategyDataNoteText,
   strategySymbolOf,
-  symbolText
+  symbolText,
+  isCrossSectionOf
 } from '@/utils/runs-view'
 import { ensureLicenseFeature } from '@/license/gate'
 import { strategyDisplayName, rememberStrategyNames } from '@/utils/strategy-name'
 import { checkRunTarget } from '@/config/runTarget'
-import { capabilityLabel } from '@/utils/capability-labels'
 import {
   getInstanceList,
   startInstance as cloudStartInstance,
@@ -213,23 +214,10 @@ const selectedStrategy = computed(() => strategies.value.find((s) => s.id === fo
 const selectedPublished = computed(() => selectedStrategy.value?.status === 'verified')
 /** 横截面策略：标的池会作为一个整体传给策略，不能只填一只 */
 const isCrossStrategy = computed(() =>
-  Boolean((selectedStrategy.value?.data_requirements as { crossSection?: boolean } | undefined)?.crossSection))
+  isCrossSectionOf(selectedStrategy.value?.data_requirements))
 /** 数据契约摘要：启动前先让用户看到这份策略到底要什么数据 */
-const selectedDataNote = computed(() => {
-  const m = (selectedStrategy.value?.data_requirements || {}) as {
-    required?: unknown
-    optional?: unknown
-    inferred?: boolean
-    historyBars?: number
-  }
-  const required = Array.isArray(m.required) ? m.required.map((c) => capabilityLabel(String(c))) : []
-  const optional = Array.isArray(m.optional) ? m.optional.map((c) => capabilityLabel(String(c))) : []
-  if (!required.length && !optional.length) return ''
-  const tail = [m.inferred ? '按存量策略推断' : '', m.historyBars ? `至少 ${m.historyBars} 根日线` : '']
-    .filter(Boolean)
-    .join(' · ')
-  return `数据需求：${required.join('、') || '无'}${optional.length ? `；可选：${optional.join('、')}` : ''}${tail ? `（${tail}）` : ''}`
-})
+const selectedDataNote = computed(() =>
+  strategyDataNoteText(selectedStrategy.value?.data_requirements))
 
 /** 契约保存后重拉策略列表：启动前的门禁判断读的是最新 data_requirements */
 async function onDataReqSaved() {
