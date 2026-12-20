@@ -1,5 +1,11 @@
 <template>
   <el-dialog v-model="visible" title="发送消息" width="750px" append-to-body @close="handleClose">
+    <el-alert v-if="dictError" type="warning" :closable="false" show-icon :title="`消息选项读取失败：${dictError}`" style="margin-bottom: 12px">
+      <el-button size="small" plain @click="loadDicts">重试</el-button>
+    </el-alert>
+    <el-alert v-if="roleDeptError" type="warning" :closable="false" show-icon :title="`角色/部门选项读取失败：${roleDeptError}`" style="margin-bottom: 12px">
+      <el-button size="small" plain @click="loadRoleAndDept">重试</el-button>
+    </el-alert>
     <el-form ref="formRef" :model="form" :rules="rules" label-width="100px">
       <el-form-item label="消息模板">
         <div class="template-row">
@@ -31,6 +37,10 @@
           :loading="userLoading" placeholder="请输入用户名搜索" style="width:100%" :aria-label="'接收用户'">
           <el-option v-for="u in userOptions" :key="u.userId" :label="u.nickName ? `${u.nickName} (${u.userName})` : u.userName" :value="u.userId" />
         </el-select>
+        <div v-if="userSearchError" class="user-search-error">
+          <span>{{ userSearchError }}</span>
+          <el-button link type="primary" size="small" @click="searchUsers(lastUserQuery)">重试</el-button>
+        </div>
       </el-form-item>
       <el-form-item v-if="form.receiveScope === 'R'" label="接收角色" prop="targetRoleIds">
         <el-select v-model="form.targetRoleIds" multiple filterable placeholder="请选择角色" style="width:100%" :aria-label="'接收角色'">
@@ -92,6 +102,9 @@
       <el-input v-model="templateQuery" placeholder="按模板名称/编码搜索" clearable style="width:220px" :aria-label="'搜索模板'" @keyup.enter="loadTemplates" />
       <el-button type="primary" @click="loadTemplates">查询</el-button>
     </div>
+    <el-alert v-if="templateLoadError" type="error" :closable="false" show-icon :title="`模板列表加载失败：${templateLoadError}`" style="margin-bottom: 12px">
+      <el-button size="small" plain @click="loadTemplates">重试</el-button>
+    </el-alert>
     <el-table :data="templateList" height="320" size="small" highlight-current-row @current-change="onTemplateCurrentChange">
       <el-table-column label="模板名称" prop="templateName" min-width="140" show-overflow-tooltip />
       <el-table-column label="模板编码" prop="templateKey" width="130" />
@@ -171,6 +184,16 @@ const userOptions = ref<any[]>([])
 const userLoading = ref(false)
 const roleOptions = ref<any[]>([])
 const deptOptions = ref<any[]>([])
+const dictError = ref('')
+const roleDeptError = ref('')
+const userSearchError = ref('')
+const lastUserQuery = ref('')
+const templateLoadError = ref('')
+
+function errText(e: unknown, fallback: string) {
+  const anyErr = e as { response?: { data?: { msg?: string } }; message?: string } | null
+  return anyErr?.response?.data?.msg || anyErr?.message || fallback
+}
 
 const bizModuleOptions = [
   { label: '审批', value: 'approval' },
@@ -228,10 +251,15 @@ async function openTemplateDialog() {
 }
 
 async function loadTemplates() {
+  templateLoadError.value = ''
   try {
     const res = await getMessageTemplateList({ pageNum: 1, pageSize: 50, templateName: templateQuery.value, status: '0' })
     templateList.value = res.data?.data?.records || []
-  } catch (e: unknown) { ElMessage.error(e instanceof Error ? e.message : '获取模板列表失败') }
+  } catch (e: unknown) {
+    templateList.value = []
+    templateLoadError.value = errText(e, '获取模板列表失败')
+    ElMessage.error(templateLoadError.value)
+  }
 }
 
 function onTemplateCurrentChange(row: MessageTemplate | null) {
@@ -286,6 +314,7 @@ const rules: FormRules = {
 }
 
 async function loadDicts() {
+  dictError.value = ''
   try {
     const [typeRes, priRes, scopeRes] = await Promise.all([
       getDictDataByType('sys_message_type'),
@@ -295,10 +324,16 @@ async function loadDicts() {
     typeDict.value = typeRes.data?.data || []
     priorityDict.value = priRes.data?.data || []
     scopeDict.value = scopeRes.data?.data || []
-  } catch { /* ignore */ }
+  } catch (e: unknown) {
+    typeDict.value = []
+    priorityDict.value = []
+    scopeDict.value = []
+    dictError.value = errText(e, '获取字典失败')
+  }
 }
 
 async function loadRoleAndDept() {
+  roleDeptError.value = ''
   try {
     const [roleRes, deptRes] = await Promise.all([
       getRoleList({ pageNum: 1, pageSize: 999 }),
@@ -306,17 +341,25 @@ async function loadRoleAndDept() {
     ])
     roleOptions.value = roleRes.data?.data?.records || []
     deptOptions.value = deptRes.data?.data || []
-  } catch { /* ignore */ }
+  } catch (e: unknown) {
+    roleOptions.value = []
+    deptOptions.value = []
+    roleDeptError.value = errText(e, '获取角色/部门失败')
+  }
 }
 
 async function searchUsers(query: string) {
-  if (!query) { userOptions.value = []; return }
+  if (!query) { userOptions.value = []; userSearchError.value = ''; return }
+  lastUserQuery.value = query
   userLoading.value = true
+  userSearchError.value = ''
   try {
     const res = await getUserList({ pageNum: 1, pageSize: 20, userName: query })
     userOptions.value = res.data?.data?.records || []
-  } catch { /* ignore */ }
-  finally { userLoading.value = false }
+  } catch (e: unknown) {
+    userOptions.value = []
+    userSearchError.value = `用户搜索失败：${errText(e, '请求失败')}`
+  } finally { userLoading.value = false }
 }
 
 function onScopeChange() {
@@ -396,6 +439,14 @@ watch(() => props.modelValue, (v) => {
   display: flex;
   align-items: center;
   gap: 8px;
+}
+.user-search-error {
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--kk-warning);
+  display: flex;
+  align-items: center;
+  gap: 6px;
 }
 .render-preview {
   width: 100%;
