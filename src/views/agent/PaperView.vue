@@ -40,6 +40,7 @@ const winRateBusy = ref(false)
 const loading = ref(false)
 const settling = ref(false)
 const error = ref('')
+const gateError = ref('')
 
 // 资金管理：入金 / 出金 / 重置。此前账本初始资金写死 100 万且无调整入口，
 // 用户没法按自己的资金规模做模拟。
@@ -93,11 +94,13 @@ async function load() {
   if (tradingMode.isLive) {
     summary.value = null
     gate.value = null
+    gateError.value = ''
     error.value = ''
     return
   }
   loading.value = true
   error.value = ''
+  gateError.value = ''
   try {
     summary.value = await getLocalPaperSummaryTyped()
   } catch (e) {
@@ -111,8 +114,9 @@ async function load() {
     gate.value = await getLocalPaperCanGoLive(
       winRate.value === null ? { min_days: 20 } : { min_days: 20, backtest_win_rate: winRate.value }
     )
-  } catch {
+  } catch (e) {
     gate.value = null
+    gateError.value = (e as Error)?.message || '接口异常'
   }
 }
 
@@ -145,9 +149,16 @@ async function pullWinRate() {
       return
     }
     winRate.value = r.trades?.win_rate ?? null
-    gate.value = await getLocalPaperCanGoLive(
-      winRate.value === null ? { min_days: 20 } : { min_days: 20, backtest_win_rate: winRate.value }
-    )
+    gateError.value = ''
+    try {
+      gate.value = await getLocalPaperCanGoLive(
+        winRate.value === null ? { min_days: 20 } : { min_days: 20, backtest_win_rate: winRate.value }
+      )
+    } catch (e) {
+      ElMessage.error(`门槛重算失败：${(e as Error)?.message || '接口异常'}`)
+      gateError.value = (e as Error)?.message || '接口异常'
+      return
+    }
     if (winRate.value === null) {
       // 只有成交没有平仓时胜率是"算不出"，不能报成 0.0%
       ElMessage.info('回测没有平仓样本，胜率算不出：门槛已按「未取得胜率」重算')
@@ -356,6 +367,9 @@ onMounted(load)
         @go-backtest="pullWinRate"
         @apply="applyLive"
       />
+      <el-alert v-if="gateError" type="warning" :closable="false" show-icon :title="`可转实盘门槛读取失败：${gateError}`">
+        <el-button size="small" plain @click="load">重试</el-button>
+      </el-alert>
       <div class="actions">
         <el-button :loading="settling" @click="settle">立即补结算（刷新 T+1 与交易日）</el-button>
         <el-button
