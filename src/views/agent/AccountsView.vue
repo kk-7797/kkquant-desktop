@@ -273,10 +273,12 @@ async function load() {
 // 已存在的只改名字、不动金额（云端台账才是资金权威）。
 const claimBusy = ref(false)
 const claimResult = ref<{ claimed: number; failed: number; skipped: number; at: string } | null>(null)
+const claimError = ref('')
 
 async function claimLocalAccountsToLedger() {
   if (source.value !== 'server' || claimBusy.value) return
   claimBusy.value = true
+  claimError.value = ''
   try {
     const local = await getLocalAccounts()
     const all = local?.accounts ?? []
@@ -301,8 +303,9 @@ async function claimLocalAccountsToLedger() {
       serverAccounts.value = page.records ?? []
     }
   } catch (e) {
-    // 本机引擎没起/认领失败都不阻断账户页：云端台账照常展示
+    // 本机引擎没起/认领失败都不阻断账户页：云端台账照常展示，但必须显式告知
     console.warn('[P0-2] 本机账户认领到云端台账失败', e)
+    claimError.value = (e as Error)?.message || '本机账户认领失败'
   } finally {
     claimBusy.value = false
   }
@@ -630,6 +633,7 @@ function money(v: number | string | undefined): string {
 // 但积压必须可见：用户要知道"有几笔成交还没进云端账本、失败了几笔"，而不是
 // 无声重试到天荒地老。引擎不可达时 stats 拿不到 → 整条隐藏，绝不显示假 0。
 const outbox = ref<LocalOutboxStats | null>(null)
+const outboxStatsError = ref('')
 const pushing = ref(false)
 
 const syncEligible = computed(
@@ -665,7 +669,13 @@ function retryEtaHint(earliest?: string | null): string {
 }
 
 async function refreshOutbox() {
-  outbox.value = await getLocalOutboxStats()
+  outboxStatsError.value = ''
+  try {
+    outbox.value = await getLocalOutboxStats()
+  } catch (e) {
+    outbox.value = null
+    outboxStatsError.value = (e as Error)?.message || '读取失败'
+  }
 }
 
 async function pushNow() {
@@ -697,9 +707,11 @@ async function pushNow() {
 const outboxDetailOpen = ref(false)
 const outboxDetailLoading = ref(false)
 const outboxItems = ref<LocalOutboxPendingItem[]>([])
+const outboxItemsError = ref('')
 
 async function loadOutboxItems() {
   outboxDetailLoading.value = true
+  outboxItemsError.value = ''
   try {
     // 带 include_skipped / include_blocked：跳过与阻塞的行都要能看见、能处理；
     // 阻塞项排最前（它们不会自愈、卡着不放账就对不上），其次失败项
@@ -709,6 +721,9 @@ async function loadOutboxItems() {
         Number(b.attempts > 0) - Number(a.attempts > 0) ||
         b.attempts - a.attempts
     )
+  } catch (e) {
+    outboxItems.value = []
+    outboxItemsError.value = (e as Error)?.message || '读取失败'
   } finally {
     outboxDetailLoading.value = false
   }
@@ -725,6 +740,8 @@ async function skipItem(it: LocalOutboxPendingItem) {
     ElMessage.success('已跳过：这条回执不再参与补传')
     await loadOutboxItems()
     await refreshOutbox()
+  } catch (e) {
+    ElMessage.error((e as Error)?.message || '跳过失败')
   } finally {
     outboxActionBusy.value = ''
   }
@@ -737,6 +754,8 @@ async function unskipItem(it: LocalOutboxPendingItem) {
     ElMessage.success('已恢复：回到待补传队列，下一轮补传会带上')
     await loadOutboxItems()
     await refreshOutbox()
+  } catch (e) {
+    ElMessage.error((e as Error)?.message || '恢复失败')
   } finally {
     outboxActionBusy.value = ''
   }
@@ -754,12 +773,18 @@ async function unblockItem(it: LocalOutboxPendingItem) {
     if (n > 0) {
       ElMessage.success('已解除阻塞：回到待补传队列，下一轮补传会带上')
       // 解除后立刻试一次：用户点这个按钮通常就是因为刚切回正确账号
-      if (syncEligible.value) void syncLocalOrderReceiptsToCloud(true)
+      if (syncEligible.value) {
+        void syncLocalOrderReceiptsToCloud(true)
+          .catch((e: unknown) => { ElMessage.warning((e as Error)?.message || '立即补传失败，稍后会自动重试') })
+          .finally(() => { void refreshOutbox() })
+      }
     } else {
       ElMessage.warning('这条已不在阻塞状态，刷新后重试')
     }
     await loadOutboxItems()
     await refreshOutbox()
+  } catch (e) {
+    ElMessage.error((e as Error)?.message || '解除阻塞失败')
   } finally {
     outboxActionBusy.value = ''
   }
@@ -798,8 +823,10 @@ function failedRowClass({ row }: { row: LocalOutboxPendingItem }): string {
 // 冲突不是异常，是同步的正常组成部分；系统绝不自动以某一端为准（C-07）。
 // 交易/建议类不给"使用云端"——那等于把执行态改回未执行（6.2.7.3）。
 const conflicts = ref<LocalSyncConflict[]>([])
+const conflictsError = ref('')
 const conflictsOpen = ref(false)
 const conflictBusy = ref('')
+const streamsRefreshError = ref('')
 
 const CONFLICT_KIND_TEXT: Record<string, string> = {
   version: '版本冲突：云端与本地修订号不一致',
@@ -828,11 +855,27 @@ function conflictDiff(cf: LocalSyncConflict): string {
 }
 
 async function loadConflicts() {
+  conflictsError.value = ''
   if (!syncEligible.value) {
     conflicts.value = []
     return
   }
-  conflicts.value = await listLocalSyncConflicts()
+  try {
+    conflicts.value = await listLocalSyncConflicts()
+  } catch (e) {
+    conflicts.value = []
+    conflictsError.value = (e as Error)?.message || '读取失败'
+  }
+}
+
+async function pullCloudStreams() {
+  streamsRefreshError.value = ''
+  try {
+    await pullAllStreams()
+  } catch (e) {
+    streamsRefreshError.value = (e as Error)?.message || '拉取失败'
+  }
+  await loadConflicts()
 }
 
 async function openConflicts() {
@@ -853,6 +896,8 @@ async function doResolve(cf: LocalSyncConflict, resolution: LocalSyncResolution)
     ElMessage.success(text)
     await loadConflicts()
     await refreshOutbox()
+  } catch (e) {
+    ElMessage.error((e as Error)?.message || '裁决失败')
   } finally {
     conflictBusy.value = ''
   }
@@ -871,9 +916,7 @@ onMounted(() => {
   void refreshOutbox()
   // 打开账户列表 = 一次显式拉取（6.2.6 的触发点之一）；冲突随之刷新
   if (syncEligible.value) {
-    void pullAllStreams()
-      .catch(() => [])
-      .finally(() => loadConflicts())
+    void pullCloudStreams()
   } else {
     void loadConflicts()
   }
@@ -917,6 +960,15 @@ onMounted(() => {
       <el-button size="small" plain @click="load">重试</el-button>
     </el-alert>
 
+    <el-alert v-if="outboxStatsError" type="warning" :closable="false" show-icon :title="`单机成交待补传状态读取失败：${outboxStatsError}`" class="note">
+      <el-button size="small" plain @click="refreshOutbox">重试</el-button>
+    </el-alert>
+    <el-alert v-if="streamsRefreshError" type="warning" :closable="false" show-icon :title="`云端数据拉取失败：${streamsRefreshError}（当前列表可能不是最新）`" class="note">
+      <el-button size="small" plain @click="pullCloudStreams">重试</el-button>
+    </el-alert>
+    <el-alert v-if="conflictsError" type="warning" :closable="false" show-icon :title="`同步冲突读取失败：${conflictsError}`" class="note">
+      <el-button size="small" plain @click="loadConflicts">重试</el-button>
+    </el-alert>
     <el-alert
       v-if="outbox && (outbox.pending > 0 || outbox.failed > 0 || outbox.blocked > 0 || outbox.skipped > 0)"
       class="note"
@@ -952,7 +1004,10 @@ onMounted(() => {
     </el-alert>
 
     <el-dialog v-model="conflictsOpen" title="同步冲突" width="760px">
-      <div v-if="!conflicts.length" class="empty">当前归属内没有未解决的冲突</div>
+      <el-alert v-if="conflictsError" type="error" :closable="false" show-icon :title="`同步冲突读取失败：${conflictsError}`">
+        <el-button size="small" plain @click="loadConflicts">重试</el-button>
+      </el-alert>
+      <div v-else-if="!conflicts.length" class="empty">当前归属内没有未解决的冲突</div>
       <div v-for="cf in conflicts" :key="cf.id" class="conflict-item">
         <div class="conflict-head">
           <b>{{ cf.table_name }} · {{ cf.row_id }}</b>
@@ -1073,6 +1128,7 @@ onMounted(() => {
               <template v-if="claimResult.failed">（{{ claimResult.failed }} 个失败）</template>
               <template v-if="claimResult.skipped">，{{ claimResult.skipped }} 个缺券商账号跳过</template>
             </template>
+            <span v-if="claimError" class="claim-error"> · 本机账户认领失败：{{ claimError }}</span>
             <el-button
               v-if="userStore.isPersonalMode"
               size="small"
@@ -1325,11 +1381,14 @@ onMounted(() => {
         先切回正确的在线账号，再点「解除」，否则再试还会被拒。
         确实无法入账的脏回执可「跳过」（灰底，不再重试），跳错可随时「恢复」。
       </p>
+      <el-alert v-if="outboxItemsError" type="error" :closable="false" show-icon :title="`待补传明细读取失败：${outboxItemsError}`" style="margin-bottom: 12px">
+        <el-button size="small" plain @click="loadOutboxItems">重试</el-button>
+      </el-alert>
       <el-table
         v-loading="outboxDetailLoading"
         :data="outboxItems"
         size="small"
-        empty-text="没有待补传的成交"
+        :empty-text="outboxItemsError ? '待补传明细读取失败' : '没有待补传的成交'"
         :row-class-name="failedRowClass"
       >
         <el-table-column label="委托号" min-width="150" show-overflow-tooltip>
@@ -1596,6 +1655,10 @@ onMounted(() => {
   align-items: center;
   gap: 2px;
   flex-wrap: wrap;
+
+  .claim-error {
+    color: var(--el-color-danger);
+  }
 }
 
 /* P0-2 本机 slot 是云端账户的执行句柄，用低饱和标记，避免和金额抢注意力 */
