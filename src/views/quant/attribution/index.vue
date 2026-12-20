@@ -15,7 +15,10 @@
     <PageCard>
       <el-tabs v-model="activeTab">
         <el-tab-pane label="研究员排名" name="ranking">
-          <DataTable :data="rankingList" :density="rankingPrefs.density.value" border stripe>
+          <StateBlock v-if="rankingError" type="error" :title="`研究员排名加载失败：${rankingError}`">
+              <el-button type="primary" size="small" @click="loadRanking">重试</el-button>
+            </StateBlock>
+            <DataTable v-else :data="rankingList" :density="rankingPrefs.density.value" border stripe>
             <template #toolbar>
               <TablePrefsControl
                 :columns="RANKING_COLUMNS"
@@ -42,19 +45,29 @@
 
         <el-tab-pane label="组合对比" name="compare">
           <el-form inline>
+            <el-alert v-if="portfolioOptionsError" type="warning" :closable="false" class="inline-error">
+              {{ portfolioOptionsError }}
+              <el-button link type="primary" @click="loadPortfolios">重试</el-button>
+            </el-alert>
             <el-form-item label="选择组合">
               <el-select v-model="selectedPortfolios" multiple :max-collapse-tags="5" style="width: 400px" @change="loadCompare" aria-label="selectedPortfolios">
                 <el-option v-for="p in portfolioOptions" :key="p.id" :label="p.name" :value="p.id" />
               </el-select>
             </el-form-item>
           </el-form>
-          <ChartCard title="组合净值对比" :empty="selectedPortfolios.length < 2 || compareEmpty" :empty-text="selectedPortfolios.length < 2 ? '至少选择两个组合进行对比' : '所选组合暂无净值记录'">
+          <StateBlock v-if="compareError" type="error" :title="`组合对比加载失败：${compareError}`">
+            <el-button type="primary" size="small" @click="loadCompare">重试</el-button>
+          </StateBlock>
+          <ChartCard v-else title="组合净值对比" :empty="selectedPortfolios.length < 2 || compareEmpty" :empty-text="selectedPortfolios.length < 2 ? '至少选择两个组合进行对比' : '所选组合暂无净值记录'">
             <div ref="compareChartRef" style="height: 100%" />
           </ChartCard>
         </el-tab-pane>
 
         <el-tab-pane label="归因差异矩阵" name="diff">
-          <ChartCard :title="diffTitle">
+          <StateBlock v-if="diffError" type="error" :title="`归因差异矩阵加载失败：${diffError}`">
+            <el-button type="primary" size="small" @click="loadDiff">重试</el-button>
+          </StateBlock>
+          <ChartCard v-else :title="diffTitle">
             <div ref="diffChartRef" style="height: 100%" />
           </ChartCard>
         </el-tab-pane>
@@ -62,7 +75,10 @@
     </PageCard>
 
     <el-dialog v-model="reportDialogVisible" title="研报列表与质量分" width="760px">
-      <DataTable :data="reportQualityList" :density="qualityPrefs.density.value" border stripe>
+      <StateBlock v-if="reportQualityError" type="error" :title="`研报质量列表加载失败：${reportQualityError}`">
+        <el-button type="primary" size="small" @click="retryReportQuality">重试</el-button>
+      </StateBlock>
+      <DataTable v-else :data="reportQualityList" :density="qualityPrefs.density.value" border stripe>
         <template #toolbar>
           <TablePrefsControl
             :columns="QUALITY_COLUMNS"
@@ -100,6 +116,7 @@ import ChartCard from '@/components/business/ChartCard.vue'
 import DataTable from '@/components/business/DataTable.vue'
 import NumberCell from '@/components/business/NumberCell.vue'
 import TablePrefsControl from '@/components/business/TablePrefsControl.vue'
+import StateBlock from '@/components/common/StateBlock.vue'
 import { useTablePrefs } from '@/composables/useTablePrefs'
 import { unwrapApi } from '@/utils/api-response'
 
@@ -169,6 +186,12 @@ const qualityPrefs = useTablePrefs('quant.attribution.report-quality')
 
 const compareEmpty = ref(false)
 const diffTitle = ref('归因差异矩阵')
+const rankingError = ref('')
+const diffError = ref('')
+const compareError = ref('')
+const portfolioOptionsError = ref('')
+const reportQualityError = ref('')
+let reportQualityResearcherId: number | string | null = null
 
 const activeTab = ref('ranking')
 const period = ref('QUARTERLY')
@@ -182,28 +205,60 @@ const diffChartRef = ref<HTMLElement>()
 let compareChart: echarts.ECharts | null = null
 let diffChart: echarts.ECharts | null = null
 
+function errText(e: any, fallback: string) {
+  return e?.response?.data?.msg || e?.message || fallback
+}
+
 const loadRanking = async () => {
+  rankingError.value = ''
   try {
     const res = await request.get('/quant/attribution/ranking', { params: { period: period.value } })
     rankingList.value = unwrapApi<RankingRow[]>(res) || []
-  } catch {
+  } catch (e) {
     rankingList.value = []
+    rankingError.value = errText(e, '未知错误')
   }
+}
+
+const fetchReportQuality = async (researcherId: number | string) => {
+  reportQualityResearcherId = researcherId
+  reportQualityError.value = ''
+  try {
+    const res = await request.get(`/quant/attribution/report-quality/${researcherId}`)
+    reportQualityList.value = unwrapApi<ReportQualityRow[]>(res) || []
+  } catch (e) {
+    reportQualityList.value = []
+    reportQualityError.value = errText(e, '未知错误')
+  }
+}
+
+const retryReportQuality = () => {
+  if (reportQualityResearcherId != null) void fetchReportQuality(reportQualityResearcherId)
 }
 
 const handleViewReports = async (row: unknown) => {
   const r = row as RankingRow
+  reportDialogVisible.value = true
+  await fetchReportQuality(r.researcherId)
+}
+
+const loadPortfolios = async () => {
+  portfolioOptionsError.value = ''
   try {
-    const res = await request.get(`/quant/attribution/report-quality/${r.researcherId}`)
-    reportQualityList.value = unwrapApi<ReportQualityRow[]>(res) || []
-    reportDialogVisible.value = true
-  } catch {
-    reportQualityList.value = []
+    const pRes = await request.get('/quant/portfolio/list')
+    const raw = unwrapApi<RawPortfolioOption[]>(pRes) || []
+    portfolioOptions.value = raw
+      .map((p) => ({ id: Number(p.portfolioId ?? p.id), name: String(p.portfolioName ?? p.name ?? '') }))
+      .filter((p) => Number.isFinite(p.id) && p.id > 0)
+  } catch (e) {
+    portfolioOptions.value = []
+    portfolioOptionsError.value = '可选组合加载失败：' + errText(e, '未知错误')
   }
 }
 
 const loadCompare = async () => {
   compareEmpty.value = selectedPortfolios.value.length < 2
+  compareError.value = ''
   if (selectedPortfolios.value.length < 2) return
   try {
     const res = await request.post('/quant/attribution/portfolio-compare', { portfolioIds: selectedPortfolios.value })
@@ -227,13 +282,15 @@ const loadCompare = async () => {
       yAxis: { type: 'value' },
       series,
     }, true)
-  } catch {
+  } catch (e) {
     compareEmpty.value = true
+    compareError.value = errText(e, '未知错误')
     compareChart?.clear()
   }
 }
 
 const loadDiff = async () => {
+  diffError.value = ''
   try {
     const res = await request.get('/quant/attribution/diff-matrix', { params: { period: period.value } })
     const diffData = unwrapApi<DiffData>(res) || {}
@@ -276,7 +333,8 @@ const loadDiff = async () => {
       yAxis: { type: 'category', data: yAxisData },
       series: [{ type: 'heatmap', data: points, label: { show: true } }],
     }, true)
-  } catch {
+  } catch (e) {
+    diffError.value = errText(e, '未知错误')
     diffChart?.clear()
   }
 }
@@ -288,15 +346,7 @@ function onPeriodChange() {
 
 onMounted(async () => {
   loadRanking()
-  try {
-    const pRes = await request.get('/quant/portfolio/list')
-    const raw = unwrapApi<RawPortfolioOption[]>(pRes) || []
-    portfolioOptions.value = raw
-      .map((p) => ({ id: Number(p.portfolioId ?? p.id), name: String(p.portfolioName ?? p.name ?? '') }))
-      .filter((p) => Number.isFinite(p.id) && p.id > 0)
-  } catch {
-    portfolioOptions.value = []
-  }
+  loadPortfolios()
   loadDiff()
 })
 

@@ -6,7 +6,9 @@
     />
 
     <PageCard title="引擎健康检查" v-loading="healthLoading">
-      <el-alert v-if="healthError" type="warning" :closable="false" :title="healthError" />
+      <el-alert v-if="healthError" type="warning" :closable="false" :title="healthError">
+        <el-button link type="primary" @click="loadHealth">重试</el-button>
+      </el-alert>
       <el-descriptions v-else :column="3" border>
         <el-descriptions-item label="状态">
           <el-tag :type="engineHealthy ? 'success' : 'danger'" size="small">{{ engineHealthy ? '健康' : '异常' }}</el-tag>
@@ -48,7 +50,10 @@
         <el-input v-model="histStrategyId" placeholder="策略ID(可选)" style="width:180px" />
         <el-button :icon="Refresh" @click="loadHistory">查询</el-button>
       </div>
-      <DataTable :data="history" :loading="histLoading" stripe @refresh="loadHistory">
+      <StateBlock v-if="historyError" type="error" :title="`回测历史加载失败：${historyError}`">
+        <el-button type="primary" size="small" @click="loadHistory">重试</el-button>
+      </StateBlock>
+      <DataTable v-else :data="history" :loading="histLoading" stripe @refresh="loadHistory">
         <el-table-column v-for="col in histCols" :key="col" :prop="col" :label="col" min-width="130" show-overflow-tooltip />
         <el-table-column label="操作" width="90" align="center" fixed="right">
           <template #default="{ row }"><el-button link type="primary" size="small" @click="viewDetail(row)">详情</el-button></template>
@@ -73,6 +78,7 @@ import PageHeader from '@/components/business/PageHeader.vue'
 import PageCard from '@/components/business/PageCard.vue'
 import DataTable from '@/components/business/DataTable.vue'
 import ResultFields from '@/components/business/ResultFields.vue'
+import StateBlock from '@/components/common/StateBlock.vue'
 
 defineOptions({ name: 'QuantDevStudio' })
 
@@ -108,6 +114,7 @@ const histStrategyId = ref('')
 const histLoading = ref(false)
 const history = ref<HistoryRow[]>([])
 const histCols = ref<string[]>([])
+const historyError = ref('')
 const detailVisible = ref(false)
 const detailData = ref<ResultData>(null)
 
@@ -198,7 +205,10 @@ async function doSave() {
     ElMessage.success('已保存，strategyId=' + (Number.isFinite(savedId) && savedId > 0 ? savedId : '新'))
     resultData.value = ((r as { data?: unknown })?.data ?? {}) as Record<string, unknown>
     if (Number.isFinite(savedId) && savedId > 0) {
-      try { await loadStrategy(savedId) } catch { strategyVersion.value = undefined }
+      try { await loadStrategy(savedId) } catch (e: unknown) {
+        strategyVersion.value = undefined
+        ElMessage.warning('策略已保存，但回读策略详情失败：' + errTextOf(e, '未知错误'))
+      }
     }
   } catch (e: unknown) {
     ElMessage.error('保存失败：' + errTextOf(e, ''))
@@ -209,13 +219,15 @@ async function doSave() {
 
 async function loadHistory() {
   histLoading.value = true
+  historyError.value = ''
   try {
     const r = await backtestHistory(histStrategyId.value ? Number(histStrategyId.value) : undefined)
     history.value = (r as { data?: { data?: { records?: HistoryRow[] } } })?.data?.data?.records || []
     histCols.value = colKeys(history.value)
-  } catch {
+  } catch (e: unknown) {
     history.value = []
     histCols.value = []
+    historyError.value = errTextOf(e, '未知错误')
   } finally {
     histLoading.value = false
   }
@@ -231,8 +243,9 @@ async function viewDetail(row: HistoryRow) {
   try {
     const r = await backtestDetail(taskId)
     detailData.value = (r as { data?: { data?: ResultData } })?.data?.data ?? row as Record<string, unknown>
-  } catch {
+  } catch (e: unknown) {
     detailData.value = row as Record<string, unknown>
+    ElMessage.warning('回测详情读取失败，已展示列表摘要：' + errTextOf(e, '未知错误'))
   }
   detailVisible.value = true
 }

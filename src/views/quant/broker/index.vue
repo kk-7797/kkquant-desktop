@@ -12,12 +12,20 @@
     </PageHeader>
 
     <PageCard title="已支持的券商渠道" class="mt-16">
-      <el-tag v-for="b in supported" :key="b" class="broker-tag" type="info" effect="light">{{ brokerLabel(b) }}</el-tag>
-      <span v-if="!supported.length" class="empty-tip">暂无已注册券商</span>
+      <StateBlock v-if="supportedError" type="error" :title="`券商渠道加载失败：${supportedError}`">
+        <el-button type="primary" size="small" @click="loadSupported">重试</el-button>
+      </StateBlock>
+      <template v-else>
+        <el-tag v-for="b in supported" :key="b" class="broker-tag" type="info" effect="light">{{ brokerLabel(b) }}</el-tag>
+        <span v-if="!supported.length" class="empty-tip">暂无已注册券商</span>
+      </template>
     </PageCard>
 
     <PageCard title="通道健康状态" class="mt-16">
-      <div v-loading="channelsLoading" class="channel-list">
+      <StateBlock v-if="channelsError" type="error" :title="`通道健康状态加载失败：${channelsError}`">
+        <el-button type="primary" size="small" @click="loadChannels">重试</el-button>
+      </StateBlock>
+      <div v-else v-loading="channelsLoading" class="channel-list">
         <div v-for="c in channels" :key="c.name" class="channel-item">
           <div class="channel-head">
             <span class="channel-name">{{ brokerLabel(c.name) }}</span>
@@ -34,7 +42,10 @@
     </PageCard>
 
     <PageCard title="我的交易渠道凭证" class="mt-16">
-      <DataTable :data="credentials" :loading="loading" empty-text="尚未绑定任何券商凭证">
+      <StateBlock v-if="credentialsError" type="error" :title="`交易渠道凭证加载失败：${credentialsError}`">
+        <el-button type="primary" size="small" @click="loadCredentials">重试</el-button>
+      </StateBlock>
+      <DataTable v-else :data="credentials" :loading="loading" empty-text="尚未绑定任何券商凭证">
         <el-table-column label="券商渠道" min-width="140">
           <template #default="{ row }">{{ brokerLabel(row.brokerName) }}</template>
         </el-table-column>
@@ -134,6 +145,7 @@ import PageHeader from '@/components/business/PageHeader.vue'
 import PageCard from '@/components/business/PageCard.vue'
 import DataTable from '@/components/business/DataTable.vue'
 import StatusTag from '@/components/business/StatusTag.vue'
+import StateBlock from '@/components/common/StateBlock.vue'
 
 type CredentialRow = BrokerCredential & { _deactivating?: boolean; _loadingBalance?: boolean; _loadingPositions?: boolean }
 
@@ -173,7 +185,10 @@ function brokerLabel(name: string): string {
 }
 
 const supported = ref<string[]>([])
+const supportedError = ref('')
 const channels = ref<BrokerChannel[]>([])
+const channelsError = ref('')
+const credentialsError = ref('')
 const tradeChannelItems = ref<TradeChannelItem[]>([])
 const tradeChannelsError = ref('')
 const credentials = ref<CredentialRow[]>([])
@@ -229,13 +244,23 @@ const rules: FormRules = {
 }
 
 async function loadSupported() {
-  supported.value = await brokerApi.listSupported()
+  supportedError.value = ''
+  try {
+    supported.value = await brokerApi.listSupported()
+  } catch (e) {
+    supported.value = []
+    supportedError.value = errTextOf(e, '未知错误')
+  }
 }
 
 async function loadChannels() {
   channelsLoading.value = true
+  channelsError.value = ''
   try {
     channels.value = await brokerApi.getChannels()
+  } catch (e) {
+    channels.value = []
+    channelsError.value = errTextOf(e, '未知错误')
   } finally {
     channelsLoading.value = false
   }
@@ -273,8 +298,12 @@ function channelBlockers(name: string): string[] {
 
 async function loadCredentials() {
   loading.value = true
+  credentialsError.value = ''
   try {
     credentials.value = await brokerApi.listCredentials()
+  } catch (e) {
+    credentials.value = []
+    credentialsError.value = errTextOf(e, '未知错误')
   } finally {
     loading.value = false
   }
@@ -304,22 +333,30 @@ async function submitCreate() {
     ElMessage.success('已绑定券商凭证')
     showCreate.value = false
     await loadCredentials()
+  } catch (e) {
+    ElMessage.error('绑定失败：' + errTextOf(e, '未知错误'))
   } finally {
     creating.value = false
   }
 }
 
 async function deactivate(row: CredentialRow) {
-  await ElMessageBox.confirm(
-    `确认停用券商渠道「${row.brokerName}」的该凭证？停用后不影响历史成交记录。`,
-    '提示',
-    { type: 'warning' }
-  )
+  try {
+    await ElMessageBox.confirm(
+      `确认停用券商渠道「${row.brokerName}」的该凭证？停用后不影响历史成交记录。`,
+      '提示',
+      { type: 'warning' }
+    )
+  } catch {
+    return
+  }
   row._deactivating = true
   try {
     await brokerApi.deactivateCredential(row.credentialId!)
     ElMessage.success('已停用')
     await loadCredentials()
+  } catch (e) {
+    ElMessage.error('停用失败：' + errTextOf(e, '未知错误'))
   } finally {
     row._deactivating = false
   }
