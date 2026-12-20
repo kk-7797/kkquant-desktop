@@ -31,7 +31,10 @@
 
       <el-col :span="15">
         <PageCard title="运行中的测试">
-          <DataTable :data="sessions" :loading="sessLoading" stripe>
+          <StateBlock v-if="sessionsError" type="error" :title="`回放会话加载失败：${sessionsError}`">
+            <el-button type="primary" size="small" @click="loadSessions">重试</el-button>
+          </StateBlock>
+          <DataTable v-else :data="sessions" :loading="sessLoading" stripe>
             <el-table-column prop="testId" label="testId" min-width="140" show-overflow-tooltip />
             <el-table-column prop="strategyId" label="策略ID" width="100" />
             <el-table-column prop="status" label="状态" width="110">
@@ -54,12 +57,18 @@
     <PageCard v-if="activeTestId" :title="`测试实例 ${activeTestId} 信号与追踪`">
       <el-tabs v-model="tab">
         <el-tab-pane label="信号明细" name="signals">
-          <DataTable :data="signals" :loading="sigLoading" stripe @refresh="loadSignals">
+          <StateBlock v-if="signalsError" type="error" :title="`信号明细加载失败：${signalsError}`">
+            <el-button type="primary" size="small" @click="loadSignals">重试</el-button>
+          </StateBlock>
+          <DataTable v-else :data="signals" :loading="sigLoading" stripe @refresh="loadSignals">
             <el-table-column v-for="col in sigCols" :key="col" :prop="col" :label="col" min-width="130" show-overflow-tooltip />
           </DataTable>
         </el-tab-pane>
         <el-tab-pane label="全链路追踪" name="trace">
-          <DataTable :data="traces" :loading="traceLoading" stripe @refresh="loadTrace">
+          <StateBlock v-if="traceError" type="error" :title="`全链路追踪加载失败：${traceError}`">
+            <el-button type="primary" size="small" @click="loadTrace">重试</el-button>
+          </StateBlock>
+          <DataTable v-else :data="traces" :loading="traceLoading" stripe @refresh="loadTrace">
             <el-table-column v-for="col in traceCols" :key="col" :prop="col" :label="col" min-width="130" show-overflow-tooltip />
           </DataTable>
         </el-tab-pane>
@@ -83,6 +92,7 @@ import PageCard from '@/components/business/PageCard.vue'
 import DataTable from '@/components/business/DataTable.vue'
 import StatusTag from '@/components/business/StatusTag.vue'
 import StrategySelect from '@/components/business/StrategySelect.vue'
+import StateBlock from '@/components/common/StateBlock.vue'
 import { unwrapApi } from '@/utils/api-response'
 
 defineOptions({ name: 'QuantRealtimeTest' })
@@ -114,15 +124,18 @@ const startResult = ref('')
 
 const sessLoading = ref(false)
 const sessions = ref<RealtimeSession[]>([])
+const sessionsError = ref('')
 const activeTestId = ref('')
 const tab = ref('signals')
 
 const sigLoading = ref(false)
 const signals = ref<SignalRow[]>([])
 const sigCols = ref<string[]>([])
+const signalsError = ref('')
 const traceLoading = ref(false)
 const traces = ref<TraceRow[]>([])
 const traceCols = ref<string[]>([])
+const traceError = ref('')
 
 function errTextOf(e: unknown, fallback: string): string {
   if (e instanceof Error && e.message) return e.message
@@ -160,11 +173,13 @@ async function start() {
 
 async function loadSessions() {
   sessLoading.value = true
+  sessionsError.value = ''
   try {
     const res = await listRealtimeSessions()
     sessions.value = unwrapApi<RealtimeSession[]>(res) || []
-  } catch {
+  } catch (e) {
     sessions.value = []
+    sessionsError.value = errTextOf(e, '未知错误')
   } finally {
     sessLoading.value = false
   }
@@ -192,12 +207,14 @@ async function stop(row: unknown) {
 async function loadSignals() {
   if (!activeTestId.value) return
   sigLoading.value = true
+  signalsError.value = ''
   try {
     signals.value = unwrapApi<SignalRow[]>(await realtimeSignals(activeTestId.value)) || []
     sigCols.value = colKeys(signals.value)
-  } catch {
+  } catch (e) {
     signals.value = []
     sigCols.value = []
+    signalsError.value = errTextOf(e, '未知错误')
   } finally {
     sigLoading.value = false
   }
@@ -206,12 +223,14 @@ async function loadSignals() {
 async function loadTrace() {
   if (!activeTestId.value) return
   traceLoading.value = true
+  traceError.value = ''
   try {
     traces.value = unwrapApi<TraceRow[]>(await realtimeTrace(activeTestId.value)) || []
     traceCols.value = colKeys(traces.value)
-  } catch {
+  } catch (e) {
     traces.value = []
     traceCols.value = []
+    traceError.value = errTextOf(e, '未知错误')
   } finally {
     traceLoading.value = false
   }

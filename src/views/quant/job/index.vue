@@ -18,6 +18,10 @@
         </el-form-item>
       </FilterBar>
 
+      <StateBlock v-if="loadError" type="error" :title="`执行计划加载失败：${loadError}`">
+        <el-button type="primary" size="small" @click="load">重试</el-button>
+      </StateBlock>
+      <template v-else>
       <DataTable :data="list" :loading="loading" stripe @refresh="load">
         <template v-if="activeTab === 'job'">
           <el-table-column label="任务名" prop="jobName" min-width="180" show-overflow-tooltip />
@@ -70,6 +74,7 @@
         :total="total"
         @change="onPageChange"
       />
+      </template>
     </PageCard>
   </div>
 </template>
@@ -85,6 +90,7 @@ import DataTable from '@/components/business/DataTable.vue'
 import PaginationBar from '@/components/business/PaginationBar.vue'
 import StatusTag from '@/components/business/StatusTag.vue'
 import NumberCell from '@/components/business/NumberCell.vue'
+import StateBlock from '@/components/common/StateBlock.vue'
 import { formatTime } from '@/utils/relay-ui'
 import {
   getJobPage,
@@ -118,6 +124,7 @@ const INSTANCE_STATUS_MAP: Record<string, { text: string; tone: 'ok' | 'warn' | 
 }
 
 const loading = ref(false)
+const loadError = ref('')
 const activeTab = ref<'job' | 'instance'>('job')
 const list = ref<JobRow[]>([])
 const total = ref(0)
@@ -137,6 +144,7 @@ function isRunning(row: unknown): boolean {
 
 async function load() {
   loading.value = true
+  loadError.value = ''
   try {
     const params = { pageNum: pageNum.value, pageSize: pageSize.value }
     if (jobName.value) Object.assign(params, { jobName: jobName.value })
@@ -145,9 +153,9 @@ async function load() {
     list.value = body?.records ?? []
     total.value = body?.total ?? list.value.length
   } catch (e) {
-    ElMessage.error(errMsg(e, '加载失败'))
     list.value = []
     total.value = 0
+    loadError.value = errMsg(e, '未知错误')
   } finally {
     loading.value = false
   }
