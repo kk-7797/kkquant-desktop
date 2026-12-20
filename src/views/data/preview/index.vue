@@ -10,7 +10,14 @@
         <el-button :icon="Refresh" :loading="sourceLoading" @click="loadSources">刷新数据源</el-button>
       </div>
 
+      <StateBlock v-if="sourceError" type="error" :title="`数据源加载失败：${sourceError}`">
+        <el-button type="primary" @click="loadSources">重试</el-button>
+      </StateBlock>
+
+      <template v-else>
       <el-alert v-if="!sourceCode" type="info" :closable="false" class="mt">请先选择数据源。</el-alert>
+
+      <el-alert v-if="actionError" type="error" :closable="false" class="mt" :title="`查询失败：${actionError}`" />
 
       <template v-else>
         <el-tabs v-model="mode" class="mt">
@@ -78,6 +85,7 @@
           </el-tab-pane>
         </el-tabs>
       </template>
+      </template>
     </el-card>
   </div>
 </template>
@@ -92,12 +100,19 @@ import {
 import TitleArea from '@/components/business/TitleArea.vue'
 import DataTable from '@/components/business/DataTable.vue'
 import ResultTable from '@/components/business/ResultTable.vue'
+import StateBlock from '@/components/common/StateBlock.vue'
 
 defineOptions({ name: 'DataPreviewIndex' })
+
+function errText(e: any, fallback: string): string {
+  return e?.response?.data?.msg || e?.message || fallback
+}
 
 const sourceCode = ref('')
 const sourceOptions = ref<any[]>([])
 const sourceLoading = ref(false)
+const sourceError = ref('')
+const actionError = ref('')
 
 const mode = ref('schema')
 const loading = ref(false)
@@ -118,13 +133,18 @@ const klineRows = ref<any[]>([])
 
 async function loadSources() {
   sourceLoading.value = true
+  sourceError.value = ''
   try {
     const r = await dataSourcePage({ pageNum: 1, pageSize: 200 })
     const d = (r as any)?.data?.data
     sourceOptions.value = d?.records || []
+  } catch (e) {
+    sourceOptions.value = []
+    sourceError.value = errText(e, '数据源加载失败')
   } finally { sourceLoading.value = false }
 }
 function onSourceChange() {
+  actionError.value = ''
   schemaTables.value = []
   resultColumns.value = []
   resultRows.value = []
@@ -133,26 +153,37 @@ function onSourceChange() {
 async function loadSchema() {
   if (!sourceCode.value) return
   loading.value = true
+  actionError.value = ''
   try {
     const r = await previewSchema(sourceCode.value)
     schemaTables.value = (r as any)?.data?.data || []
+  } catch (e) {
+    schemaTables.value = []
+    actionError.value = errText(e, '表结构加载失败')
   } finally { loading.value = false }
 }
 async function loadSample() {
   if (!sourceCode.value || !sampleTable.value) { ElMessage.warning('请选择数据源并输入表名'); return }
   loading.value = true
+  actionError.value = ''
   try {
     const r = await previewSample(sourceCode.value, sampleTable.value, 1, 100)
     const res = (r as any)?.data?.data || {}
     resultColumns.value = res.columns || []
     resultRows.value = res.rows || []
     resultTotal.value = res.total ?? resultRows.value.length
+  } catch (e) {
+    resultColumns.value = []
+    resultRows.value = []
+    resultTotal.value = 0
+    actionError.value = errText(e, '样本数据加载失败')
   } finally { loading.value = false }
 }
 async function runSql() {
   if (!sourceCode.value || !sqlText.value.trim()) { ElMessage.warning('请选择数据源并输入 SQL'); return }
   if (!/^\s*select/i.test(sqlText.value)) { ElMessage.warning('仅支持 SELECT 查询'); return }
   loading.value = true
+  actionError.value = ''
   try {
     const r = await previewSql(sourceCode.value, sqlText.value)
     const res = (r as any)?.data?.data || {}
@@ -160,23 +191,35 @@ async function runSql() {
     resultRows.value = res.rows || []
     resultTotal.value = res.total ?? resultRows.value.length
     if (res.truncated) ElMessage.warning('结果已截断，仅返回部分数据')
-  } catch { /* ignore */ } finally { loading.value = false }
+  } catch (e) {
+    resultColumns.value = []
+    resultRows.value = []
+    resultTotal.value = 0
+    actionError.value = errText(e, 'SQL 查询失败')
+  } finally { loading.value = false }
 }
 async function doExport() {
   if (!sourceCode.value || !sqlText.value.trim()) { ElMessage.warning('请先输入 SQL'); return }
   exporting.value = true
+  actionError.value = ''
   try {
     const r = await previewExport(sourceCode.value, 'csv', sqlText.value)
     ElMessage.success('已创建导出任务：' + ((r as any)?.data?.data || ''))
+  } catch (e) {
+    actionError.value = errText(e, '导出失败')
   } finally { exporting.value = false }
 }
 async function loadKline() {
   if (!sourceCode.value || !klineSymbol.value) { ElMessage.warning('请选择数据源并输入标的'); return }
   loading.value = true
+  actionError.value = ''
   try {
     const r = await previewKline(sourceCode.value, klineSymbol.value, klinePeriod.value, klineCount.value)
     const vo = (r as any)?.data?.data || {}
     klineRows.value = vo.items || []
+  } catch (e) {
+    klineRows.value = []
+    actionError.value = errText(e, 'K线加载失败')
   } finally { loading.value = false }
 }
 

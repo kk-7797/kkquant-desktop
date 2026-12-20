@@ -20,6 +20,10 @@
         <el-button :icon="Connection" :loading="batching" @click="batchCheck">批量健康检查</el-button>
       </div>
 
+      <StateBlock v-if="loadError" type="error" :title="`数据源列表加载失败：${loadError}`">
+        <el-button type="primary" @click="load">重试</el-button>
+      </StateBlock>
+      <template v-else>
       <DataTable :data="list" :loading="loading" stripe @refresh="load">
         <el-table-column prop="sourceCode" label="编码" min-width="160" />
         <el-table-column prop="sourceName" label="名称" min-width="160" />
@@ -48,6 +52,7 @@
         </el-table-column>
       </DataTable>
       <pagination-bar v-model:current-page="query.pageNum" v-model:page-size="query.pageSize" :total="total" @change="load" />
+      </template>
     </el-card>
 
     <el-dialog v-model="dialogVisible" :title="editing ? '编辑数据源' : '新增数据源'" width="620px" append-to-body>
@@ -135,8 +140,13 @@ import {
 import TitleArea from '@/components/business/TitleArea.vue'
 import DataTable from '@/components/business/DataTable.vue'
 import PaginationBar from '@/components/business/PaginationBar.vue'
+import StateBlock from '@/components/common/StateBlock.vue'
 
 defineOptions({ name: 'DataSourceIndex' })
+
+function errText(e: any, fallback: string): string {
+  return e?.response?.data?.msg || e?.message || fallback
+}
 
 const lifecycleOpts = ['DRAFT', 'TESTING', 'ACTIVE', 'DEGRADED', 'RETIRED', 'REJECTED']
 const transportOpts = ['STDIO', 'SSE', 'HTTP', 'JDBC', 'REST', 'WS']
@@ -150,6 +160,7 @@ const subTypeOptionsMap: Record<string, { label: string; value: string }[]> = {
 const subTypeOptions = computed(() => subTypeOptionsMap[form.category] || [])
 
 const loading = ref(false)
+const loadError = ref('')
 const list = ref<any[]>([])
 const total = ref(0)
 const query = reactive({ pageNum: 1, pageSize: 15, sourceName: '', category: '', lifecycleStatus: '', enabled: '' as number | string })
@@ -175,6 +186,7 @@ const batching = ref(false)
 
 async function load() {
   loading.value = true
+  loadError.value = ''
   try {
     const r = await dataSourcePage({
       pageNum: query.pageNum, pageSize: query.pageSize,
@@ -186,6 +198,10 @@ async function load() {
     const d = (r as any)?.data?.data
     list.value = d?.records || []
     total.value = d?.total ?? list.value.length
+  } catch (e) {
+    list.value = []
+    total.value = 0
+    loadError.value = errText(e, '数据源列表加载失败')
   } finally { loading.value = false }
 }
 function reset() { query.sourceName = ''; query.category = ''; query.lifecycleStatus = ''; query.enabled = ''; load() }
@@ -215,10 +231,12 @@ async function save() {
       await createDataSource({ ...form })
     }
     ElMessage.success('已保存'); dialogVisible.value = false; await load()
+  } catch (e) {
+    ElMessage.error(errText(e, '保存失败'))
   } finally { saving.value = false }
 }
 async function remove(row: any) {
-  try { await deleteDataSource(row.sourceCode); ElMessage.success('已删除'); await load() } catch { /* ignore */ }
+  try { await deleteDataSource(row.sourceCode); ElMessage.success('已删除'); await load() } catch (e) { ElMessage.error(errText(e, '删除失败')) }
 }
 async function testConn(row: any) {
   testResult.value = null
@@ -242,6 +260,8 @@ async function doTransition() {
   try {
     await transitionDataSource(transCode.value, { targetStatus: transForm.targetStatus, reason: transForm.reason || undefined })
     ElMessage.success('已流转'); transVisible.value = false; await load()
+  } catch (e) {
+    ElMessage.error(errText(e, '流转失败'))
   } finally { transSaving.value = false }
 }
 async function batchCheck() {
@@ -251,6 +271,8 @@ async function batchCheck() {
   try {
     await batchHealthCheck(codes)
     ElMessage.success('已提交批量健康检查'); setTimeout(load, 800)
+  } catch (e) {
+    ElMessage.error(errText(e, '批量健康检查失败'))
   } finally { batching.value = false }
 }
 

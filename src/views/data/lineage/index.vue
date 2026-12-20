@@ -10,7 +10,10 @@
         <span class="hint" v-if="parsedCount != null">已解析 {{ parsedCount }} 条血缘记录</span>
       </div>
 
-      <el-alert v-if="!nodes.length" type="info" :closable="false" class="mt">输入数据源编码后点击「解析血缘」生成血缘，再点「查看图谱」渲染。</el-alert>
+      <StateBlock v-if="loadError" type="error" :title="`血缘加载失败：${loadError}`">
+        <el-button type="primary" @click="retry">重试</el-button>
+      </StateBlock>
+      <el-alert v-else-if="!nodes.length" type="info" :closable="false" class="mt">输入数据源编码后点击「解析血缘」生成血缘，再点「查看图谱」渲染。</el-alert>
 
       <div v-else class="graph-wrap">
         <svg :width="svgW" :height="svgH" class="graph-svg">
@@ -55,10 +58,17 @@ import ElMessage from 'element-plus/es/components/message/index'
 import { lineageParse, lineageGraph } from '@/api/modules/data'
 import TitleArea from '@/components/business/TitleArea.vue'
 import DataTable from '@/components/business/DataTable.vue'
+import StateBlock from '@/components/common/StateBlock.vue'
 
 defineOptions({ name: 'DataLineageIndex' })
 
+function errText(e: any, fallback: string): string {
+  return e?.response?.data?.msg || e?.message || fallback
+}
+
 const sourceCode = ref('')
+const loadError = ref('')
+const lastAction = ref<'parse' | 'graph'>('parse')
 const parsing = ref(false)
 const parsedCount = ref<number | null>(null)
 const graphLoading = ref(false)
@@ -101,23 +111,39 @@ function edgeColor(e: any) {
 async function parse() {
   if (!sourceCode.value) { ElMessage.warning('请输入数据源编码'); return }
   parsing.value = true
+  loadError.value = ''
+  lastAction.value = 'parse'
   try {
     const r = await lineageParse(sourceCode.value)
     parsedCount.value = (r as any)?.data?.data ?? 0
     ElMessage.success('血缘解析完成')
     await loadGraph()
-  } catch { /* ignore */ } finally { parsing.value = false }
+  } catch (e) {
+    nodes.value = []
+    edges.value = []
+    loadError.value = errText(e, '血缘解析失败')
+  } finally { parsing.value = false }
 }
 async function loadGraph() {
   if (!sourceCode.value) { ElMessage.warning('请输入数据源编码'); return }
   graphLoading.value = true
+  loadError.value = ''
+  lastAction.value = 'graph'
   try {
     const r = await lineageGraph(sourceCode.value)
     const g = (r as any)?.data?.data || {}
     nodes.value = g.nodes || []
     edges.value = g.edges || []
     normalize()
-  } catch { /* ignore */ } finally { graphLoading.value = false }
+  } catch (e) {
+    nodes.value = []
+    edges.value = []
+    loadError.value = errText(e, '血缘图谱加载失败')
+  } finally { graphLoading.value = false }
+}
+function retry() {
+  if (lastAction.value === 'graph') void loadGraph()
+  else void parse()
 }
 
 onMounted(() => { /* 等待用户输入数据源编码 */ })

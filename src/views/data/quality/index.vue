@@ -11,6 +11,10 @@
             <el-button :icon="Refresh" @click="resetRules">重置</el-button>
             <el-button type="success" :icon="Plus" @click="openRule">新增规则</el-button>
           </div>
+          <StateBlock v-if="ruleError" type="error" :title="`质量规则加载失败：${ruleError}`">
+            <el-button type="primary" @click="loadRules">重试</el-button>
+          </StateBlock>
+          <template v-else>
           <DataTable :data="rules" :loading="ruleLoading" stripe @refresh="loadRules">
             <el-table-column prop="ruleId" label="ID" width="80" />
             <el-table-column prop="ruleCode" label="规则编码" width="140" />
@@ -32,6 +36,7 @@
             </el-table-column>
           </DataTable>
           <pagination-bar v-model:current-page="ruleQuery.pageNum" v-model:page-size="ruleQuery.pageSize" :total="ruleTotal" @change="loadRules" />
+          </template>
         </el-tab-pane>
 
         <el-tab-pane label="执行报告" name="reports">
@@ -39,6 +44,10 @@
             <el-input v-model="reportQuery.ruleId" placeholder="规则ID" clearable style="width:140px" @keyup.enter="loadReports" />
             <el-button type="primary" :icon="Search" @click="loadReports">查询</el-button>
           </div>
+          <StateBlock v-if="reportError" type="error" :title="`执行报告加载失败：${reportError}`">
+            <el-button type="primary" @click="loadReports">重试</el-button>
+          </StateBlock>
+          <template v-else>
           <DataTable :data="reports" :loading="reportLoading" stripe @refresh="loadReports">
             <el-table-column prop="reportId" label="ID" width="80" />
             <el-table-column prop="ruleId" label="规则ID" width="90" />
@@ -55,6 +64,7 @@
             </el-table-column>
           </DataTable>
           <pagination-bar v-model:current-page="reportQuery.pageNum" v-model:page-size="reportQuery.pageSize" :total="reportTotal" @change="loadReports" />
+          </template>
         </el-tab-pane>
       </el-tabs>
     </el-card>
@@ -90,8 +100,13 @@ import {
 import TitleArea from '@/components/business/TitleArea.vue'
 import DataTable from '@/components/business/DataTable.vue'
 import PaginationBar from '@/components/business/PaginationBar.vue'
+import StateBlock from '@/components/common/StateBlock.vue'
 
 defineOptions({ name: 'DataQualityIndex' })
+
+function errText(e: any, fallback: string): string {
+  return e?.response?.data?.msg || e?.message || fallback
+}
 
 const ruleTypeOptions = [
   { label: '完整性', value: 'COMPLETENESS' },
@@ -110,11 +125,13 @@ const alertLevelOptions = [
 const activeTab = ref('rules')
 
 const ruleLoading = ref(false)
+const ruleError = ref('')
 const rules = ref<any[]>([])
 const ruleTotal = ref(0)
 const ruleQuery = reactive({ pageNum: 1, pageSize: 15, sourceCode: '' })
 
 const reportLoading = ref(false)
+const reportError = ref('')
 const reports = ref<any[]>([])
 const reportTotal = ref(0)
 const reportQuery = reactive({ pageNum: 1, pageSize: 15, ruleId: '' })
@@ -129,21 +146,31 @@ const ruleForm = reactive<any>({
 
 async function loadRules() {
   ruleLoading.value = true
+  ruleError.value = ''
   try {
     const r = await qualityRulePage({ pageNum: ruleQuery.pageNum, pageSize: ruleQuery.pageSize, sourceCode: ruleQuery.sourceCode || undefined })
     const d = (r as any)?.data?.data
     rules.value = d?.records || []
     ruleTotal.value = d?.total ?? rules.value.length
+  } catch (e) {
+    rules.value = []
+    ruleTotal.value = 0
+    ruleError.value = errText(e, '质量规则加载失败')
   } finally { ruleLoading.value = false }
 }
 function resetRules() { ruleQuery.sourceCode = ''; loadRules() }
 async function loadReports() {
   reportLoading.value = true
+  reportError.value = ''
   try {
     const r = await qualityReportPage({ pageNum: reportQuery.pageNum, pageSize: reportQuery.pageSize, ruleId: reportQuery.ruleId ? Number(reportQuery.ruleId) : undefined })
     const d = (r as any)?.data?.data
     reports.value = d?.records || []
     reportTotal.value = d?.total ?? reports.value.length
+  } catch (e) {
+    reports.value = []
+    reportTotal.value = 0
+    reportError.value = errText(e, '执行报告加载失败')
   } finally { reportLoading.value = false }
 }
 function openRule(row?: any) {
@@ -158,13 +185,15 @@ async function saveRule() {
     if (editing.value && ruleForm.ruleId != null) await updateQualityRule(ruleForm.ruleId, ruleForm)
     else await createQualityRule(ruleForm)
     ElMessage.success('已保存'); ruleDialog.value = false; await loadRules()
+  } catch (e) {
+    ElMessage.error(errText(e, '保存失败'))
   } finally { saving.value = false }
 }
 async function checkRule(row: any) {
-  try { const r = await checkQualityRule(row.ruleId); ElMessage.success('检查完成，报告ID：' + ((r as any)?.data?.data?.reportId ?? '未知')); loadReports() } catch { /* ignore */ }
+  try { const r = await checkQualityRule(row.ruleId); ElMessage.success('检查完成，报告ID：' + ((r as any)?.data?.data?.reportId ?? '未知')); loadReports() } catch (e) { ElMessage.error(errText(e, '检查失败')) }
 }
 async function removeRule(row: any) {
-  try { await deleteQualityRule(row.ruleId); ElMessage.success('已删除'); await loadRules() } catch { /* ignore */ }
+  try { await deleteQualityRule(row.ruleId); ElMessage.success('已删除'); await loadRules() } catch (e) { ElMessage.error(errText(e, '删除失败')) }
 }
 
 onMounted(() => { loadRules(); loadReports() })

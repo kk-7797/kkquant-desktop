@@ -12,6 +12,10 @@
         <el-button type="success" :icon="Plus" @click="openCreate">新增授权</el-button>
       </div>
 
+      <StateBlock v-if="loadError" type="error" :title="`数据源权限加载失败：${loadError}`">
+        <el-button type="primary" @click="load">重试</el-button>
+      </StateBlock>
+      <template v-else>
       <DataTable :data="list" :loading="loading" stripe @refresh="load">
         <el-table-column prop="permissionId" label="ID" width="90" />
         <el-table-column prop="tenantId" label="租户ID" width="140" />
@@ -31,6 +35,7 @@
         </el-table-column>
       </DataTable>
       <pagination-bar v-model:current-page="query.pageNum" v-model:page-size="query.pageSize" :total="total" @change="load" />
+      </template>
     </el-card>
 
     <el-dialog v-model="dialogVisible" :title="editing ? '编辑授权' : '新增授权'" width="520px" append-to-body>
@@ -61,10 +66,16 @@ import { permissionPage, createPermission, updatePermission, deletePermission } 
 import TitleArea from '@/components/business/TitleArea.vue'
 import DataTable from '@/components/business/DataTable.vue'
 import PaginationBar from '@/components/business/PaginationBar.vue'
+import StateBlock from '@/components/common/StateBlock.vue'
 
 defineOptions({ name: 'DataPermissionIndex' })
 
+function errText(e: any, fallback: string): string {
+  return e?.response?.data?.msg || e?.message || fallback
+}
+
 const loading = ref(false)
+const loadError = ref('')
 const list = ref<any[]>([])
 const total = ref(0)
 const query = reactive({ pageNum: 1, pageSize: 15, tenantId: '', roleId: '', sourceId: '' })
@@ -76,6 +87,7 @@ const form = reactive<any>({ permissionId: undefined, tenantId: '', roleId: unde
 
 async function load() {
   loading.value = true
+  loadError.value = ''
   try {
     const r = await permissionPage({
       pageNum: query.pageNum, pageSize: query.pageSize,
@@ -86,6 +98,10 @@ async function load() {
     const d = (r as any)?.data?.data
     list.value = d?.records || []
     total.value = d?.total ?? list.value.length
+  } catch (e) {
+    list.value = []
+    total.value = 0
+    loadError.value = errText(e, '数据源权限加载失败')
   } finally { loading.value = false }
 }
 function reset() { query.tenantId = ''; query.roleId = ''; query.sourceId = ''; load() }
@@ -106,10 +122,12 @@ async function save() {
     if (editing.value && form.permissionId != null) await updatePermission(form.permissionId, form)
     else await createPermission(form)
     ElMessage.success('已保存'); dialogVisible.value = false; await load()
+  } catch (e) {
+    ElMessage.error(errText(e, '保存失败'))
   } finally { saving.value = false }
 }
 async function remove(row: any) {
-  try { await deletePermission(row.permissionId); ElMessage.success('已删除'); await load() } catch { /* ignore */ }
+  try { await deletePermission(row.permissionId); ElMessage.success('已删除'); await load() } catch (e) { ElMessage.error(errText(e, '删除失败')) }
 }
 
 onMounted(load)
