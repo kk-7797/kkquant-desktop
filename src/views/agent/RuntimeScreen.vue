@@ -152,6 +152,10 @@ async function loadCloudRuns(): Promise<void> {
       getInstanceList({ pageSize: 100 }),
       listInstances({ pageNum: 1, pageSize: 100 }),
     ])
+    const failReason = (e: unknown) => (e instanceof Error ? e.message : String(e || '读取失败'))
+    const failures: string[] = []
+    if (liveRes.status === 'rejected') failures.push(`实盘实例：${failReason(liveRes.reason)}`)
+    if (simRes.status === 'rejected') failures.push(`模拟实例：${failReason(simRes.reason)}`)
     const live = liveRes.status === 'fulfilled' ? rowsOf(liveRes.value) as unknown as QuantInstance[] : []
     const sim = simRes.status === 'fulfilled' ? rowsOf(simRes.value) as unknown as SimInstanceVO[] : []
     const ids = Array.from(new Set([...live, ...sim]
@@ -178,9 +182,7 @@ async function loadCloudRuns(): Promise<void> {
         message: String(it.lastErrorMessage || ''),
       })),
     ]
-    cloudError.value = liveRes.status === 'rejected' && simRes.status === 'rejected'
-      ? '云端实例接口不可用（在线服务未就绪）'
-      : ''
+    cloudError.value = failures.join('；')
   } catch (e) {
     cloudRuns.value = []
     cloudError.value = e instanceof Error ? e.message : String(e)
@@ -603,7 +605,8 @@ onUnmounted(() => {
       <template v-if="cloudRunningCount">云端实例 {{ cloudRunningCount }} 个只展示状态与标的，逐笔事件以云端台账为准。</template>
     </div>
     <div v-if="cloudError" class="rs-source-note rs-source-note--warn">
-      云端实例读取失败：{{ cloudError }}。当前只显示本机引擎实例。
+      云端实例读取失败：{{ cloudError }}。未成功的部分当前不显示。
+      <button class="rs-note-retry" @click="loadCloudRuns">重试</button>
     </div>
     <div v-if="cloudNamesError" class="rs-source-note rs-source-note--warn">
       云端策略名称读取失败：{{ cloudNamesError }}。实例名称暂按编号展示。

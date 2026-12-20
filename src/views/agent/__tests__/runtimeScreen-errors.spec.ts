@@ -91,4 +91,24 @@ describe('RuntimeScreen 读取失败显式提示', () => {
     expect(w.text()).toContain('趋势策略')
     w.unmount()
   })
+
+  it('在线模式云端实盘/模拟仅一侧失败时显式告警，另一侧实例仍展示', async () => {
+    userStoreMock.sessionMode = 'ONLINE'
+    userStoreMock.isStandalone = false
+    userStoreMock.isOnline = true
+    quantApi.getInstanceList.mockRejectedValueOnce(new Error('live 500'))
+    simApi.listInstances.mockResolvedValue({ data: { data: { records: [{ instanceId: 's1', strategyId: 7, status: 'RUNNING', initialCapital: 50000 }] } } })
+    quantApi.getStrategyList.mockResolvedValue({ data: { data: { records: [{ strategyId: 7, strategyName: '趋势策略' }] } } })
+    const w = mount(RuntimeScreen, {
+      global: {
+        stubs: {
+          VChart: { props: ['option'], template: '<pre class="chart-option">{{ JSON.stringify(option) }}</pre>' },
+        },
+      },
+    })
+    await flushPromises()
+    expect(w.text()).toContain('云端实例读取失败：实盘实例：live 500')
+    expect(w.text()).toContain('趋势策略')
+    w.unmount()
+  })
 })
