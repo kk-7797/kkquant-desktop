@@ -17,6 +17,9 @@
         </el-select>
       </el-form-item>
     </SearchArea>
+    <el-alert v-if="dictError" type="warning" :closable="false" show-icon :title="`消息字典读取失败（类型/优先级显示原始编码）：${dictError}`" style="margin-bottom: 12px">
+      <el-button size="small" plain @click="loadDicts">重试</el-button>
+    </el-alert>
     <StateBlock v-if="loadError" type="error" :title="`模板列表加载失败：${loadError}`">
       <el-button type="primary" @click="loadData">重试</el-button>
     </StateBlock>
@@ -180,6 +183,7 @@ const selectedIds = ref<number[]>([])
 const queryParams = reactive({ pageNum: 1, pageSize: 20, templateName: '', templateType: '', status: '' })
 const typeDict = ref<any[]>([])
 const priorityDict = ref<any[]>([])
+const dictError = ref('')
 
 const editVisible = ref(false)
 const isEdit = ref(false)
@@ -245,6 +249,7 @@ function renderVars(text: string): string {
 }
 
 async function loadDicts() {
+  dictError.value = ''
   try {
     const [typeRes, priRes] = await Promise.all([
       getDictDataByType('sys_message_type'),
@@ -252,7 +257,11 @@ async function loadDicts() {
     ])
     typeDict.value = typeRes.data?.data || []
     priorityDict.value = priRes.data?.data || []
-  } catch { /* ignore */ }
+  } catch (e: unknown) {
+    typeDict.value = []
+    priorityDict.value = []
+    dictError.value = errText(e, '获取字典失败')
+  }
 }
 
 function errText(e: any, fallback: string) {

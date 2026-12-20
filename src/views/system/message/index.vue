@@ -28,6 +28,9 @@
       </SearchArea>
     <!-- 操作栏 -->
     <!-- 表格（含操作栏 + 骨架屏） -->
+    <el-alert v-if="dictError" type="warning" :closable="false" show-icon :title="`消息字典读取失败（类型/优先级/状态显示原始编码）：${dictError}`" style="margin-bottom: 12px">
+      <el-button size="small" plain @click="loadDicts">重试</el-button>
+    </el-alert>
     <StateBlock v-if="loadError" type="error" :title="`消息列表加载失败：${loadError}`">
       <el-button type="primary" @click="loadData">重试</el-button>
     </StateBlock>
@@ -128,10 +131,12 @@ const dateRange = ref<[string, string] | null>(null)
 const typeDict = ref<any[]>([])
 const priorityDict = ref<any[]>([])
 const statusDict = ref<any[]>([])
+const dictError = ref('')
 const sendVisible = ref(false)
 const detailVisible = ref(false)
 const detailId = ref<number>()
 async function loadDicts() {
+  dictError.value = ''
   try {
     const [typeRes, priRes, statusRes] = await Promise.all([
       getDictDataByType('sys_message_type'),
@@ -141,7 +146,12 @@ async function loadDicts() {
     typeDict.value = typeRes.data?.data || []
     priorityDict.value = priRes.data?.data || []
     statusDict.value = statusRes.data?.data || []
-  } catch { /* ignore */ }
+  } catch (e: unknown) {
+    typeDict.value = []
+    priorityDict.value = []
+    statusDict.value = []
+    dictError.value = errText(e, '获取字典失败')
+  }
 }
 function errText(e: any, fallback: string) {
   return e?.response?.data?.msg || e?.message || fallback

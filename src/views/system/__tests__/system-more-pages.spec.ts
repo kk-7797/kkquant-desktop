@@ -106,6 +106,7 @@ const stubs = {
   'el-col': { template: '<div><slot /></div>' },
   'el-descriptions': { template: '<div><slot /></div>' },
   'el-descriptions-item': { props: ['label'], template: '<div><slot /></div>' },
+  'el-alert': { props: ['title'], template: '<div class="alert-stub">{{ title }}<slot /></div>' },
 }
 
 const mountPage = (comp: unknown) => mount(comp as never, { global: { stubs, directives: { loading: {}, permission: {} } } })
@@ -148,6 +149,57 @@ describe('系统管理其余页面加载失败可重试', () => {
     await flushPromises()
     expect(w.find('.state-stub').exists()).toBe(false)
     expect(w.find('.table-stub').attributes('data-count')).toBe('1')
+    w.unmount()
+  })
+
+  it('用户管理：部门与角色选项读取失败显式告警，重试后恢复', async () => {
+    userApi.getUserList.mockResolvedValue(ok({ records: [], total: 0 }))
+    deptApi.getDeptTree.mockRejectedValueOnce(new Error('dept opt 500'))
+    roleApi.getAllRoles.mockRejectedValueOnce(new Error('role opt 500'))
+    const w = mountPage(UserPage)
+    await flushPromises()
+    expect(w.text()).toContain('部门选项读取失败：dept opt 500')
+    expect(w.text()).toContain('角色选项读取失败：role opt 500')
+
+    const deptAlert = w.findAll('.alert-stub').find((a) => a.text().includes('部门选项读取失败'))!
+    await deptAlert.find('.btn-stub').trigger('click')
+    await flushPromises()
+    expect(w.text()).not.toContain('部门选项读取失败')
+
+    const roleAlert = w.findAll('.alert-stub').find((a) => a.text().includes('角色选项读取失败'))!
+    await roleAlert.find('.btn-stub').trigger('click')
+    await flushPromises()
+    expect(w.text()).not.toContain('角色选项读取失败')
+    expect(deptApi.getDeptTree).toHaveBeenCalledTimes(2)
+    expect(roleApi.getAllRoles).toHaveBeenCalledTimes(2)
+    w.unmount()
+  })
+
+  it('消息管理：字典读取失败显式告警，重试后恢复', async () => {
+    messageApi.getMessageList.mockResolvedValue(ok({ records: [], total: 0 }))
+    dictApi.getDictDataByType.mockRejectedValueOnce(new Error('msg dict 500'))
+    const w = mountPage(MessagePage)
+    await flushPromises()
+    expect(w.text()).toContain('消息字典读取失败')
+    expect(w.text()).toContain('msg dict 500')
+    const alert = w.findAll('.alert-stub').find((a) => a.text().includes('消息字典读取失败'))!
+    await alert.find('.btn-stub').trigger('click')
+    await flushPromises()
+    expect(w.text()).not.toContain('消息字典读取失败')
+    w.unmount()
+  })
+
+  it('消息模板：字典读取失败显式告警，重试后恢复', async () => {
+    messageApi.getMessageTemplateList.mockResolvedValue(ok({ records: [], total: 0 }))
+    dictApi.getDictDataByType.mockRejectedValueOnce(new Error('tpl dict 500'))
+    const w = mountPage(TemplatePage)
+    await flushPromises()
+    expect(w.text()).toContain('消息字典读取失败')
+    expect(w.text()).toContain('tpl dict 500')
+    const alert = w.findAll('.alert-stub').find((a) => a.text().includes('消息字典读取失败'))!
+    await alert.find('.btn-stub').trigger('click')
+    await flushPromises()
+    expect(w.text()).not.toContain('消息字典读取失败')
     w.unmount()
   })
 

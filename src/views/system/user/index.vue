@@ -83,6 +83,12 @@
 
     <!-- 新增/编辑对话框 -->
     <el-dialog v-model="dialogVisible" :title="dialogTitle" width="680px" append-to-body>
+      <el-alert v-if="deptOptionsError" type="warning" :closable="false" show-icon :title="`部门选项读取失败：${deptOptionsError}`" style="margin-bottom: 12px">
+        <el-button size="small" plain @click="loadDeptTree">重试</el-button>
+      </el-alert>
+      <el-alert v-if="allRolesError" type="warning" :closable="false" show-icon :title="`角色选项读取失败：${allRolesError}`" style="margin-bottom: 12px">
+        <el-button size="small" plain @click="loadAllRoles">重试</el-button>
+      </el-alert>
       <el-form ref="formRef" :model="form" :rules="rules" label-width="90px">
         <el-row :gutter="16">
           <el-col :span="12">
@@ -204,6 +210,8 @@ const queryParams = reactive<UserQuery>({
 // 部门树
 const deptTree = ref<any[]>([])
 const allRoles = ref<any[]>([])
+const deptOptionsError = ref('')
+const allRolesError = ref('')
 
 // 对话框
 const dialogVisible = ref(false)
@@ -414,17 +422,27 @@ function handleExport() {
 }
 
 async function loadDeptTree() {
+  deptOptionsError.value = ''
   try {
     const res = await getDeptTree()
-    if (res.data?.code === 200) deptTree.value = res.data.data || []
-  } catch { /* 静默 */ }
+    if (res.data?.code !== 200) throw new Error(res.data?.msg || '获取部门树失败')
+    deptTree.value = res.data.data || []
+  } catch (e: unknown) {
+    deptTree.value = []
+    deptOptionsError.value = errText(e, '获取部门树失败')
+  }
 }
 
 async function loadAllRoles() {
+  allRolesError.value = ''
   try {
     const res = await getAllRoles()
-    if (res.data?.code === 200) allRoles.value = res.data.data || []
-  } catch { /* 静默 */ }
+    if (res.data?.code !== 200) throw new Error(res.data?.msg || '获取角色列表失败')
+    allRoles.value = res.data.data || []
+  } catch (e: unknown) {
+    allRoles.value = []
+    allRolesError.value = errText(e, '获取角色列表失败')
+  }
 }
 
 loadData()

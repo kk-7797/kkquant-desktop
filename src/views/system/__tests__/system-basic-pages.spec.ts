@@ -68,6 +68,7 @@ const stubs = {
   'el-descriptions': { template: '<div><slot /></div>' },
   'el-descriptions-item': { props: ['label'], template: '<div><slot /></div>' },
   'el-date-picker': true,
+  'el-alert': { props: ['title'], template: '<div class="alert-stub">{{ title }}<slot /></div>' },
 }
 
 const mountPage = (comp: unknown) => mount(comp as never, { global: { stubs, directives: { loading: {}, permission: {} } } })
@@ -138,6 +139,29 @@ describe('系统管理基础 CRUD 页加载失败可重试', () => {
     expect(w.find('.state-stub').exists()).toBe(false)
     const table = w.findAll('.table-stub').find((t) => t.attributes('data-count') === '1')
     expect(table).toBeTruthy()
+    w.unmount()
+  })
+
+  it('通知公告：字典与角色/部门选项加载失败显式告警，重试后恢复', async () => {
+    dictApi.getDictDataByType.mockRejectedValueOnce(new Error('notice dict 500'))
+    roleApi.getRoleList.mockRejectedValueOnce(new Error('notice role 500'))
+    noticeApi.getNoticeList.mockResolvedValue({ data: { code: 200, data: { records: [], total: 0 } } })
+    const w = mountPage(NoticePage)
+    await flushPromises()
+    expect(w.text()).toContain('公告字典读取失败')
+    expect(w.text()).toContain('notice dict 500')
+    expect(w.text()).toContain('角色/部门选项读取失败：notice role 500')
+
+    const dictAlert = w.findAll('.alert-stub').find((a) => a.text().includes('公告字典读取失败'))!
+    await dictAlert.find('.btn-stub').trigger('click')
+    await flushPromises()
+    expect(w.text()).not.toContain('公告字典读取失败')
+
+    const optAlert = w.findAll('.alert-stub').find((a) => a.text().includes('角色/部门选项读取失败'))!
+    await optAlert.find('.btn-stub').trigger('click')
+    await flushPromises()
+    expect(w.text()).not.toContain('角色/部门选项读取失败')
+    expect(roleApi.getRoleList.mock.calls.length).toBeGreaterThanOrEqual(2)
     w.unmount()
   })
 

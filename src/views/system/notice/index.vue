@@ -21,6 +21,9 @@
       </SearchArea>
     <!-- 操作栏 -->
     <!-- 表格（含操作栏 + 骨架屏） -->
+    <el-alert v-if="dictError" type="warning" :closable="false" show-icon :title="`公告字典读取失败（类型/状态/推送方式显示原始编码）：${dictError}`" style="margin-bottom: 12px">
+      <el-button size="small" plain @click="loadDicts">重试</el-button>
+    </el-alert>
     <StateBlock v-if="loadError" type="error" :title="`公告列表加载失败：${loadError}`">
       <el-button type="primary" @click="loadData">重试</el-button>
     </StateBlock>
@@ -78,6 +81,9 @@
     </template>
     <!-- 新增/编辑对话框 -->
     <el-dialog v-model="formVisible" :title="formTitle" width="700px" append-to-body>
+      <el-alert v-if="optionsError" type="warning" :closable="false" show-icon :title="`角色/部门选项读取失败：${optionsError}`" style="margin-bottom: 12px">
+        <el-button size="small" plain @click="loadOptions">重试</el-button>
+      </el-alert>
       <el-form ref="formRef" :model="form" :rules="rules" label-width="100px">
         <el-form-item label="公告标题" prop="noticeTitle">
           <el-input v-model="form.noticeTitle" placeholder="请输入公告标题" maxlength="100" show-word-limit :aria-label="'公告标题'" />
@@ -168,6 +174,8 @@ const noticeStatusDict = ref<any[]>([])
 const pushWayDict = ref<any[]>([])
 const roleOptions = ref<any[]>([])
 const deptOptions = ref<any[]>([])
+const dictError = ref('')
+const optionsError = ref('')
 const formVisible = ref(false)
 const formTitle = ref('')
 const formRef = ref<FormInstance>()
@@ -185,6 +193,7 @@ const rules: FormRules = {
 const detailVisible = ref(false)
 const detailData = ref<any>({})
 async function loadDicts() {
+  dictError.value = ''
   try {
     const [typeRes, statusRes, pushRes] = await Promise.all([
       getDictDataByType('sys_notice_type'),
@@ -194,9 +203,15 @@ async function loadDicts() {
     noticeTypeDict.value = typeRes.data?.data || []
     noticeStatusDict.value = statusRes.data?.data || []
     pushWayDict.value = pushRes.data?.data || []
-  } catch { /* ignore */ }
+  } catch (e: unknown) {
+    noticeTypeDict.value = []
+    noticeStatusDict.value = []
+    pushWayDict.value = []
+    dictError.value = errText(e, '获取字典失败')
+  }
 }
 async function loadOptions() {
+  optionsError.value = ''
   try {
     const [roleRes, deptRes] = await Promise.all([
       getRoleList({ pageNum: 1, pageSize: 999 }),
@@ -204,7 +219,11 @@ async function loadOptions() {
     ])
     roleOptions.value = roleRes.data?.data?.records || []
     deptOptions.value = deptRes.data?.data || []
-  } catch { /* ignore */ }
+  } catch (e: unknown) {
+    roleOptions.value = []
+    deptOptions.value = []
+    optionsError.value = errText(e, '获取角色/部门失败')
+  }
 }
 function errText(e: any, fallback: string) {
   return e?.response?.data?.msg || e?.message || fallback
