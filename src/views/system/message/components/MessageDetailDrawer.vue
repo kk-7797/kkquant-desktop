@@ -1,6 +1,12 @@
 <template>
   <el-drawer v-model="visible" title="消息详情" size="600px" append-to-body>
-    <el-descriptions :column="2" border v-loading="loading">
+    <el-alert v-if="detailError" type="error" :closable="false" show-icon :title="`消息详情读取失败：${detailError}`">
+      <el-button size="small" plain @click="reloadDetail">重试</el-button>
+    </el-alert>
+    <el-alert v-if="dictError" type="warning" :closable="false" show-icon :title="`字典加载失败（类型/状态显示原始编码）：${dictError}`" style="margin-bottom: 12px">
+      <el-button size="small" plain @click="loadDicts">重试</el-button>
+    </el-alert>
+    <el-descriptions v-if="!detailError" :column="2" border v-loading="loading">
       <el-descriptions-item label="消息标题" :span="2">{{ detail.messageTitle }}</el-descriptions-item>
       <el-descriptions-item label="消息类型">
         <el-tag size="small">{{ getDictLabel(typeDict, detail.messageType) }}</el-tag>
@@ -66,7 +72,10 @@
           </template>
         </el-table-column>
       </el-table>
-      <div v-if="!channelLoading && channelRecords.length === 0" class="channel-empty">暂无渠道发送记录</div>
+      <el-alert v-if="channelError" type="error" :closable="false" show-icon :title="`渠道发送记录读取失败：${channelError}`">
+        <el-button size="small" plain @click="loadChannels">重试</el-button>
+      </el-alert>
+      <div v-else-if="!channelLoading && channelRecords.length === 0" class="channel-empty">暂无渠道发送记录</div>
     </div>
   </el-drawer>
 </template>
@@ -89,6 +98,9 @@ watch(visible, (v) => { emit('update:modelValue', v) })
 
 const loading = ref(false)
 const detail = ref<any>({})
+const detailError = ref('')
+const dictError = ref('')
+const channelError = ref('')
 const channelLoading = ref(false)
 const channelRecords = ref<ChannelRecord[]>([])
 const typeDict = ref<any[]>([])
@@ -98,14 +110,18 @@ const statusDict = ref<any[]>([])
 async function loadChannels() {
   if (!props.messageId) {
     channelRecords.value = []
+    channelError.value = ''
     return
   }
   channelLoading.value = true
+  channelError.value = ''
   try {
     const res = await getChannelRecords({ messageId: props.messageId })
     channelRecords.value = res.data?.data || []
   } catch (e: unknown) {
-    ElMessage.error(e instanceof Error ? e.message : '获取渠道发送记录失败')
+    channelRecords.value = []
+    channelError.value = e instanceof Error ? e.message : '获取渠道发送记录失败'
+    ElMessage.error(channelError.value)
   } finally {
     channelLoading.value = false
   }
@@ -127,6 +143,7 @@ async function handleRetry(row: Record<string, unknown>) {
 }
 
 async function loadDicts() {
+  dictError.value = ''
   try {
     const [typeRes, priRes, statusRes] = await Promise.all([
       getDictDataByType('sys_message_type'),
@@ -136,18 +153,33 @@ async function loadDicts() {
     typeDict.value = typeRes.data?.data || []
     priorityDict.value = priRes.data?.data || []
     statusDict.value = statusRes.data?.data || []
-  } catch { /* ignore */ }
+  } catch (e: unknown) {
+    dictError.value = e instanceof Error ? e.message : '获取字典失败'
+  }
 }
 
 async function loadDetail(id: number) {
   loading.value = true
+  detailError.value = ''
   try {
     const res = await getMessage(id)
     if (res.data?.code === 200) {
       detail.value = res.data.data
+      if (!detail.value || typeof detail.value !== 'object' || !Object.keys(detail.value).length) {
+        detailError.value = '后端未返回消息内容'
+      }
+    } else {
+      detail.value = {}
+      detailError.value = res.data?.msg || `接口返回异常（code=${res.data?.code ?? '未知'}）`
     }
-  } catch { /* ignore */ }
-  finally { loading.value = false }
+  } catch (e: unknown) {
+    detail.value = {}
+    detailError.value = e instanceof Error ? e.message : '读取失败'
+  } finally { loading.value = false }
+}
+
+function reloadDetail() {
+  if (props.messageId) loadDetail(props.messageId)
 }
 
 function getDictLabel(dict: any[], value: string) {

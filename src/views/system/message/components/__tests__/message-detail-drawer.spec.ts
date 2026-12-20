@@ -26,6 +26,7 @@ const stubs = {
   'el-statistic': { props: ['title', 'value'], template: '<span class="stat-stub">{{ title }}={{ value }}</span>' },
   'el-tag': { template: '<span class="tag-stub"><slot /></span>' },
   'el-button': { template: '<button class="btn-stub" @click="$emit(\'click\')"><slot /></button>' },
+  'el-alert': { props: ['title'], template: '<div class="alert-stub">{{ title }}<slot /></div>' },
   'el-table': {
     props: ['data'],
     setup(props: { data?: Array<Record<string, unknown>> }, { slots }: { slots: Record<string, (arg?: unknown) => unknown> }) {
@@ -86,6 +87,38 @@ describe('消息详情抽屉', () => {
     await w.setProps({ modelValue: true })
     await flushPromises()
     expect(w.findAll('.btn-stub').map((b) => b.text())).not.toContain('重试')
+    w.unmount()
+  })
+
+  it('详情读取失败显式提示并可重试，不展示空详情', async () => {
+    api.getMessage.mockRejectedValueOnce(new Error('detail 500'))
+    const w = mount(DetailDrawer, { props: { modelValue: false, messageId: 9 }, global: { stubs: stubs as never, directives: { loading: {} } } })
+    await w.setProps({ modelValue: true })
+    await flushPromises()
+    expect(w.text()).toContain('消息详情读取失败：detail 500')
+    expect(w.find('.desc-stub').exists()).toBe(false)
+
+    const detailAlert = w.findAll('.alert-stub').find((a) => a.text().includes('消息详情读取失败'))!
+    await detailAlert.find('.btn-stub').trigger('click')
+    await flushPromises()
+    expect(w.text()).not.toContain('消息详情读取失败')
+    expect(w.text()).toContain('测试消息')
+    w.unmount()
+  })
+
+  it('渠道记录读取失败显式提示，不伪装成暂无记录', async () => {
+    api.getChannelRecords.mockRejectedValueOnce(new Error('ch 500'))
+    const w = mount(DetailDrawer, { props: { modelValue: false, messageId: 9 }, global: { stubs: stubs as never, directives: { loading: {} } } })
+    await w.setProps({ modelValue: true })
+    await flushPromises()
+    expect(w.text()).toContain('渠道发送记录读取失败：ch 500')
+    expect(w.text()).not.toContain('暂无渠道发送记录')
+
+    api.getChannelRecords.mockResolvedValue({ data: { data: [] } })
+    const chAlert = w.findAll('.alert-stub').find((a) => a.text().includes('渠道发送记录读取失败'))!
+    await chAlert.find('.btn-stub').trigger('click')
+    await flushPromises()
+    expect(w.text()).not.toContain('渠道发送记录读取失败')
     w.unmount()
   })
 })
