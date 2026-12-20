@@ -213,4 +213,32 @@ describe('策略管理页', () => {
     expect(message.success).toHaveBeenCalled()
     w.unmount()
   })
+
+  it('发布/删除确认取消不调用接口且不抛未处理拒绝，失败时带原因提示', async () => {
+    confirm.mockRejectedValueOnce('cancel').mockRejectedValueOnce('cancel')
+    const w = page()
+    await flushPromises()
+    for (const label of ['发布', '删除']) {
+      await w.findAll('.btn-stub').find((b) => b.text() === label)!.trigger('click')
+      await flushPromises()
+    }
+    expect(api.publishStrategy).not.toHaveBeenCalled()
+    expect(api.deleteStrategy).not.toHaveBeenCalled()
+    confirm.mockResolvedValue(true)
+    api.publishStrategy.mockRejectedValueOnce(new Error('p500'))
+    await w.findAll('.btn-stub').find((b) => b.text() === '发布')!.trigger('click')
+    await flushPromises()
+    expect(message.error).toHaveBeenCalledWith('发布失败：p500')
+    w.unmount()
+
+    row.status = 'PUBLISHED'
+    confirm.mockRejectedValueOnce('cancel')
+    const w2 = page()
+    await flushPromises()
+    await w2.findAll('.btn-stub').find((b) => b.text() === '下线')!.trigger('click')
+    await flushPromises()
+    expect(api.deprecateStrategy).not.toHaveBeenCalled()
+    w2.unmount()
+    row.status = 'DRAFT'
+  })
 })

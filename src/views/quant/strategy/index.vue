@@ -470,19 +470,46 @@ async function handleClone(row: QuantStrategy) {
   }
 }
 async function handlePublish(row: QuantStrategy) {
-  await ElMessageBox.confirm(`确定发布「${row.strategyName}」？`, '提示', { type: 'warning' })
-  try { await publishStrategy(row.strategyId!); ElMessage.success('发布成功'); loadData() }
-  catch { ElMessage.error('发布失败') }
+  try {
+    await ElMessageBox.confirm(`确定发布「${row.strategyName}」？`, '提示', { type: 'warning' })
+  } catch {
+    return
+  }
+  try {
+    await publishStrategy(row.strategyId!)
+    ElMessage.success('发布成功')
+    loadData()
+  } catch (e: unknown) {
+    ElMessage.error('发布失败：' + errTextOf(e, '未知错误'))
+  }
 }
 async function handleDeprecate(row: QuantStrategy) {
-  await ElMessageBox.confirm(`确定下线「${row.strategyName}」？`, '提示', { type: 'warning' })
-  try { await deprecateStrategy(row.strategyId!); ElMessage.success('下线成功'); loadData() }
-  catch { ElMessage.error('下线失败') }
+  try {
+    await ElMessageBox.confirm(`确定下线「${row.strategyName}」？`, '提示', { type: 'warning' })
+  } catch {
+    return
+  }
+  try {
+    await deprecateStrategy(row.strategyId!)
+    ElMessage.success('下线成功')
+    loadData()
+  } catch (e: unknown) {
+    ElMessage.error('下线失败：' + errTextOf(e, '未知错误'))
+  }
 }
 async function handleDelete(row: QuantStrategy) {
-  await ElMessageBox.confirm(`确定删除「${row.strategyName}」？`, '提示', { type: 'warning' })
-  try { await deleteStrategy(row.strategyId!); ElMessage.success('删除成功'); loadData() }
-  catch { ElMessage.error('删除失败') }
+  try {
+    await ElMessageBox.confirm(`确定删除「${row.strategyName}」？`, '提示', { type: 'warning' })
+  } catch {
+    return
+  }
+  try {
+    await deleteStrategy(row.strategyId!)
+    ElMessage.success('删除成功')
+    loadData()
+  } catch (e: unknown) {
+    ElMessage.error('删除失败：' + errTextOf(e, '未知错误'))
+  }
 }
 onMounted(async () => {
   if (typeof filter.value.name === 'string') queryParams.name = filter.value.name
