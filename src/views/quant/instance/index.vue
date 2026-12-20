@@ -76,6 +76,7 @@
       @update:start-form="Object.assign(startForm, $event)"
       :start-dialog="startDialog"
       :published-strategies="publishedStrategies"
+      :strategies-error="publishedStrategiesError"
       :selected-strategy-version="selectedStrategyVersion"
       :relay-accounts="relayAccounts"
       :relay-accounts-loading="relayAccountsLoading"
@@ -83,6 +84,7 @@
       @strategy-change="onStrategyChange"
       @account-change="recomputeStartDialogCanStart"
       @refresh-config="loadStartDialogConfigStatus"
+      @refresh-strategies="loadPublishedStrategies"
       @start-new="handleStartNew"
     />
 
@@ -211,7 +213,7 @@ const {
 // ==================== 启动实例对话框 ====================
 const {
   showStartDialog, startingNew, startForm, startDialog,
-  publishedStrategies, selectedStrategyVersion, relayAccounts, relayAccountsLoading,
+  publishedStrategies, publishedStrategiesError, selectedStrategyVersion, relayAccounts, relayAccountsLoading,
   showConfirmDialog, confirmTarget,
   recomputeStartDialogCanStart, loadStartDialogConfigStatus, onStartDialogOpen,
   loadPublishedStrategies, loadRelayAccounts, onStrategyChange,

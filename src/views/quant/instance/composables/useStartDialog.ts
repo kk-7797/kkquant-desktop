@@ -55,6 +55,7 @@ export interface UseStartDialogReturn {
   startForm: StartForm
   startDialog: StartDialogState
   publishedStrategies: Ref<QuantStrategy[]>
+  publishedStrategiesError: Ref<string>
   selectedStrategyVersion: ComputedRef<string>
   relayAccounts: Ref<any[]>
   relayAccountsLoading: Ref<boolean>
@@ -112,6 +113,7 @@ export function useStartDialog(ctx: {
   })
 
   const publishedStrategies = ref<QuantStrategy[]>([])
+  const publishedStrategiesError = ref('')
   const selectedStrategyVersion = computed(() =>
     publishedStrategies.value.find(s => s.strategyId === startForm.strategyId)?.currentVersion ?? ''
   )
@@ -224,11 +226,19 @@ export function useStartDialog(ctx: {
   }
 
   async function loadPublishedStrategies() {
+    publishedStrategiesError.value = ''
     try {
       const res = await getStrategyList({ status: 'PUBLISHED', pageSize: 100 })
+      if (res.data?.code !== undefined && res.data.code !== 200) {
+        throw new Error(res.data.msg || '获取已发布策略失败')
+      }
       const data = res.data?.data ?? res.data
       publishedStrategies.value = data?.records ?? []
-    } catch { publishedStrategies.value = [] }
+    } catch (e: unknown) {
+      publishedStrategies.value = []
+      const anyErr = e as { response?: { data?: { msg?: string } }; message?: string } | null
+      publishedStrategiesError.value = anyErr?.response?.data?.msg || anyErr?.message || '读取失败'
+    }
   }
 
   function onStrategyChange() {
@@ -288,6 +298,7 @@ export function useStartDialog(ctx: {
     startForm,
     startDialog,
     publishedStrategies,
+    publishedStrategiesError,
     selectedStrategyVersion,
     relayAccounts,
     relayAccountsLoading,

@@ -64,4 +64,23 @@ describe('B3-9 启动实例对话框加载失败提示', () => {
     expect(w.text()).not.toContain('通道启用前置明细加载失败')
     w.unmount()
   })
+
+  it('已发布策略读取失败显式提示并触发重试，不误显示暂无已发布策略', async () => {
+    brokerApi.listCredentials.mockResolvedValue([])
+    brokerApi.getChannels.mockResolvedValue([])
+    brokerApi.getTradeChannels.mockResolvedValue({ channels: [] })
+    const w = mount(StartInstanceDialog, {
+      props: { ...baseProps, strategiesError: 'strategies 500' } as never,
+      global: { stubs },
+    })
+    await flushPromises()
+    expect(w.text()).toContain('已发布策略读取失败：strategies 500')
+    expect(w.text()).not.toContain('暂无已发布策略')
+    const retry = w.findAll('.btn-stub').find((b) => b.text().includes('重试') && b.attributes('data-none') === undefined)
+    expect(retry).toBeTruthy()
+    const alerts = w.findAll('.alert-stub').filter((a) => a.text().includes('已发布策略读取失败'))
+    await alerts[0].find('.btn-stub').trigger('click')
+    expect(w.emitted('refresh-strategies')).toHaveLength(1)
+    w.unmount()
+  })
 })

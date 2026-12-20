@@ -91,7 +91,17 @@
       </template>
     </el-alert>
     <el-alert
-      v-if="publishedStrategies.length === 0 && !startDialog.statusLoading"
+      v-if="strategiesError"
+      type="error"
+      :closable="false"
+      show-icon
+      style="margin-bottom: 16px"
+      :title="`已发布策略读取失败：${strategiesError}`"
+    >
+      <el-button size="small" plain @click="$emit('refresh-strategies')">重试</el-button>
+    </el-alert>
+    <el-alert
+      v-if="!strategiesError && publishedStrategies.length === 0 && !startDialog.statusLoading"
       type="info"
       :closable="false"
       show-icon
@@ -417,6 +427,7 @@ const props = defineProps<{
   startForm: StartForm
   startDialog: StartDialogState
   publishedStrategies: QuantStrategy[]
+  strategiesError?: string
   selectedStrategyVersion: string
   relayAccounts: any[]
   relayAccountsLoading: boolean
@@ -435,6 +446,7 @@ const emit = defineEmits<{
   (e: 'strategy-change'): void
   (e: 'account-change'): void
   (e: 'refresh-config'): void
+  (e: 'refresh-strategies'): void
   (e: 'start-new'): void
 }>()
 
