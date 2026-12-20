@@ -27,10 +27,10 @@
 
     <!-- 真实数据 KPI 汇总 -->
     <div v-if="!loading" class="kpi-strip">
-      <StatCard label="账户余额" :value="accountBalance" unit="元" :decimals="2" />
-      <StatCard label="可用资金" :value="availableCash" unit="元" :decimals="2" />
-      <StatCard label="策略运行中" :value="runningStrategies" :unit="`/ ${totalStrategies}`" :decimals="0" />
-      <StatCard label="今日预警" :value="warningCount" unit="条" :decimals="0" />
+      <StatCard label="账户余额" :value="portfolioError ? null : accountBalance" unit="元" :decimals="2" />
+      <StatCard label="可用资金" :value="portfolioError ? null : availableCash" unit="元" :decimals="2" />
+      <StatCard label="策略运行中" :value="instancesLoadFailed ? null : runningStrategies" :unit="instancesLoadFailed ? '' : `/ ${totalStrategies}`" :decimals="0" />
+      <StatCard label="今日预警" :value="riskError ? null : warningCount" unit="条" :decimals="0" />
     </div>
 
     <!-- 2×2 卡片矩阵 -->
@@ -56,14 +56,18 @@
           <h3><el-icon><Wallet /></el-icon> 资金与仓位</h3>
           <el-icon class="card-arrow"><ArrowRight /></el-icon>
         </div>
-        <div class="metric-value font-numeric">¥ {{ formatNumber(totalAssets) }}</div>
+        <div class="metric-value font-numeric">{{ portfolioError ? '—' : '¥ ' + formatNumber(totalAssets) }}</div>
         <div class="metric-label">
           <span>账户余额</span>
-          <span class="font-numeric">¥ {{ formatNumber(accountBalance) }}</span>
+          <span class="font-numeric">{{ portfolioError ? '—' : '¥ ' + formatNumber(accountBalance) }}</span>
         </div>
         <div class="metric-sub">
-          <span>可用资金 <b class="font-numeric">¥ {{ formatNumber(availableCash) }}</b></span>
-          <span><TermBubble term="margin_ratio">保证金率</TermBubble> <b class="font-numeric">{{ marginRatio != null ? marginRatio + '%' : '—' }}</b></span>
+          <span>可用资金 <b class="font-numeric">{{ portfolioError ? '—' : '¥ ' + formatNumber(availableCash) }}</b></span>
+          <span><TermBubble term="margin_ratio">保证金率</TermBubble> <b class="font-numeric">{{ portfolioError ? '—' : (marginRatio != null ? marginRatio + '%' : '—') }}</b></span>
+        </div>
+        <div v-if="portfolioError" class="card-error">
+          资金读取失败：{{ portfolioError }}
+          <button class="card-retry" @click="loadPortfolio">重试</button>
         </div>
       </div>
 
@@ -73,10 +77,14 @@
           <h3><el-icon><DataAnalysis /></el-icon> 策略运行状态</h3>
           <el-icon class="card-arrow"><ArrowRight /></el-icon>
         </div>
-        <div class="metric-value font-numeric">{{ runningStrategies }}<span class="metric-unit"> / {{ totalStrategies }}</span></div>
+        <div class="metric-value font-numeric">{{ instancesLoadFailed ? '—' : runningStrategies }}<span class="metric-unit"> / {{ instancesLoadFailed ? '—' : totalStrategies }}</span></div>
         <div class="metric-label">
           <span>运行中 / 总数</span>
           <span :class="strategyStatusTextClass">{{ strategyStatusText }}</span>
+        </div>
+        <div v-if="instancesLoadFailed" class="card-error">
+          实例读取失败
+          <button class="card-retry" @click="loadInstances">重试</button>
         </div>
         <div
           v-for="(s, i) in strategyList"
@@ -95,14 +103,18 @@
           <h3><el-icon><Warning /></el-icon> 实时风控</h3>
           <el-icon class="card-arrow"><ArrowRight /></el-icon>
         </div>
-        <div class="metric-value" :class="riskLevel">{{ riskLevelText }}</div>
+        <div class="metric-value" :class="riskError ? 'warning' : riskLevel">{{ riskError ? '—' : riskLevelText }}</div>
         <div class="metric-label">
           <span>风险等级</span>
-          <span class="warning">{{ warningCount }} 条预警</span>
+          <span class="warning">{{ riskError ? '—' : warningCount }} 条预警</span>
         </div>
         <div class="metric-sub">
           <span><TermBubble term="max_drawdown">最大回撤</TermBubble> <b class="font-numeric">{{ maxDrawdown ?? '—' }}%</b></span>
           <span><TermBubble term="sharpe">夏普</TermBubble> <b class="font-numeric">{{ sharpe ?? '—' }}</b></span>
+        </div>
+        <div v-if="riskError" class="card-error">
+          风控事件读取失败：{{ riskError }}
+          <button class="card-retry" @click="loadRiskEvents">重试</button>
         </div>
       </div>
 
@@ -181,6 +193,7 @@ const totalAssets = ref<number | null>(null)
 const accountBalance = ref<number | null>(null)
 const availableCash = ref<number | null>(null)
 const marginRatio = ref<number | null>(null)
+const portfolioError = ref('')
 
 // === 策略运行状态（getInstanceList）===
 const runningStrategies = ref(0)
@@ -201,6 +214,7 @@ const statusText = computed(() => homeStatusText({
 
 // 策略状态文案与配色（替代原写死的"全部正常"）
 const strategyStatusText = computed(() => {
+  if (instancesLoadFailed.value) return '实例读取失败'
   if (riskLevel.value === 'danger') {
     const n = instances.value.filter((x) => x.status === 'ERROR').length
     return `${n} 个异常`
@@ -212,7 +226,7 @@ const strategyStatusText = computed(() => {
   return '全部正常'
 })
 const strategyStatusTextClass = computed(() =>
-  riskLevel.value === 'normal' ? 'up' : riskLevel.value
+  instancesLoadFailed.value ? 'down' : riskLevel.value === 'normal' ? 'up' : riskLevel.value
 )
 const statusLabel = (s: string) => ({
   RUNNING: '运行中', PAUSED: '已暂停', STOPPED: '已停止',
@@ -227,6 +241,7 @@ type RiskLevel = 'normal' | 'warning' | 'danger'
 const riskLevel = ref<RiskLevel>('normal')
 const riskLevelText = computed(() => ({ normal: '正常', warning: '关注', danger: '告警' }[riskLevel.value]))
 const warningCount = ref(0)
+const riskError = ref('')
 const maxDrawdown = ref<number | null>(null)
 const sharpe = ref<number | null>(null)
 
@@ -258,6 +273,7 @@ onMounted(async () => {
 
 // === 数据加载 ===
 async function loadPortfolio() {
+  portfolioError.value = ''
   try {
     const resp = await getMonitorPortfolio()
     const data = (resp as any)?.data ?? resp
@@ -268,8 +284,8 @@ async function loadPortfolio() {
     accountBalance.value = data.balance != null ? Number(data.balance) : null
     // 保证金率：后端未直接返回时留空
     marginRatio.value = data.marginRatio != null ? Number(data.marginRatio) : null
-  } catch {
-    // 接口不可用时保留空态
+  } catch (e) {
+    portfolioError.value = (e as Error)?.message || '接口异常'
   }
 }
 
@@ -297,13 +313,15 @@ async function loadInstances() {
 }
 
 async function loadRiskEvents() {
+  riskError.value = ''
   try {
     const resp = await getMonitorRiskEvents({ page: 1, size: 1 })
     const data = (resp as any)?.data ?? resp
     if (!data) return
     warningCount.value = Number(data.rejectedToday ?? data.total ?? 0) || 0
-  } catch {
-    // 忽略
+  } catch (e) {
+    // 读取失败不能显示成“0 条预警”
+    riskError.value = (e as Error)?.message || '接口异常'
   }
 }
 
@@ -595,4 +613,6 @@ usePolling(refreshAll, { intervalMs: 5_000 })
 .up { color: var(--kk-finance-up); }
 .down { color: var(--kk-finance-down); }
 .warning { color: var(--kk-warning); }
+.card-error { margin-top: 8px; font-size: var(--kk-font-size-xs); color: var(--kk-warning); display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.card-retry { border: 0; background: transparent; padding: 0; color: var(--kk-color-primary); cursor: pointer; font: inherit; text-decoration: underline; }
 </style>
