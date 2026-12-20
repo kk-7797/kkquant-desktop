@@ -40,6 +40,7 @@ const strategies = ref<LocalStrategy[]>([])
 const paperGate = ref<PaperGateLike | null>(null)
 const paper = ref<LocalPaperSummary | null>(null)
 const loading = ref(true)
+const loadError = ref('')
 const engineOk = ref<boolean | null>(null)
 /** 引擎未就绪（冷启动或断线重连的 10–25s 窗口）时，0 值不是"没有"，
  *  一律显示「连接中…」，避免把 0 个策略 / 0.00 资金读成数据丢失 */
@@ -103,10 +104,20 @@ async function load() {
   ])
 
   engineOk.value = engine.engineOnline.value
+  const failed: string[] = []
+  const reasonOf = (r: PromiseRejectedResult) => {
+    const e = r.reason as { response?: { data?: { msg?: string } }; message?: string } | null
+    return e?.response?.data?.msg || e?.message || '请求异常'
+  }
   if (g.status === 'fulfilled') paperGate.value = g.value as PaperGateLike
+  else { paperGate.value = null; failed.push(`模拟盘转实盘门槛（${reasonOf(g)}）`) }
   if (a.status === 'fulfilled') advices.value = a.value.items ?? []
+  else { advices.value = []; failed.push(`待确认建议（${reasonOf(a)}）`) }
   if (s.status === 'fulfilled') strategies.value = s.value.items ?? []
+  else { strategies.value = []; failed.push(`本机策略库（${reasonOf(s)}）`) }
   if (p.status === 'fulfilled') paper.value = p.value
+  else { paper.value = null; failed.push(`模拟盘概览（${reasonOf(p)}）`) }
+  loadError.value = failed.length ? `部分数据读取失败：${failed.join('、')}` : ''
 
   // 至少有两项读回来才写快照：全挂时不把空数据存成「上次的样子」
   if ([g, a, s, p].filter((r) => r.status === 'fulfilled').length >= 2) writeSnapshot()
@@ -404,6 +415,14 @@ defineExpose({ load })
             <i />{{ pendingCount > 0 ? `${pendingCount} 条待确认` : '暂无待确认' }}
           </span>
         </div>
+      </section>
+
+      <section v-if="loadError" class="bk-card load-error" role="alert">
+        <div>
+          <b>部分数据没有读出来</b>
+          <p>{{ loadError }}</p>
+        </div>
+        <button class="bk-btn" :disabled="loading" @click="load">{{ loading ? '重试中…' : '重试' }}</button>
       </section>
 
       <!-- 引擎没起来：给修复入口，而不是空看板 -->
