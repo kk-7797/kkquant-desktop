@@ -66,6 +66,8 @@ interface CloudRun {
 }
 const cloudRuns = ref<CloudRun[]>([])
 const cloudError = ref('')
+const paperError = ref('')
+const eventsError = ref('')
 
 let refreshTimer: number | undefined
 let clockTimer: number | undefined
@@ -177,13 +179,18 @@ async function loadCloudRuns(): Promise<void> {
 async function load() {
   loading.value = true
   lastError.value = ''
+  paperError.value = ''
+  eventsError.value = ''
   // 云端实例独立拉：慢/挂了不能拖住本机大屏
   void loadCloudRuns()
   try {
-    const [runsResp, paper] = await Promise.all([
-      listLocalRuns(),
-      getLocalPaperSummary().catch((): Record<string, unknown> => ({}))
-    ])
+    const runsResp = await listLocalRuns()
+    let paper: Record<string, unknown> = {}
+    try {
+      paper = (await getLocalPaperSummary()) as Record<string, unknown>
+    } catch (e) {
+      paperError.value = e instanceof Error ? e.message : String(e)
+    }
     const items = Array.isArray(runsResp?.items) ? runsResp.items : []
     runs.value = items
 
@@ -194,17 +201,21 @@ async function load() {
 
     // 并发拉每个运行中实例的事件流（最多 6 个，避免大屏首屏打太多请求）
     const targets = items.filter((r) => r.status === 'running').slice(0, 6)
-    const details = await Promise.all(
-      targets.map((r) =>
-        getLocalRunDetail(r.id, 30).catch(() => ({ events: [] as LocalRunEvent[] }))
-      )
-    )
+    const results = await Promise.allSettled(targets.map((r) => getLocalRunDetail(r.id, 30)))
     const merged: Array<LocalRunEvent & { runName: string }> = []
-    details.forEach((detail, i) => {
-      for (const ev of detail.events || []) {
+    const failedReasons: string[] = []
+    results.forEach((res, i) => {
+      if (res.status === 'rejected') {
+        failedReasons.push(res.reason instanceof Error ? res.reason.message : String(res.reason || '读取失败'))
+        return
+      }
+      for (const ev of res.value.events || []) {
         merged.push({ ...ev, runName: targets[i]?.strategyName || '未命名策略' })
       }
     })
+    if (failedReasons.length) {
+      eventsError.value = `部分实例事件读取失败（${failedReasons.length}/${targets.length}）：${failedReasons[0]}`
+    }
     merged.sort((a, b) => String(b.ts).localeCompare(String(a.ts)))
     events.value = merged.slice(0, 40)
 
@@ -583,6 +594,14 @@ onUnmounted(() => {
     <div v-if="cloudError" class="rs-source-note rs-source-note--warn">
       云端实例读取失败：{{ cloudError }}。当前只显示本机引擎实例。
     </div>
+    <div v-if="paperError && !lastError" class="rs-source-note rs-source-note--warn">
+      本机模拟盘账本读取失败：{{ paperError }}。资金与持仓暂按空值展示。
+      <button class="rs-note-retry" @click="load">重试</button>
+    </div>
+    <div v-if="eventsError" class="rs-source-note rs-source-note--warn">
+      本机运行事件读取失败：{{ eventsError }}。
+      <button class="rs-note-retry" @click="load">重试</button>
+    </div>
 
     <!-- 主区 -->
     <section class="rs-main">
@@ -628,7 +647,11 @@ onUnmounted(() => {
       <!-- 右：持仓分布 -->
       <div class="rs-panel rs-panel--dist">
         <div class="rs-panel-head"><span>持仓分布</span><small>BY COST</small></div>
-        <VChart v-if="Object.keys(positions).length" class="rs-dist-chart" :option="distributionOption" autoresize />
+        <div v-if="paperError" class="rs-empty rs-empty--sm">
+          <div class="rs-empty-icon">▤</div>
+          <div class="rs-empty-desc">持仓数据读取失败</div>
+        </div>
+        <VChart v-else-if="Object.keys(positions).length" class="rs-dist-chart" :option="distributionOption" autoresize />
         <div v-else class="rs-empty rs-empty--sm">
           <div class="rs-empty-icon">▤</div>
           <div class="rs-empty-desc">暂无持仓</div>
@@ -652,6 +675,7 @@ onUnmounted(() => {
             <span class="rs-ev-detail">{{ eventDetailText(ev) }}</span>
           </div>
         </template>
+        <div v-else-if="eventsError" class="rs-events-empty">事件流读取失败：{{ eventsError }}，请点击上方重试或等待下轮刷新</div>
         <div v-else class="rs-events-empty">暂无事件 · 模型运行时产生的信号、成交与异常会实时出现在这里</div>
       </div>
     </section>
@@ -743,6 +767,10 @@ onUnmounted(() => {
   font-size: var(--kk-font-size-sm);
   &--warn { border-color: var(--kk-a-amber2-350); background: var(--kk-a-amber2-070); color: var(--rs-gold); }
   line-height: 1.6;
+}
+.rs-note-retry {
+  background: transparent; border: 0; padding: 0; margin-left: 6px;
+  color: var(--rs-gold); cursor: pointer; text-decoration: underline; font-size: inherit;
 }
 
 .rs-kpis {

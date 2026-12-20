@@ -309,7 +309,11 @@ async function openDetail(row: any) {
     if (!row.isRead) {
       row.isRead = true
       unreadCount.value = Math.max(0, unreadCount.value - 1)
-      markNoticeRead(row.noticeId).catch(() => {})
+      markNoticeRead(row.noticeId).catch((e: unknown) => {
+        row.isRead = false
+        unreadCount.value += 1
+        ElMessage.warning('标记已读失败：' + (e instanceof Error ? e.message : '请稍后重试'))
+      })
     }
   } catch (e: any) {
     detailError.value = e?.response?.data?.msg || e?.message || '通知详情加载失败'

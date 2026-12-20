@@ -220,20 +220,33 @@ async function openDetail(row: unknown) {
   detailError.value = ''
   detail.value = null
   detailTitle.value = r.messageTitle || r.noticeTitle || '详情'
+  let markReadErr = ''
   try {
     if (activeTab.value === 'message') {
       const res = await getMessageViewDetail(r.messageId!)
       detail.value = unwrapApi<MessageRow>(res) ?? r
-      await markMessageRead(r.messageId!).catch(() => {})
+      await markMessageRead(r.messageId!)
     } else {
       const res = await getNoticeViewDetail(r.noticeId!)
       detail.value = unwrapApi<MessageRow>(res) ?? r
-      await markNoticeRead(r.noticeId!).catch(() => {})
+      await markNoticeRead(r.noticeId!)
     }
+  } catch (e) {
+    // 详情已取到时，标记已读失败不应把整条详情误报成“加载失败”
+    if (detail.value) {
+      markReadErr = errTextOf(e, '未知错误')
+      ElMessage.warning('标记已读失败：' + markReadErr)
+    } else {
+      detailError.value = '详情加载失败：' + errTextOf(e, '未知错误')
+      detailLoading.value = false
+      return
+    }
+  }
+  try {
     await loadSummary()
     await load()
   } catch (e) {
-    detailError.value = '详情加载失败：' + errTextOf(e, '未知错误')
+    ElMessage.warning('刷新列表失败：' + errTextOf(e, '未知错误'))
   } finally {
     detailLoading.value = false
   }
