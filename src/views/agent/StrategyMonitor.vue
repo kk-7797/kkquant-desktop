@@ -287,10 +287,12 @@ const drawerVisible = ref(false)
 const detailLoading = ref(false)
 const detailRun = ref<LocalRun | null>(null)
 const detailEvents = ref<LocalRunEvent[]>([])
+const detailRefreshError = ref('')
 
 async function openDetail(run: LocalRun) {
   drawerVisible.value = true
   detailLoading.value = true
+  detailRefreshError.value = ''
   try {
     const d = await getLocalRunDetail(run.id)
     detailRun.value = { ...d, strategyName: strategyDisplayName(d.strategyId, d.strategyName) }
@@ -298,6 +300,7 @@ async function openDetail(run: LocalRun) {
   } catch (e) {
     detailRun.value = run
     detailEvents.value = []
+    detailRefreshError.value = (e as Error)?.message || '接口异常'
     ElMessage.error(`读取实例详情失败：${(e as Error)?.message || '接口异常'}`)
   } finally {
     detailLoading.value = false
@@ -310,8 +313,10 @@ async function refreshDetail() {
     const d = await getLocalRunDetail(detailRun.value.id)
     detailRun.value = d
     detailEvents.value = d.events || []
-  } catch {
-    /* 静默：自动刷新失败不打断阅读 */
+    detailRefreshError.value = ''
+  } catch (e) {
+    // 自动刷新失败不打断阅读，但必须显性提示：避免把旧数据当最新状态看
+    detailRefreshError.value = (e as Error)?.message || '接口异常'
   }
 }
 
@@ -533,6 +538,16 @@ onUnmounted(() => {
           show-icon
           :title="detailRun.lastError"
         />
+
+        <el-alert
+          v-if="detailRefreshError"
+          type="warning"
+          :closable="false"
+          show-icon
+          :title="`详情读取失败：${detailRefreshError}`"
+        >
+          <el-button size="small" plain @click="refreshDetail">重试</el-button>
+        </el-alert>
 
         <h4>事件记录（最近 {{ detailEvents.length }} 条）</h4>
         <div v-if="detailLoading" class="sm-muted">加载中…</div>

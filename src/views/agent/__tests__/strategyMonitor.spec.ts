@@ -135,6 +135,34 @@ describe('策略监控', () => {
     wrapper.unmount()
   })
 
+  it('详情自动刷新失败显式告警，重试后恢复', async () => {
+    wrapper = mount(StrategyMonitor, {
+      global: {
+        plugins: [ElementPlus, createPinia()],
+        stubs: {
+          'el-drawer': { props: ['modelValue'], template: '<div v-if="modelValue" class="drawer-stub"><slot /></div>' },
+        },
+      },
+    })
+    await flushPromises()
+    const detailBtn = wrapper.findAll('.el-table__row')[0].findAll('button').find((b) => b.text() === '详情')
+    await detailBtn!.trigger('click')
+    await flushPromises()
+
+    getLocalRunDetail.mockRejectedValueOnce(new Error('detail 500'))
+    await (wrapper.vm as unknown as { refreshDetail: () => Promise<void> }).refreshDetail()
+    await flushPromises()
+    const drawer = wrapper.find('.drawer-stub')
+    expect(drawer.text()).toContain('详情读取失败：detail 500')
+
+    getLocalRunDetail.mockResolvedValueOnce({ ...run(), events: [] })
+    const retry = drawer.findAll('button').find((b) => b.text() === '重试')
+    await retry!.trigger('click')
+    await flushPromises()
+    expect(wrapper.find('.drawer-stub').text()).not.toContain('详情读取失败')
+    wrapper.unmount()
+  })
+
   it('已停止的实例不给启停，只给删除', async () => {
     await mountPage()
     // 默认筛选下看不到停止行，这里用「全部实例」的等价断言：详情接口兜底后行内按钮语义
