@@ -225,7 +225,11 @@ function retTone(v: number | null | undefined): string {
   return v > 0 ? 'up' : 'down'
 }
 
+const strategyError = ref('')
+const builtinError = ref('')
+
 async function loadStrategies() {
+  strategyError.value = ''
   try {
     strategies.value = (await listLocalStrategies()).items
     if (!strategyId.value && strategies.value.length) {
@@ -233,8 +237,9 @@ async function loadStrategies() {
       // B1：默认选中的策略没有自带标的时，预置示例标的，避免零输入必败
       maybePrefillSample()
     }
-  } catch {
+  } catch (e) {
     strategies.value = []
+    strategyError.value = (e as Error)?.message || '本机引擎未响应'
   }
 }
 
@@ -454,14 +459,16 @@ const portfolio = ref<LocalPortfolioResult | null>(null)
 const portfolioInput = ref('')
 
 async function loadBuiltinStrategies() {
+  builtinError.value = ''
   try {
     const r = await listLocalBacktestStrategies()
     builtinStrategies.value = r.strategies ?? []
     if (!robustStrategy.value && builtinStrategies.value.length) {
       robustStrategy.value = builtinStrategies.value[0]
     }
-  } catch {
+  } catch (e) {
     builtinStrategies.value = []
+    builtinError.value = (e as Error)?.message || '本机引擎未响应'
   }
 }
 
@@ -847,7 +854,11 @@ onMounted(async () => {
         />
         <el-button @click="loadHistory">刷新历史</el-button>
       </div>
-      <div v-if="!strategies.length" class="empty-hint">
+      <div v-if="strategyError" class="empty-hint hist-error">
+        本机策略读取失败：{{ strategyError }}。
+        <el-button link type="primary" @click="loadStrategies">重试</el-button>
+      </div>
+      <div v-else-if="!strategies.length" class="empty-hint">
         本机库里还没有策略：先到「策略开发」用一句话生成一份，再回来跑回测。
       </div>
       <div v-else-if="selected" class="strategy-meta">
@@ -874,6 +885,10 @@ onMounted(async () => {
         <el-button :loading="robustBusy === 'overfit'" @click="runOverfit">过拟合检测</el-button>
         <el-button :loading="robustBusy === 'sweep'" @click="runSweep">参数扫描</el-button>
         <el-button :loading="robustBusy === 'cost'" @click="runCostDrag">佣金吃掉多少</el-button>
+      </div>
+      <div v-if="builtinError" class="empty-hint hist-error">
+        内置策略列表读取失败：{{ builtinError }}。
+        <el-button link type="primary" @click="loadBuiltinStrategies">重试</el-button>
       </div>
       <div class="form-row robust-portfolio">
         <label>
