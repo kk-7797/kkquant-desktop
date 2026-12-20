@@ -44,6 +44,7 @@ import StrategyDataReqEditor from './components/StrategyDataReqEditor.vue'
 import LiveFundsCard from './components/LiveFundsCard.vue'
 import RunDetailDrawer from './components/RunDetailDrawer.vue'
 import CloudInstancesPanel from './components/CloudInstancesPanel.vue'
+import RunRowActions from './components/RunRowActions.vue'
 import { channelLabelText } from '@/utils/channel-label'
 import { cloudBlockedText, cloudStrategyIdOf } from '@/utils/run-cloud-gate'
 import {
@@ -1075,39 +1076,14 @@ onUnmounted(() => {
       </el-table-column>
       <el-table-column label="操作" width="214" fixed="right">
         <template #default="{ row }">
-          <div class="row-actions">
-            <el-button size="small" @click="openDetail(asRun(row))">详情</el-button>
-            <el-button
-              v-if="row.status === 'running'"
-              size="small"
-              type="primary"
-              plain
-              :loading="busyId === row.id"
-              @click="onTick(asRun(row))"
-            >
-              手动执行
-            </el-button>
-            <el-button
-              v-if="row.status === 'running'"
-              size="small"
-              type="warning"
-              plain
-              :loading="busyId === row.id"
-              @click="onStop(asRun(row))"
-            >
-              停止
-            </el-button>
-            <el-button
-              v-else
-              size="small"
-              type="danger"
-              plain
-              :loading="busyId === row.id"
-              @click="onDelete(asRun(row))"
-            >
-              删除
-            </el-button>
-          </div>
+          <RunRowActions
+            :run="asRun(row)"
+            :busy-id="busyId"
+            @detail="openDetail"
+            @tick="onTick"
+            @stop="onStop"
+            @delete="onDelete"
+          />
         </template>
       </el-table-column>
     </el-table>
@@ -1474,16 +1450,6 @@ onUnmounted(() => {
 .scope-note {
   color: var(--el-text-color-secondary);
   font-size: var(--kk-font-size-sm);
-}
-
-.row-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.row-actions :deep(.el-button + .el-button) {
-  margin-left: 0;
 }
 
 .note {
