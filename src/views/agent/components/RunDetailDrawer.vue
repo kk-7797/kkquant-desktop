@@ -19,9 +19,10 @@ defineProps<{
   accounts: LocalAccount[]
   events: LocalRunEvent[]
   loading: boolean
+  refreshError?: string
 }>()
 
-const emit = defineEmits<{ (e: 'update:open', v: boolean): void }>()
+const emit = defineEmits<{ (e: 'update:open', v: boolean): void; (e: 'retry'): void }>()
 </script>
 
 <template>
@@ -68,6 +69,15 @@ const emit = defineEmits<{ (e: 'update:open', v: boolean): void }>()
         class="confirm-card"
         :title="run.lastError"
       />
+      <el-alert
+        v-if="refreshError"
+        type="warning"
+        :closable="false"
+        show-icon
+        :title="`详情读取失败：${refreshError}`"
+      >
+        <el-button size="small" plain @click="emit('retry')">重试</el-button>
+      </el-alert>
       <h4>事件记录（最近 {{ events.length }} 条）</h4>
       <div v-if="loading" class="muted">加载中…</div>
       <el-timeline v-else-if="events.length">

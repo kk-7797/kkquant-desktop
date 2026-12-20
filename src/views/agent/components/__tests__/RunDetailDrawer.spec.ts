@@ -84,4 +84,21 @@ describe('RunDetailDrawer 运行详情只读展示', () => {
     expect(wrapper.text()).toContain('加载中…')
     wrapper.unmount()
   })
+
+  it('详情刷新失败显示告警并可点击重试', async () => {
+    const wrapper = mount(RunDetailDrawer, {
+      props: { open: true, run, accounts, events, loading: false, refreshError: 'detail 500' },
+      global: {
+        stubs: {
+          ...stubs,
+          'el-alert': { props: ['title'], template: '<div class="alert-stub">{{ title }}<slot /></div>' },
+          'el-button': { emits: ['click'], template: '<button class="btn-stub" @click="$emit(\'click\')"><slot /></button>' },
+        },
+      },
+    })
+    expect(wrapper.text()).toContain('详情读取失败：detail 500')
+    await wrapper.find('.alert-stub .btn-stub').trigger('click')
+    expect(wrapper.emitted('retry')).toBeTruthy()
+    wrapper.unmount()
+  })
 })

@@ -169,6 +169,28 @@ describe('策略运行页挂载安全网', () => {
     wrapper.unmount()
   })
 
+  it('通道与账户读取失败记录错误，重试成功后清除', async () => {
+    mocks.listLocalRunChannels.mockRejectedValueOnce(new Error('chan 500'))
+    mocks.getLocalAccounts.mockRejectedValueOnce(new Error('acct 500'))
+    const wrapper = mountRuns()
+    await flushPromises()
+    const vm = wrapper.vm as unknown as {
+      channelsError: string; accountsError: string
+      loadChannels: () => Promise<void>; loadAccounts: () => Promise<void>
+    }
+    expect(vm.channelsError).toBe('chan 500')
+    expect(vm.accountsError).toBe('acct 500')
+
+    mocks.listLocalRunChannels.mockResolvedValue({ items: [] })
+    mocks.getLocalAccounts.mockResolvedValue({ accounts: [], current_slot: 0 })
+    await vm.loadChannels()
+    await vm.loadAccounts()
+    await flushPromises()
+    expect(vm.channelsError).toBe('')
+    expect(vm.accountsError).toBe('')
+    wrapper.unmount()
+  })
+
   it('在线模式只渲染在线实例面板，不向本机引擎发列表请求', async () => {
     userStore.isOnline = true
     userStore.sessionMode = 'ONLINE'

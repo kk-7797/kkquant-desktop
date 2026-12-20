@@ -91,6 +91,7 @@ const sharedStrategies = ref<LibraryStrategy[]>([])
 const sharedError = ref('')
 const copyingKey = ref('')
 const channels = ref<LocalRunChannel[]>([])
+const channelsError = ref('')
 const loading = ref(false)
 const lastError = ref('')
 
@@ -148,6 +149,7 @@ watch(() => form.value.mode, () => { void refreshLiveLicense() })
 /** 本机账户（启动弹窗里选"执行账户"，并默认带出该账户的分配资金） */
 const accounts = ref<LocalAccount[]>([])
 const currentSlot = ref(0)
+const accountsError = ref('')
 /** 实盘需要用户显式勾选确认（对应实施文档的实盘启动确认卡） */
 const liveConfirmed = ref(false)
 /** 实盘许可门禁：空 = 已授权可启动；非空 = 不能启动的原因 */
@@ -389,12 +391,13 @@ async function load() {
 }
 
 async function loadChannels() {
+  channelsError.value = ''
   try {
     const c = await listLocalRunChannels()
     channels.value = c.items
-  } catch {
-    // 引擎未连接时启动弹窗会再报错，这里静默（下拉为空即不可实盘）
+  } catch (e) {
     channels.value = []
+    channelsError.value = (e as Error)?.message || '本机引擎未连接'
   }
 }
 
@@ -472,14 +475,16 @@ async function copyShared(row: LibraryStrategy) {
 }
 
 async function loadAccounts() {
+  accountsError.value = ''
   try {
     const s = await getLocalAccounts()
     accounts.value = s.accounts ?? []
     currentSlot.value = s.current_slot
-  } catch {
-    // 引擎没起时账户下拉为空；启动仍可提交，只是不指定账户
+  } catch (e) {
+    // 引擎没起时账户下拉为空；启动仍可提交，只是不指定账户，但要告知是读取失败而非没有账户
     accounts.value = []
     currentSlot.value = 0
+    accountsError.value = (e as Error)?.message || '本机引擎未连接'
   }
 }
 
@@ -718,16 +723,19 @@ const drawerVisible = ref(false)
 const detailLoading = ref(false)
 const detailRun = ref<LocalRun | null>(null)
 const detailEvents = ref<LocalRunEvent[]>([])
+const detailRefreshError = ref('')
 let refreshTimer: number | undefined
 
 async function openDetail(run: LocalRun) {
   drawerVisible.value = true
   detailLoading.value = true
+  detailRefreshError.value = ''
   try {
     const d = await getLocalRunDetail(run.id)
     detailRun.value = d
     detailEvents.value = d.events
   } catch (e) {
+    detailRefreshError.value = (e as Error)?.message || '接口异常'
     ElMessage.error((e as Error)?.message || '读取详情失败')
   } finally {
     detailLoading.value = false
@@ -740,8 +748,10 @@ async function refreshDetail() {
     const d = await getLocalRunDetail(detailRun.value.id)
     detailRun.value = d
     detailEvents.value = d.events
-  } catch {
-    /* 静默：抽屉自动刷新失败不打断阅读 */
+    detailRefreshError.value = ''
+  } catch (e) {
+    // 自动刷新失败不打断阅读，但显式提示，避免把旧数据当最新状态看
+    detailRefreshError.value = (e as Error)?.message || '接口异常'
   }
 }
 
@@ -1247,7 +1257,11 @@ onUnmounted(() => {
               title="下拉里的账户是本机引擎的账户，与服务端「账户管理」不是同一套"
             >本机账户</span>
           </div>
-          <div class="field-note block">
+          <div v-if="accountsError" class="field-warn">
+              账户读取失败：{{ accountsError }}
+              <el-button size="small" link @click="loadAccounts">重试</el-button>
+            </div>
+            <div class="field-note block">
             账户会记在运行实例上（谁跑的、跑在哪个 slot），账户停用时引擎拒绝启动；
             <template v-if="form.mode === 'live'">
               实盘资金与下单额度以{{ channelLabelText(form.channel) }}回读的可用资金为准，这里的「分配资金」只是本机台账额度。
@@ -1307,7 +1321,11 @@ onUnmounted(() => {
                 </span>
               </el-option>
             </el-select>
-            <div v-if="form.channel && !selectedChannel?.ready" class="field-warn">
+            <div v-if="channelsError" class="field-warn">
+              实盘通道读取失败：{{ channelsError }}
+              <el-button size="small" link @click="loadChannels">重试</el-button>
+            </div>
+            <div v-else-if="form.channel && !selectedChannel?.ready" class="field-warn">
               该通道当前不可用：{{ selectedChannel?.blockReason }}
             </div>
           </el-form-item>
@@ -1405,6 +1423,8 @@ onUnmounted(() => {
       :accounts="accounts"
       :events="detailEvents"
       :loading="detailLoading"
+      :refresh-error="detailRefreshError"
+      @retry="refreshDetail"
     />
   </div>
 </template>
