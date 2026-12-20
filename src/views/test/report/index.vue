@@ -11,6 +11,10 @@
         <el-button type="primary" :icon="Search" @click="load">查询</el-button>
       </div>
 
+      <StateBlock v-if="loadError" type="error" :title="`测试报告加载失败：${loadError}`">
+        <el-button type="primary" @click="load">重试</el-button>
+      </StateBlock>
+      <template v-else>
       <DataTable :data="list" :loading="loading" stripe @refresh="load">
         <el-table-column prop="runId" label="运行ID" width="90" />
         <el-table-column prop="taskId" label="任务ID" width="90" />
@@ -27,6 +31,7 @@
         </el-table-column>
       </DataTable>
       <pagination-bar v-model:current-page="query.pageNum" v-model:page-size="query.pageSize" :total="total" @change="load" />
+      </template>
     </el-card>
 
     <el-dialog v-model="reportVisible" title="测试报告详情" width="760px" append-to-body>
@@ -42,7 +47,10 @@
         </el-descriptions>
 
         <h4 class="section-title">报告内容</h4>
-        <pre class="box">{{ reportText || '无报告' }}</pre>
+        <el-alert v-if="detailError" type="error" :closable="false" show-icon :title="`报告加载失败：${detailError}`">
+          <el-button size="small" type="primary" @click="retryReport">重试</el-button>
+        </el-alert>
+        <pre v-else class="box">{{ reportText || '无报告' }}</pre>
 
         <h4 class="section-title">修复记录（{{ fixRecords.length }}）</h4>
         <DataTable :data="fixRecords" :loading="false" stripe>
@@ -66,33 +74,48 @@ import { autoTestRunPage, getAutoTestReportByRun, listAutoTestFixRecords } from 
 import TitleArea from '@/components/business/TitleArea.vue'
 import DataTable from '@/components/business/DataTable.vue'
 import PaginationBar from '@/components/business/PaginationBar.vue'
+import StateBlock from '@/components/common/StateBlock.vue'
 
 defineOptions({ name: 'TestReportIndex' })
 
+function errText(e: any, fallback: string): string {
+  return e?.response?.data?.msg || e?.message || fallback
+}
+
 const loading = ref(false)
+const loadError = ref('')
 const list = ref<any[]>([])
 const total = ref(0)
 const query = reactive({ pageNum: 1, pageSize: 15, taskId: '', status: '' })
 
 const reportVisible = ref(false)
 const loadingDetail = ref(false)
+const detailError = ref('')
+const currentRow = ref<any>(null)
 const detail = ref<any>({})
 const reportText = ref('')
 const fixRecords = ref<any[]>([])
 
 async function load() {
   loading.value = true
+  loadError.value = ''
   try {
     const r = await autoTestRunPage({ pageNum: query.pageNum, pageSize: query.pageSize, taskId: query.taskId ? Number(query.taskId) : undefined, status: query.status || undefined })
     const d = (r as any)?.data?.data
     list.value = d?.records || []
     total.value = d?.total ?? list.value.length
+  } catch (e) {
+    list.value = []
+    total.value = 0
+    loadError.value = errText(e, '测试报告加载失败')
   } finally { loading.value = false }
 }
 
 async function openReport(row: any) {
+  currentRow.value = row
   detail.value = row
   reportText.value = ''
+  detailError.value = ''
   fixRecords.value = []
   loadingDetail.value = true
   reportVisible.value = true
@@ -102,8 +125,13 @@ async function openReport(row: any) {
     reportText.value = repData ? JSON.stringify(repData, null, 2) : '无报告'
     fixRecords.value = (fix as any)?.data?.data || []
   } catch (e: any) {
-    reportText.value = '加载失败：' + (e?.message || e)
+    detailError.value = errText(e, '未知错误')
+    reportText.value = ''
+    fixRecords.value = []
   } finally { loadingDetail.value = false }
+}
+function retryReport() {
+  if (currentRow.value) void openReport(currentRow.value)
 }
 
 onMounted(load)

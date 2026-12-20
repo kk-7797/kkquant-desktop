@@ -12,6 +12,10 @@
             <el-button type="success" :icon="Plus" @click="openAdd">新增流程</el-button>
           </div>
 
+          <StateBlock v-if="flowsError" type="error" :title="`任务流加载失败：${flowsError}`">
+            <el-button type="primary" @click="loadFlows">重试</el-button>
+          </StateBlock>
+          <template v-else>
           <DataTable :data="flows" :loading="loading" stripe @refresh="loadFlows">
             <el-table-column prop="flowId" label="ID" width="80" />
             <el-table-column prop="flowName" label="流程名称" min-width="160" show-overflow-tooltip />
@@ -41,6 +45,7 @@
             </el-table-column>
           </DataTable>
           <pagination-bar v-model:current-page="query.pageNum" v-model:page-size="query.pageSize" :total="flowTotal" @change="loadFlows" />
+          </template>
         </el-tab-pane>
 
         <el-tab-pane label="执行实例" name="instances">
@@ -52,6 +57,10 @@
             </el-select>
             <el-button type="primary" :icon="Search" @click="loadInstances">查询</el-button>
           </div>
+          <StateBlock v-if="instError" type="error" :title="`执行实例加载失败：${instError}`">
+            <el-button type="primary" @click="loadInstances">重试</el-button>
+          </StateBlock>
+          <template v-else>
           <DataTable :data="instances" :loading="instLoading" stripe @refresh="loadInstances">
             <el-table-column prop="instanceId" label="实例ID" width="90" />
             <el-table-column prop="flowId" label="流程ID" width="90" />
@@ -66,6 +75,7 @@
             </el-table-column>
           </DataTable>
           <pagination-bar v-model:current-page="instQuery.pageNum" v-model:page-size="instQuery.pageSize" :total="instTotal" @change="loadInstances" />
+          </template>
         </el-tab-pane>
       </el-tabs>
     </el-card>
@@ -114,16 +124,23 @@ import {
 import TitleArea from '@/components/business/TitleArea.vue'
 import DataTable from '@/components/business/DataTable.vue'
 import PaginationBar from '@/components/business/PaginationBar.vue'
+import StateBlock from '@/components/common/StateBlock.vue'
 
 defineOptions({ name: 'SchedulerFlowDesigner' })
 
+function errText(e: any, fallback: string): string {
+  return e?.response?.data?.msg || e?.message || fallback
+}
+
 const activeTab = ref('flows')
 const loading = ref(false)
+const flowsError = ref('')
 const flows = ref<any[]>([])
 const flowTotal = ref(0)
 const query = reactive({ pageNum: 1, pageSize: 15, flowName: '' })
 
 const instLoading = ref(false)
+const instError = ref('')
 const instances = ref<any[]>([])
 const instTotal = ref(0)
 const filterFlowId = ref<number | undefined>(undefined)
@@ -151,22 +168,32 @@ function instType(s: string) {
 
 async function loadFlows() {
   loading.value = true
+  flowsError.value = ''
   try {
     const res = await getTaskFlowPage({ pageNum: query.pageNum, pageSize: query.pageSize, flowName: query.flowName || undefined })
     const data = (res as any)?.data?.data
     flows.value = data?.records || []
     flowTotal.value = data?.total ?? flows.value.length
+  } catch (e) {
+    flows.value = []
+    flowTotal.value = 0
+    flowsError.value = errText(e, '任务流加载失败')
   } finally { loading.value = false }
 }
 function resetFlows() { query.flowName = ''; loadFlows() }
 async function loadInstances() {
   instQuery.flowId = filterFlowId.value || undefined
   instLoading.value = true
+  instError.value = ''
   try {
     const res = await getTaskFlowInstancePage({ pageNum: instQuery.pageNum, pageSize: instQuery.pageSize, flowId: instQuery.flowId, status: instQuery.status || undefined })
     const data = (res as any)?.data?.data
     instances.value = data?.records || []
     instTotal.value = data?.total ?? instances.value.length
+  } catch (e) {
+    instances.value = []
+    instTotal.value = 0
+    instError.value = errText(e, '执行实例加载失败')
   } finally { instLoading.value = false }
 }
 function openAdd() { editing.value = false; Object.assign(form, { flowId: undefined, flowName: '', flowCode: '', description: '', flowConfig: '', notifyConfig: '', cronExpression: '', triggerType: 'MANUAL', triggerMode: 'CRON', status: 0, isEnabled: 1 }); dialogVisible.value = true }
@@ -174,27 +201,27 @@ function openEdit(row: any) { editing.value = true; Object.assign(form, { ...row
 async function save() {
   if (!form.flowName || !form.flowCode) { ElMessage.warning('请填写名称与编码'); return }
   saving.value = true
-  try { if (editing.value) await updateTaskFlow(form); else await addTaskFlow(form); ElMessage.success('已保存'); dialogVisible.value = false; await loadFlows() } finally { saving.value = false }
+  try { if (editing.value) await updateTaskFlow(form); else await addTaskFlow(form); ElMessage.success('已保存'); dialogVisible.value = false; await loadFlows() } catch (e) { ElMessage.error(errText(e, '保存失败')) } finally { saving.value = false }
 }
-async function publish(row: any) { try { await publishTaskFlow(row.flowId); ElMessage.success('已发布'); await loadFlows() } catch { /* ignore */ } }
-async function offline(row: any) { try { await offlineTaskFlow(row.flowId); ElMessage.success('已下线'); await loadFlows() } catch { /* ignore */ } }
+async function publish(row: any) { try { await publishTaskFlow(row.flowId); ElMessage.success('已发布'); await loadFlows() } catch (e) { ElMessage.error(errText(e, '发布失败')) } }
+async function offline(row: any) { try { await offlineTaskFlow(row.flowId); ElMessage.success('已下线'); await loadFlows() } catch (e) { ElMessage.error(errText(e, '下线失败')) } }
 async function toggleEnabled(row: any) {
   const next = row.isEnabled === 1 ? 0 : 1
-  try { await changeTaskFlowEnabled(row.flowId, next); ElMessage.success('已更新'); await loadFlows() } catch { /* ignore */ }
+  try { await changeTaskFlowEnabled(row.flowId, next); ElMessage.success('已更新'); await loadFlows() } catch (e) { ElMessage.error(errText(e, '启停失败')) }
 }
 async function trigger(row: any) {
   try {
     await triggerTaskFlow(row.flowId)
     ElMessage.success('已触发执行'); setTimeout(loadInstances, 500)
-  } catch { /* ignore */ }
+  } catch (e) { ElMessage.error(errText(e, '触发失败')) }
 }
-async function remove(row: any) { try { await deleteTaskFlow(row.flowId); ElMessage.success('已删除'); await loadFlows() } catch { /* ignore */ } }
+async function remove(row: any) { try { await deleteTaskFlow(row.flowId); ElMessage.success('已删除'); await loadFlows() } catch (e) { ElMessage.error(errText(e, '删除失败')) } }
 async function viewInstance(row: any) {
   try {
     const res = await getTaskFlowInstanceDetail(row.instanceId)
     instDetail.value = JSON.stringify((res as any)?.data?.data || row, null, 2)
     instVisible.value = true
-  } catch { instDetail.value = JSON.stringify(row, null, 2); instVisible.value = true }
+  } catch (e) { instDetail.value = JSON.stringify(row, null, 2); instVisible.value = true; ElMessage.error('实例详情加载失败：' + errText(e, '未知错误')) }
 }
 
 onMounted(() => { loadFlows(); loadInstances() })

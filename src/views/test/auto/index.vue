@@ -14,6 +14,10 @@
             <el-button :icon="Refresh" @click="resetTasks">重置</el-button>
             <el-button type="success" :icon="Plus" @click="openAdd">新增任务</el-button>
           </div>
+          <StateBlock v-if="tasksError" type="error" :title="`自测任务加载失败：${tasksError}`">
+            <el-button type="primary" @click="loadTasks">重试</el-button>
+          </StateBlock>
+          <template v-else>
           <DataTable :data="tasks" :loading="taskLoading" stripe @refresh="loadTasks">
             <el-table-column prop="taskId" label="ID" width="80" />
             <el-table-column prop="taskName" label="任务名称" min-width="160" />
@@ -32,6 +36,7 @@
             </el-table-column>
           </DataTable>
           <pagination-bar v-model:current-page="query.pageNum" v-model:page-size="query.pageSize" :total="taskTotal" @change="loadTasks" />
+          </template>
         </el-tab-pane>
 
         <el-tab-pane label="执行记录" name="runs">
@@ -42,6 +47,10 @@
             </el-select>
             <el-button type="primary" :icon="Search" @click="loadRuns">查询</el-button>
           </div>
+          <StateBlock v-if="runsError" type="error" :title="`执行记录加载失败：${runsError}`">
+            <el-button type="primary" @click="loadRuns">重试</el-button>
+          </StateBlock>
+          <template v-else>
           <DataTable :data="runs" :loading="runLoading" stripe @refresh="loadRuns">
             <el-table-column prop="runId" label="运行ID" width="90" />
             <el-table-column prop="taskId" label="任务ID" width="90" />
@@ -55,6 +64,7 @@
             </el-table-column>
           </DataTable>
           <pagination-bar v-model:current-page="runQuery.pageNum" v-model:page-size="runQuery.pageSize" :total="runTotal" @change="loadRuns" />
+          </template>
         </el-tab-pane>
       </el-tabs>
     </el-card>
@@ -86,16 +96,23 @@ import {
 import TitleArea from '@/components/business/TitleArea.vue'
 import DataTable from '@/components/business/DataTable.vue'
 import PaginationBar from '@/components/business/PaginationBar.vue'
+import StateBlock from '@/components/common/StateBlock.vue'
 
 defineOptions({ name: 'TestAuto' })
 
+function errText(e: any, fallback: string): string {
+  return e?.response?.data?.msg || e?.message || fallback
+}
+
 const activeTab = ref('tasks')
 const taskLoading = ref(false)
+const tasksError = ref('')
 const tasks = ref<any[]>([])
 const taskTotal = ref(0)
 const query = reactive({ pageNum: 1, pageSize: 15, taskName: '', status: '' })
 
 const runLoading = ref(false)
+const runsError = ref('')
 const runs = ref<any[]>([])
 const runTotal = ref(0)
 const runQuery = reactive({ pageNum: 1, pageSize: 15, taskId: '', status: '' })
@@ -110,7 +127,12 @@ const reportText = ref('')
 
 async function loadTasks() {
   taskLoading.value = true
-  try { const r = await autoTestTaskPage({ pageNum: query.pageNum, pageSize: query.pageSize, taskName: query.taskName || undefined, status: query.status === '' ? undefined : query.status }); const d = (r as any)?.data?.data; tasks.value = d?.records || []; taskTotal.value = d?.total ?? tasks.value.length } finally { taskLoading.value = false }
+  tasksError.value = ''
+  try { const r = await autoTestTaskPage({ pageNum: query.pageNum, pageSize: query.pageSize, taskName: query.taskName || undefined, status: query.status === '' ? undefined : query.status }); const d = (r as any)?.data?.data; tasks.value = d?.records || []; taskTotal.value = d?.total ?? tasks.value.length } catch (e) {
+    tasks.value = []
+    taskTotal.value = 0
+    tasksError.value = errText(e, '自测任务加载失败')
+  } finally { taskLoading.value = false }
 }
 function resetTasks() { query.taskName = ''; query.status = ''; loadTasks() }
 function openAdd() { editing.value = false; Object.assign(form, { taskId: undefined, taskName: '', triggerType: 'MANUAL', status: 1, description: '' }); dialogVisible.value = true }
@@ -118,22 +140,27 @@ function openEdit(row: any) { editing.value = true; Object.assign(form, { ...row
 async function save() {
   if (!form.taskName) { ElMessage.warning('请输入任务名称'); return }
   saving.value = true
-  try { if (editing.value) await updateAutoTestTask(form); else await addAutoTestTask(form); ElMessage.success('已保存'); dialogVisible.value = false; await loadTasks() } finally { saving.value = false }
+  try { if (editing.value) await updateAutoTestTask(form); else await addAutoTestTask(form); ElMessage.success('已保存'); dialogVisible.value = false; await loadTasks() } catch (e) { ElMessage.error(errText(e, '保存失败')) } finally { saving.value = false }
 }
-async function toggle(row: any) { try { await toggleAutoTestStatus(row.taskId); ElMessage.success('已切换'); await loadTasks() } catch { /* ignore */ } }
-async function run(row: any) { try { await createAutoTestRun(row.taskId); ElMessage.success('已创建执行记录'); loadRuns() } catch { /* ignore */ } }
-async function remove(row: any) { try { await deleteAutoTestTask(row.taskId); ElMessage.success('已删除'); await loadTasks() } catch { /* ignore */ } }
+async function toggle(row: any) { try { await toggleAutoTestStatus(row.taskId); ElMessage.success('已切换'); await loadTasks() } catch (e) { ElMessage.error(errText(e, '切换状态失败')) } }
+async function run(row: any) { try { await createAutoTestRun(row.taskId); ElMessage.success('已创建执行记录'); loadRuns() } catch (e) { ElMessage.error(errText(e, '执行失败')) } }
+async function remove(row: any) { try { await deleteAutoTestTask(row.taskId); ElMessage.success('已删除'); await loadTasks() } catch (e) { ElMessage.error(errText(e, '删除失败')) } }
 
 async function loadRuns() {
   runLoading.value = true
-  try { const r = await autoTestRunPage({ pageNum: runQuery.pageNum, pageSize: runQuery.pageSize, taskId: runQuery.taskId ? Number(runQuery.taskId) : undefined, status: runQuery.status || undefined }); const d = (r as any)?.data?.data; runs.value = d?.records || []; runTotal.value = d?.total ?? runs.value.length } finally { runLoading.value = false }
+  runsError.value = ''
+  try { const r = await autoTestRunPage({ pageNum: runQuery.pageNum, pageSize: runQuery.pageSize, taskId: runQuery.taskId ? Number(runQuery.taskId) : undefined, status: runQuery.status || undefined }); const d = (r as any)?.data?.data; runs.value = d?.records || []; runTotal.value = d?.total ?? runs.value.length } catch (e) {
+    runs.value = []
+    runTotal.value = 0
+    runsError.value = errText(e, '执行记录加载失败')
+  } finally { runLoading.value = false }
 }
 async function viewReport(row: any) {
   reportText.value = ''
   try {
     const [rep, fix] = await Promise.all([getAutoTestReportByRun(row.runId), listAutoTestFixRecords(row.runId)])
     reportText.value = JSON.stringify({ report: (rep as any)?.data?.data, fixRecords: (fix as any)?.data?.data }, null, 2)
-  } catch { reportText.value = JSON.stringify(row, null, 2) }
+  } catch (e) { reportText.value = '加载失败：' + errText(e, '未知错误') }
   reportVisible.value = true
 }
 onMounted(() => { loadTasks(); loadRuns() })

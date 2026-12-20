@@ -22,6 +22,16 @@ const api = vi.hoisted(() => ({
   updateSqlQuery: vi.fn(),
   deleteSqlQuery: vi.fn(),
   toggleSqlQueryEnabled: vi.fn(),
+  getTaskFlowPage: vi.fn(),
+  getTaskFlowInstancePage: vi.fn(),
+  getTaskFlowInstanceDetail: vi.fn(),
+  addTaskFlow: vi.fn(),
+  updateTaskFlow: vi.fn(),
+  deleteTaskFlow: vi.fn(),
+  publishTaskFlow: vi.fn(),
+  offlineTaskFlow: vi.fn(),
+  changeTaskFlowEnabled: vi.fn(),
+  triggerTaskFlow: vi.fn(),
 }))
 vi.mock('@/api/modules/scheduler', () => api)
 
@@ -32,6 +42,7 @@ import TaskDefinitionPage from '../task/index.vue'
 import ExecutionPage from '../execution/index.vue'
 import BatchTaskPage from '../batch-task/index.vue'
 import SqlQueryPage from '../sql-query/index.vue'
+import FlowDesignerPage from '../flow-designer/index.vue'
 
 const stubs = {
   TitleArea: { props: ['title'], template: '<header class="title-stub">{{ title }}</header>' },
@@ -125,6 +136,22 @@ describe('调度域四页加载失败可重试', () => {
     const w = mountPage(SqlQueryPage)
     await flushPromises()
     expect(w.text()).toContain('查询模板加载失败：sql query 503')
+    await w.find('.state-stub .btn-stub').trigger('click')
+    await flushPromises()
+    expect(w.find('.state-stub').exists()).toBe(false)
+    expect(w.find('.table-stub').attributes('data-count')).toBe('1')
+    w.unmount()
+  })
+
+  it('任务流设计：流程列表失败展示错误块，重试后恢复', async () => {
+    api.getTaskFlowPage
+      .mockRejectedValueOnce(new Error('flow api 500'))
+      .mockResolvedValueOnce({ data: { data: { records: [{ flowId: 1, flowName: '日终流程', flowCode: 'EOD', status: 1, isEnabled: 1 }], total: 1 } } })
+    api.getTaskFlowInstancePage.mockResolvedValue({ data: { data: { records: [], total: 0 } } })
+    const w = mountPage(FlowDesignerPage)
+    await flushPromises()
+    expect(w.find('.state-stub').attributes('data-type')).toBe('error')
+    expect(w.text()).toContain('任务流加载失败：flow api 500')
     await w.find('.state-stub .btn-stub').trigger('click')
     await flushPromises()
     expect(w.find('.state-stub').exists()).toBe(false)

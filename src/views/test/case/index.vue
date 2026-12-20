@@ -13,6 +13,10 @@
         <el-button type="success" :icon="Plus" @click="openAdd">新增用例</el-button>
       </div>
 
+      <StateBlock v-if="loadError" type="error" :title="`测试用例加载失败：${loadError}`">
+        <el-button type="primary" @click="load">重试</el-button>
+      </StateBlock>
+      <template v-else>
       <DataTable :data="list" :loading="loading" stripe @refresh="load">
         <el-table-column prop="taskId" label="ID" width="80" />
         <el-table-column prop="taskName" label="用例名称" min-width="180" />
@@ -36,6 +40,7 @@
         </el-table-column>
       </DataTable>
       <pagination-bar v-model:current-page="query.pageNum" v-model:page-size="query.pageSize" :total="total" @change="load" />
+      </template>
     </el-card>
 
     <el-dialog v-model="dialogVisible" :title="editing ? '编辑用例' : '新增用例'" width="520px" append-to-body>
@@ -71,10 +76,16 @@ import {
 import TitleArea from '@/components/business/TitleArea.vue'
 import DataTable from '@/components/business/DataTable.vue'
 import PaginationBar from '@/components/business/PaginationBar.vue'
+import StateBlock from '@/components/common/StateBlock.vue'
 
 defineOptions({ name: 'TestCaseIndex' })
 
+function errText(e: any, fallback: string): string {
+  return e?.response?.data?.msg || e?.message || fallback
+}
+
 const loading = ref(false)
+const loadError = ref('')
 const list = ref<any[]>([])
 const total = ref(0)
 const query = reactive({ pageNum: 1, pageSize: 15, taskName: '', status: '' as number | string })
@@ -86,11 +97,16 @@ const form = reactive<any>({ taskId: undefined, taskName: '', triggerType: 'MANU
 
 async function load() {
   loading.value = true
+  loadError.value = ''
   try {
     const r = await autoTestTaskPage({ pageNum: query.pageNum, pageSize: query.pageSize, taskName: query.taskName || undefined, status: query.status === '' ? undefined : query.status })
     const d = (r as any)?.data?.data
     list.value = d?.records || []
     total.value = d?.total ?? list.value.length
+  } catch (e) {
+    list.value = []
+    total.value = 0
+    loadError.value = errText(e, '测试用例加载失败')
   } finally { loading.value = false }
 }
 function reset() { query.taskName = ''; query.status = ''; load() }
@@ -111,16 +127,16 @@ async function save() {
     if (editing.value) await updateAutoTestTask(form)
     else await addAutoTestTask(form)
     ElMessage.success('已保存'); dialogVisible.value = false; await load()
-  } finally { saving.value = false }
+  } catch (e) { ElMessage.error(errText(e, '保存失败')) } finally { saving.value = false }
 }
 async function toggle(row: any) {
-  try { await toggleAutoTestStatus(row.taskId); ElMessage.success('已切换'); await load() } catch { /* ignore */ }
+  try { await toggleAutoTestStatus(row.taskId); ElMessage.success('已切换'); await load() } catch (e) { ElMessage.error(errText(e, '切换状态失败')) }
 }
 async function run(row: any) {
-  try { await createAutoTestRun(row.taskId); ElMessage.success('已创建执行记录') } catch { /* ignore */ }
+  try { await createAutoTestRun(row.taskId); ElMessage.success('已创建执行记录') } catch (e) { ElMessage.error(errText(e, '执行失败')) }
 }
 async function remove(row: any) {
-  try { await deleteAutoTestTask(row.taskId); ElMessage.success('已删除'); await load() } catch { /* ignore */ }
+  try { await deleteAutoTestTask(row.taskId); ElMessage.success('已删除'); await load() } catch (e) { ElMessage.error(errText(e, '删除失败')) }
 }
 
 onMounted(load)
