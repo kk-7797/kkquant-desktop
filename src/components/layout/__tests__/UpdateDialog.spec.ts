@@ -158,7 +158,7 @@ describe('UpdateDialog 检查更新弹窗', () => {
     await flushPromises()
     await buttonByText(browserWrapper, '打开发布页')!.trigger('click')
     await flushPromises()
-    expect(msg.info).toHaveBeenCalledWith('请手动访问 gitee.com/qink3636/kkquant-desktop/releases')
+    expect(msg.info).toHaveBeenCalledWith('请手动访问 gitee.com/qink3636/kkquant-releases/releases')
     expect(invokeMock).not.toHaveBeenCalled()
     browserWrapper.unmount()
 

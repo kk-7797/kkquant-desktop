@@ -133,13 +133,13 @@ async function doDownload() {
 
 async function doOpenRelease() {
   if (!isTauri()) {
-    ElMessage.info('请手动访问 gitee.com/qink3636/kkquant-desktop/releases')
+    ElMessage.info('请手动访问 gitee.com/qink3636/kkquant-releases/releases')
     return
   }
   try {
     await invoke('open_release_page')
   } catch {
-    ElMessage.error('打开浏览器失败，请手动访问 gitee.com/qink3636/kkquant-desktop/releases')
+    ElMessage.error('打开浏览器失败，请手动访问 gitee.com/qink3636/kkquant-releases/releases')
   }
 }
 

@@ -64,16 +64,15 @@ cargo clippy -- -D warnings
 
 ## 7. 许可证与贡献授权
 
-本项目自新版本起采用 [PolyForm Noncommercial License 1.0.0](LICENSE)，
-历史版本（≤ v2.0.1）仍为 MIT。
+本项目为闭源免费软件，适用 [《KK 量化免费软件许可协议 1.0》](LICENSE)；
+历史版本（≤ v2.0.1）为 MIT，其后至本次变更前的版本为 PolyForm Noncommercial 1.0.0，已授予的权利不受影响。
 
 提交贡献即表示你同意：
 
 1. 你拥有所提交内容的版权，或已获得足以按本项目协议再许可的授权；
 2. 每个提交使用 `git commit -s` 签署 Developer Certificate of Origin 1.1
    （https://developercertificate.org）；
-3. 授权维护者以 PolyForm Noncommercial 1.0.0 及单独的商业授权分发你的贡献。
-   如你代表公司贡献，请先联系维护者签署 CLA。
+3. 授权维护者按《KK 量化免费软件许可协议 1.0》分发你贡献的代码。如你代表公司贡献，请先联系维护者签署 CLA。
 
 不接受的提交：删除或修改版权声明、LICENSE、NOTICE、THIRD_PARTY_LICENSES；
 规避授权校验、构建指纹或署名机制。

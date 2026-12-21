@@ -23,5 +23,5 @@ SOFTWARE.
 ---
 
 范围声明：本 MIT 授权**仅适用于 sdk/kkquant-contracts/ 目录内的文件**。
-仓库其余部分（客户端、quant-desk 引擎、云端入口等）仍按仓库根目录的
-PolyForm Noncommercial License 1.0.0 授权，二者边界互不影响。
+仓库其余部分（客户端、quant-desk 引擎、云端入口等）按仓库根目录的
+《KK 量化免费软件许可协议 1.0》授权，二者边界互不影响。

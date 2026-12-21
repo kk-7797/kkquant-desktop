@@ -1,13 +1,14 @@
 # KKQuant · 桌面客户端
 
-> **授权说明**：个人学习、研究与非商业用途免费；**任何商业用途（含企业内部经营、SaaS、
-> 代客理财、二次分发售卖）须事先取得书面商业授权**。商业授权联系：qink3636@163.com。
-> 历史版本（≤ v2.0.1）仍按 MIT 协议发布，已授予的权利不受影响。
+> **授权说明**：本软件为**闭源免费软件**，安装包可免费下载使用（含个人与企业内部使用），
+> 无需授权码或解锁码；**不提供源代码**，禁止反向工程、反编译、二次分发、转售或托管运营。
+> 历史版本（≤ v2.0.1 为 MIT；其后的 PolyForm Noncommercial 1.0.0 版本）已授予的权利不受影响。
+> 官方下载页：[kkquant-releases](https://gitee.com/qink3636/kkquant-releases)。
 > 完整条款见 [LICENSE](LICENSE) 与 [NOTICE](NOTICE)。
 
 ![KKQuant](docs/brand/repo-cover.png)
 
-[![License: PolyForm Noncommercial](https://img.shields.io/badge/License-PolyForm%20Noncommercial-orange.svg)](LICENSE)
+[![License: KK Freeware 1.0](https://img.shields.io/badge/License-KK%20Freeware%201.0-blue.svg)](LICENSE)
 [![Version](https://img.shields.io/badge/version-2.0.7-blue.svg)](CHANGELOG.md)
 [![Tauri](https://img.shields.io/badge/Tauri-2.x-24C8DB.svg)](https://v2.tauri.app/)
 [![Vue](https://img.shields.io/badge/Vue-3-42B883.svg)](https://vuejs.org/)
@@ -21,7 +22,7 @@
 
 Tauri 2 + Vue 3 + TypeScript，安装包随带 Python 运行时，双击即用。
 
-[下载安装](#下载与安装) · [功能详解](docs/features.md) · [安装包 Release](https://gitee.com/qink3636/kkquant-desktop/releases) · [问题反馈](https://gitee.com/qink3636/kkquant-desktop/issues) · [GitHub 镜像](https://github.com/kk-7797/kkquant-desktop)
+[下载安装](#下载与安装) · [功能详解](docs/features.md) · [官方下载页](https://gitee.com/qink3636/kkquant-releases) · [安装包 Release](https://gitee.com/qink3636/kkquant-releases/releases) · [问题反馈](https://gitee.com/qink3636/kkquant-releases/issues)
 
 ![回测](docs/screenshots/06-backtest.webp)
 
@@ -93,22 +94,22 @@ Tauri 2 + Vue 3 + TypeScript，安装包随带 Python 运行时，双击即用�
 
 ## 下载与安装
 
-源码当前版本 **v2.0.7**（`package.json` / `Cargo.toml` / `tauri.conf.json` 三处一致，见 [CHANGELOG](CHANGELOG.md)；未发布改动见顶部「未发布」段）；下表为最近已发布安装包 **v1.0.53**，在 [Release v1.0.53](https://gitee.com/qink3636/kkquant-desktop/releases/tag/v1.0.53) 直接下载。两者口径不同：源码版本以三处版本常量为准，可下载产物以 Gitee Release 为准。
+源码仓库为私有仓库，**不对外公开源代码**；对外只通过公开的 [kkquant-releases](https://gitee.com/qink3636/kkquant-releases) 发布仓提供安装包。最近公开安装包为 **v2.0.6**，在 [Release v2.0.6](https://gitee.com/qink3636/kkquant-releases/releases/tag/v2.0.6) 直接下载；仓库内源码版本（v2.0.7）以 `package.json` / `Cargo.toml` / `tauri.conf.json` 三处为准，可下载产物以公开 Release 为准。
 
 | 平台 | 文件 | 说明 |
 | --- | --- | --- |
-| Windows x64 | [`KKQuant_1.0.53_x64-setup.exe`](https://gitee.com/qink3636/kkquant-desktop/releases/download/v1.0.53/KKQuant_1.0.53_x64-setup.exe) | 推荐，双击安装，装到当前用户目录，无需管理员权限 |
-| Windows x64 | [`KKQuant_1.0.53_x64_zh-CN.msi`](https://gitee.com/qink3636/kkquant-desktop/releases/download/v1.0.53/KKQuant_1.0.53_x64_zh-CN.msi) | 批量分发 / 静默安装（`msiexec /i ... /qn`） |
+| Windows x64 | [`KKQuant_2.0.6_x64-setup.exe`](https://gitee.com/qink3636/kkquant-releases/releases/download/v2.0.6/KKQuant_2.0.6_x64-setup.exe) | 推荐，双击安装，装到当前用户目录，无需管理员权限 |
+| Windows x64 | [`KKQuant_2.0.6_x64_zh-CN.msi`](https://gitee.com/qink3636/kkquant-releases/releases/download/v2.0.6/KKQuant_2.0.6_x64_zh-CN.msi) | 批量分发 / 静默安装（`msiexec /i ... /qn`） |
 
-Gitee 为当前主发布渠道，全部历史版本都在 [Gitee Releases](https://gitee.com/qink3636/kkquant-desktop/releases)；GitHub 侧同 tag 的 Release 页面会滞后，需要时以 Gitee 的产物为准。
+全部历史版本与 KKDate / KKTrade 安装包都在 [公开下载仓 Releases](https://gitee.com/qink3636/kkquant-releases/releases)，KKDate / KKTrade 最新包见 [release-20261221](https://gitee.com/qink3636/kkquant-releases/releases/tag/release-20261221)。
 
-安装包大小与 SHA256 随 [Release v1.0.53](https://gitee.com/qink3636/kkquant-desktop/releases/tag/v1.0.53) 说明公布（不在仓库里重复记录，避免与产物不一致）。
+安装包大小与 SHA256 随对应 Release 说明公布（不在仓库里重复记录，避免与产物不一致）。
 
 **系统要求**：Windows 10 1809 及以上（x64），WebView2 运行时（Win10/11 一般已自带）。首次启动会初始化本地量化引擎运行时，需要网络可用。
 
 安装包未做代码签名，SmartScreen 可能提示"未知发布者"，点「更多信息 → 仍要运行」即可。客户端已接入每日启动检查与一键更新；正式发布需用 `TAURI_SIGNING_PRIVATE_KEY` 签名安装包并更新 `updates/desktop-latest.json`，否则自动安装会因签名缺失失败，可在弹窗里直接打开发布页手动下载覆盖安装。
 
-macOS / Linux 目前没有官方签名包，可按 [构建安装包](#构建安装包) 自行编译；代码本身跨平台。
+macOS / Linux 目前没有官方安装包；源码为私有，不提供对外源码构建。
 
 首次启动会停在模式选择页，两张卡把差异写清楚：
 
@@ -160,6 +161,8 @@ macOS / Linux 目前没有官方签名包，可按 [构建安装包](#构建安�
 
 ## 从源码运行
 
+> 源码仓库为私有仓库，仅授权开发者可访问；最终用户请直接下载安装包（见[下载与安装](#下载与安装)）。
+
 前置：Node ≥ 22.13、pnpm 12（唯一包管理器，锁文件为 `pnpm-lock.yaml`，勿用 `npm install` 以免生成第二份锁文件）、Rust stable，系统依赖见 [Tauri 2 Prerequisites](https://v2.tauri.app/start/prerequisites/)。
 
 ```bash
@@ -208,22 +211,22 @@ pnpm build:tauri   # Windows: msi / nsis；macOS: dmg / app
 
 缺少运行时资源时 `tauri build` 会在打包阶段失败；`pnpm dev` / `pnpm dev:tauri` 不受影响（本地引擎缺失时桌面端走远程网关）。
 
-## 开源范围
+## 闭源与授权范围
 
-本仓库是**客户端 + 本机量化引擎的完整源码仓**，PolyForm Noncommercial 1.0.0 协议（历史版本为 MIT，见 [LICENSE](LICENSE)），包含：
+本仓库是私有的**客户端 + 本机量化引擎源码仓**（不对外公开，不提供源代码），自新版本起适用 [《KK 量化免费软件许可协议 1.0》](LICENSE)（历史版本为 MIT / PolyForm Noncommercial 1.0.0），包含：
 
 - `src/`：前端全部业务视图、组合式函数、设计令牌（亮 / 暗 / 黑金 ink 三主题 + 跟随系统）
 - `packages/agent-core/`：本地智能体内核（12 个只打本机的工具）
 - `src-tauri/`：Rust 侧命令、托盘、快捷键、自动更新与打包配置
 - `quant-desk/`：本机 Python 量化引擎源码（回测、风控、MCP 服务端、Octop 技能）
 
-不包含在仓库内、也不受本协议约束的内容：
+不随安装包对外提供、也不受本协议约束的内容：
 
 - 云端服务端（网关、行情/交易代理、调度与计费）
 - 打包用的 Python 运行时与 wheels（第三方二进制，按各自许可证分发）
 - 签名私钥、证书、CI Secret、部署凭据与真实账户信息
 
-也就是说：客户端与本机引擎的源码可以阅读、修改，并按 [LICENSE](LICENSE) 用于非商业目的；商业用途需取得书面授权。要跑通在线模式的云端能力，仍需自备网关服务。云端服务端代码不随本仓库开源，但客户端的云端入口（转存、云端运行）不额外收费、不设兑换码，不影响本地功能的完整可用。
+对外发布只提供**可执行安装包**（公开仓 `kkquant-releases`）：安装包免费使用（含个人与企业内部使用），无需授权码；禁止获取或反推源代码、反向工程、反编译、二次分发、转售与托管运营。在线模式的云端入口（转存、云端运行）不额外收费、不设兑换码，不影响本地功能的完整可用；云端服务端不对外提供，在线模式需自备网关服务。
 
 ## 签名与发布
 
@@ -231,7 +234,7 @@ pnpm build:tauri   # Windows: msi / nsis；macOS: dmg / app
 
 - updater 公钥已写入 `src-tauri/tauri.conf.json` 的 `plugins.updater.pubkey`，私钥不入库
 - Windows 代码签名、macOS Developer ID 与公证凭据均通过环境变量注入，不提交
-- 发布流程：构建 → 产物上传到本仓库 [Releases](https://gitee.com/qink3636/kkquant-desktop/releases) → 更新 `desktop-latest.json`
+- 发布流程：构建 → 产物上传到公开下载仓 [kkquant-releases Releases](https://gitee.com/qink3636/kkquant-releases/releases) → 更新 `desktop-latest.json`
 
 | 变量 | 用途 |
 | --- | --- |
@@ -266,7 +269,7 @@ pnpm build:tauri   # Windows: msi / nsis；macOS: dmg / app
 
 **单机模式需要联网吗？** 日常使用不需要。策略、回测、模拟盘、台账都在本机，断网完全可用；只有启动时的版本检查会请求一次固定清单，失败就静默跳过，不影响进入客户端。
 
-**不开源的部分会不会影响使用？** 不影响下载安装版的使用，也不影响本地构建客户端与本机引擎；只影响在线模式的云端能力（需自备云端服务端），详见[开源范围](#开源范围)。
+**不开源源码会不会影响使用？** 不影响。安装包可免费下载使用（含个人与企业内部使用），无需授权码，全部本地功能完整可用；只影响在线模式的云端能力（需自备云端服务端），详见[闭源与授权范围](#闭源与授权范围)。
 
 **策略会上传到云端吗？** 不会自动上传。在线模式下也需要显式点「转存到云端」并二次确认。
 
@@ -280,15 +283,13 @@ pnpm build:tauri   # Windows: msi / nsis；macOS: dmg / app
 
 ## 许可证
 
-[PolyForm Noncommercial 1.0.0](LICENSE)，Copyright (c) 2026 KKQuant。
-个人学习与非商业用途免费；商业使用需取得书面授权，请联系 qink3636@163.com。
-历史版本（≤ v2.0.1）仍为 MIT。
+[《KK 量化免费软件许可协议 1.0》](LICENSE)（KK Quant Freeware License 1.0），Copyright (c) 2026 KKQuant。
 
-**外围契约单独以 MIT 发布**：[`sdk/kkquant-contracts/`](sdk/kkquant-contracts/) 只定义数据能力 /
-Provider / 因子 / 工具审计的**接口形状**，不含撮合、风控与实盘逻辑，社区可据此编写适配器与
-插件而不触碰核心授权。核心引擎与客户端的 NC 授权不变；该分层的正式对外发布以权利人确认为准。
+闭源免费软件：安装包免费使用（含个人与企业内部使用），无需授权码；不提供源代码，禁止反向工程、反编译、二次分发、转售与托管运营。
+历史版本：v2.0.1 及更早版本为 MIT；其后的版本为 PolyForm Noncommercial 1.0.0，已合法取得该等版本副本的使用者保留其原有许可权利。
+联系方式：qink3636@163.com。完整条款以 [LICENSE](LICENSE) 为准。
 
-如果这个项目对你有帮助，欢迎 Star 支持一下，这会让更多人看到它。
+如果这个项目对你有帮助，欢迎在公开下载仓 [kkquant-releases](https://gitee.com/qink3636/kkquant-releases) 点 Star 支持一下。
 
 ## 支持
 
@@ -300,7 +301,7 @@ Provider / 因子 / 工具审计的**接口形状**，不含撮合、风控与�
 
 ## 仓库结构（开发者）
 
-本仓库是客户端**唯一源码仓库**（2026-11-20 起）：[Gitee](https://gitee.com/qink3636/kkquant-desktop) 为主仓，[GitHub](https://github.com/kk-7797/kkquant-desktop) 为同步镜像，两个仓代码同源、提交历史一致；安装包在两端 Release 都提供（GitHub 侧文件名统一为 `KKQuant_<版本>_x64-setup.exe` / `KKQuant_<版本>_x64_zh-CN.msi`）。
+本仓库是客户端**私有源码仓库**（Gitee，不对外公开；GitHub 同步镜像同为私有仓库），不提供对外源码访问。公开可见的只有发布仓 [kkquant-releases](https://gitee.com/qink3636/kkquant-releases)：只存放安装包、内核包与更新清单（`desktop-latest.json`），不含任何源代码。
 
 - 根目录：Tauri 2 + Vue 3 前端（`src/`、`public/`）
 - `src-tauri/`：Rust 侧（窗口 / 托盘 / 拉起本机引擎）；`src-tauri/resources/` 放打包运行时（python 与 wheels，体积大，已在 `.gitignore` 忽略，用 `scripts/prepare-offline-runtime.ps1` 重新下载）

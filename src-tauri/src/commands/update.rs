@@ -194,7 +194,7 @@ pub async fn download_and_install(app: AppHandle) -> Result<(), String> {
 ///
 /// 地址写死、命令不接受参数——渲染层即便被注入，也只可能打开发布页，
 /// 不会被当成"任意 URL 打开器"滥用。
-const RELEASE_PAGE: &str = "https://gitee.com/qink3636/kkquant-desktop/releases";
+const RELEASE_PAGE: &str = "https://gitee.com/qink3636/kkquant-releases/releases";
 
 #[tauri::command]
 pub async fn open_release_page() -> Result<(), String> {
