@@ -163,8 +163,8 @@ onMounted(async () => {
 .report-body--html :deep(table) { border-collapse: collapse; }
 .report-body--html :deep(td),
 .report-body--html :deep(th) { border: 1px solid var(--kk-border-divider); padding: 4px 8px; }
-.trail-loading { color: var(--kk-text-secondary); font-size: var(--kk-font-size-caption); padding: 8px 0; }
+.trail-loading { color: var(--kk-text-secondary); font-size: var(--kk-font-size-xs); padding: 8px 0; }
 .trail-title { font-weight: 600; color: var(--kk-text-primary); }
-.trail-meta { font-size: var(--kk-font-size-caption); color: var(--kk-text-secondary); margin-top: 2px; }
+.trail-meta { font-size: var(--kk-font-size-xs); color: var(--kk-text-secondary); margin-top: 2px; }
 .trail-opinion { margin-top: 4px; white-space: pre-wrap; word-break: break-word; color: var(--kk-text-primary); }
 </style>

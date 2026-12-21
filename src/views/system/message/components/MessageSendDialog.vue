@@ -442,7 +442,7 @@ watch(() => props.modelValue, (v) => {
 }
 .user-search-error {
   margin-top: 4px;
-  font-size: 12px;
+  font-size: var(--kk-font-size-sm);
   color: var(--kk-warning);
   display: flex;
   align-items: center;
