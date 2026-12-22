@@ -6,7 +6,7 @@
  * 不判断渠道是否就绪——在线 / 预演 / 硬阻塞由 enablement 与后端裁决负责。
  *
  * 口径（2.0.1 三端拆分）：
- *  - fqgate：历史 key，语义已是 KKTrade 本机交易网关（默认 127.0.0.1:17800）；
+ *  - kktrade：KKTrade 本机交易网关（默认 127.0.0.1:17800）；
  *  - relay / guling：2.0.1 起停用，仅历史运行记录回看；
  *  - 空值显示「未指定」，不再缺省回退成 relay。
  */
@@ -32,12 +32,12 @@ const CHANNEL_MAP: Record<string, ChannelLabel> = {
     desc: '历史受控端通道，仅用于回看旧运行记录',
     tone: 'muted',
   },
-  'quantdesk-fqgate': {
+  'quantdesk-kktrade': {
     label: 'KKTrade 本机网关',
-    desc: '历史 key，实际走 kktrade 交易网关',
+    desc: 'Java 统一客户端适配器，实际走 kktrade 交易网关',
     tone: 'ok',
   },
-  fqgate: {
+  kktrade: {
     label: 'KKTrade 本机网关',
     desc: '实盘下单统一走 kktrade（127.0.0.1:17800）',
     tone: 'ok',

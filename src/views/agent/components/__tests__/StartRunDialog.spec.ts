@@ -125,7 +125,7 @@ describe('StartRunDialog 启动运行弹窗', () => {
     expect(wrapper.emitted('update:live-confirmed')).toEqual([[true]])
 
     await wrapper.find('.funds-stub').trigger('click')
-    expect(wrapper.emitted('refresh-funds')).toEqual([['fqgate']])
+    expect(wrapper.emitted('refresh-funds')).toEqual([['kktrade']])
 
     const buttons = wrapper.findAll('.btn-stub')
     expect(buttons.map((b) => b.text())).toEqual(['取消', '确认启动实盘'])

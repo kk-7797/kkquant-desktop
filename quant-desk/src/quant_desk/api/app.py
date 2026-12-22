@@ -210,7 +210,7 @@ class ChannelOrderRequest(BaseModel):
     order_type: str = "LIMIT"
     client_order_id: str | None = None
     device_id: str | None = None
-    channel: str = Field("fqgate", description="目标通道协议；Phase D 仅支持 fqgate")
+    channel: str = Field("kktrade", description="目标通道协议；Phase D 仅支持 fqgate")
     strategy_id: str | None = Field(
         None, description="产生该信号的本机策略 id（补传门控用；不传则回执按仅本机处理）")
 
@@ -455,8 +455,8 @@ def _read_client(app: FastAPI, channel: str | None) -> Any:
     未知或尚未实现只读的通道直接 400：宁可报"这接口不支持该通道"，
     也不要拿 relay 的持仓去冒充 KKTrade 的持仓。
     """
-    code = (channel or "fqgate").strip().lower()
-    if code == "fqgate":
+    code = (channel or "kktrade").strip().lower()
+    if code == "kktrade":
         return _state(app, "fqgate_trade")
     if code in ("guling", "relay"):
         return _state(app, "trader")
@@ -558,7 +558,7 @@ def _channel_enablement(settings: Any, fqgate_trade: Any | None,
     codes: list[str] = []
     warnings: list[str] = []
 
-    if code == "fqgate":
+    if code == "kktrade":
         token = str(getattr(getattr(settings, "api", None), "channel_token", "") or "").strip()
         if not token:
             # 只影响程序化入口；人工 /api/order 走 advice 门禁 + 登录态，不依赖该令牌
@@ -1361,7 +1361,7 @@ def create_app() -> FastAPI:
         return {"ok": True, "channels": channels}
 
     @app.get("/api/channel/account")
-    async def channel_account(channel: str = "fqgate") -> dict[str, Any]:
+    async def channel_account(channel: str = "kktrade") -> dict[str, Any]:
         """实盘资金账户同步（只读）：把券商端的资金/持仓快照回读给客户端。
 
         fqgate 走 FQGate 的 /v2/trade/summary——字段已带溯源（*Source）与
@@ -1370,7 +1370,7 @@ def create_app() -> FastAPI:
         guling 走受控端 balance（available_cash / cash），映射成同一套
         availableAmount 字段，前端两种通道用同一个卡片展示，口径一致。
         """
-        code_channel = (channel or "fqgate").strip().lower()
+        code_channel = (channel or "kktrade").strip().lower()
         client = _read_client(app, code_channel)
         summary = getattr(client, "summary", None)
         if summary is not None:
@@ -1516,14 +1516,14 @@ def create_app() -> FastAPI:
 
     @app.get("/api/risk/overview")
     async def risk_overview(request: Request,
-                            channel: str = "fqgate") -> dict[str, Any]:
+                            channel: str = "kktrade") -> dict[str, Any]:
         """风险三指标：集中度 / 今日盈亏 / 日内额度。
 
         三项出自同一份持仓快照（按 ``channel`` 取数：默认 fqgate / KKTrade，可传其他已注册通道），
         行情只取一次。行情不可用时今日盈亏返回 ``value=None`` + 原因——绝不写 0，
         界面据此显示「不可用」而不是「今天没亏」。
         """
-        code_channel = (channel or "fqgate").strip().lower()
+        code_channel = (channel or "kktrade").strip().lower()
         risk_compute = _state(app, "risk_compute")
         rows: list[PositionRow] = []
         source = "none"
@@ -1988,39 +1988,39 @@ def create_app() -> FastAPI:
         return result.as_dict()
 
     @app.get("/api/trader/balance")
-    async def trader_balance(channel: str = "fqgate") -> dict[str, Any]:
+    async def trader_balance(channel: str = "kktrade") -> dict[str, Any]:
         return await _query(_read_client(app, channel).balance)
 
     @app.get("/api/trader/position")
-    async def trader_position(channel: str = "fqgate") -> dict[str, Any]:
+    async def trader_position(channel: str = "kktrade") -> dict[str, Any]:
         return await _query(_read_client(app, channel).position)
 
     @app.get("/api/trader/orders-active")
-    async def trader_orders_active(channel: str = "fqgate") -> dict[str, Any]:
+    async def trader_orders_active(channel: str = "kktrade") -> dict[str, Any]:
         return await _query(_read_client(app, channel).orders_active)
 
     @app.get("/api/trader/orders-filled")
-    async def trader_orders_filled(channel: str = "fqgate") -> dict[str, Any]:
+    async def trader_orders_filled(channel: str = "kktrade") -> dict[str, Any]:
         return await _query(_read_client(app, channel).orders_filled)
 
     @app.get("/api/trader/watchlist")
-    async def trader_watchlist(channel: str = "fqgate") -> dict[str, Any]:
+    async def trader_watchlist(channel: str = "kktrade") -> dict[str, Any]:
         # fqgate 侧自选股属于行情账号（明确 unsupported），传 channel 就能看到真实原因，
         # 而不是继续拿 relay 的自选股冒充
         return await _query(_read_client(app, channel).watchlist)
 
     @app.get("/api/trader/accounts")
-    async def trader_accounts(channel: str = "fqgate") -> dict[str, Any]:
+    async def trader_accounts(channel: str = "kktrade") -> dict[str, Any]:
         # fqgate 的 list_accounts 走插件交易通道的账户查询
         return await _query(_read_client(app, channel).list_accounts)
 
     @app.get("/api/trader/settlement")
-    async def trader_settlement(date_range: str = "", channel: str = "fqgate") -> dict[str, Any]:
+    async def trader_settlement(date_range: str = "", channel: str = "kktrade") -> dict[str, Any]:
         # fqgate 侧 settlement 明确不支持（返回 failed + 原因），不做隐式兜底
         return await _query(lambda: _read_client(app, channel).settlement(date_range))
 
     @app.post("/api/trader/query-order")
-    async def trader_query_order(req: QueryOrderRequest, channel: str = "fqgate") -> dict[str, Any]:
+    async def trader_query_order(req: QueryOrderRequest, channel: str = "kktrade") -> dict[str, Any]:
         if not req.client_order_id and not req.entrust_no:
             raise HTTPException(400, "client_order_id 与 entrust_no 至少给一个")
         return await _query(lambda: _read_client(app, channel).query_order(
@@ -2028,7 +2028,7 @@ def create_app() -> FastAPI:
             device_id=req.device_id))
 
     @app.get("/api/trader/tools")
-    async def trader_tools(channel: str = "fqgate") -> dict[str, Any]:
+    async def trader_tools(channel: str = "kktrade") -> dict[str, Any]:
         # fqgate 有自己的工具清单（只读查询命令 + 写操作），传 channel 才能看到对应后端能力
         return await _query(_read_client(app, channel).tools)
 
@@ -2076,7 +2076,7 @@ def create_app() -> FastAPI:
 
         # 通道解析：默认 guling 与既有行为完全一致；fqgate 走插件交易并强制契约校验
         registry: ChannelRegistry = _state(app, "channel_registry")
-        code_channel = (req.channel or "fqgate").strip().lower()
+        code_channel = (req.channel or "kktrade").strip().lower()
         entry = registry.get(code_channel)
         if entry is None:
             _audit("order_blocked_unknown_channel",
@@ -2131,7 +2131,7 @@ def create_app() -> FastAPI:
                 })
 
         trader: TraderClient = _state(app, "trader")
-        client: Any = (_state(app, "fqgate_trade") if code_channel == "fqgate" else trader)
+        client: Any = (_state(app, "fqgate_trade") if code_channel == "kktrade" else trader)
         # W2-4：发单前抓一份该标的的仓位快照，回执才能算"这笔让仓位变了多少"。
         # 抓不到不算错——回执会明说"缺发单前快照，算不出持仓变化"。
         position_before: dict[str, Any] | None = None
@@ -2144,7 +2144,7 @@ def create_app() -> FastAPI:
         fn = client.buy if req.side == "buy" else client.sell
         try:
             result = await fn(req.stock_no, req.amount, req.price,
-                              order_type=("LIMIT" if code_channel == "fqgate"
+                              order_type=("LIMIT" if code_channel == "kktrade"
                                           else req.order_type),
                               client_order_id=coid,
                               device_id=req.device_id)
@@ -2283,7 +2283,7 @@ def create_app() -> FastAPI:
         """
         settings = _state(app, "settings")
         registry: ChannelRegistry = _state(app, "channel_registry")
-        code_channel = (req.channel or "fqgate").strip().lower()
+        code_channel = (req.channel or "kktrade").strip().lower()
         entry = registry.get(code_channel)
         if entry is None:
             raise HTTPException(400, f"未知通道 {req.channel!r}；可用："
@@ -2312,7 +2312,7 @@ def create_app() -> FastAPI:
                 "violations": verdict.violations,
             })
 
-        if code_channel == "fqgate":
+        if code_channel == "kktrade":
             client: KKTradeClient = _state(app, "fqgate_trade")
             result = await client.cancel(req.entrust_no,
                                         client_order_id=req.client_order_id,
@@ -2705,7 +2705,7 @@ def create_app() -> FastAPI:
             "all_stop", _state(app, "emergency").all_stop(_state(app, "strategy")))
 
     @app.post("/api/emergency/all-close")
-    async def emergency_all_close(channel: str = "fqgate",
+    async def emergency_all_close(channel: str = "kktrade",
                                   price_source: str | None = None) -> dict[str, Any]:
         """一键全平。
 
@@ -2720,7 +2720,7 @@ def create_app() -> FastAPI:
                 quote_last=lambda symbol: _quote_last_price(app, symbol)))
 
     @app.post("/api/emergency/cancel")
-    async def emergency_cancel(channel: str = "fqgate") -> dict[str, Any]:
+    async def emergency_cancel(channel: str = "kktrade") -> dict[str, Any]:
         client = _read_client(app, channel)
         return await _run_emergency(
             "cancel",

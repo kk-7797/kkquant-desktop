@@ -138,7 +138,7 @@ const localChannelsPayload = {
   ok: true,
   channels: [
     {
-      spec: { code: 'fqgate', label: 'KKTrade 本机交易网关', desktop_supported: true, notes: 'xiadan/query 501 → 强制 dry_run' },
+      spec: { code: 'kktrade', label: 'KKTrade 本机交易网关', desktop_supported: true, notes: 'xiadan/query 501 → 强制 dry_run' },
       pregate: {
         status: 'login_required',
         live_allowed: false,
@@ -162,7 +162,7 @@ beforeEach(() => {
   getLocalChannelAccount.mockReset()
   getLocalChannelAccount.mockResolvedValue({
     ok: true,
-    channel: 'fqgate',
+    channel: 'kktrade',
     account: { loggedIn: true, totalAsset: 12345.67, availableAmount: 12345.67, marketValue: 0, positionRowCount: 0, partial: false }
   })
   getLocalHealth.mockReset()
@@ -248,7 +248,7 @@ describe('账户管理页 · 单机模式', () => {
     const wrapper = mount(AccountsView, { global: { stubs } })
     await flushPromises()
 
-    expect(getLocalChannelAccount).toHaveBeenCalledWith('fqgate')
+    expect(getLocalChannelAccount).toHaveBeenCalledWith('kktrade')
     expect(getLocalPaperSummaryTyped).not.toHaveBeenCalled()
     const text = wrapper.text()
     expect(text).toContain('实盘资金同步')
@@ -321,11 +321,11 @@ describe('渠道管理页 · 单机模式', () => {
     const text = wrapper.text()
     expect(text).toContain('渠道管理')
     expect(text).toContain('KKTrade 本机交易网关')
-    expect(text).not.toContain('fqgate')
+    expect(text).not.toContain('kktrade')
     expect(text).toContain('只预演不发包')
     // allow_live 的修法指向卡片上的开关，不再让用户改环境变量
     expect(text).toContain('在本卡片打开「实盘发包」开关')
-    // fqgate 卡片带「实盘发包」开关（默认关：只预演）
+    // kktrade 卡片带「实盘发包」开关（默认关：只预演）
     expect(text).toContain('实盘发包')
     expect(text).toContain('已关闭：只预演，不向券商发真实委托')
     expect(text).toContain('行情已连接')
@@ -359,7 +359,7 @@ describe('渠道管理页 · 在线模式', () => {
       blockers: [],
       channels: [
         {
-          spec: { code: 'fqgate', name: 'KKTrade 本机交易网关' },
+          spec: { code: 'kktrade', name: 'KKTrade 本机交易网关' },
           pregate: { status: 'login_required', live_allowed: false, detail: '服务端透传：插件查询不可用' },
           enablement: { ready: false, blockers: ['QD_CHANNEL_TOKEN 未配置'], blocker_codes: ['token_missing'] }
         }
@@ -377,7 +377,7 @@ describe('渠道管理页 · 在线模式', () => {
     expect(text).toContain('服务端 · 与网页端同步')
     expect(text).toContain('服务端 /quant/broker')
     expect(text).toContain('KKTrade 本机交易网关')
-    expect(text).not.toContain('fqgate')
+    expect(text).not.toContain('kktrade')
     expect(text).toContain('QD_CHANNEL_TOKEN 未配置')
     expect(text).toContain('1 / 2 可用')
     expect(getLocalHealth).not.toHaveBeenCalled()

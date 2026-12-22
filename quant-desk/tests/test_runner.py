@@ -414,7 +414,7 @@ async def test_start_run_live_requires_ready_channel(manager: RunManager, svc):
         trader=FakeOrderClient(), registry=FakeRegistry(ready=False,
                                                         reason="FQGate 未启动"))
     with pytest.raises(ValueError, match="FQGate 未启动"):
-        await strict.start_run(strategy_id=sid, mode="live", channel="fqgate",
+        await strict.start_run(strategy_id=sid, mode="live", channel="kktrade",
                                symbols=["600000"])
     assert strict.store.list(status="running") == []
 
@@ -505,7 +505,7 @@ async def test_start_run_live_uses_channel_funds(svc, run_store, paper):
         paper_account=paper, fqgate_trade=FakeOrderClient(),
         trader=FakeOrderClient(), registry=FakeRegistry())
     try:
-        run = await mgr.start_run(strategy_id=sid, mode="live", channel="fqgate",
+        run = await mgr.start_run(strategy_id=sid, mode="live", channel="kktrade",
                                   symbols=["600000"], capital=999_999)
         assert run.capital == 100_000.0
     finally:
@@ -521,7 +521,7 @@ async def test_live_fqgate_unreadable_funds_fail_closed(svc, run_store, paper):
         trader=FakeOrderClient(), registry=FakeRegistry(ready=True))
     try:
         with pytest.raises(ValueError, match="读不到券商可用资金"):
-            await mgr.start_run(strategy_id=sid, mode="live", channel="fqgate",
+            await mgr.start_run(strategy_id=sid, mode="live", channel="kktrade",
                                 symbols=["600000"], capital=100_000)
         assert run_store.list(status="running") == []
     finally:
@@ -557,7 +557,7 @@ async def test_live_tiny_funds_kept_to_the_cent(svc, run_store, paper):
         paper_account=paper, fqgate_trade=TinyFundsClient(),
         trader=FakeOrderClient(), registry=FakeRegistry(ready=True))
     try:
-        run = await mgr.start_run(strategy_id=sid, mode="live", channel="fqgate",
+        run = await mgr.start_run(strategy_id=sid, mode="live", channel="kktrade",
                                   symbols=["600000"], capital=100_000)
         assert run.capital == 0.01
     finally:
@@ -578,7 +578,7 @@ async def test_live_zero_funds_rejected_with_explicit_amount(svc, run_store, pap
         trader=FakeOrderClient(), registry=FakeRegistry(ready=True))
     try:
         with pytest.raises(ValueError, match="可用资金为 0.00 元"):
-            await mgr.start_run(strategy_id=sid, mode="live", channel="fqgate",
+            await mgr.start_run(strategy_id=sid, mode="live", channel="kktrade",
                                 symbols=["600000"], capital=100_000)
     finally:
         mgr.shutdown()
@@ -595,12 +595,12 @@ async def test_live_start_reserves_capital_of_other_running_instances(
         trader=FakeOrderClient(), registry=FakeRegistry())
     try:
         first = await mgr.start_run(strategy_id=sid_a, mode="live",
-                                    channel="fqgate", symbols=["600000"])
+                                    channel="kktrade", symbols=["600000"])
         assert first.capital == 100_000.0
 
         with pytest.raises(ValueError, match="其他运行中的实盘实例预留"):
             await mgr.start_run(strategy_id=sid_b, mode="live",
-                                channel="fqgate", symbols=["600000"])
+                                channel="kktrade", symbols=["600000"])
         assert [r.id for r in run_store.list(status="running")] == [first.id]
     finally:
         mgr.shutdown()
@@ -617,14 +617,14 @@ async def test_live_start_uses_capital_left_after_other_invested(
         trader=FakeOrderClient(), registry=FakeRegistry())
     try:
         first = await mgr.start_run(strategy_id=sid_a, mode="live",
-                                    channel="fqgate", symbols=["600000"])
+                                    channel="kktrade", symbols=["600000"])
         # 实例 A 已投入 2 万（1000 股 × 20 元），券商可用资金里已扣掉这 2 万
         run_store.save_positions(first.id, {"USHA600000": 1000})
         run_store.save_position_meta(
             first.id, {"USHA600000": {"avg_cost": 20.0, "high": 21.0}})
 
         second = await mgr.start_run(strategy_id=sid_b, mode="live",
-                                     channel="fqgate", symbols=["600000"])
+                                     channel="kktrade", symbols=["600000"])
         assert second.capital == 20_000.0
     finally:
         mgr.shutdown()
@@ -641,7 +641,7 @@ async def test_sim_run_does_not_reserve_live_capital(svc, run_store, paper):
     try:
         await mgr.start_run(strategy_id=sid_sim, mode="sim", symbols=["600000"])
         live = await mgr.start_run(strategy_id=sid_live, mode="live",
-                                   channel="fqgate", symbols=["600000"])
+                                   channel="kktrade", symbols=["600000"])
         assert live.capital == 100_000.0
     finally:
         mgr.shutdown()
@@ -658,7 +658,7 @@ async def test_live_force_exit_submits_once_and_respects_open_order(
         trader=FakeOrderClient(), registry=FakeRegistry())
     try:
         run = await mgr.start_run(strategy_id=sid, mode="live",
-                                  channel="fqgate", symbols=["600000"])
+                                  channel="kktrade", symbols=["600000"])
         run_store.save_positions(run.id, {"USHA600000": 1000})
         run_store.save_position_meta(
             run.id, {"USHA600000": {"avg_cost": 10.0, "high": 11.0}})
@@ -686,7 +686,7 @@ async def test_reconcile_live_applies_fallback_fill(svc, run_store, paper):
         trader=FakeOrderClient(), registry=FakeRegistry())
     try:
         run = await mgr.start_run(strategy_id=sid, mode="live",
-                                  channel="fqgate", symbols=["600000"])
+                                  channel="kktrade", symbols=["600000"])
         run_store.save_positions(run.id, {"USHA600000": 1000})
         run_store.save_position_meta(
             run.id, {"USHA600000": {"avg_cost": 10.0, "high": 11.0}})
@@ -827,7 +827,7 @@ async def test_live_tick_places_channel_order(manager: RunManager, svc):
         paper_account=PaperTradingAccount(), fqgate_trade=client,
         trader=FakeOrderClient(), registry=FakeRegistry(ready=True))
     run = await live_mgr.start_run(strategy_id=sid, mode="live",
-                                   channel="fqgate", symbols=["600000"],
+                                   channel="kktrade", symbols=["600000"],
                                    capital=100_000.0)
     s = await svc.get(sid)
     assert s.status == "live"
@@ -862,7 +862,7 @@ async def test_live_rejected_order_keeps_position_unchanged(manager: RunManager,
         paper_account=PaperTradingAccount(), fqgate_trade=client,
         trader=FakeOrderClient(), registry=FakeRegistry(ready=True))
     run = await live_mgr.start_run(strategy_id=sid, mode="live",
-                                   channel="fqgate", symbols=["600000"])
+                                   channel="kktrade", symbols=["600000"])
     await live_mgr.manual_tick(run.id)
     client.reject_all()
     await live_mgr._reconcile_orders(live_mgr.store.get(run.id))
@@ -883,7 +883,7 @@ async def test_live_orders_use_unique_client_order_ids(manager: RunManager, svc)
         paper_account=PaperTradingAccount(), fqgate_trade=client,
         trader=FakeOrderClient(), registry=FakeRegistry(ready=True))
     run = await live_mgr.start_run(strategy_id=sid, mode="live",
-                                   channel="fqgate",
+                                   channel="kktrade",
                                    symbols=["600000", "600519"],
                                    capital=200_000.0)
     result = await live_mgr.manual_tick(run.id)
@@ -904,7 +904,7 @@ async def test_live_tick_rejects_offline_sample(manager: RunManager, svc):
         fqgate_trade=client, trader=FakeOrderClient(),
         registry=FakeRegistry(ready=True))
     run = await live_mgr.start_run(strategy_id=sid, mode="live",
-                                   channel="fqgate", symbols=["600000"])
+                                   channel="kktrade", symbols=["600000"])
     result = await live_mgr.manual_tick(run.id)
     assert result["executed"] == []
     assert any("离线样例" in x["reason"] for x in result["skipped"])
@@ -922,7 +922,7 @@ async def test_live_tick_channel_down_fails_closed(manager: RunManager, svc):
         paper_account=PaperTradingAccount(), fqgate_trade=client,
         trader=FakeOrderClient(), registry=registry)
     run = await live_mgr.start_run(strategy_id=sid, mode="live",
-                                   channel="fqgate", symbols=["600000"])
+                                   channel="kktrade", symbols=["600000"])
     registry.ready = False  # 启动后通道掉线
     registry.reason = "FQGate 掉线"
     result = await live_mgr.manual_tick(run.id)
@@ -940,7 +940,7 @@ async def test_live_sell_uses_run_positions(manager: RunManager, svc):
         paper_account=PaperTradingAccount(), fqgate_trade=client,
         trader=FakeOrderClient(), registry=FakeRegistry(ready=True))
     run = await live_mgr.start_run(strategy_id=sid, mode="live",
-                                   channel="fqgate", symbols=["600000"])
+                                   channel="kktrade", symbols=["600000"])
     await live_mgr.manual_tick(run.id)  # 买入：提交委托
     client.fill_all()  # 柜台成交
     await live_mgr._reconcile_orders(live_mgr.store.get(run.id))
@@ -1077,7 +1077,7 @@ async def test_live_tick_persists_running_high_for_trailing_stop(manager, svc):
     try:
         sid = await _create_strategy(svc)
         run = await mgr.start_run(strategy_id=sid, mode="live",
-                                  channel="fqgate", symbols=["600000"])
+                                  channel="kktrade", symbols=["600000"])
         mgr.store.save_positions(run.id, {"USHA600000": 100})
         mgr.store.save_position_meta(run.id, {"USHA600000": {
             "avg_cost": 10.0, "high": 10.0, "opened_at": ""}})

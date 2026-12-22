@@ -73,10 +73,10 @@ class TradeChannelSpec:
 # 通道规格实例（4 个）
 # ────────────────────────────────────────────────────────────────
 
-FQGATE_SPEC = TradeChannelSpec(
+KKTRADE_SPEC = TradeChannelSpec(
     # 内部 code 保留 ``fqgate``：历史运行记录、API 参数和前端路由都用它做键。
     # 2.0.1 起它的语义已经换成「kktrade 本机交易网关」，实际发包只走 kktrade。
-    code="fqgate",
+    code="kktrade",
     label="KKTrade 本机交易网关",
     desktop_supported=True,
     capabilities=frozenset({
@@ -164,7 +164,7 @@ PAPER_SPEC = TradeChannelSpec(
 # 注册表
 # ────────────────────────────────────────────────────────────────
 
-ALL_SPECS: tuple[TradeChannelSpec, ...] = (FQGATE_SPEC, GULING_SPEC, QMT_SPEC, PAPER_SPEC)
+ALL_SPECS: tuple[TradeChannelSpec, ...] = (KKTRADE_SPEC, GULING_SPEC, QMT_SPEC, PAPER_SPEC)
 
 _SPECS_BY_CODE: dict[str, TradeChannelSpec] = {s.code: s for s in ALL_SPECS}
 

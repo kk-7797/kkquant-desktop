@@ -168,7 +168,7 @@ function errTextOf(e: unknown, fallback: string): string {
 const BROKER_LABELS: Record<string, string> = {
   relay: 'guling 通道(默认)',
   // Phase D 注册的 quant-desk 直连通道（enabled=false 时 isAvailable 为 false，仍应显示出来）
-  'quantdesk-fqgate': 'KKTrade 本机网关(quantdesk)',
+  'quantdesk-kktrade': 'KKTrade 本机网关(quantdesk)',
   demo: '模拟通道(DEMO)',
   futu: '富途证券',
   tiger: '老虎证券',
@@ -283,7 +283,7 @@ async function loadChannels() {
 /** 通道 code 映射：注册名 → quant-desk 通道 code（relay 对应 guling，直连对应 fqgate）。 */
 function channelCodeOf(name: string): string {
   if (name === 'relay') return 'guling'
-  if (name === 'quantdesk-fqgate') return 'fqgate'
+  if (name === 'quantdesk-kktrade') return 'kktrade'
   return name
 }
 

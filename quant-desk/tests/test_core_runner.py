@@ -214,7 +214,7 @@ async def test_remote_run_keeps_client_io(
         await remote.manual_tick(run.id)
         # 成交记在客户端的模拟盘账本上
         assert paper.positions["USHA600000"].qty == 100
-        readiness = await remote.channel_readiness("fqgate")
+        readiness = await remote.channel_readiness("kktrade")
         assert readiness["ready"] is True
     finally:
         remote.shutdown()

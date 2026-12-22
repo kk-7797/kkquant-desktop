@@ -1,4 +1,4 @@
-﻿"""内核门面：api 层访问私有模块的唯一入口。
+"""内核门面：api 层访问私有模块的唯一入口。
 
 S3（单仓私有 + 发布物剥离）要求 api 不直接依赖私有模块，否则内核无法整体替换为
 独立进程。本模块只做转发，不含业务逻辑；后续批次会把这里的实现改为本地服务调用。
@@ -1153,7 +1153,7 @@ class _RemoteRunService(_RemoteService):
 
     async def _op_submit(self, payload: dict[str, Any]) -> dict[str, Any]:
         channel = str(payload["channel"])
-        client = self.fqgate_trade if channel == "fqgate" else self.trader
+        client = self.fqgate_trade if channel == "kktrade" else self.trader
         kwargs = dict(stock_no=payload["code"], amount=int(payload["qty"]),
                       price=round(float(payload["price"]), 2),
                       order_type="LIMIT",
@@ -1169,7 +1169,7 @@ class _RemoteRunService(_RemoteService):
 
     async def _op_orders(self, payload: dict[str, Any]) -> dict[str, Any]:
         channel = str(payload["channel"])
-        client = self.fqgate_trade if channel == "fqgate" else self.trader
+        client = self.fqgate_trade if channel == "kktrade" else self.trader
         result = (await client.orders_filled()
                   if payload.get("kind") == "filled"
                   else await client.orders_active())

@@ -8,7 +8,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 from quant_desk.trading import (
     ALL_SPECS,
-    FQGATE_SPEC,
+    KKTRADE_SPEC,
     GULING_SPEC,
     ChannelRegistry,
     ContractGate,
@@ -25,23 +25,23 @@ from quant_desk.trading import (
 
 class TestSpecs:
     def test_four_channels_registered(self):
-        assert [s.code for s in ALL_SPECS] == ["fqgate", "guling", "qmt", "paper"]
+        assert [s.code for s in ALL_SPECS] == ["kktrade", "guling", "qmt", "paper"]
 
     def test_desktop_only_fqgate_guling(self):
         codes = [s.code for s in desktop_specs()]
-        assert codes == ["fqgate"]
+        assert codes == ["kktrade"]
 
     def test_get_spec(self):
-        assert get_spec("fqgate") is FQGATE_SPEC
+        assert get_spec("kktrade") is KKTRADE_SPEC
         assert get_spec("nonexistent") is None
 
     def test_fqgate_market_codes(self):
-        assert FQGATE_SPEC.market_codes["北"] == "XBEI"
-        assert FQGATE_SPEC.market_codes != GULING_SPEC.market_codes
+        assert KKTRADE_SPEC.market_codes["北"] == "XBEI"
+        assert KKTRADE_SPEC.market_codes != GULING_SPEC.market_codes
 
     def test_spec_to_dict(self):
-        d = spec_to_dict(FQGATE_SPEC)
-        assert d["code"] == "fqgate"
+        d = spec_to_dict(KKTRADE_SPEC)
+        assert d["code"] == "kktrade"
         assert d["desktop_supported"] is True
         assert "buy" in d["capabilities"]
         assert d["price_type"] == "string"
@@ -51,7 +51,7 @@ class TestSpecs:
 
 class TestContractGate:
     def test_fqgate_buy_valid(self):
-        cg = ContractGate(FQGATE_SPEC)
+        cg = ContractGate(KKTRADE_SPEC)
         r = cg.check_order(
             operation="buy",
             idempotency_key="kk-abc12345",
@@ -62,7 +62,7 @@ class TestContractGate:
         assert r.code == "ok"
 
     def test_fqgate_buy_invalid_price_float(self):
-        cg = ContractGate(FQGATE_SPEC)
+        cg = ContractGate(KKTRADE_SPEC)
         r = cg.check_order(
             operation="buy",
             idempotency_key="kk-abc12345",
@@ -73,7 +73,7 @@ class TestContractGate:
         assert any("invalid_price" in v for v in r.violations)
 
     def test_fqgate_buy_invalid_market(self):
-        cg = ContractGate(FQGATE_SPEC)
+        cg = ContractGate(KKTRADE_SPEC)
         r = cg.check_order(
             operation="buy",
             idempotency_key="kk-abc12345",
@@ -84,12 +84,12 @@ class TestContractGate:
         assert any("invalid_market" in v for v in r.violations)
 
     def test_fqgate_cancel_without_security_is_ok(self):
-        cg = ContractGate(FQGATE_SPEC)
+        cg = ContractGate(KKTRADE_SPEC)
         r = cg.check_cancel(order_ref="CN123", security=None)
         assert r.ok
 
     def test_fqgate_cancel_with_security(self):
-        cg = ContractGate(FQGATE_SPEC)
+        cg = ContractGate(KKTRADE_SPEC)
         r = cg.check_cancel(order_ref="CN123", security={"market": "XSHG", "code": "600000"})
         assert r.ok
 
@@ -105,7 +105,7 @@ class TestContractGate:
         assert r.code == "not_supported"
 
     def test_fqgate_modify_not_supported(self):
-        cg = ContractGate(FQGATE_SPEC)
+        cg = ContractGate(KKTRADE_SPEC)
         r = cg.check_capability("modify")
         assert not r.ok
         assert r.code == "not_supported"
@@ -231,20 +231,20 @@ class TestChannelRegistry:
     def test_registry_desktop_only(self):
         reg = ChannelRegistry()
         entries = reg.desktop_entries()
-        assert [e.spec.code for e in entries] == ["fqgate"]
+        assert [e.spec.code for e in entries] == ["kktrade"]
 
     def test_registry_get(self):
         reg = ChannelRegistry()
-        entry = reg.get("fqgate")
+        entry = reg.get("kktrade")
         assert entry is not None
-        assert entry.spec.code == "fqgate"
+        assert entry.spec.code == "kktrade"
         assert entry.contract_gate is not None
 
     def test_registry_configure_fqgate(self):
         reg = ChannelRegistry()
         client = MagicMock()
         reg.configure(fqgate_client=client, guling_trader=None)
-        entry = reg.get("fqgate")
+        entry = reg.get("kktrade")
         assert entry.pregate is not None
         assert isinstance(entry.pregate, KKTradePreGate)
 

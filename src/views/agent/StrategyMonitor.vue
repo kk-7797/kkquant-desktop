@@ -514,7 +514,7 @@ onUnmounted(() => {
     </div>
 
     <p class="sm-hint">
-      运行口径：模拟成交落在本地模拟盘账本，实盘走 fqgate / guling-trader；通道未就绪时引擎会跳过该次 tick，不会伪装成交。
+      运行口径：模拟成交落在本地模拟盘账本，实盘走 KKTrade / guling-trader；通道未就绪时引擎会跳过该次 tick，不会伪装成交。
     </p>
 
     <el-drawer v-model="drawerVisible" title="实例监控详情" size="460px">

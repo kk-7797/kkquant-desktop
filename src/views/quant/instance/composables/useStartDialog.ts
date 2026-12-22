@@ -20,7 +20,7 @@ export interface StartDialogState {
   duplicateInstance: boolean
   /** 闸门 5 四项绑定参数是否齐备 */
   bindingIncomplete: boolean
-  /** 当前选中的执行通道（Java 注册名 relay / quantdesk-fqgate），由启动对话框写入 */
+  /** 当前选中的执行通道（Java 注册名 relay / quantdesk-kktrade），由启动对话框写入 */
   channel: string
   /** 该通道的按通道校验是否全部通过（无 error 项），由启动对话框写入 */
   channelReady: boolean

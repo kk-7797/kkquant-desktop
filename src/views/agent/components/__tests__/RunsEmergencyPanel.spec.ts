@@ -77,7 +77,7 @@ describe('RunsEmergencyPanel 紧急处置', () => {
     w2.unmount()
 
     const w3 = mountPanel()
-    expect(w3.text()).toContain('通道 FQGATE')
+    expect(w3.text()).toContain('通道 KKTRADE')
     w3.unmount()
   })
 

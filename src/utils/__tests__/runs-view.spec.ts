@@ -64,7 +64,7 @@ describe('RunsView 纯展示口径', () => {
 
   it('通道文案：模拟盘本地账本，实盘取通道人话标签', () => {
     expect(channelText({ mode: 'sim' })).toBe('本地模拟盘')
-    expect(channelText({ mode: 'live', channel: 'fqgate' })).toBe('KKTrade 本机网关')
+    expect(channelText({ mode: 'live', channel: 'kktrade' })).toBe('KKTrade 本机网关')
     expect(channelText({ mode: 'live', channel: 'unknown-x' })).toBe('unknown-x')
   })
 

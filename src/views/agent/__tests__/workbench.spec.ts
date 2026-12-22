@@ -136,7 +136,7 @@ function overview(overrides: Record<string, unknown> = {}) {  return {
       pct: null,
       covered: 0,
       total: 2,
-      reason: '行情不可用，无法计算今日盈亏（FQGate 不可达）',
+      reason: '行情不可用，无法计算今日盈亏（KKTrade 不可达）',
     },
     daily_quota: {
       dry_run: true,
@@ -147,7 +147,7 @@ function overview(overrides: Record<string, unknown> = {}) {  return {
       orders: 0,
       note: '未配置日内上限（QD_RISK_DAILY_CAP 为空）',
     },
-    quotes: { online: false, error: 'FQGate 不可达' },
+    quotes: { online: false, error: 'KKTrade 不可达' },
     ...overrides,
   }
 }
@@ -188,7 +188,7 @@ beforeEach(() => {
   pushMock.mockReturnValue(Promise.resolve())
   getLocalHealth.mockResolvedValue({
     ok: true,
-    market: { online: false, error: 'FQGate 不可达' },
+    market: { online: false, error: 'KKTrade 不可达' },
     trader: { online: false, sessions: [] },
     risk: {
       dry_run: true,
@@ -217,7 +217,7 @@ beforeEach(() => {
   listLocalStrategyBacktests.mockResolvedValue({ count: 0, items: [] })
   getLocalChannelAccount.mockResolvedValue({
     ok: true,
-    channel: 'fqgate',
+    channel: 'kktrade',
     account: { loggedIn: true, totalAsset: 1_000_000, availableAmount: 1_000_000, positions: [] },
   })
   getLocalAdviceStats.mockResolvedValue({
@@ -237,7 +237,7 @@ describe('Workbench 持仓风险', () => {
     liveMode.value = true
     getLocalChannelAccount.mockResolvedValue({
       ok: true,
-      channel: 'fqgate',
+      channel: 'kktrade',
       account: {
         loggedIn: true,
         totalAsset: 1_006_240,
@@ -252,7 +252,7 @@ describe('Workbench 持仓风险', () => {
     await flushPromises()
     const text = wrapper.text()
 
-    expect(getLocalChannelAccount).toHaveBeenCalledWith('fqgate')
+    expect(getLocalChannelAccount).toHaveBeenCalledWith('kktrade')
     expect(text).toContain('实盘')
     expect(text).toContain('¥ 1,006,240.00')
     expect(text).toContain('600519')
@@ -261,7 +261,7 @@ describe('Workbench 持仓风险', () => {
     wrapper.unmount()
   })
 
-  it('实盘跑在 guling 通道时，账户快照读的是 guling 而不是写死 fqgate', async () => {
+  it('实盘跑在 guling 通道时，账户快照读的是 guling 而不是写死 kktrade', async () => {
     liveMode.value = true
     listLocalRuns.mockResolvedValue({
       count: 1,
@@ -580,7 +580,7 @@ describe('Workbench 模拟/实盘互斥视图', () => {
     liveMode.value = true
     getLocalChannelAccount.mockResolvedValue({
       ok: true,
-      channel: 'fqgate',
+      channel: 'kktrade',
       account: {
         loggedIn: true,
         totalAsset: 268_410,
@@ -608,7 +608,7 @@ describe('Workbench 模拟/实盘互斥视图', () => {
     expect(text).not.toContain('信任 L2')
     expect(wrapper.findAll('button').some((b) => b.text().trim() === '确认')).toBe(false)
 
-    expect(getLocalChannelAccount).toHaveBeenCalledWith('fqgate')
+    expect(getLocalChannelAccount).toHaveBeenCalledWith('kktrade')
     expect(text).not.toContain('策略库')
     expect(listLocalAdvice).not.toHaveBeenCalled()
     expect(getLocalAdviceStats).not.toHaveBeenCalled()
@@ -811,7 +811,7 @@ describe('Workbench 模拟/实盘互斥视图', () => {
 
     getLocalChannelAccount.mockResolvedValue({
       ok: true,
-      channel: 'fqgate',
+      channel: 'kktrade',
       account: { loggedIn: true, totalAsset: 100, availableAmount: 100, marketValue: 0, positions: [] },
     })
 

@@ -146,7 +146,7 @@ class LocalRunPorts:
 
     async def _op_submit(self, payload: dict[str, Any]) -> dict[str, Any]:
         channel = str(payload["channel"])
-        client = self._mgr.fqgate_trade if channel == "fqgate" else self._mgr.trader
+        client = self._mgr.fqgate_trade if channel == "kktrade" else self._mgr.trader
         kwargs = dict(stock_no=payload["code"], amount=int(payload["qty"]),
                       price=round(float(payload["price"]), 2),
                       order_type="LIMIT",
@@ -164,7 +164,7 @@ class LocalRunPorts:
 
     async def _op_orders(self, payload: dict[str, Any]) -> dict[str, Any]:
         channel = str(payload["channel"])
-        client = self._mgr.fqgate_trade if channel == "fqgate" else self._mgr.trader
+        client = self._mgr.fqgate_trade if channel == "kktrade" else self._mgr.trader
         which = str(payload.get("kind") or "filled")
         result = (await client.orders_filled() if which == "filled"
                   else await client.orders_active())

@@ -50,7 +50,7 @@ describe('B3-9 启动实例对话框加载失败提示', () => {
 
   it('券商凭证/执行通道/就绪明细加载失败均显式提示，重试后恢复', async () => {
     brokerApi.listCredentials.mockRejectedValueOnce(new Error('cred 500')).mockResolvedValueOnce([{ credentialId: 1, brokerName: 'relay', accountId: 'SIM-001' }])
-    brokerApi.getChannels.mockRejectedValueOnce(new Error('channels 500')).mockResolvedValueOnce([{ name: 'quantdesk-fqgate', available: true }])
+    brokerApi.getChannels.mockRejectedValueOnce(new Error('channels 500')).mockResolvedValueOnce([{ name: 'quantdesk-kktrade', available: true }])
     brokerApi.getTradeChannels.mockRejectedValueOnce(new Error('trade-channels 500')).mockResolvedValueOnce({ channels: [] })
     const w = mountDialog()
     await flushPromises()

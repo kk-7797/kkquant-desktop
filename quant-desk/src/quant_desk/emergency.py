@@ -218,7 +218,7 @@ class EmergencyService:
                 failed += 1
                 continue
             kw: dict[str, Any] = {}
-            if code_channel == "fqgate":
+            if code_channel == "kktrade":
                 security = security_of(order) if security_of is not None else None
                 if not security:
                     no_security.append(str(entrust_no))

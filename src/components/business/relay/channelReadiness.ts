@@ -2,11 +2,11 @@
  * 按通道的执行通道准备度校验定义（单一真源）。
  *
  * 背景：实盘启动对话框过去无论选哪条执行通道，都会展示同一份「guling 中继 5 项」清单，
- * 选 FQGate 直连时清单仍按中继口径判定，既误导用户、也让启动门禁与真实通道脱节。
+ * 选 KKTrade 直连时清单仍按中继口径判定，既误导用户、也让启动门禁与真实通道脱节。
  * 本文件把「每类通道该查什么」集中在这里：
  *
  * - guling（relay）：Java 侧中继 Key / Device / 自动同步 / 管理面连通 / 设备在线（沿用原 5 项口径）
- * - fqgate（quantdesk-fqgate）：通道注册与可用 / 引擎可达 / QD 令牌 / PreGate / allow_live / 合约闸门
+ * - kktrade（quantdesk-kktrade）：通道注册与可用 / 引擎可达 / QD 令牌 / PreGate / allow_live / 合约闸门
  * - futu：通道注册与可用 / 券商凭证绑定
  * - demo：演示撮合，不依赖真实通道，无前置校验
  *
@@ -42,7 +42,7 @@ export interface ChannelCheckItem {
 }
 
 export interface ChannelReadinessInput {
-  /** Java 注册名（relay / quantdesk-fqgate / futu / demo），缺省按 relay 处理 */
+  /** Java 注册名（relay / quantdesk-kktrade / futu / demo），缺省按 relay 处理 */
   channel?: string
   /** GET /quant/relay/config-status 的快照（仅 guling 用） */
   relayStatus: RelayConfigStatus | null
@@ -62,15 +62,15 @@ export interface ChannelReadinessInput {
 
 /** guling 中继通道的 Java 注册名 */
 export const RELAY_CHANNEL = 'relay'
-export const FQGATE_CHANNEL = 'quantdesk-fqgate'
+export const KKTRADE_CHANNEL = 'quantdesk-kktrade'
 export const FUTU_CHANNEL = 'futu'
 export const DEMO_CHANNEL = 'demo'
 
-/** 注册名 → quant-desk 通道 code（relay 对应 guling，直连对应 fqgate）。 */
+/** 注册名 → quant-desk 通道 code（relay 对应 guling，直连对应 kktrade）。 */
 export function channelCodeOf(name: string | undefined | null): string {
   const n = (name ?? '').trim()
   if (!n || n === RELAY_CHANNEL) return 'guling'
-  if (n === FQGATE_CHANNEL) return 'fqgate'
+  if (n === KKTRADE_CHANNEL) return 'kktrade'
   return n
 }
 
@@ -80,7 +80,7 @@ export function channelLabel(name: string | undefined | null): string {
   switch (n) {
     case RELAY_CHANNEL:
       return 'guling 中继（同花顺）'
-    case FQGATE_CHANNEL:
+    case KKTRADE_CHANNEL:
       return 'KKTrade 本机交易网关'
     case FUTU_CHANNEL:
       return '富途直连（Futu）'
@@ -97,7 +97,7 @@ export function channelChecklistTitle(name: string | undefined | null): string {
   switch (n) {
     case RELAY_CHANNEL:
       return 'guling 中继通道准备度清单'
-    case FQGATE_CHANNEL:
+    case KKTRADE_CHANNEL:
       return 'KKTrade 本机交易网关准备度清单'
     case FUTU_CHANNEL:
       return '富途直连通道准备度清单'
@@ -284,9 +284,9 @@ function buildGulingItems(input: ChannelReadinessInput): ChannelCheckItem[] {
   return [apiKeyItem, deviceItem, autoSyncItem, adminHealthItem, deviceOnlineItem]
 }
 
-// ────────────────────────────── fqgate（引擎直连）6 项 ──────────────────────────────
+// ────────────────────────────── kktrade（引擎直连）6 项 ──────────────────────────────
 
-function buildFqgateItems(input: ChannelReadinessInput): ChannelCheckItem[] {
+function buildKktradeItems(input: ChannelReadinessInput): ChannelCheckItem[] {
   const item = input.channelItem ?? null
   const meta = input.meta ?? null
   const codes = blockerCodes(item)
@@ -298,7 +298,7 @@ function buildFqgateItems(input: ChannelReadinessInput): ChannelCheckItem[] {
       return {
         key: 'reg',
         title: 'Java 侧通道注册',
-        desc: 'BrokerAdapterRegistry 里没有 quantdesk-fqgate，实例会以"通道未注册"被拒绝启动。',
+        desc: 'BrokerAdapterRegistry 里没有 quantdesk-kktrade，实例会以"通道未注册"被拒绝启动。',
         status: 'error',
         action: '检查 quant.quantdesk.enabled 与 broker adapter 注册配置，确认该通道已随 Java 启动加载。',
         emitName: 'goto:channels',
@@ -310,7 +310,7 @@ function buildFqgateItems(input: ChannelReadinessInput): ChannelCheckItem[] {
         title: 'Java 侧通道可用',
         desc: 'Java 侧探测该通道不可用（isAvailable=false），后端会在启动时 fail-closed 拒绝。',
         status: 'error',
-        action: '到「券商账户 → 通道健康状态」查看 quantdesk-fqgate 的 blocker，修复后重试。',
+        action: '到「券商账户 → 通道健康状态」查看 quantdesk-kktrade 的 blocker，修复后重试。',
         emitName: 'goto:channels',
         badge: codeBadge,
       }
@@ -318,7 +318,7 @@ function buildFqgateItems(input: ChannelReadinessInput): ChannelCheckItem[] {
     return {
       key: 'reg',
       title: 'Java 侧通道可用',
-      desc: 'Java 已注册 quantdesk-fqgate 且探测可用。',
+      desc: 'Java 已注册 quantdesk-kktrade 且探测可用。',
       status: 'ok',
       action: '无需操作',
     }
@@ -349,7 +349,7 @@ function buildFqgateItems(input: ChannelReadinessInput): ChannelCheckItem[] {
         title: '本机引擎可达',
         desc: '尚未取得引擎通道明细（接口未返回该通道）。',
         status: 'warn',
-        action: '点「刷新状态」重新探测；仍为空时检查引擎 /api/trade-channels 是否包含 fqgate。',
+        action: '点「刷新状态」重新探测；仍为空时检查引擎 /api/trade-channels 是否包含 kktrade。',
       }
     }
     return {
@@ -543,8 +543,8 @@ export function buildChannelItems(input: ChannelReadinessInput): ChannelCheckIte
   switch (channel) {
     case RELAY_CHANNEL:
       return buildGulingItems(input)
-    case FQGATE_CHANNEL:
-      return buildFqgateItems(input)
+    case KKTRADE_CHANNEL:
+      return buildKktradeItems(input)
     case DEMO_CHANNEL:
       return [{
         key: 'demo',

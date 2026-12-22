@@ -624,7 +624,7 @@ export function emergencyAllStop() {
  * 一键全平：``channel=fqgate`` 时只对取得到最新价的标的下限价单，
  * 取不到价的标的会跳过并计入 ``no_price``，绝不猜价。
  */
-export function emergencyAllClose(channel = 'fqgate') {
+export function emergencyAllClose(channel = 'kktrade') {
   return localJson<Record<string, unknown>>(
     `/api/emergency/all-close?channel=${encodeURIComponent(channel)}`,
     { method: 'POST', body: '{}' }
@@ -632,7 +632,7 @@ export function emergencyAllClose(channel = 'fqgate') {
 }
 
 /** 撤销全部未成交委托 */
-export function emergencyCancel(channel = 'fqgate') {
+export function emergencyCancel(channel = 'kktrade') {
   return localJson<Record<string, unknown>>(
     `/api/emergency/cancel?channel=${encodeURIComponent(channel)}`,
     { method: 'POST', body: '{}' }

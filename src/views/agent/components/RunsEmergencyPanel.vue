@@ -118,7 +118,7 @@ const EMERGENCY_META = {
 
 /**
  * 应急动作要作用在「真正在跑实盘的那个通道」上：优先取运行中实盘实例的通道，
- * 没有运行中的就退回表单当前选中的实盘通道，全都没有才按 fqgate 兜底。
+ * 没有运行中的就退回表单当前选中的实盘通道，全都没有才按 kktrade 兜底。
  * 之前这里写死 fqgate，跑 guling 实盘时点全平会打到错误的通道。
  */
 const emergencyChannels = computed<string[]>(() => {
@@ -126,7 +126,7 @@ const emergencyChannels = computed<string[]>(() => {
   const used = [...new Set(live.map((r) => r.channel).filter((c): c is string => Boolean(c)))]
   if (used.length) return used
   if (props.formMode === 'live' && props.formChannel) return [props.formChannel]
-  return ['fqgate']
+  return ['kktrade']
 })
 
 const emergencyChannelText = computed(() => {

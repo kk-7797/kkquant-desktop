@@ -469,7 +469,7 @@ class RunManager:
             if synced_cash is None:
                 # 两个实盘通道都 fail-closed：读不到真实可用资金就不允许启动，
                 # 否则会拿默认/手填额度去算下单量，真实可用不足时连续被柜台拒单。
-                if channel == "fqgate":
+                if channel == "kktrade":
                     raise ValueError(
                         f"读不到券商可用资金（{funds_source}）：先在 KKTrade 完成交易端登录并刷新资金后重试")
                 raise ValueError(
@@ -2075,7 +2075,7 @@ class RunManager:
         读不到时返回 ``(None, 原因)``，由调用方决定是 fail-closed 还是回退手填额度。
         """
         try:
-            if channel == "fqgate":
+            if channel == "kktrade":
                 result = await self._io("summary", {"channel": channel})
                 if not result.get("ok"):
                     return None, (result.get("message") or "summary 调用失败")

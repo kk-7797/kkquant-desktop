@@ -630,7 +630,7 @@ class RiskControlService:
     async def broker_available(self, runner: Any,
                                channel: str) -> dict[str, int] | None:
         """券商持仓快照 → ``{code: 可卖数量}``；读不到返回 None（调用方 fail-closed）。"""
-        client = (getattr(runner, "fqgate_trade", None) if channel == "fqgate"
+        client = (getattr(runner, "fqgate_trade", None) if channel == "kktrade"
                   else getattr(runner, "trader", None))
         if client is None or not hasattr(client, "position"):
             return None

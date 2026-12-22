@@ -166,7 +166,7 @@
           :error="liveFundsError"
           :at="liveFundsAt"
           :channel="form.channel"
-          @refresh="$emit('refresh-funds', form.channel || 'fqgate')"
+          @refresh="$emit('refresh-funds', form.channel || 'kktrade')"
         />
       </el-form-item>
 

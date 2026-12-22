@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // 个人端「策略运行」：单机模式闭环的最后一环。
 // 开发（策略开发）→ 回测（回测页）→ 运行（本页）：模拟走本地账本，
-// 实盘走 fqgate / guling-trader 通道（白名单外的通道一律不出现在下拉里）。
+// 实盘走 kktrade / guling-trader 通道（白名单外的通道一律不出现在下拉里）。
 // 启动校验在引擎侧 fail-closed：通道未就绪、策略不存在、重复运行都会被 400 拒绝。
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
@@ -108,7 +108,7 @@ const visibleRuns = computed(() => visibleRunsOf(runs.value, modeFilter.value))
 
 // --- 实盘运行 ---------------------------------------------------------------
 // 兑换门槛已于 2026-11-20 取消：实盘直接可用，安全边界在通道与风险确认。
-// 实盘资金以券商端为准（见下方「实盘资金（FQGate 同步）」一节）。
+// 实盘资金以券商端为准（见下方「实盘资金（KKTrade 同步）」一节）。
 
 /** 列表里是否有运行中的实盘：有就一直挂红色横幅 */
 const liveRunning = computed(() => hasLiveRunning(runs.value))
@@ -152,7 +152,7 @@ async function refreshLiveLicense() {
 
 // --- 实盘资金（券商/受控端为准）---------------------------------------------
 // 单机账户里的「分配资金」只是本机台账的额度；实盘真正能下多少单取决于券商可用资金。
-// fqgate 读 /v2/trade/summary，guling 读受控端 balance，两边都映射成 availableAmount，
+// kktrade 读 /v2/trade/summary（旧网关兼容端点同名），guling 读受控端 balance，两边都映射成 availableAmount，
 // 金额一律只读——避免拿手填的 10 万去算下单量后被券商连续拒单（引擎启动时还会再核验一次）。
 const liveFunds = ref<LocalChannelAccount | null>(null)
 const liveFundsLoading = ref(false)
@@ -166,7 +166,7 @@ const liveAvailable = computed<number | null>(() => {
   return typeof v === 'number' && Number.isFinite(v) ? v : null
 })
 
-async function loadLiveFunds(channel = 'fqgate') {
+async function loadLiveFunds(channel = 'kktrade') {
   liveFundsLoading.value = true
   liveFundsError.value = ''
   try {
@@ -193,7 +193,7 @@ watch(
   [() => form.value.mode, () => form.value.channel],
   ([mode, channel]) => {
     if (mode !== 'live') return
-    void loadLiveFunds(channel || 'fqgate')
+    void loadLiveFunds(channel || 'kktrade')
   }
 )
 
@@ -476,7 +476,7 @@ const selectedAccount = computed(() =>
 
 /** 切换执行账户时把该账户的分配资金带进"金额"，用户仍可改（实盘以券商资金为准，不覆盖） */
 function onAccountChange(slot: number) {
-  if (form.value.mode === 'live' && form.value.channel === 'fqgate') return
+  if (form.value.mode === 'live' && form.value.channel === 'kktrade') return
   const acct = accounts.value.find((a) => a.slot === slot)
   const cap = Number(acct?.capital ?? 0)
   if (cap > 0) form.value.capital = cap
@@ -525,15 +525,15 @@ function openStart() {
   void probeCloudRunner()
   if (!channels.value.length) void loadChannels()
   void loadAccounts().then(() => {
-    // 默认用"当前账户"；模拟盘带出该账户分配资金，实盘则等 FQGate 资金回读后覆盖
+    // 默认用"当前账户"；模拟盘带出该账户分配资金，实盘则等 KKTrade 资金回读后覆盖
     const acct = accounts.value.find((a) => a.slot === currentSlot.value)
     form.value.accountSlot = currentSlot.value
     if (form.value.mode !== 'live' && Number(acct?.capital ?? 0) > 0) {
       form.value.capital = Number(acct?.capital)
     }
   })
-  // 实盘视图直接进来时，先把资金快照拉一次（通道还没选也能按 fqgate 默认读）
-  if (form.value.mode === 'live') void loadLiveFunds('fqgate')
+  // 实盘视图直接进来时，先把资金快照拉一次（通道还没选也能按 kktrade 默认读）
+  if (form.value.mode === 'live') void loadLiveFunds('kktrade')
   dialogVisible.value = true
 }
 
@@ -599,7 +599,7 @@ async function submitStart() {
         .filter(Boolean),
       capital:
         form.value.mode === 'live' &&
-        form.value.channel === 'fqgate' &&
+        form.value.channel === 'kktrade' &&
         liveAvailable.value !== null
           ? roundMoney(liveAvailable.value)
           : form.value.capital,

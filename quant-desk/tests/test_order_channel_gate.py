@@ -22,7 +22,7 @@ def _call(**kw):
     base = dict(
         expected_token="s3cret",
         provided_token="s3cret",
-        channel="fqgate",
+        channel="kktrade",
         order_type="LIMIT",
         price=10.5,
     )
@@ -57,7 +57,7 @@ def test_wrong_token_is_unauthorized():
 
 
 def test_channel_whitelist_only_fqgate():
-    assert frozenset({"fqgate"}) == CHANNEL_ORDER_CHANNELS
+    assert frozenset({"kktrade"}) == CHANNEL_ORDER_CHANNELS
     d = _call(channel="guling")
     assert d.status == 400 and d.code == CODE_CHANNEL_UNSUPPORTED
     assert "guling" in d.message

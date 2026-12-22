@@ -36,13 +36,13 @@ import { useTradingModeStore } from '@/stores/trading-mode'
 import TradingModeSwitch from '../TradingModeSwitch.vue'
 
 const readyFqgate: LocalTradeChannel = {
-  spec: { code: 'fqgate', desktop_supported: true },
+  spec: { code: 'kktrade', desktop_supported: true },
   pregate: { status: 'ready' },
   enablement: {},
 } as LocalTradeChannel
 
 const blockedFqgate: LocalTradeChannel = {
-  spec: { code: 'fqgate', desktop_supported: true },
+  spec: { code: 'kktrade', desktop_supported: true },
   pregate: { status: 'login_required' },
   enablement: {},
 } as LocalTradeChannel

@@ -74,7 +74,7 @@ const channelReady = (c: LocalTradeChannel) =>
 
 function channelCode(c: LocalTradeChannel) {
   const code = c.spec?.code || ''
-  if (code === 'fqgate') return 'KKTrade'
+  if (code === 'kktrade') return 'KKTrade'
   if (code === 'guling') return 'guling（已停用）'
   return code || '通道'
 }

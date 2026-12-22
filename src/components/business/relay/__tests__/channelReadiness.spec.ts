@@ -24,7 +24,7 @@ const relayOk = {
 
 function fqgateItem(patch: Partial<TradeChannelItem> = {}, codes: string[] = [], blockers: string[] = []): TradeChannelItem {
   return {
-    spec: { code: 'fqgate', name: 'KKTrade 本机交易网关' },
+    spec: { code: 'kktrade', name: 'KKTrade 本机交易网关' },
     enablement: { ready: codes.length === 0, blockers, blocker_codes: codes },
     pregate: { status: codes.includes('pregate_blocked') ? 'blocked' : 'ready' },
     contract_gate_ready: true,
@@ -38,13 +38,13 @@ const metaOk = { unreachable: false, javaEnabled: true } as unknown as TradeChan
 describe('channelCodeOf / title', () => {
   it('注册名映射到 quant-desk code', () => {
     expect(channelCodeOf('relay')).toBe('guling')
-    expect(channelCodeOf('quantdesk-fqgate')).toBe('fqgate')
+    expect(channelCodeOf('quantdesk-kktrade')).toBe('kktrade')
     expect(channelCodeOf(undefined)).toBe('guling')
   })
 
   it('清单标题按通道切换', () => {
     expect(channelChecklistTitle('relay')).toContain('guling 中继')
-    expect(channelChecklistTitle('quantdesk-fqgate')).toContain('KKTrade')
+    expect(channelChecklistTitle('quantdesk-kktrade')).toContain('KKTrade')
     expect(channelChecklistTitle('demo')).toContain('演示撮合')
   })
 })
@@ -79,7 +79,7 @@ describe('guling 中继：沿用原 5 项口径', () => {
 describe('KKTrade 本机交易网关：走通道/引擎/令牌/PreGate/allow_live/合约闸门', () => {
   it('全部满足 → 6 项且可启动', () => {
     const items = buildChannelItems({
-      channel: 'quantdesk-fqgate',
+      channel: 'quantdesk-kktrade',
       relayStatus: null,
       channelAvailable: true,
       channelRegistered: true,
@@ -92,7 +92,7 @@ describe('KKTrade 本机交易网关：走通道/引擎/令牌/PreGate/allow_liv
 
   it('令牌缺失 → 不可启动', () => {
     const items = buildChannelItems({
-      channel: 'quantdesk-fqgate',
+      channel: 'quantdesk-kktrade',
       relayStatus: null,
       channelAvailable: true,
       channelRegistered: true,
@@ -105,7 +105,7 @@ describe('KKTrade 本机交易网关：走通道/引擎/令牌/PreGate/allow_liv
 
   it('仅 allow_live 关闭 → 可启动（预演不发包）', () => {
     const items = buildChannelItems({
-      channel: 'quantdesk-fqgate',
+      channel: 'quantdesk-kktrade',
       relayStatus: null,
       channelAvailable: true,
       channelRegistered: true,
@@ -118,7 +118,7 @@ describe('KKTrade 本机交易网关：走通道/引擎/令牌/PreGate/allow_liv
 
   it('引擎 unreachable → 不可启动', () => {
     const items = buildChannelItems({
-      channel: 'quantdesk-fqgate',
+      channel: 'quantdesk-kktrade',
       relayStatus: null,
       channelAvailable: true,
       channelRegistered: true,
@@ -131,7 +131,7 @@ describe('KKTrade 本机交易网关：走通道/引擎/令牌/PreGate/allow_liv
 
   it('通道不可用 → 不可启动', () => {
     const items = buildChannelItems({
-      channel: 'quantdesk-fqgate',
+      channel: 'quantdesk-kktrade',
       relayStatus: null,
       channelAvailable: false,
       channelRegistered: true,

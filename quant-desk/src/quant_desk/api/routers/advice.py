@@ -204,7 +204,7 @@ async def advice_receipt(request: Request, advice_id: str, channel: str | None =
         logger.warning("回执快照读取失败（%s）：%s", advice_id, exc)
     outcome = await service.get_outcome(advice_id)
     code_channel = (channel or (placement or {}).get("channel")
-                    or "fqgate").strip().lower()
+                    or "kktrade").strip().lower()
 
     broker_payload: Any = None
     broker_error: str | None = None

@@ -17,7 +17,7 @@ from .specs import ALL_SPECS, TradeChannelSpec, spec_to_dict
 # 哪些通道的下单路径真的会跑 ContractGate（目前只有 programmatic 入口 /api/order/channel
 # 的 fqgate 分支；人工 /api/order 仍走 relay，未接契约校验）。加通道时同步改这里，
 # 否则 /api/trade-channels 会谎报"已强制校验"。
-CONTRACT_GATE_ENFORCED = frozenset({"fqgate"})
+CONTRACT_GATE_ENFORCED = frozenset({"kktrade"})
 
 
 @dataclass

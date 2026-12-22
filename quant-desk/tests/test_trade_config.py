@@ -32,7 +32,7 @@ class _FqgateTrade:
 
 
 def _fqgate_channel(pregate_status="ready"):
-    return {"spec": {"code": "fqgate"}, "pregate": {"status": pregate_status},
+    return {"spec": {"code": "kktrade"}, "pregate": {"status": pregate_status},
             "contract_gate_enforced": True}
 
 

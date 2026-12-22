@@ -40,12 +40,12 @@ def test_fqgate_summary_is_passed_through(client: TestClient) -> None:
             ok=True, data={"loggedIn": True, "availableAmount": 88_888.0, "accountNo": "*12z"}))
     )
 
-    resp = client.get("/api/channel/account", params={"channel": "fqgate"})
+    resp = client.get("/api/channel/account", params={"channel": "kktrade"})
 
     assert resp.status_code == 200
     body = resp.json()
     assert body["ok"] is True
-    assert body["channel"] == "fqgate"
+    assert body["channel"] == "kktrade"
     assert body["account"] == {"loggedIn": True, "availableAmount": 88_888.0, "accountNo": "*12z"}
 
 
@@ -103,7 +103,7 @@ def test_position_failure_does_not_discard_balance_snapshot(client: TestClient) 
 def test_channel_without_summary_or_balance_is_422(client: TestClient) -> None:
     client.app.state.fqgate_trade = SimpleNamespace()  # 既无 summary 也无 balance
 
-    resp = client.get("/api/channel/account", params={"channel": "fqgate"})
+    resp = client.get("/api/channel/account", params={"channel": "kktrade"})
 
     assert resp.status_code == 422
 
@@ -116,7 +116,7 @@ def test_unknown_channel_is_400(client: TestClient) -> None:
 
 def test_trade_channels_assembles_enablement_per_channel(client: TestClient) -> None:
     channels = [
-        {"spec": {"code": "fqgate"}, "pregate": {"status": "not_available", "block_reason": "无客户端"},
+        {"spec": {"code": "kktrade"}, "pregate": {"status": "not_available", "block_reason": "无客户端"},
          "contract_gate_enforced": True},
         {"spec": {"code": "guling"}, "pregate": {"status": "ready"},
          "contract_gate_enforced": False},
@@ -132,7 +132,7 @@ def test_trade_channels_assembles_enablement_per_channel(client: TestClient) -> 
     assert body["ok"] is True
     by_code = {ch["spec"]["code"]: ch for ch in body["channels"]}
 
-    fqgate = by_code["fqgate"]["enablement"]
+    fqgate = by_code["kktrade"]["enablement"]
     assert fqgate["ready"] is False
     assert "token_missing" in fqgate["blocker_codes"]
     assert "allow_live_off" in fqgate["blocker_codes"]

@@ -23,7 +23,7 @@ from .pregate import (
 )
 from .specs import (
     ALL_SPECS,
-    FQGATE_SPEC,
+    KKTRADE_SPEC,
     GULING_SPEC,
     PAPER_SPEC,
     QMT_SPEC,
@@ -34,7 +34,7 @@ from .specs import (
 )
 
 __all__ = [
-    "TradeChannelSpec", "ALL_SPECS", "FQGATE_SPEC", "GULING_SPEC", "QMT_SPEC", "PAPER_SPEC",
+    "TradeChannelSpec", "ALL_SPECS", "KKTRADE_SPEC", "GULING_SPEC", "QMT_SPEC", "PAPER_SPEC",
     "get_spec", "desktop_specs", "spec_to_dict",
     "PreGate", "PreGateResult", "FQGatePreGate", "KKTradePreGate", "GulingPreGate", "make_pregate",
     "ContractGate", "ContractGateResult",

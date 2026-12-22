@@ -93,7 +93,7 @@ async def test_remote_risk_matches_inproc(
     local_rows = await local.positions(POSITIONS)
     expected = await local.overview(
         local_rows, QUOTES, source="live", quotes_online=True,
-        risk_summary=RISK_SUMMARY, extras={"channel": "fqgate"}, now=NOW)
+        risk_summary=RISK_SUMMARY, extras={"channel": "kktrade"}, now=NOW)
     assert local_rows[0].symbol == "USHA600519"
 
     kernel = Kernel(Settings(data_dir=tmp_path))
@@ -106,12 +106,12 @@ async def test_remote_risk_matches_inproc(
         remote_rows = await remote.positions(POSITIONS)
         actual = await remote.overview(
             remote_rows, QUOTES, source="live", quotes_online=True,
-            risk_summary=RISK_SUMMARY, extras={"channel": "fqgate"}, now=NOW)
+            risk_summary=RISK_SUMMARY, extras={"channel": "kktrade"}, now=NOW)
     finally:
         kernel_thread.close()
 
     assert actual == expected
-    assert actual["channel"] == "fqgate"
+    assert actual["channel"] == "kktrade"
     assert actual["concentration"]["basis"] == "cost"
 
 

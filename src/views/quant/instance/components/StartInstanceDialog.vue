@@ -329,8 +329,8 @@ function onBrokerChange(val: number | undefined) {
   if (c?.brokerName) form.brokerName = c.brokerName
 }
 
-/** 客户端只开放 KKTrade（quantdesk-fqgate 兼容码）一个执行通道；Vue 端开放全部已注册通道 */
-const DESKTOP_CHANNEL_WHITELIST = new Set(['quantdesk-fqgate'])
+/** 客户端只开放 KKTrade（quantdesk-kktrade）一个执行通道；Vue 端开放全部已注册通道 */
+const DESKTOP_CHANNEL_WHITELIST = new Set(['quantdesk-kktrade'])
 function channelOptionLabel(ch: BrokerChannel): string {
   const base = channelLabelText(ch.name)
   const blockers = channelBlockers(ch.name)

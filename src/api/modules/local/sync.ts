@@ -1238,7 +1238,7 @@ export interface LocalChannelAccount {
 }
 
 /** 读取实盘资金账户快照（channel=fqgate；只读，不涉及发包） */
-export function getLocalChannelAccount(channel = 'fqgate') {
+export function getLocalChannelAccount(channel = 'kktrade') {
   return localJson<LocalChannelAccount>(`/api/channel/account?channel=${encodeURIComponent(channel)}`)
 }
 

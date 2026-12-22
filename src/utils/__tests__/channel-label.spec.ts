@@ -14,8 +14,8 @@ describe('channelLabel 渠道人话映射', () => {
     expect(meta.tone).toBe('muted')
   })
 
-  it('quantdesk-fqgate / fqgate 归为 KKTrade 本机网关，语义色 ok', () => {
-    for (const name of ['quantdesk-fqgate', 'fqgate']) {
+  it('quantdesk-kktrade / fqgate 归为 KKTrade 本机网关，语义色 ok', () => {
+    for (const name of ['quantdesk-kktrade', 'kktrade']) {
       const meta = channelLabel(name)
       expect(meta.label).toContain('KKTrade')
       expect(meta.tone).toBe('ok')

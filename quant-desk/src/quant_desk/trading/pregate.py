@@ -92,7 +92,7 @@ class FQGatePreGate:
     当前阻塞：查询返回 501 → ``query_available=False`` → ``live_allowed=False``。
     """
 
-    spec = get_spec("fqgate")  # type: ignore[assignment]
+    spec = get_spec("kktrade")  # type: ignore[assignment]
 
     def __init__(self, client: FQGateTradeClient | None = None) -> None:
         self._client = client
@@ -302,7 +302,7 @@ class KKTradePreGate:
     不猜测、不绕过 kktrade 自己的写单开关。
     """
 
-    spec = get_spec("fqgate")  # type: ignore[assignment]
+    spec = get_spec("kktrade")  # type: ignore[assignment]
 
     def __init__(self, client: KKTradeClient | None = None) -> None:
         self._client = client
@@ -407,7 +407,7 @@ def make_pregate(spec: TradeChannelSpec, **deps: Any) -> PreGate | None:
     cls = _PREGATE_CLASSES.get(spec.pregate_class)
     if cls is None:
         return None
-    if spec.code == "fqgate":
+    if spec.code == "kktrade":
         return cls(client=deps.get("fqgate_client"))  # type: ignore[arg-type]
     if spec.code == "guling":
         return cls(trader=deps.get("guling_trader"))  # type: ignore[arg-type]

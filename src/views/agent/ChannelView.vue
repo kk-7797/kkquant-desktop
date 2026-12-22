@@ -602,7 +602,7 @@ onUnmounted(() => {
           <div class="channel-top">
             <div class="channel-name">
               <b>{{ c.label }}</b>
-              <span v-if="c.code !== 'fqgate' && c.code !== 'quantdesk-fqgate'" class="code">{{ c.code }}</span>
+              <span v-if="c.code !== 'kktrade' && c.code !== 'quantdesk-kktrade'" class="code">{{ c.code }}</span>
             </div>
             <el-tag size="small" :type="readyType(c)" effect="light">{{ readyText(c) }}</el-tag>
           </div>
@@ -618,7 +618,7 @@ onUnmounted(() => {
             <span>登录态：{{ traderLoggedIn(c) ? '已登录' : '未登录' }}</span>
           </div>
 
-          <div v-if="allowLiveSupported && c.code === 'fqgate'" class="allow-live-row" :class="{ on: allowLive }">
+          <div v-if="allowLiveSupported && c.code === 'kktrade'" class="allow-live-row" :class="{ on: allowLive }">
             <div class="al-text">
               <b>实盘发包</b>
               <span>{{ allowLiveText(c) }}</span>

@@ -23,7 +23,7 @@ const snapshot = ref<LocalChannelAccount | null>(null)
 const loading = ref(false)
 const error = ref('')
 const loadedAt = ref('')
-/** 当前实盘口径通道（fqgate / guling），跟着实盘 run 走 */
+/** 当前实盘口径通道（kktrade / guling），跟着实盘 run 走 */
 const liveChannel = ref(DEFAULT_LIVE_CHANNEL)
 const channelLabel = computed(() => channelLabelText(liveChannel.value))
 
@@ -83,7 +83,7 @@ async function load() {
   loading.value = true
   error.value = ''
   try {
-    // 通道跟随实盘 run（FQGate / guling-trader 都支持），取不到就回落 fqgate
+    // 通道跟随实盘 run（KKTrade / guling-trader 都支持），取不到就回落默认实盘通道
     try {
       const runs = await listLocalRuns()
       liveChannel.value = resolveLiveChannel(runs.items ?? [])

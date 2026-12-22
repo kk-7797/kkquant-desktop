@@ -4,7 +4,7 @@
  *
  * 按所选通道展示、并执行不同校验（定义集中在 ./channelReadiness.ts）：
  * - guling 中继（relay）：API Key / Device / 自动同步 / 管理面连通 / 设备在线（5 项）
- * - FQGate 直连（quantdesk-fqgate）：通道注册可用 / 引擎可达 / QD 令牌 / PreGate / allow_live / 合约闸门（6 项）
+ * - KKTrade 直连（quantdesk-kktrade）：通道注册可用 / 引擎可达 / QD 令牌 / PreGate / allow_live / 合约闸门（6 项）
  * - 其它直连（如 futu）：通道注册可用 / 券商凭证绑定（2 项）
  * - demo：演示撮合，无需真实通道校验（1 项）
  *
@@ -40,7 +40,7 @@ interface Props {
   /** 是否整体以"非阻断提醒"样式展示（用于 404 后返回的提示而不是强 Gate）。默认 false。 */
   softWarning?: boolean
   /**
-   * 当前执行通道（Java 注册名：relay / quantdesk-fqgate / futu / demo）。
+   * 当前执行通道（Java 注册名：relay / quantdesk-kktrade / futu / demo）。
    * 默认 relay（guling 中继），保证既有调用点行为不变。
    */
   channel?: string

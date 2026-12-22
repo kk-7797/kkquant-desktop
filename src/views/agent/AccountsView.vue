@@ -419,7 +419,7 @@ function fmtSyncTime(): string {
   return Number.isNaN(d.getTime()) ? liveAccountAt.value : d.toLocaleString('zh-CN', { hour12: false })
 }
 
-/** 实盘口径当前通道码：先看实盘 run，读不到就回落 fqgate（不让页面因取 run 失败而空白） */
+/** 实盘口径当前通道码：先看实盘 run，读不到就回落 kktrade（不让页面因取 run 失败而空白） */
 const liveChannelCode = ref(DEFAULT_LIVE_CHANNEL)
 
 async function resolveChannelCode(): Promise<string> {
@@ -438,7 +438,7 @@ async function loadLiveAccount() {
   liveAccountLoading.value = true
   liveAccountError.value = ''
   try {
-    // 通道跟着正在跑的实盘 run 走（FQGate / guling 都支持），不再写死 fqgate
+    // 通道跟着正在跑的实盘 run 走按当前 kktrade 通道取数，不再写死旧通道名
     const channel = await resolveChannelCode()
     liveAccount.value = await getLocalChannelAccount(channel)
     liveAccountAt.value = liveAccount.value?.account?.observedAtUtc || new Date().toISOString()

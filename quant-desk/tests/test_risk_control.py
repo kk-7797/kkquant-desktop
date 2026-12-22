@@ -185,7 +185,7 @@ class StubRunner:
 def live_run(run_id: str = "r1", qty: int = 500, avg_cost: float = 10.0,
              high: float = 10.5):
     return SimpleNamespace(
-        id=run_id, mode="live", channel="fqgate",
+        id=run_id, mode="live", channel="kktrade",
         positions={"USHA600000": qty},
         position_meta={"USHA600000": {"avg_cost": avg_cost, "high": high,
                                       "opened_at": ""}},
@@ -384,7 +384,7 @@ async def test_status_lists_live_positions_separately(tmp_path: Path) -> None:
 
     assert set(live) == {"USHA600000", "USHA000001"}
     assert live["USHA600000"]["pnl"] == -400.0  # (9.2 - 10) * 500
-    assert live["USHA600000"]["channel"] == "fqgate"
+    assert live["USHA600000"]["channel"] == "kktrade"
     assert live["USHA000001"]["costMissing"] is True
     assert live["USHA000001"]["lastPrice"] == 0.0
     # 模拟盘持仓与实盘持仓不混在一起

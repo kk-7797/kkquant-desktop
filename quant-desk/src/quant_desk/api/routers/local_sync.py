@@ -248,7 +248,7 @@ async def sync_outbox_refresh(request: Request, limit: int = 100) -> dict[str, A
             # fqgate 的 query_order 只查"在飞委托"(cmd_qu_weituo)，已成交单会从
             # 列表消失、matched=[] 但仍 ok=True——必须额外查成交明细(cmd_qu_chengjiao)。
             # 两个来源都试：任一命中且是成交终态就采用，绝不把"在飞查不到"当成没成交。
-            if channel == "fqgate" and truth["state"] not in ("filled", "partially_filled"):
+            if channel == "kktrade" and truth["state"] not in ("filled", "partially_filled"):
                 try:
                     f = (await client.orders_filled()).as_dict()
                     if f.get("ok") and f.get("data") is not None:

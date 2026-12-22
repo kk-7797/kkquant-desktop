@@ -15,9 +15,9 @@ describe('resolveLiveChannel', () => {
   it('运行中的实盘 run 优先于已停止的实盘 run', () => {
     const runs = [
       run({ id: 'stopped', mode: 'live', status: 'stopped', channel: 'guling' }),
-      run({ id: 'live', mode: 'live', status: 'running', channel: 'fqgate' }),
+      run({ id: 'live', mode: 'live', status: 'running', channel: 'kktrade' }),
     ]
-    expect(resolveLiveChannel(runs)).toBe('fqgate')
+    expect(resolveLiveChannel(runs)).toBe('kktrade')
   })
 
   it('没有运行中的实盘时回落最近一条实盘 run', () => {

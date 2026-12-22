@@ -33,7 +33,7 @@ CODE_CHANNEL_UNSUPPORTED = "channel_order_unsupported"
 
 # 允许程序化下单的通道白名单：Phase D 只开 fqgate（限价单）。
 # 加通道必须同时在该通道实现「限价价量校验」，不能靠调用方自律。
-CHANNEL_ORDER_CHANNELS = frozenset({"fqgate"})
+CHANNEL_ORDER_CHANNELS = frozenset({"kktrade"})
 
 
 @dataclass
