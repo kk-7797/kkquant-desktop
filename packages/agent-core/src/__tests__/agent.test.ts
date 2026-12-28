@@ -7,6 +7,7 @@ import { dispatchTool, TOOL_DEFS } from '../mcp/localTools'
 import { classifyTask } from '../llm/ModelRouter'
 import { runStrategySignal } from '../sandbox/SandboxRunner'
 import { OpenAICompatibleProvider, AnthropicProvider, type ChatProvider } from '../llm/providers'
+import { createProvider } from '../llm/providerRegistry'
 import type { ChatCompletion, ChatMessage, ModelConfig } from '../types'
 
 // 假 Provider：第一轮返回一个工具调用，第二轮返回最终文本。
@@ -22,19 +23,6 @@ class FakeProvider implements ChatProvider {
       }
     }
     return { content: '已为你完成回测并解读。', toolCalls: [] }
-  }
-}
-
-// 固执模型：每一轮都输出同一个云端工具名（模拟 LongCat-2.5 凭记忆乱调）。
-class StubbornProvider implements ChatProvider {
-  calls = 0
-  constructor(private toolName: string) {}
-  async chat(): Promise<ChatCompletion> {
-    this.calls++
-    return {
-      content: null,
-      toolCalls: [{ id: 'c' + this.calls, name: this.toolName, arguments: {} }]
-    }
   }
 }
 
@@ -148,6 +136,93 @@ describe('AgentEngine ReAct 循环', () => {
   })
 })
 
+describe('ScriptedProvider 演示模式', () => {
+  const demoCfg: ModelConfig = {
+    id: 'demo',
+    vendor: 'custom',
+    providerType: 'scripted',
+    label: 'demo',
+    apiKey: '',
+    baseUrl: '',
+    models: [
+      {
+        id: 'demo-scripted',
+        label: 'S',
+        capabilities: { toolUse: true, minContextK: 8 },
+        price: { inputPerM: 0, outputPerM: 0 },
+        tier: 5
+      }
+    ],
+    priority: 1,
+    enabled: true
+  }
+  const RSI_CODE = `return function generate_signal(prices, p){
+    const period = parseInt(p.period ?? 14);
+    const oversold = parseFloat(p.oversold ?? 30);
+    const overbought = parseFloat(p.overbought ?? 70);
+    if (prices.length < period + 1) return 0;
+    let g=0,l=0; const start = prices.length - period;
+    for(let i=start;i<prices.length;i++){const d=prices[i]-prices[i-1]; if(d>0)g+=d; else l-=d;}
+    const rs=(g/period)/(l/period+1e-9); const rsi=100-100/(1+rs);
+    if(rsi<oversold)return 1; if(rsi>overbought)return -1; return 0;
+  }`
+
+  it('完整跑通 生成策略 -> 回测 -> 解读，无需密钥', async () => {
+    const store = new MemoryStore()
+    const mcp = new MCPClient({ mode: 'local', store, userId: 'u' })
+    const engine = new AgentEngine({
+      router: new ModelRouter([]),
+      mcp,
+      systemPrompt: 'sys',
+      tools: TOOL_DEFS,
+      providerFactory: (c, m) => createProvider(c, m)
+    })
+    const appended = await engine.run([], '做一个 RSI 超买卖的 BTC 策略，止损 5%', {
+      modelOverride: { config: demoCfg, model: 'demo-scripted' }
+    }, {})
+
+    const createMsg = appended.find((m) => m.role === 'tool' && m.content.includes('versionId'))
+    const btMsg = appended.find((m) => m.role === 'tool' && m.content.includes('metrics'))
+    expect(createMsg).toBeTruthy()
+    expect(btMsg).toBeTruthy()
+
+    const assistants = appended.filter((m) => m.role === 'assistant')
+    const summary = assistants[assistants.length - 1]
+    expect(summary.content).toMatch(/夏普|回撤|胜率/)
+  })
+
+  it('"重跑"指令基于已有版本触发新的回测', async () => {
+    const store = new MemoryStore()
+    const mcp = new MCPClient({ mode: 'local', store, userId: 'u' })
+    const cv = (await dispatchTool(
+      'strategy.create_version',
+      { projectId: 'p', code: RSI_CODE, paramSchema: {} },
+      { store, userId: 'u' }
+    )) as any
+    const seedBt = (await dispatchTool('backtest.run', { versionId: cv.versionId, days: 365 }, { store, userId: 'u' })) as any
+
+    const history: ChatMessage[] = [
+      { role: 'user', content: '做一个 RSI 策略' },
+      { role: 'assistant', content: '已创建', toolCalls: [{ id: 't1', name: 'strategy.create_version', arguments: {} }] },
+      { role: 'tool', toolCallId: 't1', content: JSON.stringify(cv) },
+      { role: 'assistant', content: '已回测', toolCalls: [{ id: 't2', name: 'backtest.run', arguments: {} }] },
+      { role: 'tool', toolCallId: 't2', content: JSON.stringify(seedBt) },
+      { role: 'assistant', content: '解读' }
+    ]
+    const engine = new AgentEngine({
+      router: new ModelRouter([]),
+      mcp,
+      systemPrompt: 's',
+      tools: TOOL_DEFS,
+      providerFactory: (c, m) => createProvider(c, m)
+    })
+    const appended = await engine.run(history, '超卖改 25、止损 3% 重跑', {
+      modelOverride: { config: demoCfg, model: 'demo-scripted' }
+    }, {})
+    const newBt = appended.find((m) => m.role === 'tool' && m.content.includes('metrics'))
+    expect(newBt).toBeTruthy()
+  })
+})
 
 describe('ModelRouter.select 排序与过滤', () => {
   const cheap = {
@@ -223,6 +298,116 @@ describe('AgentEngine 中断', () => {
   })
 })
 
+describe('OpenAICompatibleProvider 流式 SSE', () => {
+  const cfg: ModelConfig = {
+    id: 'c',
+    vendor: 'openai',
+    providerType: 'openai',
+    label: 'c',
+    apiKey: 'x',
+    baseUrl: 'https://api.openai.com',
+    models: [{ id: 'gpt', label: 'g', capabilities: { toolUse: true, minContextK: 8 }, price: { inputPerM: 0, outputPerM: 0 }, tier: 5 }],
+    priority: 1,
+    enabled: true
+  }
+  const originalFetch = (globalThis as any).fetch
+  function mockSSE(chunks: string[]) {
+    const enc = new TextEncoder()
+    const stream = new ReadableStream({
+      start(ctrl) {
+        for (const c of chunks) ctrl.enqueue(enc.encode(c))
+        ctrl.close()
+      }
+    })
+    ;(globalThis as any).fetch = async () => new Response(stream)
+  }
+  afterEach(() => {
+    ;(globalThis as any).fetch = originalFetch
+  })
+
+  it('逐字流式累积 content 并回调 onToken', async () => {
+    mockSSE([
+      'data: {"model":"gpt","choices":[{"delta":{"content":"你好"}}]}\n\n',
+      'data: {"choices":[{"delta":{"content":"世界"}}]}\n\n',
+      'data: [DONE]\n\n'
+    ])
+    const p = new OpenAICompatibleProvider({ config: cfg, model: 'gpt' })
+    const deltas: string[] = []
+    const r = await p.chat([{ role: 'user', content: 'hi', ts: 0 }], [], undefined, (d) => deltas.push(d))
+    expect(deltas).toEqual(['你好', '世界'])
+    expect(r.content).toBe('你好世界')
+    expect(r.toolCalls.length).toBe(0)
+  })
+
+  it('重建流式 tool_calls（按 index 累加 arguments）', async () => {
+    mockSSE([
+      'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_1","function":{"name":"backtest.run","arguments":""}}]}}]}\n\n',
+      'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"{\\"a\\":1}"}}]}}]}\n\n',
+      'data: [DONE]\n\n'
+    ])
+    const p = new OpenAICompatibleProvider({ config: cfg, model: 'gpt' })
+    const r = await p.chat([{ role: 'user', content: 'hi', ts: 0 }], [], undefined, () => {})
+    expect(r.toolCalls.length).toBe(1)
+    expect(r.toolCalls[0].name).toBe('backtest.run')
+    expect(r.toolCalls[0].arguments).toEqual({ a: 1 })
+  })
+})
+
+describe('AnthropicProvider 流式 SSE', () => {
+  const cfg: ModelConfig = {
+    id: 'a',
+    vendor: 'anthropic',
+    providerType: 'anthropic',
+    label: 'a',
+    apiKey: 'x',
+    baseUrl: 'https://api.anthropic.com',
+    models: [
+      { id: 'claude', label: 'c', capabilities: { toolUse: true, minContextK: 8 }, price: { inputPerM: 0, outputPerM: 0 }, tier: 5 }
+    ],
+    priority: 1,
+    enabled: true
+  }
+  const originalFetch = (globalThis as any).fetch
+  function mockSSE(chunks: string[]) {
+    const enc = new TextEncoder()
+    const stream = new ReadableStream({
+      start(ctrl) {
+        for (const c of chunks) ctrl.enqueue(enc.encode(c))
+        ctrl.close()
+      }
+    })
+    ;(globalThis as any).fetch = async () => new Response(stream)
+  }
+  afterEach(() => {
+    ;(globalThis as any).fetch = originalFetch
+  })
+
+  it('文本增量与 tool_use content block 累积', async () => {
+    mockSSE([
+      'event: message_start\ndata: {"type":"message_start","message":{"model":"claude-x","usage":{"input_tokens":5}}}\n\n',
+      'event: content_block_start\ndata: {"type":"content_block_start","index":0,"content_block":{"type":"text"}}\n\n',
+      'event: content_block_delta\ndata: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"你好"}}\n\n',
+      'event: content_block_delta\ndata: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"世界"}}\n\n',
+      'event: content_block_stop\ndata: {"type":"content_block_stop","index":0}\n\n',
+      'event: content_block_start\ndata: {"type":"content_block_start","index":1,"content_block":{"type":"tool_use","id":"toolu_1","name":"backtest.run"}}\n\n',
+      'event: content_block_delta\ndata: {"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"{\\"a\\":1}"}}\n\n',
+      'event: content_block_stop\ndata: {"type":"content_block_stop","index":1}\n\n',
+      'event: message_delta\ndata: {"type":"message_delta","delta":{"stop_reason":"tool_use"},"usage":{"output_tokens":7}}\n\n',
+      'event: message_stop\ndata: {"type":"message_stop"}\n\n'
+    ])
+    const p = new AnthropicProvider({ config: cfg, model: 'claude' })
+    const deltas: string[] = []
+    const r = await p.chat([{ role: 'user', content: 'hi', ts: 0 }], [], undefined, (d) => deltas.push(d))
+    expect(deltas).toEqual(['你好', '世界'])
+    expect(r.content).toBe('你好世界')
+    expect(r.model).toBe('claude-x')
+    expect(r.toolCalls.length).toBe(1)
+    expect(r.toolCalls[0].name).toBe('backtest.run')
+    expect(r.toolCalls[0].arguments).toEqual({ a: 1 })
+    expect(r.usage).toEqual({ promptTokens: 5, completionTokens: 7 })
+  })
+})
+
 describe('OpenAICompatibleProvider 非流式', () => {
   const cfg: ModelConfig = {
     id: 'c',

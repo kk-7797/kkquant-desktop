@@ -11,8 +11,8 @@ import {
 } from '../mcp/generated/agentToolContracts.generated'
 
 describe('generated agent tool contracts', () => {
-  it('覆盖工具面全部 12 条，且无重名', () => {
-    expect(AGENT_TOOL_CONTRACTS).toHaveLength(12)
+  it('覆盖工具面全部 17 条，且无重名', () => {
+    expect(AGENT_TOOL_CONTRACTS).toHaveLength(17)
     const names = AGENT_TOOL_CONTRACTS.map((c) => c.name)
     expect([...new Set(names)]).toHaveLength(names.length)
     expect(AGENT_TOOL_NAMES).toEqual(names)
@@ -51,7 +51,7 @@ describe('generated agent tool contracts', () => {
 
   it('toMcpToolDefs 输出的形状与 MCPClient 的 tools/list 兼容', () => {
     const defs = toMcpToolDefs()
-    expect(defs).toHaveLength(12)
+    expect(defs).toHaveLength(17)
     for (const d of defs) {
       expect(typeof d.name).toBe('string')
       expect(typeof d.description).toBe('string')

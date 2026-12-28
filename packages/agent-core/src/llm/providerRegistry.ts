@@ -13,6 +13,7 @@ import type { ChatProvider } from './providers'
 import {
   AnthropicProvider,
   OpenAICompatibleProvider,
+  ScriptedProvider,
 } from './providers'
 import { GatewayAiProvider } from './gatewayProvider'
 
@@ -41,6 +42,7 @@ export function listProviderTypes(): string[] {
 registerProvider('openai', ({ config, model }) => new OpenAICompatibleProvider({ config, model }))
 registerProvider('custom', ({ config, model }) => new OpenAICompatibleProvider({ config, model }))
 registerProvider('anthropic', ({ config, model }) => new AnthropicProvider({ config, model }))
+registerProvider('scripted', ({ config, model }) => new ScriptedProvider({ config, model }))
 registerProvider('gateway', ({ config }) => new GatewayAiProvider({ agentTeamCode: config.agentTeamCode }))
 
 export function createProvider(config: import('../types').ModelConfig, model: string): ChatProvider {

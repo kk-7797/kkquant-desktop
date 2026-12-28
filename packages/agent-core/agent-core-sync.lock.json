@@ -1,0 +1,28 @@
+{
+  "source": "wangz/packages/agent-core/src",
+  "files": {
+    "__tests__/agent.test.ts": "1d826a9789db3cd602ab617c1a45a799e6876dd0a183dbb7070cf17c158f4ce2",
+    "__tests__/agentToolContracts.test.ts": "7e94329aa09f3833858772bca1db6f954ad7d978d6f88c56dc952f4b02e3adcb",
+    "__tests__/kernelAdapters.test.ts": "79962d22f137c6708c75c7e8ad9d6478aa2f609a63fbc0c4557607714a67c15d",
+    "__tests__/localTools.test.ts": "1e7a6425a07bc3f5668333b4ee6d4dc0a61ae27240c7b85ad7692c2bedf693bd",
+    "agent/AgentEngine.ts": "039e181b5916c2101f34c031e4e80219a393b3e7a65e693ca4baf43ddc53f7a0",
+    "index.ts": "dcb7e239c4f1c536ecd9247e964d7502582732ca5ba2ea90ddcf40562b2b116a",
+    "llm/gatewayProvider.ts": "3e5bc017653fc12c68380cdde03f55f33be981a2af42f958db304cebc5baf3a3",
+    "llm/ModelRouter.ts": "7806adbdc9221778e4e68d21fffc5aa25b0c2fa6f479287a1effd0f6017a0754",
+    "llm/pricing.ts": "7819f367f324dbc3f340f42531c4746404c8d35a71c45022e935634d89946e40",
+    "llm/providerRegistry.ts": "eb3b0fae4e17448809d15d3a6ca8c29bb1d277855705120f533bfb481a7d98c3",
+    "llm/providers.ts": "48b0b7ebdf371f30584c43a03d709300a6da3418fd02ae89d92cf0ade8ef0353",
+    "mcp/backendTools.ts": "8646d301b9f0c5b9a5e8ad46de53de5fa2de0b71bd63cf181198968aa26968b9",
+    "mcp/generated/agentToolContracts.generated.ts": "c6a0ec2894b926f23eef05c819c4579b44ea9f1be112ed8cd094c528ac65fe40",
+    "mcp/localTools.ts": "ce80b969e5e330d9b2a8a3f61b142a031a17043c1bfe18b592fe4a29e6f4255f",
+    "mcp/MCPClient.ts": "6e50da197799b87fa0c8de1ddbc4fb40228ab2c79eca8804b96d2488209bcf9c",
+    "mcp/store.fs.ts": "a102ab2ca5ca3bf4d9dfcacb968a86abed9a643a7a7662bfe2e95109cb371647",
+    "mcp/store.ts": "35039811fcb6a879d1d337cbd1832ce35585b5973e69f70b2e8f3fdd53893da7",
+    "runtime/deps.ts": "f1c4dacb0fd4d6a39731ca7df62d0436764f77040c123e0589b954d7f4b47dfc",
+    "sandbox/SandboxRunner.ts": "bdcdcd0550e42a8a12cd651d1658faaa00016adcd20b468901e446a6e77e9147",
+    "secure/keyVault.ts": "e7c11da657756cf6f481fa2de2cfe6bb861592cffd3aae831e1a3b748e57a759",
+    "secure/SecureStorage.ts": "239d6ed60967cc2cc8cd5e916c087562302348865875687f8ad462cf17bf8ab3",
+    "tools/registry.ts": "14876021ca95faab57371308d8bee3419de37a29a2bae0f43424ff71e68877f4",
+    "types.ts": "cce4c0d6eb613403ff2298f7a40f27daddb5a9f456d83d96bd909c15285b1cc8"
+  }
+}
