@@ -26,7 +26,9 @@ function walk(dir: string): string[] {
 }
 
 function sha256(path: string): string {
-  return createHash('sha256').update(readFileSync(path)).digest('hex')
+  // 与 wangz scripts/sync_agent_core.py 一致：规范化换行（CRLF→LF）后再哈希
+  const text = readFileSync(path, 'utf-8').replace(/\r\n/g, '\n')
+  return createHash('sha256').update(Buffer.from(text, 'utf-8')).digest('hex')
 }
 
 describe('agent-core 副本 lock 校验', () => {
