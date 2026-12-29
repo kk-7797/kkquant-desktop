@@ -275,8 +275,9 @@ onUnmounted(() => {
   color: var(--kk-brand);
 }
 
-/* 最大化时窗口铺满工作区，圆角归零，否则四角会漏出桌面 */
-:global(html.is-maximized) .boot-overlay {
+/* 最大化时窗口铺满工作区，圆角归零，否则四角会漏出桌面。
+   :global(...) 要包住整条选择器，否则 scoped CSS 会把选择器编译成 html.is-maximized 本身。 */
+:global(html.is-maximized .boot-overlay) {
   border-radius: 0;
 }
 

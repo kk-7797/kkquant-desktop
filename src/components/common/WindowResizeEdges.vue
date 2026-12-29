@@ -138,8 +138,10 @@ async function startResize(event: PointerEvent, direction: ResizeDirection) {
   cursor: nesw-resize;
 }
 
-/* 最大化 / 全屏时窗口尺寸由系统接管，热区必须收起，否则边缘点击会被吞掉 */
-:global(html.is-maximized) .window-resize-edges {
+/* 最大化 / 全屏时窗口尺寸由系统接管，热区必须收起，否则边缘点击会被吞掉。
+   注意 :global(...) 必须包住整条选择器：写成 `:global(html.is-maximized) .window-resize-edges`
+   时 Vue 的 scoped CSS 会把它编译成 `html.is-maximized { display: none; }`，导致最大化后整个页面消失。 */
+:global(html.is-maximized .window-resize-edges) {
   display: none;
 }
 </style>
