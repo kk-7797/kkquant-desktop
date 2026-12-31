@@ -20,7 +20,7 @@ export interface StartDialogState {
   duplicateInstance: boolean
   /** 闸门 5 四项绑定参数是否齐备 */
   bindingIncomplete: boolean
-  /** 当前选中的执行通道（Java 注册名 relay / quantdesk-kktrade），由启动对话框写入 */
+  /** 当前选中的执行通道（Java 注册名 quantdesk-kktrade），由启动对话框写入 */
   channel: string
   /** 该通道的按通道校验是否全部通过（无 error 项），由启动对话框写入 */
   channelReady: boolean
@@ -37,7 +37,7 @@ export interface StartForm {
   remark: string
   /** 交易渠道（券商）凭证 ID：启动时选定，落库到实例供下单链路选 BrokerAdapter */
   brokerCredentialId?: number
-  /** 交易渠道（券商）名称：缓存自凭证对应的 BrokerAdapter 名称（如 relay） */
+  /** 交易渠道（券商）名称：缓存自凭证对应的 BrokerAdapter 名称（如 quantdesk-kktrade） */
   brokerName?: string
   /** 闸门 5 本机绑定：券商标识 */
   broker?: string
@@ -76,8 +76,8 @@ export interface UseStartDialogReturn {
 }
 
 /**
- * 启动实例对话框：管理已发布策略列表、 guling 中继账户设备列表、
- * Java 侧 guling 中继配置就绪快照，以及 canStart 计算 / 配额 / 重复实例校验。
+ * 启动实例对话框：管理已发布策略列表、账户设备列表、
+ * 就绪快照，以及 canStart 计算 / 配额 / 重复实例校验（执行通道统一 kktrade）。
  */
 export function useStartDialog(ctx: {
   instances: { value: InstanceItemLike[] }
@@ -107,7 +107,7 @@ export function useStartDialog(ctx: {
     quotaExceeded: false,
     duplicateInstance: false,
     bindingIncomplete: true,
-    channel: 'relay',
+    channel: 'quantdesk-kktrade',
     channelReady: false,
     // fail-closed：门槛没校验出结论前不允许启动
     gateBlockers: ['转实盘门槛尚未校验'],
@@ -120,7 +120,7 @@ export function useStartDialog(ctx: {
     publishedStrategies.value.find(s => s.strategyId === startForm.strategyId)?.currentVersion ?? ''
   )
 
-  // guling 中继账户（设备）列表：用于"交易账户"下拉框
+  // 账户（设备）列表：用于"交易账户"下拉框
   const relayAccounts = ref<any[]>([])
   const relayAccountsLoading = ref(false)
   const relayAccountsError = ref('')
@@ -135,18 +135,8 @@ export function useStartDialog(ctx: {
   const confirmTarget = ref<InstanceItemLike | null>(null)
 
   function recomputeStartDialogCanStart() {
-    const s = startDialog.configStatus
-    // 按选中通道判定：guling 中继沿用原有 4 条件；直连通道用对话框写回的按通道结果
-    // （FQGate 要看通道注册/引擎可达/令牌/PreGate/allow_live/合约闸门，不能套中继口径）
-    const channel = (startDialog.channel || 'relay').trim() || 'relay'
-    // 客户端必须登录后才能用于实盘：设备列表已加载时按本人可见的在线数判定，
-    // 未加载（空）时回退中继全局计数；后端体检仍会兜底。
-    const ownDevicesLoaded = relayAccounts.value.length > 0
-    const ownOnline = relayAccounts.value.filter((a) => a.connected === true).length
-    const onlineDevices = ownDevicesLoaded ? ownOnline : (s?.devicesConnected ?? 0)
-    const relayReady = !!s && s.apiKeyConfigured && s.deviceIdConfigured && s.adminReachable && onlineDevices > 0
-    // 中继快照拉取失败不应连带锁死直连通道的启动门禁，故这里不整体 early-return
-    const selectedReady = channel === 'relay' ? relayReady : startDialog.channelReady
+    // 执行通道统一 kktrade，就绪判定用对话框写回的按通道结果
+    // （通道注册 / 引擎可达 / 令牌 / PreGate / allow_live / 合约闸门）
     startDialog.bindingIncomplete = ![
       startForm.broker,
       startForm.accountNo,
@@ -161,7 +151,7 @@ export function useStartDialog(ctx: {
       (i.accountId || '') === (startForm.accountId || '')
     )
     startDialog.canStart =
-      selectedReady &&
+      startDialog.channelReady &&
       !startDialog.bindingIncomplete &&
       !startDialog.quotaExceeded &&
       !startDialog.duplicateInstance &&
@@ -209,7 +199,7 @@ export function useStartDialog(ctx: {
     }
   }
 
-  /** 启动实例对话框打开时：并行拉已发布策略、 guling 中继账户设备列表、Java 侧 guling 中继配置就绪快照 */
+  /** 启动实例对话框打开时：并行拉已发布策略、账户设备列表与就绪快照 */
   function onStartDialogOpen() {
     loadPublishedStrategies()
     loadRelayAccounts()

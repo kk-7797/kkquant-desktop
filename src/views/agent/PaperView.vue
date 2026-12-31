@@ -178,7 +178,7 @@ async function settle() {
     const r = await settleLocalPaper()
     ElMessage.success(`已刷新，模拟交易日累计 ${r.trading_days} 天（按日历推算）`)
     // 交易日历没同步上时要说清：否则用户以为节假日已被剔除
-    if (r.calendar && r.calendar.source !== 'fqgate') {
+    if (r.calendar && r.calendar.source !== 'kkdate') {
       ElMessage.info(r.calendar.note || '交易日历未同步，暂按周一~周五计算')
     }
     await load()

@@ -261,7 +261,7 @@ describe('Workbench 持仓风险', () => {
     wrapper.unmount()
   })
 
-  it('实盘跑在 guling 通道时，账户快照读的是 guling 而不是写死 kktrade', async () => {
+  it('实盘跑在通道别名上时，账户快照跟着 run 通道走且标签归到 KKTrade', async () => {
     liveMode.value = true
     listLocalRuns.mockResolvedValue({
       count: 1,
@@ -282,7 +282,7 @@ describe('Workbench 持仓风险', () => {
     const text = wrapper.text()
 
     expect(getLocalChannelAccount).toHaveBeenCalledWith('guling')
-    expect(text).toContain('guling-trader')
+    expect(text).toContain('KKTrade')
     expect(text).toContain('600519')
     wrapper.unmount()
   })

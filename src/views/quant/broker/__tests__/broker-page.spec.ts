@@ -66,7 +66,7 @@ describe('交易渠道管理页：挂载与绑定凭证', () => {
       { name: 'demo', available: false },
     ])
     api.getTradeChannels.mockReset().mockResolvedValue({
-      channels: [{ spec: { code: 'guling' }, enablement: { ready: false, blockers: ['缺少交易令牌'] } }],
+      channels: [{ spec: { code: 'kktrade' }, enablement: { ready: false, blockers: ['缺少交易令牌'] } }],
     })
     api.listCredentials.mockReset().mockResolvedValue([credential])
     api.createCredential.mockReset().mockResolvedValue(1)
@@ -79,7 +79,7 @@ describe('交易渠道管理页：挂载与绑定凭证', () => {
     await flushPromises()
 
     const tags = wrapper.findAll('.tag-stub').map((t) => t.text())
-    expect(tags).toContain('guling 通道(默认)')
+    expect(tags).toContain('KKTrade 通道(默认)')
     expect(tags).toContain('模拟通道(DEMO)')
     expect(wrapper.find('.table-stub').attributes('data-count')).toBe('1')
     expect(wrapper.text()).toContain('缺少交易令牌')

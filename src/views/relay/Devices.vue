@@ -1,6 +1,6 @@
 <template>
   <div class="page-container">
-    <TitleArea title="设备管理" description="本地 guling-trader / 同花顺客户端 设备登记、密钥对与解绑" :loading="loading" show-refresh @refresh="loadData" />
+    <TitleArea title="设备管理" description="本机交易客户端设备登记、密钥对与解绑" :loading="loading" show-refresh @refresh="loadData" />
 
     <el-card shadow="never" class="section-card">
       <StateBlock v-if="loadError" type="error" :title="`设备列表加载失败：${loadError}`">

@@ -387,7 +387,7 @@ export interface LocalBacktestExplanation {
   backtest_id: string
   generated_at: string
   has_report: boolean
-  /** fqgate / trader_fallback / offline_sample；空表示旧报告没记来源 */
+  /** kkdate / offline_sample；空表示旧报告没记来源 */
   market_source?: string
   metrics: LocalExplainPoint[]
   sample: LocalExplainPoint[]
@@ -621,7 +621,7 @@ export function emergencyAllStop() {
 }
 
 /**
- * 一键全平：``channel=fqgate`` 时只对取得到最新价的标的下限价单，
+ * 一键全平：``channel=kktrade`` 时只对取得到最新价的标的下限价单，
  * 取不到价的标的会跳过并计入 ``no_price``，绝不猜价。
  */
 export function emergencyAllClose(channel = 'kktrade') {
@@ -807,7 +807,7 @@ export interface LocalHealth {
   }
   risk?: Record<string, unknown>
   local_trader?: { connected?: boolean; process_running?: boolean; last_action?: string }
-  /** 2.0.1 起 local_fqgate 仅保留兼容形状，实际返回 kkdate 状态 */
+  /** @deprecated 历史兼容字段，实际返回 kkdate 状态 */
   local_fqgate?: {
     exe_path?: string | null
     process_running?: boolean | null

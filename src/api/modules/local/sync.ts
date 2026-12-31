@@ -61,7 +61,7 @@ async function syncLocalOrderReceiptsToCloudInner(force: boolean): Promise<Local
                localOnly: stats?.local_only ?? stats?.pending ?? 0 }
     }
     // 1. 补传前先查本机券商，把"已发出的单"刷新为真实成交状态/价量
-    //    （只查 FQGate/guling，不访问云端，单机零出网约束不变）。
+    //    （只查本机 kktrade，不访问云端，单机零出网约束不变）。
     try {
       await localJson('/api/local/sync-outbox/refresh?limit=200', { method: 'POST' })
     } catch { /* 本机交易端离线时保持原状态，下次再刷新 */ }
@@ -641,11 +641,11 @@ export function settleLocalPaper() {
     settled: boolean
     trading_days: number
     /**
-     * 交易日历同步结果。`snapshot` 用本机日历快照、`fqgate` 现问网关、
+     * 交易日历同步结果。`snapshot` 用本机日历快照、`kkdate` 现问 KKDate、
      * `index` 按上证指数日线反推，`local` 表示三条都没拿到、沿用周一~周五口径。
      */
     calendar?: {
-      source: 'snapshot' | 'fqgate' | 'index' | 'local'
+      source: 'snapshot' | 'kkdate' | 'index' | 'local'
       note?: string
       added?: number
       removed?: number
@@ -837,7 +837,7 @@ export interface LocalRunChannel {
   blockReason: string
 }
 
-/** 实盘通道白名单（fqgate / guling-trader）+ 就绪探测，启动弹窗的数据源 */
+/** 实盘通道白名单（kktrade）+ 就绪探测，启动弹窗的数据源 */
 export function listLocalRunChannels() {
   return localJson<{ count: number; items: LocalRunChannel[] }>('/api/run/channels')
 }
@@ -847,7 +847,7 @@ export interface LocalRun {
   strategyId: string
   strategyName: string
   mode: 'sim' | 'live' | string
-  /** sim 固定 paper；live 为 fqgate | guling */
+  /** sim 固定 paper；live 为 kktrade */
   channel: string
   symbols: string[]
   /** 标的来源：user=启动时手填；strategy=策略自带；auto=留空后开盘自动选股 */
@@ -1061,7 +1061,7 @@ export function forceCloseLocalRisk() {
 }
 
 // --- 账户管理（多账户，方案 4.9）-------------------------------------------
-// slot 对应 guling-trader 的账号序号（从 1 开始）；切换前引擎会拦在飞委托与待确认建议。
+// slot 对应 kktrade 的账号序号（从 1 开始）；切换前引擎会拦在飞委托与待确认建议。
 
 export interface LocalAccount {
   slot: number
@@ -1114,7 +1114,7 @@ export function switchLocalAccount(slot: number) {
   )
 }
 
-// --- 渠道管理（行情 FQGate + 交易通道）---------------------------------------
+// --- 渠道管理（行情 KKDate + 交易通道 kktrade）--------------------------------
 
 /** 启用前置：ready=false 时 blockers 说明缺什么，blocker_codes 给出机器可读原因 */
 export interface LocalChannelEnablement {
@@ -1161,7 +1161,7 @@ export function getLocalTradeChannels(force = false) {
 export interface LocalTradeConfig {
   ok: boolean
   allowLive: boolean
-  /** 引擎被 QD_FQGATE_TRADE_ALLOW_LIVE 显式钉住时 UI 开关不生效（界面据此置灰并解释） */
+  /** 引擎被环境变量显式钉住时 UI 开关不生效（界面据此置灰并解释） */
   envOverride?: boolean
 }
 
@@ -1170,7 +1170,7 @@ export function getLocalTradeConfig() {
   return localJson<LocalTradeConfig>('/api/trade-config')
 }
 
-/** 翻转 fqgate 实盘发包开关（引擎侧持久化，翻转即时生效无需重启） */
+/** 翻转 kktrade 实盘发包开关（引擎侧持久化，翻转即时生效无需重启） */
 export function setLocalTradeConfig(allowLive: boolean) {
   return localJson<{ ok: boolean; allowLive: boolean }>('/api/trade-config', {
     method: 'POST',
@@ -1178,35 +1178,7 @@ export function setLocalTradeConfig(allowLive: boolean) {
   })
 }
 
-/** FQGate 本机进程态（发现到的 exe 路径 + 是否在跑；只读，不会触发启动） */
-export interface LocalFqgateStatus {
-  ok: boolean
-  exe_path?: string | null
-  process_running?: boolean | null
-  last_action?: string
-  last_error?: string | null
-}
-
-export function getLocalFqgateStatus() {
-  return localJson<LocalFqgateStatus>('/api/local-fqgate/status')
-}
-
-export interface LocalFqgateLaunchResult {
-  ok: boolean
-  launched: boolean
-  running: boolean
-  exe_path?: string | null
-  /** already_running：已在跑不重复拉起；exe_not_found：没装或路径没配；launch_failed：Popen 失败 */
-  reason?: 'already_running' | 'exe_not_found' | 'launch_failed' | null
-  message?: string
-}
-
-/** 用户点「启动 FQGate.exe」：拉起外部网关；不自动、不监护重拉（掉了再点一次） */
-export function launchLocalFqgate() {
-  return localJson<LocalFqgateLaunchResult>('/api/local-fqgate/launch', { method: 'POST' })
-}
-
-/** 实盘资金账户同步：引擎只读回查券商端资金/持仓快照（字段名与 FQGate /v2/trade/summary 一致） */
+/** 实盘资金账户同步：引擎只读回查券商端资金/持仓快照（字段名与 kktrade /v2/trade/summary 一致） */
 export interface LocalChannelAccount {
   ok: boolean
   channel: string
@@ -1237,7 +1209,7 @@ export interface LocalChannelAccount {
   }
 }
 
-/** 读取实盘资金账户快照（channel=fqgate；只读，不涉及发包） */
+/** 读取实盘资金账户快照（channel=kktrade；只读，不涉及发包） */
 export function getLocalChannelAccount(channel = 'kktrade') {
   return localJson<LocalChannelAccount>(`/api/channel/account?channel=${encodeURIComponent(channel)}`)
 }

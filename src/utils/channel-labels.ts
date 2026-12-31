@@ -1,7 +1,7 @@
 /**
  * 渠道卡片上的三个标签口径。
  *
- * 事故背景（1.0.35 真机）：引擎把 qmt / miniQMT、paper / 纸面模拟标成
+ * 事故背景（1.0.35 真机）：引擎把未接入通道标成
  * `desktop_supported: false`（桌面端没接），卡片上于是同时出现三种说法：
  * 顶部「规划中」、右上「不可用」、PreGate 行「未实现 / 不可用」。
  * 同一件事说三遍，而且「未实现」是开发词——用户只会问"那我到底能用哪个通道"。
@@ -83,7 +83,7 @@ export function allowLiveSwitchText(ch: ChannelLabelInput & { enabled: boolean }
  *
  * 桌面端没接入的通道本身就没有闸门可言，写「待启用」会让人以为"点一下就能启用"——
  * 跟卡上另有「桌面端未接入」相冲突。已接入但没开强校验的通道照旧写「待启用」，
- * 那是真信息（guling 就是这样：能用，但契约校验还没强制）。
+ * 那是真信息（已接入但契约校验尚未强制时就是这样）。
  */
 export function channelGateLabel(ch: ChannelLabelInput): string {
   if (ch.planned) return ''

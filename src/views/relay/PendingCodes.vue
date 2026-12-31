@@ -4,7 +4,7 @@
 
     <el-alert type="info" :closable="false" show-icon class="mb-16">
       配对码有效期 5 分钟，超时自动失效。在
-      <strong>同花顺客户端（Windows guling-trader）</strong>显示验证码后，点击下方
+      <strong>Windows 交易客户端</strong>显示验证码后，点击下方
       <strong>确认配对</strong> 即可完成设备绑定，设备随后出现在「中继概览 / 设备管理」中。
       <br />
       macOS 用户通过远端 relay 对接 Windows 同花顺客户端，无需本地 sidecar。

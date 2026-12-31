@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // 账户管理 —— 数据源跟随会话模式（这是"在线模式要和 vue 端数据同步"的落点）：
-//   · 单机模式（STANDALONE）：读本机引擎 /api/accounts（guling-trader 的账号序号 slot），资金读本机模拟盘账本；
+//   · 单机模式（STANDALONE）：读本机引擎 /api/accounts（kktrade 的账号序号 slot），资金读本机模拟盘账本；
 //   · 在线模式（ONLINE）：读服务端 /quant/account —— 与网页端（Vue 控制台）同一套数据、同一张台账表，
 //     桌面端改完网页端立刻看到，反过来也一样；
 //   · 在线但服务端不可达：回退本机数据，并在页头显著标注"未与服务端同步"及原因，绝不假装已同步。
@@ -394,7 +394,7 @@ async function ackDiff(row: ReconcileDiff) {
   }
 }
 
-// --- 实盘资金账户同步（FQGate 只读回查，切到实盘后这里能看到券商侧的真实资金） ---
+// --- 实盘资金账户同步（kktrade 只读回查，切到实盘后这里能看到券商侧的真实资金） ---
 const liveAccount = ref<LocalChannelAccount | null>(null)
 const liveAccountLoading = ref(false)
 const liveAccountError = ref('')
@@ -935,7 +935,7 @@ onMounted(() => {
           {{
             source === 'server'
               ? '在线模式：这里显示的是服务端资金账户台账，和网页端完全同一套数据——网页端新建/改账户后这里刷新即可见。'
-              : '单机模式：账户对应 guling-trader 的账号序号（slot），切换前引擎会检查在飞委托与待确认建议，不通过就不切。'
+              : '单机模式：账户对应 kktrade 的账号序号（slot），切换前引擎会检查在飞委托与待确认建议，不通过就不切。'
           }}
         </p>
       </div>
@@ -1319,7 +1319,7 @@ onMounted(() => {
       <el-form ref="formRef" :model="form" :rules="formRules" label-width="104px">
         <el-form-item v-if="source !== 'server'" label="账号序号">
           <el-input-number v-model="form.slot" :min="1" :max="99" :disabled="editing" />
-          <span class="hint">对应 guling-trader 的账号序号，添加后不可改</span>
+          <span class="hint">对应 kktrade 的账号序号，添加后不可改</span>
         </el-form-item>
         <el-form-item label="名称" prop="name">
           <el-input v-model="form.name" placeholder="例如：主账户 / 打新账户" maxlength="32" />

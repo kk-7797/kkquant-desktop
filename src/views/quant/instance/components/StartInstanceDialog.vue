@@ -1,6 +1,6 @@
 <template>
   <el-dialog v-model="showModel" title="启动实盘实例" width="720px" @open="onOpen">
-    <!-- Gate：按所选执行通道展示 + 执行不同就绪校验（guling 5 项 / fqgate 6 项 / 其它直连 2 项 / demo 无需校验） -->
+    <!-- Gate：按所选执行通道展示 + 执行不同就绪校验（kktrade 6 项 / 其它直连 2 项 / demo 无需校验） -->
     <RelayChecklistCard
       :channel="selectedChannelName"
       :status="startDialog.configStatus"
@@ -28,7 +28,7 @@
     >
       <template #title>
         {{ selectedChannelLabel }}未就绪：需要先修复上方清单中未通过的检查项，再启动实盘。
-        清单按所选执行通道切换校验口径（guling 中继 / FQGate 直连 / 其它直连 / 演示），
+        清单按所选执行通道切换校验口径（KKTrade / 其它直连 / 演示），
         若已修复但清单仍显示红色，点击「刷新状态」重新探测。
       </template>
     </el-alert>
@@ -144,10 +144,10 @@
       <el-form-item label="交易账户" prop="accountId" :rules="[{ required: false }]">
         <el-select
           v-model="form.accountId"
-          placeholder="选择 guling 中继账户（为空则使用全局默认 device_id）"
+          placeholder="选择交易账户（为空则使用全局默认账户）"
           filterable clearable style="width:100%"
           :loading="relayAccountsLoading"
-          @change="recomputeStartDialogCanStart()" aria-label="选择 guling 中继账户（为空则使用全局默认 device_id）">
+          @change="recomputeStartDialogCanStart()" aria-label="选择交易账户（为空则使用全局默认账户）">
           <el-option label="默认账户（使用全局 device_id）" value="" />
           <el-option
             v-for="acc in relayAccounts"
@@ -185,7 +185,7 @@
       <el-form-item label="执行通道">
         <el-select
           v-model="form.brokerName"
-          placeholder="选择执行通道（默认 guling 中继）"
+          placeholder="选择执行通道（默认 KKTrade）"
           filterable clearable style="width:100%"
           :loading="channelLoading"
           @change="onExecChannelChange"
@@ -390,9 +390,6 @@ function isPreviewOnly(name: string): boolean {
  * 旧版 quant-desk 无 blocker_codes 时保守按 blockers 禁用（fail-closed）。
  */
 function channelHardBlocked(name: string): boolean {
-  // relay 存量行为不动：通道可用性由 Java /quant/broker/channels 的 available 决定，
-  // 不额外叠 quant-desk 的 guling PreGate 判定，避免改变既有启动口径（§13.20.1/13.20.3）
-  if (name === 'relay') return false
   const en = enablementOf(name)
   if (!en) return false
   const codes = en.blocker_codes
@@ -483,11 +480,11 @@ watch(
 
 /**
  * 当前选中的执行通道（Java 注册名）。
- * 与后端 ChannelReadinessGuard.resolve 口径一致：未选时回退 relay（guling 中继）。
+ * 与后端 ChannelReadinessGuard.resolve 口径一致：未选时回退 kktrade（quantdesk-kktrade）。
  */
-const selectedChannelName = computed<string>(() => (form.brokerName || '').trim() || 'relay')
+const selectedChannelName = computed<string>(() => (form.brokerName || '').trim() || 'quantdesk-kktrade')
 const selectedChannelLabel = computed(() => channelLabel(selectedChannelName.value))
-/** 选中通道在 quant-desk 明细中的那一条（fqgate 的令牌 / PreGate / allow_live / 合约闸门都取自它） */
+/** 选中通道在 quant-desk 明细中的那一条（kktrade 的令牌 / PreGate / allow_live / 合约闸门都取自它） */
 const selectedChannelItem = computed<TradeChannelItem | null>(() =>
   execChannelItems.value.find((it) => (it?.spec?.code ?? '') === channelCodeOf(selectedChannelName.value)) ?? null
 )
@@ -515,17 +512,15 @@ const selectedChannelBlocked = computed(() =>
   readinessItems.value.filter((it) => it.status === 'error').map((it) => it.title),
 )
 /**
- * 把"按通道的判定结果"写回共享 startDialog，让父组件 recompute 时按当前通道判定，
- * 而不是永远按 guling 中继口径放行。
+ * 把"按通道的判定结果"写回共享 startDialog，让父组件 recompute 时按当前通道判定。
  */
 function syncChannelReadiness() {
   props.startDialog.channel = selectedChannelName.value
   props.startDialog.channelReady = selectedChannelReady.value
   recomputeStartDialogCanStart()
 }
-/** 刷新：guling 查中继 config-status，直连通道查 quant-desk trade-channels —— 各通道查各自的 */
+/** 刷新：查 quant-desk trade-channels 的通道就绪明细 */
 async function refreshReadiness() {
-  if (selectedChannelName.value === 'relay') loadStartDialogConfigStatus()
   await loadExecChannels()
   syncChannelReadiness()
 }
@@ -547,10 +542,6 @@ function onStrategyChange() {
 
 function recomputeStartDialogCanStart() {
   emit('account-change')
-}
-
-function loadStartDialogConfigStatus() {
-  emit('refresh-config')
 }
 
 async function handleStartNew() {

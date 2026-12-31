@@ -3,8 +3,7 @@
  * 执行通道准备度检查清单卡片（横向紧凑布局）。
  *
  * 按所选通道展示、并执行不同校验（定义集中在 ./channelReadiness.ts）：
- * - guling 中继（relay）：API Key / Device / 自动同步 / 管理面连通 / 设备在线（5 项）
- * - KKTrade 直连（quantdesk-kktrade）：通道注册可用 / 引擎可达 / QD 令牌 / PreGate / allow_live / 合约闸门（6 项）
+ * - KKTrade（quantdesk-kktrade，默认）：通道注册可用 / 引擎可达 / QD 令牌 / PreGate / allow_live / 合约闸门（6 项）
  * - 其它直连（如 futu）：通道注册可用 / 券商凭证绑定（2 项）
  * - demo：演示撮合，无需真实通道校验（1 项）
  *
@@ -40,8 +39,8 @@ interface Props {
   /** 是否整体以"非阻断提醒"样式展示（用于 404 后返回的提示而不是强 Gate）。默认 false。 */
   softWarning?: boolean
   /**
-   * 当前执行通道（Java 注册名：relay / quantdesk-kktrade / futu / demo）。
-   * 默认 relay（guling 中继），保证既有调用点行为不变。
+   * 当前执行通道（Java 注册名：quantdesk-kktrade / futu / demo；历史 relay 别名回落 kktrade）。
+   * 默认 quantdesk-kktrade（唯一实盘执行通道）。
    */
   channel?: string
   /** Java /quant/broker/channels 中该通道的 available；未探测到传 null */
@@ -63,7 +62,7 @@ const props = withDefaults(defineProps<Props>(), {
   showStartLiveButton: false,
   startLiveLoading: false,
   softWarning: false,
-  channel: 'relay',
+  channel: 'quantdesk-kktrade',
   channelAvailable: null,
   channelRegistered: null,
   channelItem: null,
@@ -88,10 +87,9 @@ const emit = defineEmits<{
   (e: 'goto:channels'): void
 }>()
 
-/** 当前选中通道的 Java 注册名；缺省按 relay（guling 中继）处理，保证链路测试页等存量调用点行为不变 */
-const activeChannel = computed(() => (props.channel ?? '').trim() || 'relay')
-const isRelayChannel = computed(() => activeChannel.value === 'relay')
-/** 卡片标题：按通道切换，选直连通道时不再顶着「中继通道」的名头 */
+/** 当前选中通道的 Java 注册名；缺省按 kktrade 处理 */
+const activeChannel = computed(() => (props.channel ?? '').trim() || 'quantdesk-kktrade')
+/** 卡片标题：按通道切换 */
 const checklistTitle = computed(() => channelChecklistTitle(activeChannel.value))
 
 /**
@@ -112,8 +110,10 @@ const items = computed<ChannelCheckItem[]>(() =>
   })
 )
 
-/** 骨架屏：中继通道等 config-status 快照；直连通道的数据由父组件 loading 表达 */
-const skeletonLoading = computed(() => props.loading || (isRelayChannel.value && !props.status))
+/** 骨架屏：真实通道等待就绪明细；demo 通道无需快照 */
+const skeletonLoading = computed(() =>
+  props.loading || (activeChannel.value !== 'demo' && !props.channelItem && !props.status),
+)
 
 /** 启动实盘按钮是否禁用：该通道没有任何 error 项才能点（warn 只提示不阻断，与后端放行语义一致） */
 const canStartLive = computed(() => !props.softWarning && isChannelReady(items.value))
@@ -151,7 +151,7 @@ const statusText = (s: ItemStatus) =>
           <el-button size="small" :icon="RefreshRight" :loading="loading" @click="emit('refresh')">刷新状态</el-button>
         </div>
       </div>
-      <div v-if="showDeviceId && isRelayChannel && status" class="device-info">
+      <div v-if="showDeviceId && status" class="device-info">
         <span class="label">当前 Java 生效 Device：</span>
         <el-tag v-if="status.deviceIdMasked" type="info" effect="plain" round>
           <el-icon><Monitor /></el-icon>

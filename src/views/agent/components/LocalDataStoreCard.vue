@@ -18,7 +18,7 @@
           <template v-else>
             已缓存 {{ dataStoreInfo.summary.bars }} 根日线（各复权口径合计，{{ dataStoreInfo.summary.startDate }} ~
             {{ dataStoreInfo.summary.endDate }}），最近写入
-            {{ (dataStoreInfo.summary.lastIngested || '').replace('T', ' ') || '—' }}。回测优先读本地，不再依赖 FQGate/kkdate 在线。
+            {{ (dataStoreInfo.summary.lastIngested || '').replace('T', ' ') || '—' }}。回测优先读本地，不再依赖 KKDate 在线。
           </template>
         </div>
       </div>

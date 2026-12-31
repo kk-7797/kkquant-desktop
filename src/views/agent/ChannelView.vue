@@ -159,7 +159,7 @@ const BLOCKER_HINTS: Record<string, string> = {
 }
 
 /**
- * 三个标签统一走 utils/channel-labels：桌面端没接的通道（qmt / paper）
+ * 三个标签统一走 utils/channel-labels：桌面端没接的通道
  * 以前同时出现「规划中」「不可用」「PreGate：未实现 / 不可用」，同一件事说三遍。
  */
 function channelLabelInput(c: ChannelRow) {
@@ -211,7 +211,7 @@ function liveAllowedText(c: ChannelRow): string {
   return channelLiveAllowedText(channelLabelInput(c))
 }
 
-/** FQGate 发包开关的状态说明：开启 ≠ 会下单，PreGate 没就绪时引擎照样拦 */
+/** KKTrade 发包开关的状态说明：开启 ≠ 会下单，PreGate 没就绪时引擎照样拦 */
 function allowLiveText(c: ChannelRow): string {
   return allowLiveSwitchText({ ...channelLabelInput(c), enabled: allowLive.value })
 }
@@ -270,7 +270,7 @@ function channelConclusion(c: ChannelRow): { tone: 'ok' | 'warn' | 'bad'; title:
 /** 没有任何通道就绪时，在行情源面板补一句：行情在线 ≠ 交易就绪 */
 const noReadyChannel = computed(() => rows.value.length > 0 && rows.value.every((r) => !r.enablement?.ready))
 
-// --- fqgate 实盘发包开关（仅单机模式；在线模式结论由服务端下发，本机开关不适用） ---
+// --- kktrade 实盘发包开关（仅单机模式；在线模式结论由服务端下发，本机开关不适用） ---
 const allowLive = ref(false)
 const allowLiveEnvLocked = ref(false)
 const allowLiveBusy = ref(false)
@@ -551,8 +551,8 @@ onUnmounted(() => {
         </el-alert>
       </div>
 
-      <div v-if="source !== 'server' && !marketOnline && gatewayHint" class="fqgate-start">
-        <span class="fqgate-notice">{{ gatewayHint }}</span>
+      <div v-if="source !== 'server' && !marketOnline && gatewayHint" class="kkdate-start">
+        <span class="kkdate-notice">{{ gatewayHint }}</span>
       </div>
 
       <div v-if="source === 'server' && (serverProbe?.blockers.length || serverProbe?.brokerChannels.length)" class="blockers">
@@ -629,18 +629,6 @@ onUnmounted(() => {
               :loading="allowLiveBusy"
               @change="(v: string | number | boolean) => onToggleAllowLive(Boolean(v))"
             />
-          </div>
-
-          <!-- guling 的实盘不由本页开关控制：受控端本身就是真实通道，dry_run 在受控端侧配置。
-               这里显式说明，避免"没有开关=不支持实盘"的误读 -->
-          <div v-else-if="c.code === 'guling'" class="allow-live-row" :class="{ on: c.liveAllowed }">
-            <div class="al-text">
-              <b>实盘发包</b>
-              <span>
-                guling 是受控端真实通道，不由本页开关控制（dry_run 在受控端配置）；
-                2.0.1 起实盘只认 KKTrade 本机交易网关，其它通道不参与实盘。
-              </span>
-            </div>
           </div>
 
           <div class="channel-summary" :class="channelConclusion(c).tone">
@@ -851,7 +839,7 @@ onUnmounted(() => {
   gap: 3px;
 }
 
-.fqgate-start {
+.kkdate-start {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -862,13 +850,13 @@ onUnmounted(() => {
   border-radius: var(--kk-radius-sm);
 }
 
-.fqgate-path {
+.kkdate-path {
   font-size: var(--kk-font-size-xs);
   color: var(--kk-text-faint);
   word-break: break-all;
 }
 
-.fqgate-notice {
+.kkdate-notice {
   flex-basis: 100%;
   font-size: var(--kk-font-size-sm);
   line-height: 1.6;

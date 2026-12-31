@@ -1,7 +1,7 @@
 /**
  * 数据能力层（P0）：本机「到底有哪些行情数据」的只读视图。
  *
- * 能力 ID 是策略依赖的稳定标识（`bar.daily` / `sector.member` …），不是 FQGate
+ * 能力 ID 是策略依赖的稳定标识（`bar.daily` / `sector.member` …），不是 KKDate
  * 的接口名：换源、加本地仓都不用改策略。这里只做展示与手动探测，取数路由
  * 在 P2 才接入（见 KKQuant_数据能力层_实施计划.md）。
  */
@@ -180,7 +180,7 @@ export function getDataCapabilities(refresh = false): Promise<DataCapabilitiesRe
 
 /** 用户手动「重新探测」：必须重新打网关，不复用 10 秒缓存。 */
 export function probeDataCapabilities(
-  providers: string[] = ['fqgate']
+  providers: string[] = ['kkdate']
 ): Promise<DataProbeResponse> {
   return localJson<DataProbeResponse>('/api/data/probe', {
     method: 'POST',
@@ -399,7 +399,7 @@ export interface DataCalendarSync {
   firstDay?: string
   lastDay?: string
   error: string | null
-  /** 实际写入的来源，如 `fqgate`、`index.kline:SH.000001`。 */
+  /** 实际写入的来源，如 `kkdate`、`index.kline:SH.000001`。 */
   source?: string | null
   /** true 表示网关日历不可用，这份是按指数日线反推的。 */
   derived?: boolean

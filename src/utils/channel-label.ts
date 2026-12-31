@@ -2,13 +2,13 @@
  * 交易渠道（BrokerAdapter 注册名）→ 人话标签的共享映射。
  *
  * 为什么抽成 utils：启动弹窗、实例卡、凭证页三处都要展示同一渠道，
- * 各写一套中文标签会出现「relay / guling / 中继」混标。这里只做身份翻译，
+ * 各写一套中文标签会出现「relay / kktrade / 中继」混标。这里只做身份翻译，
  * 不判断渠道是否就绪——在线 / 预演 / 硬阻塞由 enablement 与后端裁决负责。
  *
- * 口径（2.0.1 三端拆分）：
- *  - kktrade：KKTrade 本机交易网关（默认 127.0.0.1:17800）；
- *  - relay / guling：2.0.1 起停用，仅历史运行记录回看；
- *  - 空值显示「未指定」，不再缺省回退成 relay。
+ * 口径：
+ *  - kktrade：KKTrade 本机交易网关（默认 127.0.0.1:17800），下单统一通道；
+ *  - 历史 relay / guling 别名统一归到 kktrade，仅用于回看旧记录；
+ *  - 空值显示「未指定」，不再缺省回退成历史通道。
  */
 import type { Tone } from './personal-workbench'
 
@@ -17,20 +17,20 @@ export interface ChannelLabel {
   label: string
   /** 一句话说明这条通道是什么（可作 tooltip） */
   desc: string
-  /** 标签语义色：直连主通道 ok，中继兜底 muted，未指定 muted */
+  /** 标签语义色：kktrade 主通道 ok，未指定 muted */
   tone: Tone
 }
 
 const CHANNEL_MAP: Record<string, ChannelLabel> = {
   relay: {
-    label: 'guling 中继（2.0.1 停用）',
-    desc: '历史中继通道，仅用于回看旧运行记录',
-    tone: 'muted',
+    label: 'KKTrade 本机网关',
+    desc: '历史通道别名，统一归到 kktrade 交易网关',
+    tone: 'ok',
   },
   guling: {
-    label: 'guling-trader（2.0.1 停用）',
-    desc: '历史受控端通道，仅用于回看旧运行记录',
-    tone: 'muted',
+    label: 'KKTrade 本机网关',
+    desc: '历史通道别名，统一归到 kktrade 交易网关',
+    tone: 'ok',
   },
   'quantdesk-kktrade': {
     label: 'KKTrade 本机网关',

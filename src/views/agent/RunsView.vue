@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // 个人端「策略运行」：单机模式闭环的最后一环。
 // 开发（策略开发）→ 回测（回测页）→ 运行（本页）：模拟走本地账本，
-// 实盘走 kktrade / guling-trader 通道（白名单外的通道一律不出现在下拉里）。
+// 实盘统一走 kktrade 通道（白名单外的通道一律不出现在下拉里）。
 // 启动校验在引擎侧 fail-closed：通道未就绪、策略不存在、重复运行都会被 400 拒绝。
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
@@ -152,7 +152,7 @@ async function refreshLiveLicense() {
 
 // --- 实盘资金（券商/受控端为准）---------------------------------------------
 // 单机账户里的「分配资金」只是本机台账的额度；实盘真正能下多少单取决于券商可用资金。
-// kktrade 读 /v2/trade/summary（旧网关兼容端点同名），guling 读受控端 balance，两边都映射成 availableAmount，
+// kktrade 读 /v2/trade/summary 并映射成 availableAmount，
 // 金额一律只读——避免拿手填的 10 万去算下单量后被券商连续拒单（引擎启动时还会再核验一次）。
 const liveFunds = ref<LocalChannelAccount | null>(null)
 const liveFundsLoading = ref(false)

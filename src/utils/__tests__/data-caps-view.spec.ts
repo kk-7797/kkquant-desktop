@@ -94,9 +94,9 @@ describe('capabilityHint 探测提示', () => {
     expect(capabilityHint(res)).toContain('账号体系')
   })
 
-  it('unsupported → 说明不回退 FQGate', () => {
+  it('unsupported → 说明不回退其他行情源', () => {
     const res = caps({ capabilities: [cap({ providers: [provider({ status: 'unsupported' })] })] })
-    expect(capabilityHint(res)).toContain('不再回退 FQGate')
+    expect(capabilityHint(res)).toContain('不再回退其他行情源')
   })
 
   it('来源状态都正常 → 空串', () => {

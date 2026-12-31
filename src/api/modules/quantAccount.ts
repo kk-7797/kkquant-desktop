@@ -2,7 +2,7 @@
  * 资金账户 API（服务端 /quant/account，与 Vue 网页端同一套数据）
  *
  * 为什么单独开一个模块：桌面端的「账户管理」在单机模式读本机引擎
- * （/api/accounts，guling-trader 的 slot 概念），在线模式必须读服务端，
+ * （/api/accounts，kktrade 的 slot 概念），在线模式必须读服务端，
  * 否则网页端改完账户，桌面端还显示旧数据——两套数据并存比没有更糟。
  */
 import request from '../base'
@@ -17,7 +17,7 @@ export interface ServerQuantAccount {
   accountName?: string
   /** SIM / LIVE */
   accountType?: string
-  /** 通道标识，例如 relay / guling */
+  /** 通道标识，例如 kktrade */
   channel?: string
   brokerCredentialId?: number
   currency?: string

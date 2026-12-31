@@ -60,7 +60,7 @@ export function useWorkbenchLive(ctx: {
     () => liveAccount.value?.account.positionRowCount ?? livePositions.value.length
   )
 
-  /** 实盘通道：跟着正在跑的实盘 run 走，不再写死 FQGate；模拟下不发这次调用 */
+  /** 实盘通道：跟着正在跑的实盘 run 走，不再写死通道；模拟下不发这次调用 */
   const liveChannel = computed(() => resolveLiveChannel(ctx.runs.value))
   const liveChannelLabel = computed(() => channelLabelText(liveChannel.value))
 

@@ -433,7 +433,7 @@ const {
  */
 const visibleP0 = computed(() =>
   marketOnline.value
-    ? p0Alerts.value.filter((a) => !/行情|网关|fqgate|market/i.test(a.message || ''))
+    ? p0Alerts.value.filter((a) => !/行情|网关|kkdate|market/i.test(a.message || ''))
     : p0Alerts.value
 )
 const hidingRecoveredAlert = computed(() => visibleP0.value.length !== p0Alerts.value.length)
@@ -485,7 +485,7 @@ const dateLine = computed(() => {
   return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${week} · ${pad(now.getHours())}:${pad(now.getMinutes())}`
 })
 /**
- * 引擎错误的说明要多一句"上游"——用户把 FQGate 和 guling-trader 都启动了却还看到
+ * 引擎错误的说明要多一句"上游"——用户把 KKDate 和 kktrade 都启动了却还看到
  * "未连接"，是因为这两个都是 quant-desk 的上游，中间这层没起来就读不到任何数据。
  */
 const engineHelp = computed(

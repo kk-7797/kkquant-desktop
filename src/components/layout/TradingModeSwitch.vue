@@ -75,7 +75,6 @@ const channelReady = (c: LocalTradeChannel) =>
 function channelCode(c: LocalTradeChannel) {
   const code = c.spec?.code || ''
   if (code === 'kktrade') return 'KKTrade'
-  if (code === 'guling') return 'guling（已停用）'
   return code || '通道'
 }
 
@@ -100,9 +99,9 @@ function channelStateText(c: LocalTradeChannel) {
   return raw.length > 22 ? `${raw.slice(0, 22)}…` : raw
 }
 
-/** 只显示桌面端支持、且 2.0.1 仍参与实盘的通道（guling 已停用，不参与状态判断） */
+/** 只显示桌面端支持、参与实盘的通道（统一 kktrade） */
 const desktopChannels = computed(() =>
-  liveChannels.value.filter((c) => c.spec?.desktop_supported !== false && c.spec?.code !== 'guling')
+  liveChannels.value.filter((c) => c.spec?.desktop_supported !== false)
 )
 
 /** 就绪的通道 / 未就绪的通道（含原因） */
@@ -176,7 +175,7 @@ async function switchMode(next: TradingMode) {
         ElMessage.error(`${gate.reason || '实盘需要有效许可'}；可在「设置 → 关于 → 导入许可」激活`)
         return
       }
-      // 用已有通道状态立即弹确认；force 探测放后台（FQGate 实测 1~3s，不能卡住按钮）
+      // 用已有通道状态立即弹确认；force 探测放后台（KKTrade 实测 1~3s，不能卡住按钮）
       void probeChannels(true)
       const noReady = channelProbed.value && readyList.value.length === 0
       try {

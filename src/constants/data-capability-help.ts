@@ -28,7 +28,7 @@ export const DATA_CAPABILITY_HELP: CapabilityHelpSection[] = [
     ],
     bullets: [
       '未安装/未启动：启动本机 kkdate 后重新探测',
-      '该源不支持：kkdate 暂不提供的扩展接口会明确标红，不会回退 FQGate；可改用文件导入或把策略项设为可选',
+      '该源不支持：kkdate 暂不提供的扩展接口会明确标红，不会回退其他行情源；可改用文件导入或把策略项设为可选',
       '超时/无数据：确认标的与日期，稍后重试'
     ]
   },

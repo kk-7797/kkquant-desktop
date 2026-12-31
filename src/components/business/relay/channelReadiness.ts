@@ -1,11 +1,9 @@
 /**
  * 按通道的执行通道准备度校验定义（单一真源）。
  *
- * 背景：实盘启动对话框过去无论选哪条执行通道，都会展示同一份「guling 中继 5 项」清单，
- * 选 KKTrade 直连时清单仍按中继口径判定，既误导用户、也让启动门禁与真实通道脱节。
+ * 下单统一使用 kktrade（quantdesk-kktrade）；历史 relay 注册名回落同一口径。
  * 本文件把「每类通道该查什么」集中在这里：
  *
- * - guling（relay）：Java 侧中继 Key / Device / 自动同步 / 管理面连通 / 设备在线（沿用原 5 项口径）
  * - kktrade（quantdesk-kktrade）：通道注册与可用 / 引擎可达 / QD 令牌 / PreGate / allow_live / 合约闸门
  * - futu：通道注册与可用 / 券商凭证绑定
  * - demo：演示撮合，不依赖真实通道，无前置校验
@@ -42,9 +40,9 @@ export interface ChannelCheckItem {
 }
 
 export interface ChannelReadinessInput {
-  /** Java 注册名（relay / quantdesk-kktrade / futu / demo），缺省按 relay 处理 */
+  /** Java 注册名（quantdesk-kktrade / futu / demo；历史 relay 别名回落到 kktrade），缺省按 kktrade 处理 */
   channel?: string
-  /** GET /quant/relay/config-status 的快照（仅 guling 用） */
+  /** GET /quant/relay/config-status 的快照（兼容旧调用点，kktrade 校验不使用） */
   relayStatus: RelayConfigStatus | null
   /** 当前用户可见的在线客户端数；传入后覆盖 relayStatus 里的全局计数（普通用户只看自己） */
   deviceOnlineCount?: number | null
@@ -60,26 +58,25 @@ export interface ChannelReadinessInput {
   credentialBound?: boolean
 }
 
-/** guling 中继通道的 Java 注册名 */
-export const RELAY_CHANNEL = 'relay'
+/** 默认执行通道的 Java 注册名（历史 relay 作为别名回落到 kktrade） */
 export const KKTRADE_CHANNEL = 'quantdesk-kktrade'
 export const FUTU_CHANNEL = 'futu'
 export const DEMO_CHANNEL = 'demo'
+/** @deprecated 历史中继注册名，仅用于兼容存量入参，统一映射为 kktrade */
+export const RELAY_CHANNEL = 'relay'
 
-/** 注册名 → quant-desk 通道 code（relay 对应 guling，直连对应 kktrade）。 */
+/** 注册名 → quant-desk 通道 code；空值与历史 relay 统一映射到 kktrade。 */
 export function channelCodeOf(name: string | undefined | null): string {
   const n = (name ?? '').trim()
-  if (!n || n === RELAY_CHANNEL) return 'guling'
-  if (n === KKTRADE_CHANNEL) return 'kktrade'
+  if (!n || n === RELAY_CHANNEL || n === KKTRADE_CHANNEL) return 'kktrade'
   return n
 }
 
 /** 通道展示名（未知通道原样返回，便于接入新通道时无需改前端）。 */
 export function channelLabel(name: string | undefined | null): string {
-  const n = (name ?? '').trim() || RELAY_CHANNEL
+  const n = (name ?? '').trim() || KKTRADE_CHANNEL
   switch (n) {
     case RELAY_CHANNEL:
-      return 'guling 中继（同花顺）'
     case KKTRADE_CHANNEL:
       return 'KKTrade 本机交易网关'
     case FUTU_CHANNEL:
@@ -91,12 +88,11 @@ export function channelLabel(name: string | undefined | null): string {
   }
 }
 
-/** 清单卡片标题：按通道切换，避免选直连时仍顶着「中继通道」的名头。 */
+/** 清单卡片标题：按通道切换，统一以 kktrade 为默认口径。 */
 export function channelChecklistTitle(name: string | undefined | null): string {
-  const n = (name ?? '').trim() || RELAY_CHANNEL
+  const n = (name ?? '').trim() || KKTRADE_CHANNEL
   switch (n) {
     case RELAY_CHANNEL:
-      return 'guling 中继通道准备度清单'
     case KKTRADE_CHANNEL:
       return 'KKTrade 本机交易网关准备度清单'
     case FUTU_CHANNEL:
@@ -110,7 +106,7 @@ export function channelChecklistTitle(name: string | undefined | null): string {
 
 /** 该通道是否属于"需要真实通道前置校验"的类型；demo 恒为 false。 */
 export function channelNeedsRealGate(name: string | undefined | null): boolean {
-  return ((name ?? '').trim() || RELAY_CHANNEL) !== DEMO_CHANNEL
+  return ((name ?? '').trim() || KKTRADE_CHANNEL) !== DEMO_CHANNEL
 }
 
 // ────────────────────────────── 内部工具 ──────────────────────────────
@@ -132,11 +128,6 @@ function pregateReady(item: TradeChannelItem | null | undefined): boolean | null
   return s === 'ready' || s === 'ok' || s === 'up' || s === 'healthy' || s === 'pass'
 }
 
-function joinBadge(parts: Array<string | undefined | null>): string | undefined {
-  const valid = parts.filter((p): p is string => typeof p === 'string' && p.trim().length > 0)
-  return valid.length ? valid.join(' · ') : undefined
-}
-
 const WAITING_ITEM = (key: string, title: string, desc: string): ChannelCheckItem => ({
   key,
   title,
@@ -144,145 +135,6 @@ const WAITING_ITEM = (key: string, title: string, desc: string): ChannelCheckIte
   status: 'warn',
   action: '等待状态加载…',
 })
-
-// ────────────────────────────── guling（中继）5 项 ──────────────────────────────
-
-function buildGulingItems(input: ChannelReadinessInput): ChannelCheckItem[] {
-  const s = input.relayStatus
-
-  const apiKeyItem: ChannelCheckItem = (() => {
-    if (!s) return WAITING_ITEM('api', 'Java 侧中继 API Key', '检查 Java 侧是否已正确拿到中继签发的 API Key。')
-    if (s.apiKeyConfigured) {
-      const src = s.apiKeySource === 'sys_config' ? '来源：sys_config（自动同步命中）'
-        : s.apiKeySource === 'application_yml' ? '来源：application.yml / Nacos（静态配置）'
-          : '来源未知'
-      return { key: 'api', title: 'Java 侧中继 API Key', desc: 'Java 侧有可用的 API Key。', status: 'ok', action: '无需操作', badge: src }
-    }
-    if (!s.autoSyncEnabled) {
-      return {
-        key: 'api',
-        title: 'Java 侧中继 API Key',
-        desc: 'Java 侧未拿到中继签发的 API Key，任何调用会返回 401。',
-        status: 'error',
-        action: '方案 A：去中继管理页创建 Key 并手动同步到 Nacos/yml。方案 B：启用自动同步，让 Java 从 sys_config 拉取。',
-        emitName: 'goto:apiKeys',
-      }
-    }
-    return {
-      key: 'api',
-      title: 'Java 侧中继 API Key',
-      desc: '自动同步已开启但还没拉到 Key（可能中继还没保存 / sys_config 未写入）。',
-      status: 'warn',
-      action: '到中继 API Key 管理页新建 Key 或点"立即推送一次"把已有 Key 同步过来。',
-      emitName: 'goto:apiKeys',
-    }
-  })()
-
-  const deviceItem: ChannelCheckItem = (() => {
-    if (!s) return WAITING_ITEM('dev', 'Java 侧 Device ID', '检查下单目标设备。')
-    if (s.deviceIdConfigured) {
-      const src = s.deviceIdSource === 'sys_config' ? '来源：sys_config（自动同步命中）'
-        : s.deviceIdSource === 'application_yml' ? '来源：application.yml / Nacos'
-          : '来源未知'
-      return { key: 'dev', title: 'Java 侧 Device ID', desc: '已配置目标设备，下单会发到该设备对应的同花顺客户端。', status: 'ok', action: '无需操作', badge: src }
-    }
-    if (!s.autoSyncEnabled) {
-      return {
-        key: 'dev',
-        title: 'Java 侧 Device ID',
-        desc: '未指定目标 device_id，中继无法路由到某台同花顺客户端。',
-        status: 'error',
-        action: '到中继设备管理页查看在线设备 ID，手动写入 Nacos(quant.relay.device-id) 或启用自动同步。',
-        emitName: 'goto:devices',
-      }
-    }
-    return {
-      key: 'dev',
-      title: 'Java 侧 Device ID',
-      desc: '自动同步已开启但暂未拉到 device_id（请先在中继设备管理页完成设备授权并"设为默认设备"）。',
-      status: 'warn',
-      action: '到中继设备管理页完成设备授权并设为默认设备，或直接启用自动同步引导。',
-      emitName: 'goto:devices',
-    }
-  })()
-
-  const autoSyncItem: ChannelCheckItem = (() => {
-    if (!s) return WAITING_ITEM('auto', '自动同步开关', '是否开启中继→Java 的 Key/Device 自动同步。')
-    if (s.autoSyncEnabled) {
-      return {
-        key: 'auto',
-        title: '自动同步开关',
-        desc: '已开启自动同步：Java 会定时向 sys_config 拉取最新 Key / Device，无需重启。',
-        status: 'ok',
-        action: '无需操作',
-        badge: `已重载 ${s.reloadCount ?? 0} 次${s.lastReloadAt ? ` · 最近：${s.lastReloadAt.slice(0, 19).replace('T', ' ')}` : ''}`,
-      }
-    }
-    return {
-      key: 'auto',
-      title: '自动同步开关',
-      desc: '未开启自动同步：Key / Device 修改后需要手动改 Java 配置并重启。仅建议本地开发时关闭。',
-      status: 'warn',
-      action: '按"启用自动同步"引导在 yml / Nacos 里设置 quant.relay.internal.shared-token，重启 Java 生效。',
-      emitName: 'enableAutoSync',
-    }
-  })()
-
-  const adminHealthItem: ChannelCheckItem = (() => {
-    if (!s) return WAITING_ITEM('adm', '中继管理面连通性', '探测 /relay/health 的 HTTP 200 与平均延迟。')
-    if (s.adminReachable) {
-      return {
-        key: 'adm',
-        title: '中继管理面连通性',
-        desc: 'Java → 中继管理面 HTTP 200，可下发 API Key 推送、设备列表查询等管理命令。',
-        status: 'ok',
-        action: '无需操作',
-        badge: joinBadge([`延迟 ${s.adminLatencyMs ?? -1}ms`, `在线设备 ${input.deviceOnlineCount ?? s.devicesConnected ?? 0}`, `WS ${s.wsConnections ?? 0}`]),
-      }
-    }
-    return {
-      key: 'adm',
-      title: '中继管理面连通性',
-      desc: `Java → 中继管理面探测失败：${s.message ?? '超时或拒绝连接'}。自动同步无法拉取，下单网关也大概率挂了。`,
-      status: 'error',
-      action: '1) 确认中继服务已启动并监听正确端口。2) 检查 kk-quant 里 quant.relay.base-url 是否指到正确的中继地址。3) 必要时检查防火墙与反向代理。',
-    }
-  })()
-
-  const deviceOnlineItem: ChannelCheckItem = (() => {
-    if (!s) return WAITING_ITEM('dOnline', '同花顺设备在线', '中继侧是否至少有 1 台设备已登录同花顺客户端。')
-    if (!s.adminReachable) {
-      return {
-        key: 'dOnline',
-        title: '同花顺设备在线',
-        desc: '中继管理面不可达，无法查询设备在线状态。先修复连通性后再看此项。',
-        status: 'warn',
-        action: '先修复"中继管理面连通性"。',
-      }
-    }
-    const dev = input.deviceOnlineCount ?? s.devicesConnected ?? 0
-    if (dev > 0) {
-      return {
-        key: 'dOnline',
-        title: '同花顺设备在线',
-        desc: `当前 ${dev} 台设备已登录同花顺客户端（WebSocket ${s.wsConnections ?? 0} 条）。`,
-        status: 'ok',
-        action: '无需操作',
-        badge: joinBadge([`设备 ${dev}`, `WS ${s.wsConnections ?? 0}`]),
-      }
-    }
-    return {
-      key: 'dOnline',
-      title: '同花顺设备在线',
-      desc: '当前没有任何设备连接中继。即使 Key/Device 都对，下单也会以"设备离线"失败。',
-      status: 'error',
-      action: '打开装有同花顺 + 中继 WebSocket 插件的 Windows 客户端，登录账号并确保"设备状态"显示已连接。',
-      emitName: 'goto:devices',
-    }
-  })()
-
-  return [apiKeyItem, deviceItem, autoSyncItem, adminHealthItem, deviceOnlineItem]
-}
 
 // ────────────────────────────── kktrade（引擎直连）6 项 ──────────────────────────────
 
@@ -539,10 +391,9 @@ function buildDirectItems(input: ChannelReadinessInput): ChannelCheckItem[] {
 
 /** 生成该通道应展示 + 应执行的校验项。 */
 export function buildChannelItems(input: ChannelReadinessInput): ChannelCheckItem[] {
-  const channel = (input.channel ?? '').trim() || RELAY_CHANNEL
+  const channel = (input.channel ?? '').trim() || KKTRADE_CHANNEL
   switch (channel) {
     case RELAY_CHANNEL:
-      return buildGulingItems(input)
     case KKTRADE_CHANNEL:
       return buildKktradeItems(input)
     case DEMO_CHANNEL:

@@ -40,7 +40,7 @@ export function calendarSourceLabel(
     const raw = info.snapshot.source || sources[0]?.source || ''
     return raw ? `上证指数日线反推（${raw}）` : '上证指数日线反推'
   }
-  return `本地网关日历（${info.snapshot.source || 'fqgate'}）`
+  return `本地网关日历（${info.snapshot.source || 'kkdate'}）`
 }
 
 /** 「同步日历」的结果提示：成功也要说清这份是哪来的。 */

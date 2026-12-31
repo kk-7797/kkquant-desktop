@@ -27,7 +27,7 @@ export function capabilityHint(caps: DataCapabilitiesResponse | null | undefined
   const statuses = caps.capabilities.flatMap((cap) => cap.providers.map((p) => p.status))
   if (statuses.includes('absent')) return 'kkdate 未启动：先启动本机 kkdate（默认 127.0.0.1:8787）后点「重新探测」。'
   if (statuses.includes('auth')) return 'kkdate 无账号体系；若显示未授权，请检查网关配置。'
-  if (statuses.includes('unsupported')) return 'kkdate 暂不提供部分扩展接口，会在策略运行前被拦下；不再回退 FQGate。'
+  if (statuses.includes('unsupported')) return 'kkdate 暂不提供部分扩展接口，会在策略运行前被拦下；不再回退其他行情源。'
   return ''
 }
 

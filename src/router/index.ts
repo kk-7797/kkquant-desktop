@@ -202,7 +202,7 @@ const routes: RouteRecordRaw[] = [
         meta: { title: '模拟盘', personalOnly: true }
       },
       {
-        // 个人端策略运行：单机模式闭环（运行策略 = 模拟/实盘，通道白名单 fqgate/guling）
+        // 个人端策略运行：单机模式闭环（运行策略 = 模拟/实盘，实盘通道统一 kktrade）
         path: 'agent/runs',
         name: 'AgentRuns',
         component: () => import('@/views/agent/RunsView.vue'),
@@ -230,14 +230,14 @@ const routes: RouteRecordRaw[] = [
         meta: { title: '告警', personalOnly: true }
       },
       {
-        // 个人端账户管理：本机多账户（guling-trader slot）+ 切换 + 模拟盘资金
+        // 个人端账户管理：本机多账户（kktrade slot）+ 切换 + 模拟盘资金
         path: 'agent/accounts',
         name: 'AgentAccounts',
         component: () => import('@/views/agent/AccountsView.vue'),
         meta: { title: '账户管理', personalOnly: true }
       },
       {
-        // 个人端渠道管理：行情 FQGate + 交易通道就绪情况与阻断原因
+        // 个人端渠道管理：行情 KKDate + 交易通道 kktrade 就绪情况与阻断原因
         path: 'agent/channels',
         name: 'AgentChannels',
         component: () => import('@/views/agent/ChannelView.vue'),

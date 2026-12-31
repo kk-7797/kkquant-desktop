@@ -2,19 +2,19 @@ import { describe, expect, it } from 'vitest'
 import { channelLabel, channelLabelText } from '../channel-label'
 
 describe('channelLabel 渠道人话映射', () => {
-  it('relay 归为中继兜底通道，语义色 muted（2026-11-18 起 guling 升为主通道）', () => {
+  it('历史 relay 别名统一归为 KKTrade 本机网关，语义色 ok', () => {
     const relay = channelLabel('relay')
-    expect(relay.label).toContain('中继')
-    expect(relay.tone).toBe('muted')
+    expect(relay.label).toContain('KKTrade')
+    expect(relay.tone).toBe('ok')
   })
 
-  it('guling 2.0.1 起停用，语义色 muted', () => {
+  it('历史 guling 别名统一归为 KKTrade 本机网关，语义色 ok', () => {
     const meta = channelLabel('guling')
-    expect(meta.label).toContain('guling-trader')
-    expect(meta.tone).toBe('muted')
+    expect(meta.label).toContain('KKTrade')
+    expect(meta.tone).toBe('ok')
   })
 
-  it('quantdesk-kktrade / fqgate 归为 KKTrade 本机网关，语义色 ok', () => {
+  it('quantdesk-kktrade / kktrade 归为 KKTrade 本机网关，语义色 ok', () => {
     for (const name of ['quantdesk-kktrade', 'kktrade']) {
       const meta = channelLabel(name)
       expect(meta.label).toContain('KKTrade')

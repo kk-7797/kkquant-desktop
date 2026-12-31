@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // 个人端「回测」：demo 导航第三项，此前客户端没有独立落地页。
-// 所有数字都来自本机 quant-desk（FQGate 行情 + backtrader），算不出来的指标写「判不了」，不补 0。
+// 所有数字都来自本机 quant-desk（KKDate 行情 + backtrader），算不出来的指标写「判不了」，不补 0。
 import { computed, onMounted, ref } from 'vue'
 import { ElLoading, ElMessage, ElMessageBox } from 'element-plus'
 import { useRouter } from 'vue-router'
