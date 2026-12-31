@@ -110,13 +110,13 @@ export const api = {
       kline_count: number; source: string; generated_at: string; note?: string
     }>('/ai/predict', { market, code, count, horizon }),
 
-  // 只读查询支持 channel：默认 guling(relay)，传 'fqgate' 时读插件交易通道口径
-  balance: (channel = 'guling') => get<Envelope>('/trader/balance', { channel }),
-  position: (channel = 'guling') => get<Envelope>('/trader/position', { channel }),
-  ordersActive: (channel = 'guling') => get<Envelope>('/trader/orders-active', { channel }),
-  ordersFilled: (channel = 'guling') => get<Envelope>('/trader/orders-filled', { channel }),
+  // 只读查询默认 kktrade 通道
+  balance: (channel = 'kktrade') => get<Envelope>('/trader/balance', { channel }),
+  position: (channel = 'kktrade') => get<Envelope>('/trader/position', { channel }),
+  ordersActive: (channel = 'kktrade') => get<Envelope>('/trader/orders-active', { channel }),
+  ordersFilled: (channel = 'kktrade') => get<Envelope>('/trader/orders-filled', { channel }),
   accounts: () => get<Envelope>('/trader/accounts'),
-  settlement: (dateRange = '', channel = 'guling') =>
+  settlement: (dateRange = '', channel = 'kktrade') =>
     get<Envelope>('/trader/settlement', { date_range: dateRange, channel }),
   watchlist: () => get<Envelope>('/trader/watchlist'),
   queryOrder: (payload: { client_order_id?: string | null; entrust_no?: string | null; channel?: string }) =>
@@ -129,7 +129,7 @@ export const api = {
     price?: number | null; order_type?: string
     client_order_id?: string | null; device_id?: string | null
     advice_id?: string | null
-    /** 目标通道：默认 guling(relay)；fqgate 只支持限价单且必须带价 */
+    /** 目标通道：统一默认 kktrade */
     channel?: string
   }) => post<Envelope>('/order', payload),
   cancelOrder: (entrustNo: string, clientOrderId?: string | null,
@@ -274,7 +274,7 @@ export function errText(e: any): string {
   return e?.message ?? '未知错误'
 }
 
-/** FQGate 不同版本字段名大小写/命名不一致，统一成小写标准列。 */
+/** 不同行情源字段名大小写/命名不一致，统一成小写标准列。 */
 export function normalizeKlines(rows: any[]): any[] {
   return (rows ?? []).map((r) => {
     const out: any = {}

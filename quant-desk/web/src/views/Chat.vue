@@ -67,8 +67,9 @@ const quickPrompts = [
 ]
 
 // --- 执行通道（建议卡片「确认执行」时使用的通道，与 Trade.vue 同口径） --------
-const channel = ref<'guling' | 'fqgate'>('guling')
-const channelName = computed(() => channel.value === 'fqgate' ? 'FQGate 直连' : 'guling 通道')
+/** 下单统一使用 kktrade（不再提供第二条执行通道） */
+const channel = ref<'kktrade'>('kktrade')
+const channelName = computed(() => 'KKTrade 通道')
 const channelStatus = ref<TradeChannelStatus[]>([])
 const channelLoading = ref(false)
 const channelStatusError = ref('')
@@ -81,19 +82,8 @@ function blockersOf(code: string): string[] {
 function codesOf(code: string): string[] {
   return statusOf(code)?.enablement?.blocker_codes ?? []
 }
-/**
- * 硬阻塞：缺令牌（程序化下单必 503）/ 通道不可达，一律不代用户发单。
- *
- * 例外（红线 1）：guling 是 FQGate 查询被 501 挡住期间唯一的应急执行通道，
- * 永不硬拒。它的 PreGate 只反映「此刻 TraderHub 是否连着」，是可恢复的运行时
- * 状态（用户随时可拉起 guling-trader.exe）；若把它当硬阻塞，重启后
- * blocker_codes=['pregate_blocked'] 会让 AI 代发单在最需要应急时直接拒绝，
- * 连知情确认都不给。guling 的 blockers 仍会在 confirmAdvice 里如实展示并
- * 走知情确认，最终由引擎返回真实结果，不猜、不静默放行。
- */
-const EMERGENCY_CHANNEL = 'guling'
+/** 硬阻塞：缺令牌（程序化下单必 503）/ 通道不可达，一律不代用户发单。 */
 function channelHardBlocked(code: string): boolean {
-  if (code === EMERGENCY_CHANNEL) return false
   const en = statusOf(code)?.enablement
   if (!en) return false
   if (!Array.isArray(en.blocker_codes)) return blockersOf(code).length > 0
@@ -111,7 +101,7 @@ async function loadChannelStatus() {
     channelStatus.value = r?.channels ?? []
     channelStatusError.value = ''
   } catch (e) {
-    // 探测失败不锁死通道：只提示「原因未知」，应急通道（guling）始终可选
+    // 探测失败不锁死通道：只提示「原因未知」
     channelStatus.value = []
     channelStatusError.value = `通道前置状态不可用：${errText(e)}`
   } finally {
@@ -174,15 +164,8 @@ async function confirmAdvice(m: ChatMessage) {
 
   const target = channel.value
   // AI 建议卡片是「代用户确认发单」，比人工下单更保守：硬阻塞直接拒绝，不做知情放行。
-  // 例外是 guling 应急通道（见 channelHardBlocked）：它永不硬拒，其余 blockers
-  // 仍走下面的知情确认，由引擎返回真实结果，不猜价、不静默放行。
   if (channelHardBlocked(target)) {
     ElMessage.error(`${channelName.value} 当前不可下单：${blockersOf(target).join('；') || '原因未知'}`)
-    return
-  }
-  // fqgate 只支持限价单且必须带价；建议卡片可能没有价格，绝不猜价
-  if (target === 'fqgate' && !(Number(card.price) > 0)) {
-    ElMessage.error('FQGate 通道只支持限价单且必须带价：该建议无有效限价，请切回 guling 通道或补充价格')
     return
   }
   const blockers = blockersOf(target)
@@ -282,22 +265,15 @@ onMounted(() => {
       </div>
       <div style="display:flex;align-items:center;gap:6px;flex-shrink:0">
         <span style="font-size:12px;opacity:.75">执行通道</span>
-        <el-select v-model="channel" size="small" style="width:180px">
-          <el-option label="guling 通道（中继）" value="guling" />
-          <el-option
-            :label="channelHardBlocked('fqgate') ? 'FQGate 直连 · 不可用' : (isPreviewOnly('fqgate') ? 'FQGate 直连 · 仅预演' : 'FQGate 直连')"
-            value="fqgate"
-            :disabled="channelHardBlocked('fqgate')"
-          />
-        </el-select>
+        <span style="font-size:12px;font-weight:600">{{ channelName }}</span>
         <el-button size="small" :loading="channelLoading" @click="loadChannelStatus">刷新</el-button>
       </div>
     </div>
 
     <!-- 通道启用前置：不藏原因（探测失败也如实说） -->
-    <div v-if="channelStatusError || blockersOf('fqgate').length"
+    <div v-if="channelStatusError || blockersOf(channel).length"
          style="padding:6px 18px;font-size:12px;color:#92400e;background:#fffbeb;border-bottom:1px solid #fde68a">
-      {{ channelStatusError || `FQGate 启用前置：${blockersOf('fqgate').join('；')}` }}
+      {{ channelStatusError || `KKTrade 启用前置：${blockersOf(channel).join('；')}` }}
     </div>
 
     <!-- 消息流 -->

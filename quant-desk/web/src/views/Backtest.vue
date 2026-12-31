@@ -219,7 +219,7 @@ onBeforeUnmount(() => chart.value?.dispose())
       </div>
 
       <div class="qd-muted" style="margin-top:8px">
-        K 线数据实时取自 FQGate（不可用时走 guling 通道兜底）；回测引擎不落盘，结果仅用于本次展示。
+        K 线数据统一取自 KKDate；回测引擎不落盘，结果仅用于本次展示。
       </div>
     </div>
 

@@ -12,18 +12,17 @@ const adjust = ref('forward')
 
 const quoteRows = ref<any[]>([])
 const klineRows = ref<any[]>([])
-// 行情数据源：fqgate=直连（可离线于中继）/ trader_fallback=guling 通道兜底
+// 行情数据源统一来自 KKDate
 const quoteSource = ref('')
 const klineSource = ref('')
 const SOURCE_LABEL: Record<string, string> = {
-  fqgate: 'FQGate 直连',
-  trader_fallback: 'guling 兜底',
+  kkdate: 'KKDate 行情',
 }
 function sourceText(s: string) {
   return s ? (SOURCE_LABEL[s] ?? s) : '—'
 }
 function sourceTagType(s: string) {
-  return s === 'fqgate' ? 'success' : s === 'trader_fallback' ? 'warning' : 'info'
+  return s === 'kkdate' ? 'success' : 'info'
 }
 const chartEl = ref<HTMLDivElement | null>(null)
 const chart = shallowRef<echarts.ECharts | null>(null)
@@ -137,7 +136,7 @@ async function loadKlines() {
     klineSource.value = String(res?.source ?? '')
     klineRows.value = res?.klines ?? []
     renderKline(klineRows.value)
-    if (!klineRows.value.length) ElMessage.warning('FQGate 未返回 K 线数据')
+    if (!klineRows.value.length) ElMessage.warning('KKDate 未返回 K 线数据')
     else loadAIPredict()   // K 线就绪后自动推理一次
   } catch (e) {
     ElMessage.error(errText(e))
@@ -167,7 +166,7 @@ onBeforeUnmount(() => chart.value?.dispose())
 <template>
   <div class="qd-page">
     <div class="qd-card">
-      <h3>行情查询（FQGate）</h3>
+      <h3>行情查询（KKDate）</h3>
       <div class="qd-row">
         <el-select v-model="market" style="width:120px">
           <el-option label="沪A USHA" value="USHA" />
@@ -200,8 +199,7 @@ onBeforeUnmount(() => chart.value?.dispose())
       </h3>
       <div ref="chartEl" style="height:460px" />
       <div v-if="!klineRows.length" class="qd-muted">
-        点击「加载 K 线」从 FQGate 拉取数据——行情优先走本机 FQGate 主程序，不走云端；
-        FQGate 不可用时回落 guling 通道兜底（需本机 guling-trader 在线）。
+        点击「加载 K 线」从 KKDate 拉取数据——所有行情统一由本机 KKDate 提供，不走云端。
       </div>
     </div>
 

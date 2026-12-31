@@ -36,7 +36,7 @@ const levelColors: Record<string, string> = {
   <div class="qd-page">
     <div class="qd-grid">
       <div class="qd-stat">
-        <div class="label">行情网关（FQGate）</div>
+        <div class="label">行情源（KKDate）</div>
         <div class="value" :style="{ color: props.health?.market?.online ? '#10b981' : '#ef4444' }">
           {{ props.health?.market?.online ? '在线' : '离线' }}
         </div>
@@ -125,8 +125,7 @@ const levelColors: Record<string, string> = {
         <el-table-column prop="connected_secs" label="已连接(秒)" width="110" />
       </el-table>
       <div v-if="!sessions.length" class="qd-muted" style="margin-top:10px">
-        使用 guling 通道时需启动 guling-trader，并在其 config.json 中设置
-        <code>ws_endpoint = "127.0.0.1:18788"</code>，即可自动完成本机配对。
+        下单统一走 kktrade 通道：启动 kktrade 后即可自动完成本机配对。
       </div>
     </div>
 

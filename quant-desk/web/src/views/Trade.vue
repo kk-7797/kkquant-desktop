@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { api, errText, type Envelope, type TradeChannelStatus } from '../api'
 
@@ -17,10 +17,9 @@ const price = ref<number | null>(null)
 const orderType = ref('LIMIT')
 const clientOrderId = ref<string | null>(null)
 const adviceId = ref<string | null>(null)
-/** 目标通道：默认 guling(relay)。fqgate 只支持限价单且必须带价 */
-const channel = ref<'guling' | 'fqgate'>('guling')
-const channelName = computed(() => (channel.value === 'fqgate' ? 'FQGate 直连' : 'guling 通道'))
-const isFqgate = computed(() => channel.value === 'fqgate')
+/** 下单统一使用 kktrade（不再提供第二条执行通道） */
+const channel = ref<'kktrade'>('kktrade')
+const channelName = computed(() => 'KKTrade 通道')
 
 /**
  * 通道启用前置：来自 GET /api/trade-channels 的 enablement。
@@ -43,25 +42,13 @@ function isPreviewOnly(code: string): boolean {
   const codes = blockerCodesOf(code)
   return codes.length > 0 && codes.every((c) => c === 'allow_live_off')
 }
-/**
- * 硬阻塞判定（下拉禁用）：只有 token_missing（程序化下单必 503）与
- * pregate_blocked（通道不可达）算。allow_live_off 只提示不禁用——
- * 一刀切禁掉会把 dry-run 预演链路锁死，也与后端放行语义打架。
- * 旧版后端无 blocker_codes 时保守按 blockers 禁用（fail-closed）。
- */
-function channelBlocked(code: string): boolean {
-  const en = statusOf(code)?.enablement
-  if (!en) return false
-  if (!Array.isArray(en.blocker_codes)) return blockersOf(code).length > 0
-  return en.blocker_codes.some((c) => c === 'token_missing' || c === 'pregate_blocked')
-}
 async function loadChannelStatus() {
   try {
     const r = await api.tradeChannels()
     channelStatus.value = r?.channels ?? []
     channelsError.value = ''
   } catch (e) {
-    // 探测失败不阻断下拉：只提示「原因未知」，避免把应急通道一并锁死
+    // 探测失败不阻断下单：只提示「原因未知」
     channelStatus.value = []
     channelsError.value = `通道前置状态不可用：${errText(e)}`
   }
@@ -70,24 +57,6 @@ loadChannelStatus()
 
 const lastResult = ref<Envelope | null>(null)
 const loading = ref(false)
-
-watch(channel, () => {
-  // 切到 fqgate 时把非限价单复位：这类指令在该通道必被拒，留着只会让人误以为能下
-  if (isFqgate.value) orderType.value = 'LIMIT'
-  lastResult.value = null
-  loadAll()
-})
-
-/** 6 位代码 → 通道市场码（与后端 infer_market 一致），推断不出就不传 */
-function marketOf(code?: string | null): string | undefined {
-  const c = (code || '').trim()
-  if (!/^\d{6}$/.test(c)) return undefined
-  const head = c[0]
-  if (head === '6') return 'XSHG'
-  if (head === '0' || head === '3') return 'XSHE'
-  if (head === '4' || head === '8') return 'XBSE'
-  return undefined
-}
 
 async function loadAll() {
   try {
@@ -135,17 +104,6 @@ async function submit() {
         { type: 'warning', confirmButtonText: '仍要提交', cancelButtonText: '返回' },
       )
     } catch { return }
-  }
-  if (isFqgate.value) {
-    // 前端先拦一道，和后端约束保持一致：fqgate 只支持限价单，且必须带价
-    if (orderType.value !== 'LIMIT') {
-      ElMessage.warning('FQGate 通道只支持限价单，请把委托类型切回 LIMIT（市价/IOC 请用 guling 通道）')
-      return
-    }
-    if (price.value == null || price.value <= 0) {
-      ElMessage.warning('FQGate 通道必须填写有效限价：不猜价格')
-      return
-    }
   }
   loading.value = true
   try {
@@ -208,13 +166,9 @@ async function cancelRow(row: any) {
     ElMessage.warning('该行没有通道委托号，无法撤单')
     return
   }
-  const code = row?.证券代码 ?? row?.code ?? row?.security?.code
   try {
     lastResult.value = await api.cancelOrder(entrustNo, row?.client_order_id, {
       channel: channel.value,
-      // fqgate 撤单要 security{market,code}：只有从行里拿得到代码时才带，拿不到让后端明报
-      code: isFqgate.value ? code : undefined,
-      market: isFqgate.value ? marketOf(code) : undefined,
     })
     ElMessage.info(`撤单请求已发出（${channelName.value}）`)
     loadAll()
@@ -285,17 +239,7 @@ async function switchAcc(slot: number) {
     <div class="qd-card">
       <h3>下单（强制过风控闸门 · {{ channelName }}）</h3>
       <div class="qd-row">
-        <el-select v-model="channel" style="width:230px">
-          <el-option
-            label="guling 通道（中继）"
-            value="guling"
-          />
-          <el-option
-            :label="channelBlocked('fqgate') ? 'FQGate 直连 · 不可用' : (isPreviewOnly('fqgate') ? 'FQGate 直连 · 仅预演不发包' : 'FQGate 直连')"
-            value="fqgate"
-            :disabled="channelBlocked('fqgate')"
-          />
-        </el-select>
+        <el-tag type="success" effect="plain">KKTrade 通道（唯一执行通道）</el-tag>
         <el-button size="small" @click="loadChannelStatus">刷新通道状态</el-button>
         <el-radio-group v-model="side">
           <el-radio-button value="buy">买入</el-radio-button>
@@ -307,7 +251,6 @@ async function switchAcc(slot: number) {
                          placeholder="限价" style="width:150px" />
         <el-select v-model="orderType" style="width:170px">
           <el-option label="限价 LIMIT" value="LIMIT" />
-          <el-option v-if="!isFqgate" label="五档即成即撤" value="FIVE_LEVEL_IOC" />
         </el-select>
         <el-button type="primary" :loading="loading" @click="submit">提交</el-button>
       </div>
@@ -315,18 +258,10 @@ async function switchAcc(slot: number) {
       <div v-if="channelsError" class="qd-muted" style="margin-top:8px;color:#e6a23c">
         · {{ channelsError }}
       </div>
-      <div v-if="blockersOf('fqgate').length" style="margin-top:8px;color:#f56c6c;font-size:12px">
-        <div style="font-weight:600">FQGate 直连 · 启用前置未完成（该通道已置灰）：</div>
-        <div v-for="(b, i) in blockersOf('fqgate')" :key="i">· {{ b }}</div>
-      </div>
-      <div v-if="isFqgate" class="qd-muted" style="margin-top:8px">
-        FQGate 通道只支持<b>限价单</b>且必须填写价格；市价 / 三档五档即成即撤等指令请切回
-        <b>guling 通道</b>。契约校验（能力 / 幂等键 / 市场码 / 价量类型）在服务端执行，不通过会直接返回 violations。
-      </div>
       <div class="qd-row" style="margin-top:8px">
         <el-input v-model="clientOrderId" placeholder="client_order_id（重发时填原 id，首次留空）"
                   style="width:420px" clearable />
-        <span class="qd-muted">格式 gl-{uuid7}，留空自动生成</span>
+        <span class="qd-muted">格式 kk-{uuid7}，留空自动生成</span>
       </div>
       <div class="qd-row" style="margin-top:8px">
         <el-input v-model="adviceId" placeholder="advice_id（关联建议台账，留空则不关联）"

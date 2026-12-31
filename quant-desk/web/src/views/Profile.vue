@@ -414,7 +414,6 @@ const activeTab = ref('profile')
         <el-form-item label="默认委托类型">
           <el-select v-model="tradePrefs.defaultOrderType" style="width:200px">
             <el-option label="限价 LIMIT" value="LIMIT" />
-            <el-option label="五档即成即撤" value="FIVE_LEVEL_IOC" />
           </el-select>
         </el-form-item>
         <el-form-item label="默认复权">
@@ -441,13 +440,13 @@ const activeTab = ref('profile')
     <div v-show="activeTab === 'system'" class="qd-card">
       <h3>系统连接</h3>
       <el-descriptions :column="1" border size="default">
-        <el-descriptions-item label="行情网关 (FQGate)">
+        <el-descriptions-item label="行情源 (KKDate)">
           <span :style="{ color: health?.market?.online ? '#10b981' : '#ef4444', fontWeight: 600 }">
             {{ health?.market?.online ? '● 在线' : '● 离线' }}
           </span>
           <span class="qd-mono" style="margin-left:10px">{{ health?.market?.base_url || '-' }}</span>
         </el-descriptions-item>
-        <el-descriptions-item label="交易通道 (guling)">
+        <el-descriptions-item label="交易通道 (kktrade)">
           <span :style="{ color: health?.trader?.online ? '#10b981' : '#ef4444', fontWeight: 600 }">
             {{ health?.trader?.online ? '● 在线' : '● 离线' }}
           </span>
