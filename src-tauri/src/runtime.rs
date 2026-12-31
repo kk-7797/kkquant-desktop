@@ -64,7 +64,7 @@ fn plain_path(p: &Path) -> PathBuf {
 /// 健康轮询单次总时长上限。首次冷启动要 import onnxruntime（首次解压/初始化可能
 /// 超过 30 秒），给短了会把"正在启动"误判成"起不来"，然后白白换端口重启一遍。
 const HEALTH_TIMEOUT: Duration = Duration::from_secs(60);
-/// 单次 /api/health 读取超时。该端点会顺带探 FQGate 与交易端，上游没起时实测
+/// 单次 /api/health 读取超时。该端点会顺带探 KKDate 与交易端，上游没起时实测
 /// 2.5–2.8 秒才回，2 秒必然假阴性（曾导致 60s 后误杀正在正常服务的引擎）。
 const HEALTH_READ_TIMEOUT: Duration = Duration::from_secs(6);
 /// 启动失败重试次数
@@ -734,7 +734,7 @@ fn launch_inner(app: &AppHandle, state: &LocalRuntime) -> Result<String, String>
     }
 
     // 程序化下单通道令牌：生成一次、落盘复用（缺失会导致引擎报 token_missing，
-    // 通道页把 fqgate 显示成"未就绪"——即"客户端无法识别交易功能"的根因之一）
+    // 通道页把 kktrade 显示成"未就绪"——即"客户端无法识别交易功能"的根因之一）
     let channel_token = channel_token(&runtime_dir)?;
 
     // 引擎级单实例：应用层 single-instance 只挡"第二个客户端窗口"，
@@ -2119,7 +2119,7 @@ fn wait_for_health(port: u16, timeout: Duration, child: &mut Child) -> bool {
 
 /// 最小依赖零 HTTP 客户端：TcpStream 发 GET 并判断 200
 ///
-/// 超时给到 6 秒：`/api/health` 会顺带探 FQGate(17281) 与交易端进程，上游没起时
+/// 超时给到 6 秒：`/api/health` 会顺带探 KKDate 与交易端进程，上游没起时
 /// 实测要 2.5–2.8 秒才返回。原来只等 2 秒，于是引擎明明在正常服务（前端 33 条
 /// 200 OK）也被判"未就绪"，60 秒后 kill 掉正在跑的实例再换端口重启 —— 表现为
 /// 客户端"点一下就卡死、持仓策略全丢"。

@@ -35,7 +35,8 @@ class ToolCallContract(Protocol):
 # evidence["source"] 的稳定前缀约定——外部审计工具按前缀归类数据来源。
 SOURCE_NAMES: dict[str, str] = {
     "local": "local:* —— 本机计算/模板，不出网",
-    "fqgate": "fqgate:* —— kkdate 本机行情网关",
+    "kkdate": "kkdate:* —— kkdate 本机行情网关",
+    "fqgate": "kkdate:* —— 历史来源前缀别名，语义已是 kkdate",
     "kernel": "kernel:* —— 本机回测内核",
     "trader": "trader:* —— 本机受控端交易/持仓",
     "advice": "advice:* —— 本机建议台账",
