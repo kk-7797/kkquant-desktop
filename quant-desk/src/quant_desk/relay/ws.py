@@ -1,6 +1,6 @@
 """relay 的 WebSocket 端点：``/api/trader-tunnel``。
 
-guling-trader 的 ``config.ws_endpoint`` 填 ``127.0.0.1:18788`` 即可连入
+历史事件中继的 ``config.ws_endpoint`` 填 ``127.0.0.1:18788`` 即可连入
 （其 ``_normalize_endpoint`` 会把 IP 补全成 ``ws://127.0.0.1:18788/api/trader-tunnel``）。
 """
 from __future__ import annotations

@@ -3,7 +3,7 @@
 Octop 已内置 ``fastmcp``/``mcporter`` 技能，因此本模块只需以 **stdio** 暴露 MCP 工具，
 即可在 Octop 的 Agent 对话里直接查行情、看持仓、下单、跑回测。
 
-本进程不直连 FQGate / guling-trader，而是调用本机 QuantDesk API（默认
+本进程不直连 kkdate / kktrade，而是调用本机 QuantDesk API（默认
 ``http://127.0.0.1:<QD_API_PORT>``，与 config.py 同源，现为 18788）——这样 MCP、
 Web 工作台、CLI 三条入口共用同一套风控闸门与会话状态，不会出现「AI 绕过风控下单」的旁路。
 """
@@ -1136,7 +1136,7 @@ async def accounts_managed_list() -> str:
     """多账户管理：查看已登记的账户列表与当前账户。
 
     与 accounts()（查询受控端物理账号）不同，本工具返回的是 QuantDesk 侧
-    登记的账户配置（slot 对应 guling-trader 账号序号）。
+    登记的账户配置（slot 对应本机执行账户序号）。
     """
     try:
         return _fmt(await _get("/api/accounts"))

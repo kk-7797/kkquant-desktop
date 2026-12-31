@@ -1,12 +1,11 @@
 """kkdate 本机行情网关客户端（2.0.1 起客户端唯一行情源）。
 
-kkdate 的职责是「取数」：实时快照、历史 K 线、批量 K 线。它**不提供** FQGate 的
-目录、逐笔、除权除息、交易日历、登录态等扩展接口。本模块把它们如实标成
-``UNSUPPORTED``，绝不再偷偷回退到 FQGate 或受控端——这是 2.0.1 三端职责拆分
-的硬约束。
+kkdate 的职责是「取数」：实时快照、历史 K 线、批量 K 线、交易日历。它**不提供**
+目录、逐笔、除权除息、登录态等扩展接口。本模块把它们如实标成 ``UNSUPPORTED``，
+绝不再偷偷回退到其它行情源或受控端——所有行情统一来源 kkdate 的硬约束。
 
 为了少改存量行情消费方（``MarketService`` / 数据能力探测），``quote`` 仍返回
-FQGate hxfile 形状的 ``records``（数字字段码），但数据完全来自 kkdate。
+hxfile 形状的 ``records``（数字字段码），但数据完全来自 kkdate。
 """
 from __future__ import annotations
 
@@ -17,8 +16,6 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 import httpx
-
-from .fqgate import FQGateUnavailable
 
 logger = logging.getLogger(__name__)
 
@@ -38,7 +35,7 @@ def header_value(raw: str) -> str:
         return raw
     return urllib.parse.quote(raw, safe="")
 
-# FQGate hxfile 行情字段码（只用于兼容存量解析，不改变数据来源）
+# hxfile 行情字段码（只用于兼容存量解析，不改变数据来源）
 _Q_SYMBOL = "5"
 _Q_PRE_CLOSE = "6"
 _Q_LAST = "10"
@@ -78,8 +75,12 @@ _MINUTE_INTERVALS = {"1m", "5m", "15m", "30m", "60m"}
 _BARS_PER_DAY = {"1m": 240, "5m": 48, "15m": 16, "30m": 8, "60m": 4}
 
 
-class KKDateUnavailable(FQGateUnavailable):
+class KKDateUnavailable(RuntimeError):
     """kkdate 未启动、拒绝连接、超时或返回不可解析内容。"""
+
+    def __init__(self, message: str = "kkdate 行情网关不可用") -> None:
+        self.message = message
+        super().__init__(message)
 
 
 def _cell(value: Any) -> dict[str, Any]:
@@ -532,7 +533,7 @@ class KKDateClient:
             "timestamp": row.get("timestamp"),
         }}
 
-    # --- 明确不支持（不再回退 FQGate） --------------------------------------
+    # --- 明确不支持（不再回退其它行情源） ------------------------------------
 
     @staticmethod
     def _unsupported(label: str):

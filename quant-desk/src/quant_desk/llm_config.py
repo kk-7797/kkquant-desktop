@@ -1,7 +1,7 @@
 """LLM 配置管理。
 
 配置存 ``~/.quant-desk/llm_config.json``，与 accounts.json / allocation.json 同模式。
-API Key 在本地明文存储（本机桌面应用，与 guling-trader 配置同安全等级），
+API Key 在本地明文存储（本机桌面应用，与本机网关配置同安全等级），
 但通过 GET 接口返回时会脱敏。
 """
 from __future__ import annotations

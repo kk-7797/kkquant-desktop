@@ -59,7 +59,7 @@ class OkClient:
 
 class DownClient:
     async def health(self):
-        raise RuntimeError("FQGate 不可达（未安装/未启动）：127.0.0.1:17281")
+        raise RuntimeError("kkdate 不可达（未安装/未启动）：127.0.0.1:8787")
 
 
 class HungClient:

@@ -100,7 +100,7 @@ def _num(value: Any) -> float | None:
 
 
 def normalize_bar_rows(rows: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
-    """把 FQGate/兜底端的 K 线统一成入库形状；缺日期或收盘价的行直接丢弃。"""
+    """把 kkdate 的 K 线统一成入库形状；缺日期或收盘价的行直接丢弃。"""
     out: list[dict[str, Any]] = []
     for row in rows:
         if not isinstance(row, dict):
@@ -171,7 +171,7 @@ class DataStore:
 
     def bars(self, symbol: str, *, count: int = 250,
              adjust: str = "none") -> list[dict[str, Any]]:
-        """取最近 count 根，按日期升序返回（与 FQGate klines 同形状）。"""
+        """取最近 count 根，按日期升序返回（与 kkdate klines 同形状）。"""
         sym = canonical_symbol(symbol)
         if not sym:
             return []

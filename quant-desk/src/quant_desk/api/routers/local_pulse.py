@@ -81,8 +81,9 @@ async def paper_settle(request: Request) -> dict[str, Any]:
     account: PaperTradingAccount = _paper_account_for(request)
     begun = str(getattr(account, "started_at", "") or "")[:10]
     days = await _ledger_calendar_days(request, begun)
-    calendar = await sync_holidays(getattr(request.app.state, "fqgate", None), account,
-                                   days=days)
+    client = (getattr(request.app.state, "kkdate", None)
+              or getattr(request.app.state, "fqgate", None))
+    calendar = await sync_holidays(client, account, days=days)
     return {"settled": True, "trading_days": account.sync_day(),
             "calendar": calendar}
 
@@ -101,7 +102,8 @@ async def _ledger_calendar_days(request: Request, begun: str) -> list[str]:
     days = store.trading_calendar_days(start=begun, end=today.isoformat())
     if covers_window(days, date.fromisoformat(begun), today):
         return days
-    client = getattr(request.app.state, "fqgate", None)
+    client = (getattr(request.app.state, "kkdate", None)
+              or getattr(request.app.state, "fqgate", None))
     if client is None:
         return days
     try:
@@ -165,7 +167,7 @@ async def paper_can_go_live(request: Request, min_days: int = 20,
 # ---------------- 本机脉搏：本机账本 / 本机实盘结算，不经过云端 ------------------------
 #
 # 单机模式只看本机，在线模式看「本机 + 云端」。云端面板（/quant/monitor/*）
-# 只认云端成交流水，本机模拟盘与 guling 实盘运行不在云端台账里，所以这里
+# 只认云端成交流水，本机模拟盘运行不在云端台账里，所以这里
 # 用本机数据按同一口径重放一份，供前端拆成两个区域展示。
 
 

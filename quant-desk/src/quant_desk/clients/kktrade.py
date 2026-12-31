@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -25,7 +26,62 @@ if TYPE_CHECKING:  # pragma: no cover
 
 logger = logging.getLogger(__name__)
 
-__all__ = ["KKTradeClient", "KKTradeConfig", "KKTradeError", "KKTradeTimeout"]
+__all__ = ["KKTradeClient", "KKTradeConfig", "KKTradeError", "KKTradeTimeout",
+           "infer_market", "security_from_order_row"]
+
+# 交易侧市场码与 6 位 A 股代码（与 kktrade 契约一致）
+_MARKETS = ("XSHG", "XSHE", "XBSE")
+_CODE_RE = re.compile(r"^[0-9]{6}$")
+
+
+def infer_market(code: str, fallback: str = "") -> str:
+    """由 6 位 A 股代码推断交易侧市场码。
+
+    6xx → XSHG（含 688 科创）；0xx/3xx → XSHE（含 300 创业）；4xx/8xx → XBSE。
+    推断不出来时返回 ``fallback``（默认空串 -> 调用方拒绝下单）。
+    """
+    code = (code or "").strip()
+    if not _CODE_RE.fullmatch(code):
+        return fallback
+    head = code[0]
+    if head == "6":
+        return "XSHG"
+    if head in ("0", "3"):
+        return "XSHE"
+    if head in ("4", "8"):
+        return "XBSE"
+    return fallback
+
+
+def _code_from_row(row: dict[str, Any]) -> tuple[str, str] | None:
+    """从委托行里提取 (market, code)。"""
+    sec = row.get("security")
+    market = ""
+    code = ""
+    if isinstance(sec, dict):
+        market = str(sec.get("market") or "")
+        code = str(sec.get("code") or "")
+    if not code:
+        for key in ("code", "stock_no", "stockCode", "symbol", "securityCode"):
+            raw = str(row.get(key) or "")
+            if _CODE_RE.fullmatch(raw):
+                code = raw
+                break
+    if not code:
+        return None
+    market = market.upper() if market.upper() in _MARKETS else infer_market(code)
+    return (market, code) if market in _MARKETS else None
+
+
+def security_from_order_row(row: dict[str, Any]) -> dict[str, str] | None:
+    """从委托行取 ``security{market,code}``；取不到返回 ``None``。
+
+    这是**唯一一份**委托行字段口径（``code/stock_no/stockCode/symbol/securityCode``
+    以及嵌套 ``security``）。调用方（``/api/emergency/cancel`` 等）必须调这里，
+    不要另写一套字段表——两套口径必然会漂移。
+    """
+    found = _code_from_row(row) if isinstance(row, dict) else None
+    return {"market": found[0], "code": found[1]} if found else None
 
 
 def _env(key: str, default: str) -> str:
@@ -88,7 +144,7 @@ def _money(value: Any) -> str | None:
 
 
 class KKTradeClient:
-    """与 ``FQGateTradeClient`` / ``TraderClient`` 同接口的 kktrade 适配器。"""
+    """与 ``TraderClient`` 同接口的 kktrade 适配器（下单统一通道）。"""
 
     def __init__(self, cfg: KKTradeConfig | None = None,
                  risk: RiskGate | None = None) -> None:

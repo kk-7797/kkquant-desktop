@@ -11,7 +11,7 @@ from typing import Any
 
 import pytest
 
-from quant_desk.clients.fqgate import FQGateClient, FQGateUnavailable
+from quant_desk.clients.kkdate import KKDateClient, KKDateUnavailable
 from quant_desk.clients.market import MarketService, MarketUnavailable
 from quant_desk.clients.trader import TraderClient
 from quant_desk.relay.hub import TraderHub, TraderSession
@@ -25,13 +25,17 @@ class MockWS:
         self.sent.append(text)
 
 
-class FakeKKDate(FQGateClient):
+class FakeKKDate(KKDateClient):
     def __init__(self, response: Any = None, error: Exception | None = None):
         self._fake = response
         self._error = error
 
-    async def _request(self, method: str, path: str,
-                       payload: dict | None = None) -> Any:
+    async def quote(self, securities, market_group: str = "cn") -> Any:
+        if self._error:
+            raise self._error
+        return self._fake
+
+    async def klines(self, market: str, code: str, **kw: Any) -> Any:
         if self._error:
             raise self._error
         return self._fake
@@ -55,7 +59,7 @@ async def test_quote_uses_kkdate():
 
 @pytest.mark.asyncio
 async def test_quote_does_not_fallback_to_trader():
-    fqgate = FakeKKDate(error=FQGateUnavailable("down"))
+    fqgate = FakeKKDate(error=KKDateUnavailable("down"))
     trader, ws = _trader_with_session()
     market = MarketService(fqgate, trader)
 
@@ -66,7 +70,7 @@ async def test_quote_does_not_fallback_to_trader():
 
 @pytest.mark.asyncio
 async def test_quote_down_is_short_circuited():
-    fqgate = FakeKKDate(error=FQGateUnavailable("down"))
+    fqgate = FakeKKDate(error=KKDateUnavailable("down"))
     market = MarketService(fqgate)
     with pytest.raises(MarketUnavailable):
         await market.quote(["USHA600000"])
@@ -85,7 +89,7 @@ async def test_klines_uses_kkdate():
 
 @pytest.mark.asyncio
 async def test_klines_error_is_market_unavailable():
-    market = MarketService(FakeKKDate(error=FQGateUnavailable("boom")))
+    market = MarketService(FakeKKDate(error=KKDateUnavailable("boom")))
     with pytest.raises(MarketUnavailable, match="kkdate K 线不可用"):
         await market.klines("USHA", "600000", count=1)
 
@@ -183,7 +187,7 @@ async def test_quote_snapshots_missing_turnover_stays_none():
 
 @pytest.mark.asyncio
 async def test_quote_snapshots_strict_raises_when_all_batches_fail():
-    market = MarketService(FakeKKDate(error=FQGateUnavailable("down")))
+    market = MarketService(FakeKKDate(error=KKDateUnavailable("down")))
     with pytest.raises(MarketUnavailable, match="批量行情失败"):
         await market.quote_snapshots(["USHA600519"], strict=True)
 

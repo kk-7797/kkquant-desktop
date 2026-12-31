@@ -1,6 +1,6 @@
-"""行情聚合层：2.0.1 起只走 kkdate 本机行情网关。
+"""行情聚合层：所有行情统一来源 kkdate 本机行情网关。
 
-职责拆分后客户端不再直连 FQGate，也不再拿 guling-trader 当行情兜底：
+客户端不再连接其它行情网关，也不再拿受控端当行情兜底：
 行情取不到就如实报「kkdate 不可用」，由用户检查/启动 kkdate。这样策略端不会
 因为一条静默兜底路径，误以为行情来自用户以为的那个源。
 """
@@ -14,7 +14,7 @@ from collections.abc import Iterable
 from enum import Enum
 from typing import Any, Protocol
 
-from .fqgate import FQGateUnavailable
+from .kkdate import KKDateUnavailable
 from .trader import TraderClient
 
 logger = logging.getLogger(__name__)
@@ -57,16 +57,24 @@ class MarketService:
         source, rows = await market.klines("USHA", "600000", count=100)
     """
 
-    def __init__(self, fqgate: Any, trader: TraderClient | None = None) -> None:
-        # 参数名沿用 ``fqgate`` 只为兼容存量测试/调用点；实际注入的是 KKDateClient。
-        self.fqgate = fqgate
+    def __init__(self, kkdate: Any, trader: TraderClient | None = None) -> None:
+        self.kkdate = kkdate
         self.trader = trader
         self._gateway_down_until = 0.0
         self._gateway_last_error = ""
         self._availability = Availability.UNAVAILABLE
         self._availability_detail: dict[str, Any] = {}
 
-    def _fqgate_usable(self) -> bool:
+    @property
+    def fqgate(self) -> Any:
+        """兼容旧读取点：语义就是 kkdate 客户端。"""
+        return self.kkdate
+
+    @fqgate.setter
+    def fqgate(self, value: Any) -> None:
+        self.kkdate = value
+
+    def _kkdate_usable(self) -> bool:
         return time.monotonic() >= self._gateway_down_until
 
     def _mark_recovered(self) -> None:
@@ -84,7 +92,7 @@ class MarketService:
     async def probe(self) -> dict[str, Any]:
         """主动探测 kkdate `/v1/health`，只更新状态，不改变业务调用路径。"""
         try:
-            health = await self.fqgate.health()
+            health = await self.kkdate.health()
         except Exception as exc:  # noqa: BLE001 - 探测失败必须如实降级
             self._gateway_down_until = time.monotonic() + _KKDATE_DOWN_TTL
             self._gateway_last_error = str(exc)
@@ -105,7 +113,7 @@ class MarketService:
 
     def availability(self) -> dict[str, Any]:
         """当前状态；30s 短路期内直接返回 UNAVAILABLE，与业务闸门一致。"""
-        if not self._fqgate_usable() and self._availability != Availability.UNAVAILABLE:
+        if not self._kkdate_usable() and self._availability != Availability.UNAVAILABLE:
             return {
                 "status": Availability.UNAVAILABLE.value,
                 "detail": self._gateway_last_error or "近期连接失败（30s 短路）",
@@ -120,15 +128,15 @@ class MarketService:
     async def quote(self, securities: list[str],
                     market_group: str = "cn") -> tuple[str, dict[str, Any]]:
         """实时快照。返回 (source, data)。source 固定为 ``kkdate``。"""
-        if not self._fqgate_usable():
+        if not self._kkdate_usable():
             raise MarketUnavailable(
                 f"kkdate 行情网关不可用：{self._gateway_last_error or '近期连接失败'}")
         try:
-            data = await self.fqgate.quote(securities, market_group)
+            data = await self.kkdate.quote(securities, market_group)
             self._mark_recovered()
             self._set_availability(Availability.AVAILABLE, "quote 取数成功")
             return "kkdate", data
-        except FQGateUnavailable as exc:
+        except KKDateUnavailable as exc:
             self._gateway_down_until = time.monotonic() + _KKDATE_DOWN_TTL
             self._gateway_last_error = str(exc)
             self._set_availability(Availability.UNAVAILABLE, str(exc))
@@ -137,15 +145,15 @@ class MarketService:
 
     async def klines(self, market: str, code: str, **kw: Any) -> tuple[str, list[dict[str, Any]]]:
         """历史 K 线。返回 (source, rows)。source 固定为 ``kkdate``。"""
-        if not self._fqgate_usable():
+        if not self._kkdate_usable():
             raise MarketUnavailable(
                 f"kkdate 行情网关不可用：{self._gateway_last_error or '近期连接失败'}")
         try:
-            rows = await self.fqgate.klines(market, code, **kw)
+            rows = await self.kkdate.klines(market, code, **kw)
             self._mark_recovered()
             self._set_availability(Availability.AVAILABLE, "klines 取数成功")
             return "kkdate", rows
-        except FQGateUnavailable as exc:
+        except KKDateUnavailable as exc:
             self._gateway_down_until = time.monotonic() + _KKDATE_DOWN_TTL
             self._gateway_last_error = str(exc)
             self._set_availability(Availability.UNAVAILABLE, str(exc))
@@ -158,7 +166,7 @@ class MarketService:
 
     async def catalog_cn(self, *, page_size: int = 1000,
                          max_items: int = 6000) -> list[dict[str, str]]:
-        """A 股目录：kkdate 不提供，明确报不支持，不再回退 FQGate。"""
+        """A 股目录：kkdate 不提供，明确报不支持，不再回退其它行情源。"""
         raise MarketUnavailable(
             "kkdate 行情网关暂不提供 A 股证券目录：请在启动策略时手工填写标的池")
 
@@ -206,30 +214,30 @@ class MarketService:
     async def _direct(self, coro: Any, label: str) -> tuple[str, Any]:
         try:
             return "kkdate", await coro
-        except FQGateUnavailable as exc:
+        except KKDateUnavailable as exc:
             raise MarketUnavailable(f"kkdate {label} 不可用：{exc}") from exc
 
     async def trading_status(self, market: str, code: str) -> tuple[str, Any]:
         """交易状态。返回 (source, data)。"""
-        return await self._direct(self.fqgate.trading_status(market, code),
+        return await self._direct(self.kkdate.trading_status(market, code),
                                   "trading_status")
 
     async def depth(self, securities: list[dict[str, str]] | list[str]) -> tuple[str, Any]:
         """五档盘口。返回 (source, data)。"""
-        return await self._direct(self.fqgate.depth(securities), "depth")
+        return await self._direct(self.kkdate.depth(securities), "depth")
 
     async def tick(self, market: str, code: str) -> tuple[str, Any]:
         """成交明细。返回 (source, data)。"""
-        return await self._direct(self.fqgate.tick(market, code), "tick")
+        return await self._direct(self.kkdate.tick(market, code), "tick")
 
     async def corporate_action(self, market: str, code: str) -> tuple[str, Any]:
         """除权除息。返回 (source, data)。"""
-        return await self._direct(self.fqgate.corporate_action(market, code),
+        return await self._direct(self.kkdate.corporate_action(market, code),
                                   "corporate_action")
 
     async def intraday(self, market: str, code: str) -> tuple[str, Any]:
         """当日分时。返回 (source, data)。"""
-        return await self._direct(self.fqgate.intraday(market, code), "intraday")
+        return await self._direct(self.kkdate.intraday(market, code), "intraday")
 
 
 def _is_unsupported(message: str | None) -> bool:
@@ -239,7 +247,7 @@ def _is_unsupported(message: str | None) -> bool:
 
 
 def _normalize_klines_data(data: Any) -> list[dict[str, Any]]:
-    """把受控端返回的 K 线数据归一化成 list[dict]，与 FQGate 口径一致。"""
+    """把网关返回的 K 线数据归一化成 list[dict]，与 kkdate 口径一致。"""
     if isinstance(data, list):
         return data
     if isinstance(data, dict):
@@ -255,7 +263,7 @@ _CATALOG_CODE_RE = re.compile(r"^([A-Z]+)([0-9]{6})$")
 
 
 def _field(cell: Any) -> Any:
-    """FQGate hxfile 单元格 ``{"type","value"}`` → 值；兼容平铺格式。"""
+    """hxfile 单元格 ``{"type","value"}`` → 值；兼容平铺格式。"""
     if isinstance(cell, dict) and "value" in cell:
         return cell.get("value")
     return cell
@@ -277,7 +285,7 @@ def _hx_records(data: Any) -> list[dict[str, Any]]:
             elif isinstance(segment, dict):
                 out.append(segment)
         return out
-    # 受控端兜底可能直接把行放在 data 里
+    # 网关可能直接把行放在 data 里
     for key in ("rows", "items", "data"):
         value = data.get(key)
         if isinstance(value, list):

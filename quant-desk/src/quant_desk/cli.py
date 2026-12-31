@@ -8,7 +8,7 @@
 - ``order``  下单 / 撤单（调后端 REST，强制过风控闸门）
 - ``backtest`` 跑一次回测
 
-query / order / backtest 都是后端 REST 的薄壳——不绕过风控，不直连 FQGate / 受控端。
+query / order / backtest 都是后端 REST 的薄壳——不绕过风控，不直连 kkdate / kktrade 网关。
 """
 from __future__ import annotations
 
@@ -149,7 +149,7 @@ def _cmd_backtest(args: argparse.Namespace) -> int:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="quant-desk",
-        description="QuantDesk：Octop(AI) + FQGate(行情) + guling-trader(执行)")
+        description="QuantDesk：Octop(AI) + kkdate(行情) + kktrade(执行)")
     sub = parser.add_subparsers(dest="cmd", required=True)
 
     # serve

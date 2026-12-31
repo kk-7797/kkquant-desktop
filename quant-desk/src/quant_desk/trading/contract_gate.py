@@ -127,8 +127,7 @@ class ContractGate:
     ) -> ContractGateResult:
         """撤单契约校验。
 
-        - FQGate：必带 ``security{market,code}`` + ``contractNumber``
-        - guling：只需 ``entrust_no``
+        - kktrade：必带 ``security{market,code}`` + ``contractNumber``
         """
         cap = self.check_capability("cancel")
         if not cap.ok:
@@ -158,7 +157,7 @@ class ContractGate:
 
     def _check_price(self, price: Any) -> str | None:
         if self.spec.price_type == "string":
-            # FQGate：必须是 ASCII 十进制字符串，禁浮点转换
+            # kktrade：必须是 ASCII 十进制字符串，禁浮点转换
             if isinstance(price, (bool, float)):
                 return f"invalid_price: {self.spec.code} 要求 price 为字符串（ASCII 十进制），收到 {type(price).__name__}"
             if not isinstance(price, str):
@@ -173,7 +172,7 @@ class ContractGate:
                 return f"invalid_price: price 不是合法十进制: {price!r}"
             return None
         else:
-            # guling / qmt: float
+            # 其它数值口径: float
             if isinstance(price, bool):
                 return "invalid_price: price 不能是 bool"
             if isinstance(price, (int, float)):
@@ -192,7 +191,7 @@ class ContractGate:
 
     def _check_amount(self, amount: Any) -> str | None:
         if self.spec.amount_type == "string":
-            # FQGate：字符串
+            # kktrade：字符串
             if isinstance(amount, (bool, float)):
                 return f"invalid_amount: {self.spec.code} 要求 amount 为字符串，收到 {type(amount).__name__}"
             if not isinstance(amount, str):
@@ -207,7 +206,7 @@ class ContractGate:
                 return f"invalid_amount: amount 不是合法十进制: {amount!r}"
             return None
         else:
-            # guling / qmt: int
+            # 其它数值口径: int
             if isinstance(amount, bool):
                 return "invalid_amount: amount 不能是 bool"
             if isinstance(amount, int):

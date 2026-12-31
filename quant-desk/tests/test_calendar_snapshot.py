@@ -190,7 +190,7 @@ def test_gateway_calendar_wins_over_index_fallback(tmp_path: Path) -> None:
     try:
         result = asyncio.run(sync_calendar(store, gateway, start="2026-01-01", end="2026-01-31"))
         assert result["ok"] is True and result["derived"] is False
-        assert result["source"] == "fqgate"
+        assert result["source"] == "kkdate"
         assert gateway.bar_calls == []
         assert store.trading_calendar_days() == ["2026-01-07"]
     finally:
@@ -465,7 +465,7 @@ def test_sync_calendar_learns_future_open_days_from_holiday_feed(tmp_path: Path)
         assert result["lastDay"] == "2026-12-31"
         # 未来开市日单独标来源：它不是成交出来的证据
         sources = {s["source"] for s in store.trading_calendar_status()["sources"]}
-        assert sources == {"fqgate", "fqgate.open"}
+        assert sources == {"kkdate", "kkdate.open"}
         assert store.trading_calendar_days(start="2026-12-16") == future
         # 未来的休市日也要落进节假日文件：12-25 还没到，交易时段判定当天就得认识它
         assert load_holidays(tmp_path) == {"2026-12-25"}

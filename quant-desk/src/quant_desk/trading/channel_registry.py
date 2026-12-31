@@ -14,8 +14,8 @@ from .contract_gate import ContractGate
 from .pregate import PreGate, PreGateResult, make_pregate
 from .specs import ALL_SPECS, TradeChannelSpec, spec_to_dict
 
-# 哪些通道的下单路径真的会跑 ContractGate（目前只有 programmatic 入口 /api/order/channel
-# 的 fqgate 分支；人工 /api/order 仍走 relay，未接契约校验）。加通道时同步改这里，
+# 哪些通道的下单路径真的会跑 ContractGate（目前仅 kktrade 的程序化入口
+# /api/order/channel 与人工 /api/order 均执行契约校验）。加通道时同步改这里，
 # 否则 /api/trade-channels 会谎报"已强制校验"。
 CONTRACT_GATE_ENFORCED = frozenset({"kktrade"})
 
@@ -51,20 +51,11 @@ class ChannelRegistry:
                 contract_gate=ContractGate(spec),
             )
 
-    def configure(
-        self,
-        *,
-        fqgate_client: Any | None = None,
-        guling_trader: Any | None = None,
-    ) -> None:
-        """按已注入的客户端配置 PreGate（在 lifespan 中调用）。"""
+    def configure(self, *, kktrade_client: Any | None = None) -> None:
+        """按已注入的 kktrade 客户端配置 PreGate（在 lifespan 中调用）。"""
         for code, entry in self._entries.items():
             spec = entry.spec
-            pg = make_pregate(
-                spec,
-                fqgate_client=fqgate_client,
-                guling_trader=guling_trader,
-            )
+            pg = make_pregate(spec, kktrade_client=kktrade_client)
             # 只更新 pregate，contract_gate 保持不变
             self._entries[code] = ChannelEntry(spec=spec, pregate=pg, contract_gate=entry.contract_gate)
 

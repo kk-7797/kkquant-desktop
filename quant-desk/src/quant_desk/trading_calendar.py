@@ -403,7 +403,7 @@ async def _resolve_traded(client: Any, start: date, end: date,
                     # 免得把「还没收盘的日子」当成休市写进节假日文件
                     logger.info("网关交易日历自报覆盖不全（covered_until=%s），按已覆盖区间计算",
                                 calendar.covered_until or "?")
-                return set(calendar.days), "fqgate", "", calendar.covered_until
+                return set(calendar.days), "kkdate", "", calendar.covered_until
             failure = _join(failure, calendar.note or "交易日历返回空")
         except Exception as exc:  # noqa: BLE001 - 日历是可选增强，失败继续走反推
             logger.info("网关交易日历不可用，尝试指数反推：%s", exc)

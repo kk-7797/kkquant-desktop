@@ -974,14 +974,15 @@ class _RemoteRunService(_RemoteService):
     }
 
     def __init__(self, *, market: Any, paper_account: Any, paper_book: Any,
-                 fqgate_trade: Any, trader: Any, registry: Any,
+                 kktrade_trade: Any, trader: Any, registry: Any,
                  trading_rules: Any, risk_control: Any,
                  accounts: Any) -> None:
         super().__init__()
         self.market = market
         self.paper = paper_account
         self.paper_book = paper_book
-        self.fqgate_trade = fqgate_trade
+        self.kktrade_trade = kktrade_trade
+        self.fqgate_trade = kktrade_trade  # 兼容旧读取点
         self.trader = trader
         self.registry = registry
         self.trading_rules = trading_rules
@@ -1136,7 +1137,7 @@ class _RemoteRunService(_RemoteService):
         }
 
     async def _op_summary(self, payload: dict[str, Any]) -> dict[str, Any]:
-        result = await self.fqgate_trade.summary()
+        result = await self.kktrade_trade.summary()
         return {
             "ok": bool(getattr(result, "ok", False)),
             "data": dict(result.data) if isinstance(getattr(result, "data", None), dict) else {},
@@ -1153,7 +1154,7 @@ class _RemoteRunService(_RemoteService):
 
     async def _op_submit(self, payload: dict[str, Any]) -> dict[str, Any]:
         channel = str(payload["channel"])
-        client = self.fqgate_trade if channel == "kktrade" else self.trader
+        client = self.kktrade_trade if channel == "kktrade" else self.trader
         kwargs = dict(stock_no=payload["code"], amount=int(payload["qty"]),
                       price=round(float(payload["price"]), 2),
                       order_type="LIMIT",
@@ -1169,7 +1170,7 @@ class _RemoteRunService(_RemoteService):
 
     async def _op_orders(self, payload: dict[str, Any]) -> dict[str, Any]:
         channel = str(payload["channel"])
-        client = self.fqgate_trade if channel == "kktrade" else self.trader
+        client = self.kktrade_trade if channel == "kktrade" else self.trader
         result = (await client.orders_filled()
                   if payload.get("kind") == "filled"
                   else await client.orders_active())
@@ -1353,7 +1354,7 @@ def make_run_service(db_path: Path, **deps: Any) -> tuple[Any, Any]:
             market=deps.get("market"),
             paper_account=deps.get("paper_account"),
             paper_book=deps.get("paper_book"),
-            fqgate_trade=deps.get("fqgate_trade"),
+            kktrade_trade=deps.get("kktrade_trade") or deps.get("fqgate_trade"),
             trader=deps.get("trader"),
             registry=deps.get("registry"),
             trading_rules=deps.get("trading_rules"),
@@ -1467,7 +1468,7 @@ class _RemoteAgentService(_RemoteService):
         return {"source": source, "bars": list(bars or [])}
 
     async def _op_gate_health(self, payload: dict[str, Any]) -> dict[str, Any]:
-        gate = getattr(self.market, "fqgate", None)
+        gate = getattr(self.market, "kkdate", None) or getattr(self.market, "fqgate", None)
         if gate is None:
             return {"online": False, "error": "行情网关客户端未注入"}
         try:

@@ -225,7 +225,7 @@ def test_disabled_source_is_not_effective_and_shown_as_disabled(
         matrix = {item["id"]: item for item in reg.matrix()}
         snapshot = matrix["quote.snapshot"]
         # 名义双源 fqgate + trader_fallback，实际只有 fqgate 一个有效来源
-        assert snapshot["effectiveSources"] == ["fqgate"]
+        assert snapshot["effectiveSources"] == ["kkdate"]
         assert snapshot["effectiveSourceCount"] == 1
         fallback = [p for p in snapshot["providers"]
                     if p["id"] == "trader_fallback"][0]
@@ -235,7 +235,7 @@ def test_disabled_source_is_not_effective_and_shown_as_disabled(
         # 停用来源既不点亮能力，也不把「未探测」伪装成可用
         assert snapshot["status"] == STATUS_UNKNOWN
         # bar.daily 才是真双源：fqgate + local_store
-        assert matrix["bar.daily"]["effectiveSources"] == ["fqgate", "local_store"]
+        assert matrix["bar.daily"]["effectiveSources"] == ["kkdate", "local_store"]
         assert matrix["bar.daily"]["effectiveSourceCount"] == 2
     finally:
         reg.close()
@@ -244,7 +244,7 @@ def test_disabled_source_is_not_effective_and_shown_as_disabled(
 def test_provider_contract_rejects_unknown_capability_and_disabled_source() -> None:
     """契约校验用真实接口：能力 ID 在词表内，停用来源不参与实际选源。"""
     assert validate_providers() == []
-    assert [p.id for p in effective_sources("quote.snapshot")] == ["fqgate"]
+    assert [p.id for p in effective_sources("quote.snapshot")] == ["kkdate"]
     assert "trader_fallback" not in [p.id for p in effective_sources("bar.daily")]
 
     bad = (

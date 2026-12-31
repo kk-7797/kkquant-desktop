@@ -1,4 +1,4 @@
-"""内嵌 mini-relay：让 guling-trader（出向 WS 客户端）可被本机反向调用。"""
+"""内嵌事件中继：本机进程间 WS 事件与配对（仅兼容保留）。"""
 from .hub import (
     METHOD_WHITELIST,
     READONLY_METHODS,

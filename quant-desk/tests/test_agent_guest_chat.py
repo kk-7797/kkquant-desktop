@@ -14,7 +14,7 @@ from datetime import date, timedelta
 import pytest
 
 from quant_desk.agent.chat import AgentService
-from quant_desk.clients.fqgate import FQGateUnavailable
+from quant_desk.clients.kkdate import KKDateUnavailable
 from quant_desk.clients.market import MarketUnavailable
 
 
@@ -116,14 +116,14 @@ async def test_offline_market_refuses_to_guess(monkeypatch):
 
 
 class FakeGate:
-    """FQGate 健康桩：ok=True 表示网关在线（与 /api/health 的 market.online 同判据）。"""
+    """kkdate 健康桩：ok=True 表示网关在线（与 /api/health 的 market.online 同判据）。"""
 
     def __init__(self, ok: bool = True) -> None:
         self.ok = ok
 
     async def health(self):
         if not self.ok:
-            raise FQGateUnavailable("FQGate 不可达（测试桩）")
+            raise KKDateUnavailable("kkdate 不可达（测试桩）")
         return {"status": "ok"}
 
 

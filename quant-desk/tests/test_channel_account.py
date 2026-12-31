@@ -1,8 +1,7 @@
 """通道账户快照与全通道协议状态的 HTTP 层契约测试。
 
 覆盖既有单元测试（trading/registry、pre gate）未触达的路由映射：
-- ``/api/channel/account``：fqgate 走 summary 直传；guling 走 balance + position，
-  available_cash/cash 归一、持仓字段归一、持仓查询失败容错、不支持的通道 422、未知通道 400；
+- ``/api/channel/account``：统一 kktrade 走 summary 直传、未知通道 400；
 - ``/api/trade-channels``：registry.probe_all 结果逐条装配 enablement（token 缺失 /
   allow_live 未开 / PreGate 未就绪 → blocker 码）。
 
@@ -47,65 +46,6 @@ def test_fqgate_summary_is_passed_through(client: TestClient) -> None:
     assert body["ok"] is True
     assert body["channel"] == "kktrade"
     assert body["account"] == {"loggedIn": True, "availableAmount": 88_888.0, "accountNo": "*12z"}
-
-
-def test_guling_balance_and_positions_are_normalized(client: TestClient) -> None:
-    balance = _result(ok=True, data={
-        "cash": 50_000.0, "available_cash": 80_000.0,
-        "totalAsset": 120_000.0, "marketValue": 40_000.0,
-    })
-    position = _result(ok=True, data={"positions": [{
-        "stock_no": "600000", "stock_name": "浦发银行", "quantity": 100,
-        "available_qty": 100, "cost_price": 8.5, "market_value": 8_500.0, "pnl": 300.0,
-    }]})
-    client.app.state.trader = SimpleNamespace(
-        balance=AsyncMock(return_value=balance),
-        position=AsyncMock(return_value=position),
-    )
-
-    resp = client.get("/api/channel/account", params={"channel": "guling"})
-
-    assert resp.status_code == 200
-    account = resp.json()["account"]
-    # available_cash 优先，缺失才回退 cash
-    assert account["availableAmount"] == 80_000.0
-    assert account["cash"] == 50_000.0
-    assert account["totalAsset"] == 120_000.0
-    assert account["marketValue"] == 40_000.0
-    assert account["source"] == "guling.balance"
-    assert account["loggedIn"] is True
-    assert account["positionRowCount"] == 1
-    row = account["positions"][0]
-    assert row["symbol"] == "600000"
-    assert row["name"] == "浦发银行"
-    assert row["qty"] == 100
-    assert row["avgCost"] == 8.5
-    assert row["marketValue"] == 8_500.0
-    assert row["pnl"] == 300.0
-
-
-def test_position_failure_does_not_discard_balance_snapshot(client: TestClient) -> None:
-    balance = _result(ok=True, data={"available_cash": 60_000.0})
-    client.app.state.trader = SimpleNamespace(
-        balance=AsyncMock(return_value=balance),
-        position=AsyncMock(side_effect=RuntimeError("position boom")),
-    )
-
-    resp = client.get("/api/channel/account", params={"channel": "guling"})
-
-    assert resp.status_code == 200
-    account = resp.json()["account"]
-    assert account["availableAmount"] == 60_000.0
-    assert account["positions"] == []
-    assert account["positionRowCount"] == 0
-
-
-def test_channel_without_summary_or_balance_is_422(client: TestClient) -> None:
-    client.app.state.fqgate_trade = SimpleNamespace()  # 既无 summary 也无 balance
-
-    resp = client.get("/api/channel/account", params={"channel": "kktrade"})
-
-    assert resp.status_code == 422
 
 
 def test_unknown_channel_is_400(client: TestClient) -> None:

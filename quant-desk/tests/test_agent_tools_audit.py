@@ -194,7 +194,7 @@ async def test_explain_backtest_diff_dispatch_records_evidence(monkeypatch):
 
     call = resp.tool_calls[0]
     assert call.name == "explain_backtest_diff" and call.ok
-    assert call.evidence["source"] == "fqgate:klines+kernel:backtest"
+    assert call.evidence["source"] == "kkdate:klines+kernel:backtest"
     assert call.evidence["count"] == 120
     text = _tool_text(llm)
     assert "收益率" in text and "最大回撤" in text and "胜率" in text

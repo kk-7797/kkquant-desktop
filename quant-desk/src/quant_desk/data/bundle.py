@@ -44,7 +44,7 @@ def build_bundle(manifest: dict[str, Any], bars: list[dict[str, Any]], *,
                  quality: list[dict[str, Any]] | None = None,
                  scalars: dict[str, Any] | None = None) -> DataBundle:
     if not isinstance(bars, list):
-        raise TypeError("DataBundle.bars 必须是 list[dict]（FQGate klines 的形状）")
+        raise TypeError("DataBundle.bars 必须是 list[dict]（kkdate klines 的形状）")
     return DataBundle(
         manifest=dict(manifest or {}),
         bars=bars,

@@ -171,7 +171,7 @@ class StubRunner:
 
     def __init__(self, runs: list, rows=None, ok: bool = True) -> None:
         self.store = StubStore(runs)
-        self.fqgate_trade = StubBroker(rows, ok)
+        self.kktrade_trade = StubBroker(rows, ok)
         self.trader = StubBroker(rows, ok)
         self.calls: list[dict] = []
         self.result: dict = {"ok": True, "pending": True}

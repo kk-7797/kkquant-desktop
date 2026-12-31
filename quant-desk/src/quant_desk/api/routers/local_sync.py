@@ -212,7 +212,7 @@ async def sync_outbox_pending(request: Request, limit: int = 100,
 async def sync_outbox_refresh(request: Request, limit: int = 100) -> dict[str, Any]:
     """补传前刷新成交真值：对本账号 pending 事件逐笔查券商，回填 state/成交价量。
 
-    只查本机交易通道（FQGate/guling），不访问云端——单机零出网约束不变。
+    只查本机交易通道（kktrade），不访问云端——单机零出网约束不变。
     查不到的单保持 submitted_unconfirmed（绝不猜成"没成交"），下次刷新再试。
     """
     owner = _owner(request)
@@ -228,7 +228,7 @@ async def sync_outbox_refresh(request: Request, limit: int = 100) -> dict[str, A
         if row["event_type"] == EVENT_ORDER_CANCELLED:
             continue
         coid = row["client_order_id"]
-        channel = row["channel"] or "guling"
+        channel = row["channel"] or "kktrade"
         try:
             payload = json.loads(row["payload_json"] or "{}")
         except (TypeError, ValueError):
@@ -245,7 +245,7 @@ async def sync_outbox_refresh(request: Request, limit: int = 100) -> dict[str, A
                 broker_payload, client_order_id=coid, wanted_qty=wanted,
                 request_unconfirmed=unconfirmed, broker_error=broker_error)
 
-            # fqgate 的 query_order 只查"在飞委托"(cmd_qu_weituo)，已成交单会从
+            # kktrade 的 query_order 只查"在飞委托"，已成交单会从
             # 列表消失、matched=[] 但仍 ok=True——必须额外查成交明细(cmd_qu_chengjiao)。
             # 两个来源都试：任一命中且是成交终态就采用，绝不把"在飞查不到"当成没成交。
             if channel == "kktrade" and truth["state"] not in ("filled", "partially_filled"):

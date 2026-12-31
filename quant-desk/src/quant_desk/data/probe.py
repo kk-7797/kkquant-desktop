@@ -1,4 +1,4 @@
-"""FQGate 能力探测（PB-01 ~ PB-12）。
+"""kkdate 能力探测（PB-01 ~ PB-12）。
 
 探测的目的是让“本机到底有什么数据”变成事实而不是猜测：不读文档、不看版本号，
 用最小样本真打一遍，再把结果分类成六种可行动的状态（见 ``classify_exception``）。
@@ -31,14 +31,14 @@ from .registry import (
     STATUS_UNSUPPORTED,
 )
 
-__all__ = ["ProbeResult", "probe_fqgate", "probe_market_gateway",
+__all__ = ["ProbeResult", "probe_kkdate", "probe_fqgate", "probe_market_gateway",
            "probe_public_research", "probe_kkdate_research",
            "classify_exception", "PROBE_CASES", "PUBLIC_PROBE_CASES",
            "KKDATE_RESEARCH_PROBE_CASES"]
 
 _SPACING_SECS = 0.3
 _DEFAULT_BUDGET_SECS = 8.0
-_HTTP_HINT = "FQGate"
+_HTTP_HINT = "kkdate"
 
 
 @dataclass
@@ -76,8 +76,8 @@ class ProbeEmpty(RuntimeError):
 def classify_exception(exc: BaseException) -> tuple[str, str]:
     """异常 → (能力状态, error_class)。顺序即优先级，别随意调整。
 
-    判定依据是 ``clients/fqgate.py`` 的包装文案（它把 httpx 的异常统一转成
-    ``FQGateUnavailable``），外加受控端/业务错误的常见中文措辞。
+    判定依据是 ``clients/kkdate.py`` 的包装文案（它把 httpx 的异常统一转成
+    ``KKDateUnavailable``），外加网关/业务错误的常见中文措辞。
     """
     if isinstance(exc, ProbeEmpty):
         return STATUS_EMPTY, "empty"
@@ -128,7 +128,7 @@ def _payload(data: Any) -> Any:
     if isinstance(data, dict) and "data" in data and "code" in data:
         code = data.get("code")
         if code not in (0, None, "0"):
-            raise RuntimeError(f"FQGate 业务失败 code={code}：{data.get('message', '')}")
+            raise RuntimeError(f"kkdate 业务失败 code={code}：{data.get('message', '')}")
         return data.get("data")
     return data
 
@@ -425,7 +425,8 @@ async def probe_market_gateway(client: Any, *,
 
 
 # 兼容旧导入名：语义已是 kkdate 行情网关
-probe_fqgate = probe_market_gateway
+probe_kkdate = probe_market_gateway
+probe_fqgate = probe_kkdate
 
 
 # --- 公共研究源探测（PB-13 ~ PB-18） -----------------------------------------

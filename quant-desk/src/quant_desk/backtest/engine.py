@@ -1,4 +1,4 @@
-"""backtrader 回测封装：FQGate K 线 → 策略 → 绩效与净值曲线。
+"""backtrader 回测封装：kkdate K 线 → 策略 → 绩效与净值曲线。
 
 选 backtrader 而不是向量化引擎的理由：它与实盘同为**事件驱动**模型，
 策略代码几乎可以直接搬到实盘信号侧，避免「回测一套、实盘另一套」的语义漂移。
@@ -239,7 +239,7 @@ STRATEGIES = ("sma_cross", "buy_and_hold", "rsi_reversal", "kdj_reversal")
 
 
 def _normalize_frame(pd: Any, klines: list[dict[str, Any]]) -> Any:
-    """FQGate K 线 → backtrader 需要的 OHLCV DataFrame。"""
+    """kkdate K 线 → backtrader 需要的 OHLCV DataFrame。"""
     df = pd.DataFrame(klines)
     date_col = next((c for c in ("date", "day", "time", "datetime", "Date")
                      if c in df.columns), None)
@@ -326,9 +326,9 @@ def run_backtest(
     _prepared_df: Any | None = None,
     **strategy_params: Any,
 ) -> dict[str, Any]:
-    """在 FQGate K 线上跑一次回测，返回绩效摘要 + 净值曲线 + 成交明细。
+    """在 kkdate K 线上跑一次回测，返回绩效摘要 + 净值曲线 + 成交明细。
 
-    ``klines`` 直接接受 :meth:`FQGateClient.klines` 的返回（list[dict]），
+    ``klines`` 直接接受 :meth:`KKDateClient.klines` 的返回（list[dict]），
     也接受 :class:`quant_desk.data.bundle.DataBundle`（取其中的 bars）。
 
     ``_prepared_df`` 为内部入口：参数扫描复用预规范化行情时用；普通调用不传。

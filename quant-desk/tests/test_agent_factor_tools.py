@@ -125,7 +125,7 @@ async def test_factor_report_dispatch_records_evidence_and_compacts_series():
     call = resp.tool_calls[0]
     assert call.name == "factor_report" and call.ok
     assert call.evidence == {
-        "source": "fqgate:klines+factor:report", "code": "600519",
+        "source": "kkdate:klines+factor:report", "code": "600519",
         "market": "USHA", "factor": "momentum", "count": 90,
         "horizon": 3, "layers": 5, "window": 20,
     }
@@ -176,7 +176,7 @@ async def test_cross_section_dispatch_lists_failures_and_keeps_report():
     call = resp.tool_calls[0]
     assert call.name == "factor_cross_section" and call.ok
     assert call.evidence == {
-        "source": "fqgate:klines+factor:cross_section", "codes": 8,
+        "source": "kkdate:klines+factor:cross_section", "codes": 8,
         "market": "USHA", "factor": "momentum", "count": 90,
         "horizon": 3, "layers": 2, "window": 10,
     }
@@ -240,7 +240,7 @@ async def test_factor_compare_dispatch_all_builtin_records_evidence():
     call = resp.tool_calls[0]
     assert call.name == "factor_compare" and call.ok
     assert call.evidence == {
-        "source": "fqgate:klines+factor:compare", "code": "600519",
+        "source": "kkdate:klines+factor:compare", "code": "600519",
         "market": "USHA", "factors": "all", "count": 90,
         "horizon": 3, "layers": 2, "window": 10,
     }

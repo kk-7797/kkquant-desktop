@@ -2,7 +2,7 @@
 
 有两条来源，按可信度排序：
 
-1. 网关日历端点 ``/v1/market/calendar/trading-days``（``clients/fqgate.py``）——真正的
+1. 网关日历端点 ``/v1/market/calendar/trading-days``（``clients/kkdate.py``）——真正的
    官方日历，一步到位；
 2. **指数日线反推**：指数不停牌、每个开市日都有 K 线，所以拿它的日期序列当日历。这不是
    退而求其次的将就——它比「个股日线并集」强的地方在于个股会停牌，指数不会。
@@ -49,11 +49,11 @@ DEFAULT_LOOKAHEAD_DAYS = 60
 #: 反推快照的 source 前缀，写在 ``trading_calendar.source`` 里，界面和接口据此区分来源。
 INDEX_SOURCE_PREFIX = "index.kline"
 
-GATEWAY_SOURCE = "fqgate"
+GATEWAY_SOURCE = "kkdate"
 
 #: 「放假安排证明会开市」的那部分日子单独标来源：它们不是成交出来的证据，
 #: 而是官方放假安排推出来的，混在一起会让「快照里有几天是推断的」说不清。
-OFFICIAL_OPEN_SOURCE = "fqgate.open"
+OFFICIAL_OPEN_SOURCE = "kkdate.open"
 
 #: 窗口开头与第一个交易日之间最多容忍多少天空白（A 股最长连休：春节 / 国庆 9 天）。
 #: 超过它就不再是「假期」而是「这份日历没覆盖到这里」。

@@ -9,7 +9,28 @@ from quant_desk.clients.kktrade import (
     KKTradeClient,
     KKTradeConfig,
     _read_token,
+    infer_market,
+    security_from_order_row,
 )
+
+
+def test_infer_market():
+    assert infer_market("600000") == "XSHG"
+    assert infer_market("688981") == "XSHG"
+    assert infer_market("000001") == "XSHE"
+    assert infer_market("300750") == "XSHE"
+    assert infer_market("430047") == "XBSE"
+    assert infer_market("830799") == "XBSE"
+    assert infer_market("999999") == ""
+    assert infer_market("ABC") == ""
+
+
+def test_security_from_order_row():
+    assert security_from_order_row({"stockCode": "600000"}) == {
+        "market": "XSHG", "code": "600000"}
+    assert security_from_order_row({"security": {"market": "XSHE", "code": "000001"}}) == {
+        "market": "XSHE", "code": "000001"}
+    assert security_from_order_row({"foo": "bar"}) is None
 
 
 def test_config_token_file_defaults_to_localappdata(monkeypatch, tmp_path: Path):

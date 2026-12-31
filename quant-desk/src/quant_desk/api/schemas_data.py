@@ -12,8 +12,8 @@ from pydantic import BaseModel, Field
 
 
 class DataProbeReq(BaseModel):
-    """P0 数据能力探测：当前只有 fqgate 可探；不传表示探 fqgate。"""
-    providers: list[str] = Field(default_factory=lambda: ["fqgate"])
+    """P0 数据能力探测：默认探 kkdate 行情网关（历史键 fqgate 作兼容别名）。"""
+    providers: list[str] = Field(default_factory=lambda: ["kkdate"])
 
 
 class DataSyncReq(BaseModel):

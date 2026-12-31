@@ -305,7 +305,7 @@ class AgentService:
             text, call = await _summarize_call(
                 "explain_backtest_diff",
                 lambda: self._explain_backtest_diff(code, strategy_a, strategy_b, cnt),
-                evidence={"source": "fqgate:klines+kernel:backtest", "code": code,
+                evidence={"source": "kkdate:klines+kernel:backtest", "code": code,
                           "strategy_a": strategy_a, "strategy_b": strategy_b,
                           "count": cnt},
                 as_text=True)
@@ -328,7 +328,7 @@ class AgentService:
                 "factor_report",
                 lambda: self._factor_report(code, market, factor,
                                             cnt, horizon, layers, window),
-                evidence={"source": "fqgate:klines+factor:report", "code": code,
+                evidence={"source": "kkdate:klines+factor:report", "code": code,
                           "market": market, "factor": factor, "count": cnt,
                           "horizon": horizon, "layers": layers, "window": window},
                 as_text=True)
@@ -351,7 +351,7 @@ class AgentService:
                 "factor_cross_section",
                 lambda: self._factor_cross_section(codes, market, factor,
                                                    cnt, horizon, layers, window),
-                evidence={"source": "fqgate:klines+factor:cross_section",
+                evidence={"source": "kkdate:klines+factor:cross_section",
                           "codes": len(codes), "market": market, "factor": factor,
                           "count": cnt, "horizon": horizon, "layers": layers,
                           "window": window},
@@ -375,7 +375,7 @@ class AgentService:
                 "factor_compare",
                 lambda: self._factor_compare(code, market, factors,
                                              cnt, horizon, layers, window),
-                evidence={"source": "fqgate:klines+factor:compare", "code": code,
+                evidence={"source": "kkdate:klines+factor:compare", "code": code,
                           "market": market, "factors": factors or "all",
                           "count": cnt, "horizon": horizon, "layers": layers,
                           "window": window},
@@ -846,7 +846,7 @@ class AgentService:
     # 技能：盘前简报
     # ------------------------------------------------------------------
     async def _market_gate_health(self) -> tuple[bool, str]:
-        """行情网关（FQGate）健康探测。
+        """行情网关（kkdate）健康探测。
 
         与 ``/api/health`` 的 ``market.online`` 同判据（都只看网关健康端点），
         用于把「网关真的不可达」和「网关在线但这次取不到报价」区分开——

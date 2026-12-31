@@ -180,7 +180,7 @@ def test_gate_enabled_blocks_missing_required() -> None:
     result = check_manifest(infer_manifest(), _matrix(**{"bar.daily": "absent"}),
                             mode="live", enabled=True)
     assert result["blocked"] is True
-    assert "启动 FQGate" in result["errors"][0]["action"]
+    assert "启动 kkdate" in result["errors"][0]["action"]
 
 
 def test_gate_unconfigured_has_own_action() -> None:

@@ -133,14 +133,14 @@ def test_unknown_provider_is_rejected(api) -> None:
     assert res.status_code == 422
     detail = res.json()["detail"]
     assert detail["code"] == "PROVIDER_NOT_PROBEABLE"
-    assert detail["detail"]["supported"] == ["fqgate", "kkdate_research", "public_research"]
+    assert detail["detail"]["supported"] == ["kkdate", "kkdate_research", "public_research"]
 
 
 def test_providers_endpoint_lists_declared_and_planned(api) -> None:
     client, _ = api
     body = client.get("/api/data/providers").json()
     by_id = {p["id"]: p for p in body["providers"]}
-    assert "bar.daily" in by_id["fqgate"]["capabilities"]
+    assert "bar.daily" in by_id["kkdate"]["capabilities"]
     # P2 起本地仓已落地日线；P3b 起派生能力也由本地仓投递；
     # 2026-11-30 起复权因子也真投递（导入除权除息后派生），不再是 planned
     assert by_id["local_store"]["capabilities"] == [

@@ -66,7 +66,7 @@ class DataResolver:
         result = await self.market.klines(market, code, count=count)
         if isinstance(result, tuple) and len(result) == 2:
             return result
-        return "fqgate", result
+        return "kkdate", result
 
     async def resolve_bars(self, market: str, code: str, *, count: int = 250,
                            mode: str = "backtest", adjust: str = "none",
@@ -150,7 +150,7 @@ class DataResolver:
             source, raw = await self._klines(market, code, count)
         except MarketUnavailable as exc:
             self.store.add_quality_event(
-                "bar.daily", "fqgate", "sync_failed", symbol=sym,
+                "bar.daily", "kkdate", "sync_failed", symbol=sym,
                 detail={"error": str(exc)[:300], "requested": count})
             raise
         rows = normalize_bar_rows(raw)

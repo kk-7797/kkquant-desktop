@@ -3,10 +3,9 @@
 一个 Run = 一个 asyncio 任务，交易时段内按固定间隔：
 拉 K 线 → 推给常驻策略实例（只处理新增 bar，同 bar 捕获买卖意图）
 → 风控前置（A 股规则 / 主动止损止盈 / 策略级额度）→ 执行
-（sim=模拟盘账本 / live= KKTrade 本机网关（兼容码 fqgate），fail-closed）。
+（sim=模拟盘账本 / live= kktrade 本机网关，fail-closed）。
 
-实盘通道白名单：仅 fqgate（兼容码，实际指向 KKTrade 本机网关 :17800）；
-guling 自 2.0.1 起停用，不再接受实盘运行。
+实盘通道白名单：仅 kktrade 本机网关（默认 :17800）；不再接受其它通道。
 """
 from __future__ import annotations
 
@@ -281,8 +280,8 @@ class RunManager:
 
     def __init__(self, store: RunStore, strategy_service: StrategyService,
                  market: MarketService, paper_account: PaperTradingAccount,
-                 fqgate_trade: Any, trader: Any,
-                 registry: ChannelRegistry,
+                 kktrade_trade: Any = None, trader: Any = None,
+                 registry: ChannelRegistry | None = None,
                  rewards: Any = None,
                  trading_rules: Any = None,
                  risk_control: Any = None,
@@ -290,14 +289,17 @@ class RunManager:
                  paper_book: PaperAccountBook | None = None,
                  data_store: Any = None,
                  accounts: Any = None,
-                 bridge: Any = None) -> None:
+                 bridge: Any = None,
+                 fqgate_trade: Any = None) -> None:
         self.store = store
         self.strategy_service = strategy_service
         self.market = market
         self.paper = paper_account
         # 按归属拆账本：每个 run 只认自己那本账（GUEST 沿用旧文件）
         self.paper_book = paper_book
-        self.fqgate_trade = fqgate_trade
+        # ``fqgate_trade`` 是历史参数名兼容别名，语义就是 kktrade
+        self.kktrade_trade = kktrade_trade if kktrade_trade is not None else fqgate_trade
+        self.fqgate_trade = self.kktrade_trade  # 兼容旧读取点
         self.trader = trader
         self.registry = registry
         self.rewards = rewards
@@ -462,7 +464,7 @@ class RunManager:
             gate = await self.channel_readiness(channel)
             if not gate["ready"]:
                 raise ValueError(f"通道 {channel} 未就绪：{gate['reason']}")
-            # 实盘资金以券商端为准：FQGate 走 /v2/trade/summary 的 availableAmount，
+            # 实盘资金以券商端为准：kktrade 走 /v2/trade/summary 的 availableAmount，
             # 手填 capital 只当模拟盘用。读不到就 fail-closed——否则拿"10 万默认额度"
             # 去算下单量，真实可用只有几百块时会连续被券商拒单。
             synced_cash, funds_source = await self._live_funds(channel)
@@ -473,7 +475,7 @@ class RunManager:
                     raise ValueError(
                         f"读不到券商可用资金（{funds_source}）：先在 KKTrade 完成交易端登录并刷新资金后重试")
                 raise ValueError(
-                    f"读不到受控端可用资金（{funds_source}）：先在 guling-trader 受控端登录并刷新资金后重试")
+                    f"读不到可用资金（{funds_source}）：请先在 kktrade 登录并刷新资金后重试")
             elif synced_cash <= 0:
                 raise ValueError(
                     f"可用资金为 {synced_cash:.2f} 元，不足以启动实盘：请先入金或刷新资金快照")
@@ -2069,33 +2071,20 @@ class RunManager:
     async def _live_funds(self, channel: str) -> tuple[float | None, str]:
         """回读实盘可用资金（券商端为准），返回 ``(金额, 数据来源)``。
 
-        - fqgate：``/v2/trade/summary`` 的 ``availableAmount``（额度不足/未登录时为 None）
-        - guling：受控端 ``balance`` 的 ``available_cash``/``cash``
-
+        kktrade 走 ``/v2/trade/summary`` 的 ``availableAmount``（额度不足/未登录时为 None）。
         读不到时返回 ``(None, 原因)``，由调用方决定是 fail-closed 还是回退手填额度。
         """
         try:
-            if channel == "kktrade":
-                result = await self._io("summary", {"channel": channel})
-                if not result.get("ok"):
-                    return None, (result.get("message") or "summary 调用失败")
-                data = result.get("data") or {}
-                cash = data.get("availableAmount")
-                if isinstance(cash, (int, float)):
-                    return float(cash), "kktrade.summary.availableAmount"
-                return None, "summary 未返回 availableAmount（交易端未登录？）"
-            if channel == "guling":
-                result = await self._io("balance", {"channel": channel})
-                if not result.get("ok"):
-                    return None, (result.get("message") or "受控端 balance 调用失败")
-                data = result.get("data") or {}
-                cash = data.get("available_cash") or data.get("cash")
-                if isinstance(cash, (int, float)):
-                    return float(cash), "guling.balance"
-                return None, "balance 未返回可用资金"
+            result = await self._io("summary", {"channel": channel})
+            if not result.get("ok"):
+                return None, (result.get("message") or "summary 调用失败")
+            data = result.get("data") or {}
+            cash = data.get("availableAmount")
+            if isinstance(cash, (int, float)):
+                return float(cash), "kktrade.summary.availableAmount"
+            return None, "summary 未返回 availableAmount（交易端未登录？）"
         except Exception as exc:  # noqa: BLE001
             return None, f"资金回读异常：{exc}"
-        return None, f"通道 {channel} 不支持资金回读"
 
     async def _sync_strategy_status(self, run: RunInstance,
                                     action: str) -> None:

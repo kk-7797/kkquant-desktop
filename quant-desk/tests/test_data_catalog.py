@@ -49,10 +49,10 @@ def test_derived_capabilities_do_not_claim_gateway_license() -> None:
 
 
 @pytest.mark.parametrize("exc,expected", [
-    (RuntimeError("FQGate 不可达（未安装/未启动）：127.0.0.1:17281"), STATUS_ABSENT),
+    (RuntimeError("kkdate 不可达（未安装/未启动）：127.0.0.1:8787"), STATUS_ABSENT),
     (RuntimeError("HTTP 401 未登录或登录已到期"), STATUS_AUTH),
     (RuntimeError("HTTP 404 方法不支持"), STATUS_UNSUPPORTED),
-    (RuntimeError("FQGate 未响应（超过 3s）：/v1/market/health"), STATUS_TIMEOUT),
+    (RuntimeError("kkdate 未响应（超过 3s）：/v1/health"), STATUS_TIMEOUT),
     (RuntimeError("HTTP 400 请求内容不完整：market 分组不一致"), STATUS_ERROR),
     (ValueError("参数不合法"), STATUS_ERROR),
     (ProbeEmpty("无记录"), STATUS_EMPTY),

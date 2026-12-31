@@ -29,7 +29,7 @@ __all__ = [
     "build_risk_overview",
 ]
 
-# 持仓字段别名：guling-trader contract v2 与常见券商返回不一致，取首个命中。
+# 持仓字段别名：kktrade 与常见券商返回不一致，取首个命中。
 _SYMBOL_KEYS = ("symbol", "stock_no", "stock_code", "code", "证券代码", "代码")
 _QTY_KEYS = ("qty", "quantity", "current_amount", "amount", "持仓数量", "数量")
 _AVG_COST_KEYS = ("avg_cost", "cost_price", "avg_price", "open_price", "成本价")
@@ -65,7 +65,7 @@ def _pick(row: dict[str, Any], keys: Iterable[str]) -> Any:
 def symbol_code(symbol: str) -> str:
     """取标的的可比代码：把 ``USHA600519`` 归一成 ``600519``。
 
-    行情侧与持仓侧的``symbol``写法不同（FQGate 带市场前缀，券商常见纯代码），
+    行情侧与持仓侧的``symbol``写法不同（kkdate 带市场前缀，券商常见纯代码），
     比对前必须归一，否则一条都贴不上现价。
     """
     raw = _str(symbol).upper()
@@ -230,7 +230,7 @@ def build_risk_overview(
         basis_note = "当前没有持仓"
 
     # --- 今日盈亏 -----------------------------------------------------------
-    # 判断顺序很重要：券商快照自带 price / prev_close 时，即使 FQGate 没连上
+    # 判断顺序很重要：券商快照自带 price / prev_close 时，即使 kkdate 没连上
     # 也能算——不能因为行情链路断开就把已经拿到的真数字丢掉。
     # 时效判定为 stale 的行不参与：停牌 / 废码的「现价 == 昨收」会让当日盈亏
     # 假装成 0，界面上和「今天真的没动」完全分不开。

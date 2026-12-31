@@ -68,7 +68,7 @@ def _split_symbol(symbol: str) -> tuple[str, str] | None:
     return None
 
 
-# 券商持仓行字段别名：fqgate 插件与 guling 受控端字段口径不同，取首个命中。
+# 券商持仓行字段别名：不同券商/交易网关字段口径不一致，取首个命中。
 _CODE_KEYS = ("symbol", "stock_no", "stock_code", "code", "stockCode",
               "securityCode", "证券代码", "代码")
 _HOLD_QTY_KEYS = ("qty", "quantity", "current_amount", "amount", "stock_amount",
@@ -630,7 +630,7 @@ class RiskControlService:
     async def broker_available(self, runner: Any,
                                channel: str) -> dict[str, int] | None:
         """券商持仓快照 → ``{code: 可卖数量}``；读不到返回 None（调用方 fail-closed）。"""
-        client = (getattr(runner, "fqgate_trade", None) if channel == "kktrade"
+        client = (getattr(runner, "kktrade_trade", None) if channel == "kktrade"
                   else getattr(runner, "trader", None))
         if client is None or not hasattr(client, "position"):
             return None

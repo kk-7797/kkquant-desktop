@@ -1,8 +1,8 @@
-"""guling-trader 执行客户端（Layer 3 执行层）。
+"""历史 relay 执行客户端（Layer 3 执行层仅作兼容保留）。
 
 封装内嵌 relay 的 RPC 调用，提供类型化方法，并在下单路径上强制风控闸门。
 
-**最重要的一条语义**：``ok=False`` 不等于「未提交」。guling-trader 在超时/弹窗
+**最重要的一条语义**：``ok=False`` 不等于「未提交」。交易网关在超时/弹窗
 场景下会返回 ``status=failed + code=submitted_unconfirmed``（真相不可知）。此时
 唯一安全的重试方式是**用同一个 client_order_id 原样重发**（幂等，台账兜底），
 绝不是换新 id 重下——否则会真的重复下单。
@@ -23,14 +23,14 @@ logger = logging.getLogger(__name__)
 __all__ = ["TraderClient", "TraderOffline", "TraderTimeout",
            "new_client_order_id", "RpcResult"]
 
-# guling-trader dispatcher_constants.ORDER_TYPES
+# 历史 relay ORDER_TYPES
 ORDER_TYPES = ("LIMIT", "FIVE_LEVEL_IOC")
 
 
 def _uuid7() -> str:
     """生成 UUID v7（RFC 9562）。
 
-    guling-trader 的 ``client_order_id`` 必须是 ``gl-<小写 UUID v7>``，正则严格：
+    历史 relay 的 ``client_order_id`` 必须是 ``gl-<小写 UUID v7>``，正则严格：
     ``^gl-[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$``
     不满足会被 dispatcher **直接拒单**（invalid_params），所以这里自己实现，
     不依赖运行时是否提供 ``uuid.uuid7``。
@@ -223,7 +223,7 @@ class TraderClient:
     async def switch_account(self, slot: int, device_id: str | None = None) -> RpcResult:
         return await self.call("switch_account", {"slot": int(slot)}, device_id=device_id)
 
-    # --- 受控端代理的行情（FQGate 直连失败时的兜底） -------------------------
+    # --- 历史只读代理行情（不作行情来源，仅兼容旧读取点） ---------------------
 
     async def market_quote(self, securities: list[str],
                            market_group: str = "cn",

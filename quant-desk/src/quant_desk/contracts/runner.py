@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 
 __all__ = ["LIVE_CHANNELS", "RunInstance"]
 
-# 实盘通道白名单：兼容码 fqgate → KKTrade 本机网关（:17800）；guling 自 2.0.1 起停用
+# 实盘通道白名单：仅 kktrade 本机网关（默认 :17800）
 LIVE_CHANNELS = frozenset({"kktrade"})
 
 
@@ -16,7 +16,7 @@ class RunInstance:
     strategy_id: str
     strategy_name: str
     mode: str                    # sim | live
-    channel: str                 # sim: paper；live: fqgate | guling
+    channel: str                 # sim: paper；live: kktrade
     symbols: list[str] = field(default_factory=list)
     # user=用户手填；strategy=策略自带；auto=留空自动选股（每日开盘扫描）
     symbols_source: str = "user"

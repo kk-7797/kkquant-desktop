@@ -207,7 +207,7 @@ async def test_sync_holidays_persists_and_recomputes_days(tmp_path):
         "20260929", "20260930", "20261008", "20261009"]})
     meta = await sync_holidays(client, acct, today=end)
 
-    assert meta["source"] == "fqgate" and meta["added"] == 5
+    assert meta["source"] == "kkdate" and meta["added"] == 5
     assert client.calls == [("20260928", "20261009")]
     assert load_holidays(tmp_path) == {
         "2026-10-01", "2026-10-02", "2026-10-05",

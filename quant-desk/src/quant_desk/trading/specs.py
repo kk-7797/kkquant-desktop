@@ -1,12 +1,12 @@
 """交易通道协议规格（单一事实源）。
 
-每个通道协议（fqgate / guling / qmt / paper）的能力声明、契约要求、
+每个通道协议（当前仅 kktrade）的能力声明、契约要求、
 校验规则集中在此定义，供 PreGate / ContractGate / 前端 / Java 侧共享。
 
 设计原则：
 - 纯数据，无运行时依赖（除 dataclasses + re）
 - 新增通道只加一个 ``TradeChannelSpec`` 实例，不改校验框架
-- ``desktop_supported`` 控制桌面端可见性（桌面端只暴露 ``desktop_supported=True`` 的通道，当前仅 fqgate）
+- ``desktop_supported`` 控制桌面端可见性（桌面端只暴露 ``desktop_supported=True`` 的通道，当前仅 kktrade）
 """
 
 from __future__ import annotations
@@ -26,7 +26,7 @@ class TradeChannelSpec:
     """
 
     code: str
-    """通道标识：fqgate / guling / qmt / paper"""
+    """通道标识：kktrade"""
 
     label: str
     """显示名"""
@@ -51,13 +51,13 @@ class TradeChannelSpec:
     """幂等键正则（用于 ContractGate 校验格式）"""
 
     price_type: str
-    """price 字段类型：'string'（FQGate 要求 ASCII 十进制）/ 'float'"""
+    """price 字段类型：'string'（kktrade 要求 ASCII 十进制）"""
 
     amount_type: str
     """amount 字段类型：'string' / 'int'"""
 
     cancel_requires_security: bool
-    """撤单是否必带 security{market,code}（FQGate 要求，guling 不要求）"""
+    """撤单是否必带 security{market,code}（撤单是否必须带 security{market,code}）"""
 
     pregate_class: str
     """PreGate 实现类名（运行时按名查找）"""
@@ -70,12 +70,11 @@ class TradeChannelSpec:
 
 
 # ────────────────────────────────────────────────────────────────
-# 通道规格实例（4 个）
+# 通道规格实例（仅 kktrade）
 # ────────────────────────────────────────────────────────────────
 
 KKTRADE_SPEC = TradeChannelSpec(
-    # 内部 code 保留 ``fqgate``：历史运行记录、API 参数和前端路由都用它做键。
-    # 2.0.1 起它的语义已经换成「kktrade 本机交易网关」，实际发包只走 kktrade。
+    # 下单统一走 kktrade 本机交易网关；历史 ``fqgate`` 通道键由调用侧兼容读取。
     code="kktrade",
     label="KKTrade 本机交易网关",
     desktop_supported=True,
@@ -101,70 +100,11 @@ KKTRADE_SPEC = TradeChannelSpec(
     ),
 )
 
-GULING_SPEC = TradeChannelSpec(
-    code="guling",
-    label="guling-trader（2.0.1 起停用）",
-    desktop_supported=False,
-    capabilities=frozenset({
-        "buy", "sell", "cancel", "query_balance", "query_position", "query_orders",
-    }),
-    market_codes={"沪": "USHA", "深": "USZA"},
-    idempotency_key="client_order_id",
-    idempotency_pattern=r"^gl-[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
-    price_type="float",
-    amount_type="int",
-    cancel_requires_security=False,
-    pregate_class="GulingPreGate",
-    live_required_pregate_fields=("hub_online",),
-    notes=(
-        "成熟可用。submitted_unconfirmed 禁止换 id 重发。"
-        "改单/批量/ticket 不支持。默认 dry_run=True。"
-    ),
-)
-
-QMT_SPEC = TradeChannelSpec(
-    code="qmt",
-    label="miniQMT / xtquant",
-    desktop_supported=False,
-    capabilities=frozenset({
-        "buy", "sell", "cancel", "modify",
-        "query_balance", "query_position", "query_orders",
-    }),
-    market_codes={"沪": "SH", "深": "SZ"},
-    idempotency_key="client_order_id",
-    idempotency_pattern=r"^[\w-]{8,64}$",
-    price_type="float",
-    amount_type="int",
-    cancel_requires_security=False,
-    pregate_class="QmtPreGate",
-    live_required_pregate_fields=("connected",),
-    notes="规划中，需券商开户验资 + xtquant 环境。尚未接入。",
-)
-
-PAPER_SPEC = TradeChannelSpec(
-    code="paper",
-    label="纸面模拟",
-    desktop_supported=False,
-    capabilities=frozenset({
-        "buy", "sell", "cancel", "modify", "batch",
-        "query_balance", "query_position", "query_orders",
-    }),
-    market_codes={"沪": "SH", "深": "SZ", "北": "BJ"},
-    idempotency_key="client_order_id",
-    idempotency_pattern=r"^paper-[\w-]{8,64}$",
-    price_type="float",
-    amount_type="int",
-    cancel_requires_security=False,
-    pregate_class="PaperPreGate",
-    live_required_pregate_fields=(),
-    notes="规划中，无柜台依赖，永远 dry_run。抽象试金石。",
-)
-
 # ────────────────────────────────────────────────────────────────
 # 注册表
 # ────────────────────────────────────────────────────────────────
 
-ALL_SPECS: tuple[TradeChannelSpec, ...] = (KKTRADE_SPEC, GULING_SPEC, QMT_SPEC, PAPER_SPEC)
+ALL_SPECS: tuple[TradeChannelSpec, ...] = (KKTRADE_SPEC,)
 
 _SPECS_BY_CODE: dict[str, TradeChannelSpec] = {s.code: s for s in ALL_SPECS}
 

@@ -32,7 +32,7 @@ from ...clients.public_research import CAPABILITIES as PUBLIC_CAPABILITIES
 from ...data import (
     DataRegistry,
     DataStore,
-    probe_fqgate,
+    probe_kkdate,
     probe_kkdate_research,
     probe_public_research,
 )
@@ -59,6 +59,12 @@ def _state(app, key):
     from ..app import _state as impl
 
     return impl(app, key)
+
+
+def _kkdate_or_none(app):
+    """读 kkdate 客户端；兼容只注入了历史键 ``app.state.fqgate`` 的读取点。"""
+    client = getattr(app.state, "kkdate", None)
+    return client if client is not None else getattr(app.state, "fqgate", None)
 
 
 def _split_symbol(symbol: str):
@@ -88,6 +94,12 @@ def _data_registry_or_503(app) -> DataRegistry:
     return registry
 
 
+def _canonical_provider(provider_id: str) -> str:
+    """历史键 ``fqgate`` 映射为 ``kkdate``（读侧兼容）。"""
+    key = str(provider_id or "").strip()
+    return "kkdate" if key == "fqgate" else key
+
+
 def _public_sources_on(app) -> bool:
     registry = getattr(app.state, "data_registry", None)
     return bool(getattr(registry, "public_sources", False))
@@ -98,10 +110,10 @@ async def _run_data_probe(app, provider_ids: list[str],
     """跑一轮探测并落库；同一时刻只允许一轮（锁在 lifespan 里建）。
 
     ``allow_reuse`` 只给页面自动刷新用（10 秒内复用），用户手动点按钮时
-    必须重新探测——否则刚启动 FQGate 的人 10 秒内点两次会以为没生效。
+    必须重新探测——否则刚启动 kkdate 的人 10 秒内点两次会以为没生效。
     """
     registry = _data_registry_or_503(app)
-    provider = provider_ids[0] if provider_ids else "fqgate"
+    provider = _canonical_provider(provider_ids[0] if provider_ids else "kkdate")
     if provider == "public_research" and not _public_sources_on(app):
         raise HTTPException(409, detail={
             "code": "PUBLIC_SOURCES_DISABLED",
@@ -118,7 +130,7 @@ async def _run_data_probe(app, provider_ids: list[str],
             if cached is not None:
                 return cached
         if provider == "kkdate_research":
-            results = await probe_kkdate_research(_state(app, "fqgate"))
+            results = await probe_kkdate_research(_state(app, "kkdate"))
         elif provider == "public_research":
             client = getattr(app.state, "public_research", None)
             if client is None:
@@ -128,7 +140,7 @@ async def _run_data_probe(app, provider_ids: list[str],
                 })
             results = await probe_public_research(client)
         else:
-            results = await probe_fqgate(_state(app, "fqgate"))
+            results = await probe_kkdate(_state(app, "kkdate"))
         return registry.save_results(provider, results)
 
 
@@ -140,7 +152,7 @@ async def data_capabilities(request: Request, refresh: bool = False) -> dict[str
     error = ""
     if refresh:
         try:
-            probe = await _run_data_probe(request.app, ["fqgate"], allow_reuse=True)
+            probe = await _run_data_probe(request.app, ["kkdate"], allow_reuse=True)
         except asyncio.CancelledError:
             raise
         except Exception as exc:  # noqa: BLE001 - 面板不能因探测失败整页 500
@@ -178,14 +190,14 @@ async def data_capabilities(request: Request, refresh: bool = False) -> dict[str
 
 @router.post("/api/data/probe")
 async def data_probe(request: Request, req: DataProbeReq) -> dict[str, Any]:
-    requested = [p.strip() for p in req.providers if p and p.strip()] or ["fqgate"]
+    requested = [_canonical_provider(p) for p in req.providers if p and p.strip()] or ["kkdate"]
     unknown = [p for p in requested
-               if p not in {"fqgate", "kkdate_research", "public_research"}]
+               if p not in {"kkdate", "kkdate_research", "public_research"}]
     if unknown:
         raise HTTPException(422, detail={
             "code": "PROVIDER_NOT_PROBEABLE",
             "message": f"暂不支持探测这些来源：{', '.join(unknown)}",
-            "detail": {"supported": ["fqgate", "kkdate_research", "public_research"],
+            "detail": {"supported": ["kkdate", "kkdate_research", "public_research"],
                        "requested": requested},
         })
     registry = _data_registry_or_503(request.app)
@@ -252,7 +264,7 @@ async def data_calendar(request: Request, start: str | None = None,
     store = _data_store_or_503(request.app)
     sync: dict[str, Any] | None = None
     if refresh:
-        sync = await sync_calendar(store, getattr(request.app.state, "fqgate", None),
+        sync = await sync_calendar(store, _kkdate_or_none(request.app),
                                    start=start, end=end)
     return {"ok": True, "sync": sync, **calendar_view(store, start=start, end=end)}
 
@@ -541,7 +553,7 @@ async def data_store_sync(request: Request, req: DataSyncReq) -> dict[str, Any]:
     """把指定标的日线灌进本地仓，供断网回测预暖。
 
     逐标的独立成败：一个代码不存在不能拖垮整批。并发 4，避免把本机
-    FQGate 打满（它是单进程网关）。
+    kkdate 打满（它是单进程网关）。
     """
     resolver = getattr(request.app.state, "data_resolver", None)
     if resolver is None:
@@ -588,7 +600,7 @@ async def data_store_sync(request: Request, req: DataSyncReq) -> dict[str, Any]:
     calendar_info: dict[str, Any] | None = None
     if ok_symbols:
         calendar_info = await sync_calendar(
-            _data_store_or_503(request.app), getattr(request.app.state, "fqgate", None))
+            _data_store_or_503(request.app), _kkdate_or_none(request.app))
     derive_info: dict[str, Any] | None = None
     if req.auto_derive and ok_symbols:
         # 同步只负责补日线；派生失败不能反过来把一次成功同步标成失败。

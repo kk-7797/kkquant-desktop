@@ -191,7 +191,7 @@ async def advice_receipt(request: Request, advice_id: str, channel: str | None =
     不能把"没消息"当成"没成交"，更不允许换新单号重发。
 
     ``channel`` 决定去哪条通道查委托与持仓：不传则用回执快照里记录的下单通道
-    （老快照没有该字段时按 guling），只有确认快照记错时才需要显式覆盖。
+    （老快照没有该字段时按 kktrade），只有确认快照记错时才需要显式覆盖。
     """
     service: AdviceService = _state(request, "advice")
     advice = await service.get(advice_id)

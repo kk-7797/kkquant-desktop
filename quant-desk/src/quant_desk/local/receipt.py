@@ -98,8 +98,8 @@ def find_order(payload: Any, client_order_id: str | None) -> dict[str, Any] | No
     if not client_order_id:
         return None
     for row in rows_of(payload):
-        # clientRequestId 是 fqgate 插件交易的幂等键（下单 payload 用它），
-        # 与 guling 的 client_order_id 等价，必须一并认，否则成交明细无法归一。
+        # clientRequestId 是 kktrade 的幂等键（下单 payload 用它），
+        # 与历史 client_order_id 等价，必须一并认，否则成交明细无法归一。
         coid = _pick(row, ("client_order_id", "clientOrderId", "client_ord_id",
                            "clientRequestId", "client_request_id"))
         if coid and str(coid) == str(client_order_id):
@@ -158,11 +158,11 @@ class ReceiptStore:
 
     def record_placement(self, advice_id: str, client_order_id: str,
                          position_before: dict[str, Any] | None,
-                         channel: str = "guling") -> None:
+                         channel: str = "kktrade") -> None:
         data = self._load()
         data[advice_id] = {
             "client_order_id": client_order_id,
-            # 记下单通道：回执查委托/持仓必须回同一条通道，否则会把 relay 的状态当成 fqgate 的
+            # 记下单通道：回执查委托/持仓必须回同一条通道，避免拿错通道的状态
             "channel": channel,
             "position_before": position_before,
             "placed_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
@@ -292,7 +292,7 @@ def build_receipt(*, advice: Any, placement: dict[str, Any] | None,
 
 
 def find_in_rows(payload: Any, client_order_id: str) -> dict[str, Any] | None:
-    """宽松匹配：在成交列表等自由结构里找含该编号的行（fqgate xiadan 无公布 schema）。
+    """宽松匹配：在成交列表等自由结构里找含该编号的行（kktrade 委托查询无公布 schema）。
 
     递归遍历 dict/list，只要某 dict 的任意 value 的字符串里包含 ``client_order_id``
     就算命中。比 ``find_order`` 的精确键匹配更宽，专供成交明细（键名不定）用。
@@ -341,7 +341,7 @@ def resolve_order_truth(
     与 ``build_receipt`` 的区别：后者必须先有 advice 对象（人工建议单），而程序化单
     （``/api/order/channel``，Java 自动信号）没有 advice，只有 client_order_id。
     本函数复用同一套键名映射（``find_order`` / ``_order_view`` / ``_state_from_broker``），
-    额外兼容 fqgate 的 ``matched`` 包装与 ``clientRequestId`` 键，输出：
+    额外兼容 kktrade 的 ``matched`` 包装与 ``clientRequestId`` 键，输出：
       - state: 归一状态（filled/partially_filled/accepted_pending/submitted_unconfirmed 等）
       - filled_qty / avg_price: 成交价量（查不到为 None，绝不猜）
       - found: 是否在券商返回里精确命中这一笔
@@ -350,7 +350,7 @@ def resolve_order_truth(
     """
     row = find_order(broker_payload, client_order_id)
     if row is None and isinstance(broker_payload, dict):
-        # fqgate query_order 把命中行放在 {"data":{"matched":[...]}} 里，
+        # kktrade query_order 把命中行放在 {"data":{"matched":[...]}} 里，
         # rows_of 的 key 列表不含 "matched"，这里显式再捞一次。
         data = broker_payload.get("data")
         matched = data.get("matched") if isinstance(data, dict) else None

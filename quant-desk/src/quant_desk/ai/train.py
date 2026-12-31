@@ -5,7 +5,7 @@
     # 无行情环境也能跑通：用合成动量数据验证整条 pipeline
     python -m quant_desk.ai.train
 
-    # 拉真实日线训练（需 FQGate 在线）
+    # 拉真实日线训练（需 kkdate 在线）
     python -m quant_desk.ai.train --symbol USHA600000 --epochs 40
 
 产物
@@ -90,11 +90,11 @@ def make_synthetic_rows(n: int = 1500, seed: int = 0) -> list[dict]:
 
 
 async def fetch_real_rows(symbol: str, count: int = 2000) -> list[dict] | None:
-    """若 FQGate 在线则拉真实日线；否则返回 None。"""
+    """若 kkdate 在线则拉真实日线；否则返回 None。"""
     try:
-        from ..clients.fqgate import FQGateClient
+        from ..clients.kkdate import KKDateClient
 
-        client = FQGateClient()
+        client = KKDateClient()
         market, code = symbol[:4], symbol[4:]
         data = await client.klines(market, code, count=count, interval="day")
         await client.aclose()
@@ -332,7 +332,7 @@ def run_training(
 
 def main() -> None:
     ap = argparse.ArgumentParser(description="量化 AI 训练 + 蒸馏 + 导出")
-    ap.add_argument("--symbol", default=None, help="真实标的，如 USHA600000（需 FQGate 在线）")
+    ap.add_argument("--symbol", default=None, help="真实标的，如 USHA600000（需 kkdate 在线）")
     ap.add_argument("--window", type=int, default=30)
     ap.add_argument("--horizon", type=int, default=5)
     ap.add_argument("--epochs", type=int, default=30)

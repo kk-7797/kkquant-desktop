@@ -146,7 +146,7 @@ class Provider:
 
 PROVIDERS: tuple[Provider, ...] = (
     Provider(
-        id="fqgate", label="kkdate 本机行情网关", kind="gateway",
+        id="kkdate", label="kkdate 本机行情网关", kind="gateway",
         description="本机行情取数服务（默认 127.0.0.1:8787），2.0.1 起唯一实时行情来源",
         capabilities=("bar.daily", "bar.minute", "quote.snapshot", "depth.l5",
                       "tick.trade", "intraday.1m", "corporate.action",
@@ -209,6 +209,16 @@ PROVIDERS: tuple[Provider, ...] = (
 )
 
 PROVIDER_BY_ID: dict[str, Provider] = {p.id: p for p in PROVIDERS}
+# 读侧兼容别名：历史落库的 "fqgate" 仍解析到 kkdate Provider
+PROVIDER_BY_ID["fqgate"] = PROVIDER_BY_ID["kkdate"]
+
+_PROVIDER_ALIASES = {"fqgate": "kkdate"}
+
+
+def _canonical_provider(provider_id: str) -> str:
+    """把历史 provider 键归一到当前键（读侧兼容，不破坏存量行）。"""
+    key = str(provider_id or "").strip()
+    return _PROVIDER_ALIASES.get(key, key)
 
 
 def effective_sources(capability_id: str) -> tuple[Provider, ...]:
@@ -336,6 +346,7 @@ class DataRegistry:
         ``results`` 元素只需有 ``case/capability/status/latency_ms/error_class/
         error_msg`` 属性（``probe.ProbeResult``）；这里不 import probe，避免环。
         """
+        provider_id = _canonical_provider(provider_id)
         started_at = started_at or _now()
         finished_at = finished_at or _now()
         items = list(results)
@@ -414,7 +425,8 @@ class DataRegistry:
 
     def _rows(self) -> dict[tuple[str, str], sqlite3.Row]:
         rows = self._conn.execute("SELECT * FROM data_capability").fetchall()
-        return {(str(r["capability_id"]), str(r["provider_id"])): r for r in rows}
+        return {(str(r["capability_id"]), _canonical_provider(r["provider_id"])): r
+                for r in rows}
 
     def matrix(self) -> list[dict[str, Any]]:
         """能力 × Provider 的完整矩阵（含过期转 unknown、规划中、无来源）。"""
@@ -711,11 +723,12 @@ class DataRegistry:
             "      GROUP BY provider_id) m "
             "  ON r.provider_id=m.provider_id AND r.finished_at=m.ts"
         ).fetchall()
-        return {str(r["provider_id"]): r for r in rows}
+        return {_canonical_provider(r["provider_id"]): r for r in rows}
 
     def recent_run(self, provider_id: str,
                    within_secs: float = PROBE_REUSE_SECS) -> dict[str, Any] | None:
         """10 秒内刚探过就复用，避免两个页面同时打开重复打网关。"""
+        provider_id = _canonical_provider(provider_id)
         row = self._conn.execute(
             "SELECT * FROM data_probe_run WHERE provider_id=? "
             "ORDER BY finished_at DESC LIMIT 1",
@@ -731,7 +744,7 @@ class DataRegistry:
             detail = []
         return {
             "id": row["id"],
-            "providerId": row["provider_id"],
+            "providerId": _canonical_provider(row["provider_id"]),
             "startedAt": row["started_at"],
             "finishedAt": row["finished_at"],
             "total": int(row["total"]),
@@ -749,6 +762,6 @@ class DataRegistry:
             (limit,)).fetchall()
         return [{
             "id": r["id"], "startedAt": r["started_at"],
-            "finishedAt": r["finished_at"], "providerId": r["provider_id"],
+            "finishedAt": r["finished_at"], "providerId": _canonical_provider(r["provider_id"]),
             "total": r["total"], "ok": r["ok"], "failed": r["failed"],
         } for r in rows]

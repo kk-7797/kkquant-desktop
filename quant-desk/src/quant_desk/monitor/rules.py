@@ -151,7 +151,7 @@ def _system_flags(snap: MarketSnapshot) -> dict[str, bool]:
     """各通道当前是否异常：``{"market": 行情不可用, "trader": 期望在线却离线}``。
 
     按维度保存，而不是拼成一个状态串：行情网关恢复/重启不该把「受控端离线」
-    重新武装成一次新事件。2026-11-24 13:24 那条 P0 就是这么来的——FQGate 起来
+    重新武装成一次新事件。2026-11-24 13:24 那条 P0 就是这么来的——kkdate 起来
     后状态串从 ``degraded:market+trader`` 变成 ``degraded:trader``，边沿判定
     误以为"又掉线了一次"，而受控端其实从头到尾没上线。
     """
@@ -219,7 +219,7 @@ class RuleEngine:
                 continue
             # edge_only（默认的通道掉线规则）：只在「正常 → 异常」的那一次告警。
             # 开机就离线、或一直离线，都由状态条常驻展示，不再每 10 分钟写一条 P0；
-            # 否则没装 FQGate 的机器每次启动都堆一条，告警中心很快变垃圾桶。
+            # 否则没装 kkdate 的机器每次启动都堆一条，告警中心很快变垃圾桶。
             newly_down: list[str] = []
             if rule.type == "system_degraded" and rule.params.get("edge_only"):
                 flags = _system_flags(snap)

@@ -19,7 +19,7 @@ class ToolCall:
     result: str          # 结果摘要（前端展示用，不超过 ~200 字）
     ok: bool
     duration_ms: int
-    # 数据来源审计：如 {"source": "fqgate:klines", "bars": 250}。
+    # 数据来源审计：如 {"source": "kkdate:klines", "bars": 250}。
     # 放在末尾且有默认值——老代码按 5 个位置参数构造仍然可用。
     evidence: dict[str, Any] = field(default_factory=dict)
 

@@ -1,6 +1,6 @@
 """多账户管理（方案 4.9）。
 
-guling-trader 底层支持 switch_account(slot)，本层封装：
+kktrade 网关支持账户切换（slot），本层封装：
 - 账户元数据持久化（名称/券商/账号/slot/启用状态）
 - 当前账户追踪
 - 切换前约束检查（在飞委托、待确认建议）
@@ -24,7 +24,7 @@ __all__ = ["AccountService", "Account", "SwitchBlockedError"]
 
 @dataclass
 class Account:
-    slot: int                        # guling-trader 账户序号（从 1 开始）
+    slot: int                        # 本机执行账户序号（从 1 开始）
     name: str = ""
     broker: str = ""
     account_no: str = ""
@@ -96,7 +96,7 @@ class AccountService:
 
         「配置过实盘账户」不能用 ``list()`` 判空：新建账户默认 enabled、
         account_no 为空（只是个占位），单机纯模拟的用户也会有一条。拿它当
-        "期望受控端在线"的依据，会让没装 guling-trader 的机器永久命中
+        "期望交易端在线"的依据，会让没装 kktrade 的机器永久命中
         P0「受控端 离线」——2026-11-13 起那 89 条告警正是这么攒出来的。
         """
         return any(a.enabled and a.account_no.strip() for a in self.state.accounts)
@@ -164,7 +164,7 @@ class AccountService:
         2. 当前账户无在飞委托
         3. 当前账户无 proposed 状态的待确认建议
 
-        通过后调用 guling-trader 的 switch_account。
+        通过后调用 kktrade 的 switch_account。
         """
         target = self.get(slot)
         if target is None:

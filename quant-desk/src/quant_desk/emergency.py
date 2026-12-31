@@ -20,15 +20,15 @@ __all__ = [
 COOLDOWN_SECS = 30
 
 # 全平取价口径：
-#   IOC  —— 市价类「五档即成即撤」+ 空价，只有 relay/guling 支持（原行为）
-#   LAST —— 用最新价转限价单，fqgate 通道只能走这条（插件交易不接受空价/非限价）
+#   IOC  —— 历史市价类口径，kktrade 不支持（保留常量供调用方判别）
+#   LAST —— 用最新价转限价单，kktrade 唯一支持的口径
 PRICE_SOURCE_IOC = "ioc"
 PRICE_SOURCE_LAST = "last"
 
 # 行情归一化后「最新价」可能出现的键（不同行情源字段名不一致）
 _LAST_PRICE_KEYS = ("last", "price", "close", "最新价", "现价", "收盘价")
 
-# 委托号可能的字段名：relay/guling 用 entrust_no / 合同编号，FQGate 插件用 contractNumber 一类。
+# 委托号可能的字段名：历史 entrust_no / 合同编号 与 kktrade contractNumber 一并兼容。
 # 这里只做**字段名兼容**，不等同于猜内容——取不到就如实报 no_entrust_rows，绝不编一个委托号去撤单。
 _ENTRUST_NO_KEYS = (
     "entrust_no", "entrustNo", "entrust_id", "合同编号",
@@ -100,31 +100,25 @@ class EmergencyService:
         self._record(EmergencyAction.all_stop, f"{stopped}/{len(strategies)} 策略", result)
         return result
 
-    async def all_close(self, trader: Any, *, channel: str = "guling",
+    async def all_close(self, trader: Any, *, channel: str = "kktrade",
                         price_source: str | None = None,
                         quote_last: Callable[[str], Awaitable[float | None]] | None = None,
                         ) -> dict[str, Any]:
-        """一键全平：对所有持仓发卖出委托。不保证全部成交。
+        """一键全平（kktrade 限价单）：对所有持仓发卖出委托。不保证全部成交。
 
-        ``channel`` / ``price_source`` 决定怎么发：
-        - ``guling``（默认）：沿用原行为——``price=None`` + ``FIVE_LEVEL_IOC``；
-        - ``fqgate``：插件交易只支持限价单，必须带价。取价口径 ``last`` 用最新价，
-          取不到价的标的**不发单**并计入 ``no_price``，绝不凭猜的价格下单。
-          数据源目前没有买一卖一/五档字段，所以「对手价」暂不可用（见方案 §12-3）。
+        取价口径 ``last`` 用最新价，取不到价的标的**不发单**并计入 ``no_price``，
+        绝不凭猜的价格下单。目前数据源没有买一卖一/五档字段，「对手价」不可用。
 
         返回里 ``closed`` 只统计**通道明确接受**的委托；``ok=False`` 的回执不再被当成成功。
         """
         self._check_cooldown()
-        code_channel = (channel or "guling").strip().lower()
-        source = (price_source or "").strip().lower()
-        if not source:
-            source = PRICE_SOURCE_IOC if code_channel in ("guling", "relay") else PRICE_SOURCE_LAST
-        if code_channel not in ("guling", "relay") and source == PRICE_SOURCE_IOC:
+        code_channel = (channel or "kktrade").strip().lower()
+        source = (price_source or PRICE_SOURCE_LAST).strip().lower()
+        if source == PRICE_SOURCE_IOC:
             self._record(EmergencyAction.all_close,
-                         f"通道 {code_channel} 不支持 IOC 全平", {"error": "ioc_unsupported"})
+                         "kktrade 不支持 IOC 全平", {"error": "ioc_unsupported"})
             return {"error": "ioc_unsupported", "channel": code_channel,
-                    "message": f"通道 {code_channel} 只支持限价单，IOC 全平不可用；"
-                               f"请用 price_source=last 或切回 guling"}
+                    "message": "kktrade 只支持限价单，IOC 全平不可用；请用 price_source=last"}
 
         try:
             pos_result = await trader.position()
@@ -149,15 +143,12 @@ class EmergencyService:
             symbol = pos.get("stock_no") or pos.get("代码") or ""
             if not (qty > 0 and symbol):
                 continue
-            price: Any = None
-            order_type = "FIVE_LEVEL_IOC"
-            if source == PRICE_SOURCE_LAST:
-                order_type = "LIMIT"
-                price = await quote_last(symbol) if quote_last is not None else None
-                if price is None or float(price) <= 0:
-                    no_price.append(symbol)
-                    failed += 1
-                    continue
+            price = await quote_last(symbol) if quote_last is not None else None
+            if price is None or float(price) <= 0:
+                no_price.append(symbol)
+                failed += 1
+                continue
+            order_type = "LIMIT"
             try:
                 res = await trader.sell(symbol, int(qty), price=price, order_type=order_type)
             except Exception as exc:  # noqa: BLE001 - 单个标的失败不能中断全平
@@ -179,16 +170,16 @@ class EmergencyService:
                      f"平仓 {closed}/{len(positions)}（{code_channel}/{source}）", result)
         return result
 
-    async def emergency_cancel(self, trader: Any, *, channel: str = "guling",
+    async def emergency_cancel(self, trader: Any, *, channel: str = "kktrade",
                                security_of: Callable[[dict[str, Any]], dict[str, str] | None] | None = None,
                                ) -> dict[str, Any]:
         """紧急撤单：撤销所有未成交委托。
 
-        ``fqgate`` 通道撤单必须带 ``security{market,code}``（`fqgate_trade.py:519-543`）；
-        从委托行推不出证券代码时**不猜**，计入 ``no_security`` 而不是发一个可能撤错票的请求。
+        kktrade 撤单必须带 ``security{market,code}``；从委托行推不出证券代码时
+        **不猜**，计入 ``no_security`` 而不是发一个可能撤错票的请求。
         """
         self._check_cooldown()
-        code_channel = (channel or "guling").strip().lower()
+        code_channel = (channel or "kktrade").strip().lower()
         try:
             orders_result = await trader.orders_active()
         except Exception as exc:
@@ -208,7 +199,7 @@ class EmergencyService:
         no_security: list[str] = []
         no_entrust: list[int] = []
         failures: list[dict[str, Any]] = []
-        # 委托行的字段名在各通道不同（relay 是 entrust_no/证券代码，插件可能是 contractNumber/stockCode）。
+        # 委托行字段名兼容 entrust_no/证券代码 与 contractNumber/stockCode。
         # 一份都对不上时**不能静默跳过**：把行首字段名回传，让人看见是哪套 schema 对不上。
         row_keys: list[str] = sorted(orders[0].keys()) if orders and isinstance(orders[0], dict) else []
         for idx, order in enumerate(orders):

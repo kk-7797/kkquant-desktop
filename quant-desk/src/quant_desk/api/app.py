@@ -1,7 +1,7 @@
-"""QuantDesk 后端：一个进程同时提供
+"""QuantDesk 后端：行情统一 kkdate，下单统一 kktrade。
 
-1. 内嵌 mini-relay（``/api/trader-tunnel``）—— guling-trader 连进来
-2. 工作台 REST/WS（``/api/*``）—— Vue3 前端的行情/交易/风控/回测接口
+1. 工作台 REST/WS（``/api/*``）—— Vue3 前端的行情/交易/风控/回测接口
+2. 内嵌事件中继（``/api/ws/events``）—— 运行实例与巡检事件推送
 """
 from __future__ import annotations
 
@@ -33,10 +33,10 @@ from ..clients import (
     MarketService,
     MarketUnavailable,
     PublicResearchClient,
-    TraderClient,
+    infer_market,
     new_client_order_id,
+    security_from_order_row,
 )
-from ..clients.fqgate_trade import infer_market, security_from_order_row
 from ..clients.kktrade import KKTradeConfig
 from ..config import get_settings
 from ..core import (
@@ -78,7 +78,7 @@ from ..data import (
     DataResolver,
     DataStore,
     attach_derived,
-    probe_fqgate,
+    probe_kkdate,
     probe_kkdate_research,
 )
 from ..data.bundle import build_bundle
@@ -117,9 +117,7 @@ from ..local.settings_store import (
 from ..local.sync_outbox import EVENT_ORDER_CANCELLED, EVENT_ORDER_PLACED, SyncOutboxStore
 from ..paper_trading import PaperAccountBook
 from ..presence import PresenceReporter, register_presence_api
-from ..relay import READONLY_METHODS, TraderHub, ws_router
-from ..relay import local_fqgate as lf  # noqa: F401  legacy 兼容：部分历史接口仍引用该模块
-from ..relay import local_trader as lt  # noqa: F401  legacy 兼容：部分历史接口仍引用该模块
+from ..relay import TraderHub
 from ..relay.hub import TraderOffline, TraderTimeout
 from ..rewards import RewardError, RewardStore
 from ..strategy_risk import StrategyRiskConfig, StrategyRiskGate
@@ -195,9 +193,8 @@ class OrderRequest(BaseModel):
     client_order_id: str | None = None
     device_id: str | None = None
     advice_id: str | None = Field(None, description="关联建议 id；下单成功后自动标记 executed")
-    channel: str = Field("guling",
-                         description="目标通道；默认 guling(relay) 保持既有行为。"
-                                     "fqgate 只支持限价单、必须带 price，且必过契约校验")
+    channel: str = Field("kktrade",
+                         description="目标通道；统一 kktrade，只支持限价单、必须带 price，且必过契约校验")
 
 
 class ChannelOrderRequest(BaseModel):
@@ -210,7 +207,7 @@ class ChannelOrderRequest(BaseModel):
     order_type: str = "LIMIT"
     client_order_id: str | None = None
     device_id: str | None = None
-    channel: str = Field("kktrade", description="目标通道协议；Phase D 仅支持 fqgate")
+    channel: str = Field("kktrade", description="目标通道协议；仅支持 kktrade")
     strategy_id: str | None = Field(
         None, description="产生该信号的本机策略 id（补传门控用；不传则回执按仅本机处理）")
 
@@ -219,9 +216,9 @@ class CancelRequest(BaseModel):
     entrust_no: str
     client_order_id: str | None = None
     device_id: str | None = None
-    channel: str = Field("guling", description="目标通道：默认 guling(relay)，保持既有行为不变")
-    market: str | None = Field(None, description="fqgate 必带：XSHG / XSHE / XBSE")
-    code: str | None = Field(None, description="fqgate 必带：6 位证券代码")
+    channel: str = Field("kktrade", description="目标通道：统一 kktrade")
+    market: str | None = Field(None, description="kktrade 撤单必带：XSHG / XSHE / XBSE")
+    code: str | None = Field(None, description="kktrade 撤单必带：6 位证券代码")
 
 
 class QueryOrderRequest(BaseModel):
@@ -244,7 +241,21 @@ class SwitchAccountRequest(BaseModel):
 
 # --- 应用 -------------------------------------------------------------------
 
+# 历史通道键 → kktrade（持久化/API 读侧兼容，不再有第二条下单路径）
+_CHANNEL_ALIASES = {"fqgate": "kktrade", "guling": "kktrade", "relay": "kktrade"}
+
+
+def _normalize_channel(channel: str | None) -> str:
+    code = (channel or "kktrade").strip().lower()
+    return _CHANNEL_ALIASES.get(code, code)
+
+
 def _state(app: FastAPI, key: str) -> Any:
+    # 兼容别名：测试/旧读取点只注入了 fqgate / fqgate_trade 时仍可解析
+    if key == "kkdate" and not hasattr(app.state, "kkdate") and hasattr(app.state, "fqgate"):
+        return getattr(app.state, "fqgate")
+    if key == "kktrade_trade" and not hasattr(app.state, "kktrade_trade") and hasattr(app.state, "fqgate_trade"):
+        return getattr(app.state, "fqgate_trade")
     return getattr(app.state, key)
 
 
@@ -406,60 +417,15 @@ def _strategy_id_of_advice(app: FastAPI, advice_id: str) -> str:
         return ""
 
 
-def _rows_of(data: Any) -> list[dict[str, Any]]:
-    """把受控端/插件返回的持仓明细归一成「行列表」。
-
-    各端字段层级不统一（``positions`` / ``rows`` / ``list`` / ``items`` / 直接数组），
-    只挑第一个数组型字段，挑不到就当没数据——不猜、不拼。
-    """
-    if isinstance(data, list):
-        return [r for r in data if isinstance(r, dict)]
-    if not isinstance(data, dict):
-        return []
-    for key in ("positions", "rows", "list", "items", "records", "data"):
-        rows = data.get(key)
-        if isinstance(rows, list):
-            return [r for r in rows if isinstance(r, dict)]
-    return []
-
-
-def _norm_guling_position(row: dict[str, Any]) -> dict[str, Any]:
-    """受控端持仓 → 与 FQGate 快照同名的只读行（前端两种通道共用一套展示）。
-
-    字段全部「有则取、无则 None」：宁可显示"—（券商未提供）"，也不补 0。
-    """
-    def pick(*names: str) -> Any:
-        for n in names:
-            if row.get(n) is not None:
-                return row.get(n)
-        return None
-
-    return {
-        "symbol": pick("symbol", "stock_no", "stockNo", "code", "sec_code"),
-        "name": pick("name", "stock_name", "stockName"),
-        "qty": pick("quantity", "qty", "volume", "hold_qty", "holdQty"),
-        "available": pick("available", "available_qty", "availableQty", "can_use_qty"),
-        "avgCost": pick("avg_cost", "avgCost", "cost_price", "costPrice"),
-        "marketValue": pick("market_value", "marketValue"),
-        "pnl": pick("pnl", "profit", "unrealized_pnl", "unrealizedPnl"),
-    }
-
-
 def _read_client(app: FastAPI, channel: str | None) -> Any:
-    """按通道解析**只读**客户端（资金 / 持仓 / 委托查询 / 回执对账）。
+    """按通道解析只读客户端（资金 / 持仓 / 委托查询 / 回执对账）。
 
-    ``fqgate``（历史键，语义已是 KKTrade）→ ``KKTradeClient``（实现 TraderClient
-    兼容只读接口 ``balance/position/orders_active/orders_filled/settlement/query_order``）；
-    ``guling`` / ``relay`` / 空 → ``TraderClient``（legacy relay，仅历史数据回看）。
-
-    未知或尚未实现只读的通道直接 400：宁可报"这接口不支持该通道"，
-    也不要拿 relay 的持仓去冒充 KKTrade 的持仓。
+    下单与查询统一走 ``KKTradeClient``；历史通道键 ``fqgate`` / ``guling`` /
+    ``relay`` 仅作读取别名，都指向同一个 kktrade 客户端。未知通道直接 400。
     """
-    code = (channel or "kktrade").strip().lower()
+    code = _normalize_channel(channel)
     if code == "kktrade":
-        return _state(app, "fqgate_trade")
-    if code in ("guling", "relay"):
-        return _state(app, "trader")
+        return _state(app, "kktrade_trade")
     registry = getattr(app.state, "channel_registry", None)
     if registry is not None and registry.get(code) is not None:
         raise HTTPException(400, f"通道 {code} 暂未实现只读查询（资金/持仓/委托）")
@@ -489,11 +455,12 @@ async def _quote_last_price(app: FastAPI, symbol: str) -> float | None:
 
 
 def _security_of_order(order: dict[str, Any]) -> dict[str, str] | None:
-    """从委托行推 fqgate 撤单需要的 security{market,code}；推不出返回 None。
+    """从委托行推 kktrade 撤单需要的 security{market,code}；推不出返回 None。
 
-    插件行的字段口径**只认** ``fqgate_trade.security_from_order_row``（含
-    ``stockCode`` / ``securityCode`` / 嵌套 ``security``）；relay 的 ``证券代码``
-    作为兜底。推不出就返回 None，由调用方计入 ``no_security``，绝不按猜的代码发撤单。
+    委托行字段口径**只认** ``clients.kktrade.security_from_order_row``（含
+    ``stockCode`` / ``securityCode`` / 嵌套 ``security``）；``证券代码`` /
+    ``合同编号`` 作为兜底。推不出就返回 None，由调用方计入 ``no_security``，
+    绝不按猜的代码发撤单。
     """
     sec = order.get("security")
     if isinstance(sec, dict) and sec.get("market") and sec.get("code"):
@@ -516,8 +483,8 @@ def _security_of_order(order: dict[str, Any]) -> dict[str, str] | None:
     return {"market": market, "code": code} if market else None
 
 
-# --- fqgate 实盘发包开关（运行时交易配置）-----------------------------------
-# 存 settings.data_dir/trade_config.json。为什么不用 env：QD_FQGATE_TRADE_ALLOW_LIVE
+# --- kktrade 实盘发包开关（运行时交易配置）----------------------------------
+# 存 settings.data_dir/trade_config.json。为什么不用 env：QD_KKTRADE_ALLOW_LIVE
 # 对桌面终端用户不可达（要改环境变量），UI 开关写入文件、启动时恢复才能闭环。
 
 TRADE_CONFIG_FILE = "trade_config.json"
@@ -540,7 +507,7 @@ def _save_trade_config(settings: Any, data: dict[str, Any]) -> None:
     path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
-def _channel_enablement(settings: Any, fqgate_trade: Any | None,
+def _channel_enablement(settings: Any, kktrade_trade: Any | None,
                         ch: dict[str, Any]) -> dict[str, Any]:
     """算一条通道「要真正启用还差什么」。
 
@@ -564,7 +531,7 @@ def _channel_enablement(settings: Any, fqgate_trade: Any | None,
             # 只影响程序化入口；人工 /api/order 走 advice 门禁 + 登录态，不依赖该令牌
             blockers.append("QD_CHANNEL_TOKEN 未配置：程序化下单入口 /api/order/channel 会 fail-closed（503）；人工下单不受影响")
             codes.append("token_missing")
-        cfg = getattr(fqgate_trade, "cfg", None)
+        cfg = getattr(kktrade_trade, "cfg", None)
         if cfg is not None and not bool(getattr(cfg, "allow_live", False)):
             blockers.append("QD_KKTRADE_ALLOW_LIVE=false：客户端只预演，不下发到 kktrade")
             codes.append("allow_live_off")
@@ -769,8 +736,8 @@ async def _settle_price_from_market(market: MarketService, symbol: str,
 async def _warm_market_route(market: MarketService) -> None:
     """启动时后台撞一次行情，把「当前不可用」的结论写进行情层的短期缓存。
 
-    风控两个接口（overview/control）都要读行情：FQGate 没启动时一次调用要等受控端
-    回「方法不支持」约 2 秒。预热一次后用户第一次刷新就走缓存，不再先空等。
+    风控两个接口（overview/control）都要读行情：kkdate 没启动时一次调用要等超时。
+    预热一次后用户第一次刷新就走缓存，不再先空等。
     失败一律吞掉——预热不许影响启动。
     """
     try:
@@ -786,8 +753,8 @@ async def _warm_data_capabilities(registry: DataRegistry, client: KKDateClient) 
     ``data_probe_run`` 里会留下逐项结果，用户点「重新探测」可再来一次。
     """
     try:
-        results = await probe_fqgate(client)
-        registry.save_results("fqgate", results)
+        results = await probe_kkdate(client)
+        registry.save_results("kkdate", results)
     except asyncio.CancelledError:
         raise
     except Exception as exc:  # noqa: BLE001 - 探测故障不允许拖垮引擎
@@ -815,7 +782,15 @@ async def lifespan(app: FastAPI):
     )
     kkdate = KKDateClient(settings.kkdate.base_url, settings.kkdate.timeout_secs)
     risk = RiskGate(settings.risk, settings.data_dir / "risk_state.json")
-    trader = TraderClient(hub, risk)
+    kktrade_cfg = KKTradeConfig(
+        base_url=settings.kktrade.base_url,
+        timeout_secs=settings.kktrade.timeout_secs,
+        token=settings.kktrade.token,
+        token_file=settings.kktrade.token_file,
+        account_id=settings.kktrade.account_id,
+        allow_live=settings.kktrade.allow_live,
+    )
+    kktrade_trade = KKTradeClient(kktrade_cfg, risk=risk)
     market = MarketService(kkdate)
     ai_engine = make_ai_service(settings, market)
     advice_service, advice_store = make_advice_service(
@@ -883,7 +858,7 @@ async def lifespan(app: FastAPI):
     # 因此用户在 /api/llm/config 热更新 Key/模型后，无需重启即刻生效；未配置时 is_ready()=False，
     # chat() 自动降级到关键词技能路由。
     agent_service = make_agent_service(
-        market=market, trader=trader, advice=advice_service,
+        market=market, trader=kktrade_trade, advice=advice_service,
         backtest=None, risk=risk, strategy=strategy_service,
         llm=LlmClient(llm_service.get()))
     strategy_risk_gates: dict[str, StrategyRiskGate] = {}
@@ -896,7 +871,7 @@ async def lifespan(app: FastAPI):
         from ..core import MarketSnapshot, QuoteData
         snap = MarketSnapshot()
         snap.trader_online = False
-        # 单机模式不依赖 guling 中继：实盘健康看 kktrade 网关是否可达。
+        # 实盘健康看 kktrade 网关是否可达。
         try:
             await kktrade_trade.health()
             snap.trader_online = True
@@ -956,10 +931,10 @@ async def lifespan(app: FastAPI):
 
     app.state.settings = settings
     app.state.hub = hub
-    app.state.fqgate = kkdate  # 兼容旧读取点：语义已是 kkdate
     app.state.kkdate = kkdate
+    app.state.fqgate = kkdate  # 兼容旧读取点：语义已是 kkdate
     app.state.risk = risk
-    app.state.trader = trader
+    app.state.trader = kktrade_trade  # 兼容旧读取点：语义已是 kktrade
     app.state.market = market
     app.state.data_registry = data_registry
     app.state.data_store = data_store
@@ -995,20 +970,11 @@ async def lifespan(app: FastAPI):
     app.state.backtest = make_backtest_service()
 
     # 通道协议注册表：注入 kktrade 客户端，供 PreGate 探测。
-    # 通道 code 仍是历史键 ``fqgate``，但实际发包与只读查询只走 kktrade。
-    kktrade_cfg = KKTradeConfig(
-        base_url=settings.kktrade.base_url,
-        timeout_secs=settings.kktrade.timeout_secs,
-        token=settings.kktrade.token,
-        token_file=settings.kktrade.token_file,
-        account_id=settings.kktrade.account_id,
-        allow_live=settings.kktrade.allow_live,
-    )
-    kktrade_trade = KKTradeClient(kktrade_cfg, risk=risk)
     registry = get_registry()
-    registry.configure(fqgate_client=kktrade_trade, guling_trader=trader)
+    registry.configure(kktrade_client=kktrade_trade)
     app.state.channel_registry = registry
     app.state.kktrade = kktrade_trade
+    app.state.kktrade_trade = kktrade_trade
     # 兼容旧读取点：``fqgate_trade`` 现在就是 kktrade 客户端
     app.state.fqgate_trade = kktrade_trade
 
@@ -1032,13 +998,13 @@ async def lifespan(app: FastAPI):
     risk_control = RiskControlService(
         settings.data_dir / "quant_desk.sqlite3", paper_account, market,
         reward_store, risk=app.state.risk_compute)
-    # 策略运行管理器：单机模式「运行策略」闭环（sim/live，通道白名单 fqgate/guling）。
+    # 策略运行管理器：单机模式「运行策略」闭环（sim/live，实盘通道仅 kktrade）。
     # http 模式下运行台账与 tick 编排由 kkcore 提供，本进程只做行情/通道/模拟盘 I/O。
     run_manager, run_store = make_run_service(
         settings.data_dir / "quant_desk.sqlite3",
         strategy_service=strategy_service, market=market,
-        paper_account=paper_account, fqgate_trade=kktrade_trade,
-        trader=trader, registry=registry, rewards=reward_store,
+        paper_account=paper_account, kktrade_trade=kktrade_trade,
+        trader=kktrade_trade, registry=registry, rewards=reward_store,
         trading_rules=trading_rules, risk_control=risk_control,
         advice=advice_service, paper_book=paper_book,
         data_store=data_store, accounts=account_service)
@@ -1066,8 +1032,8 @@ async def lifespan(app: FastAPI):
         "reason": "kktrade 由用户独立启动；客户端只连接",
     }
 
-    logger.info("QuantDesk 已启动：relay=ws://%s:%s/api/trader-tunnel，API=: %s，dry_run=%s",
-                settings.relay.host, settings.relay.port,
+    logger.info("QuantDesk 已启动：kkdate=%s，kktrade=%s，API=: %s，dry_run=%s",
+                settings.kkdate.base_url, settings.kktrade.base_url,
                 settings.api.port, settings.risk.dry_run)
 
     # T+N 结算任务：SettleTask 此前只有定义、没有任何调度点，导致复盘台账永远
@@ -1155,7 +1121,7 @@ LOCAL_CHAT_IDENTITIES: tuple[str, ...] = ("standalone", "guest")
 class TradeConfigUpdate(BaseModel):
     """实盘发包开关更新（POST /api/trade-config）。"""
 
-    allowLive: bool = Field(..., description="fqgate 实盘发包开关；True=允许发真实委托")
+    allowLive: bool = Field(..., description="kktrade 实盘发包开关；True=允许发真实委托")
 
 
 class GuestAdoptReq(BaseModel):
@@ -1228,8 +1194,6 @@ def create_app() -> FastAPI:
         allow_methods=["*"],
         allow_headers=["*"],
     )
-    app.include_router(ws_router)
-
     # P2b-2：网关自报凭证注入（仅回环，token 只在内存；缺失期间不上报）
     presence_reporter = PresenceReporter()
 
@@ -1256,20 +1220,20 @@ def create_app() -> FastAPI:
 
     @app.get("/api/health")
     async def health(force: bool = False) -> dict[str, Any]:
-        # 结果缓存 5 秒：本端点要探 FQGate(17281) 和交易端进程，上游没起时实测
+        # 结果缓存 5 秒：本端点要探 kkdate 和 kktrade 网关，上游没起时实测
         # 2.5–2.8 秒才返回。前端/桌面壳都高频轮询它，不缓存会把首屏和按钮点击
         # 拖成"卡死"观感。force=true 用来绕过缓存（自检/排障时用）。
         cache = app.state.health_cache
         now = time.monotonic()
         if not force and cache["value"] is not None and now - cache["ts"] < 5.0:
             return cache["value"]
-        fqgate: KKDateClient = _state(app, "fqgate")
+        kkdate: KKDateClient = _state(app, "kkdate")
         kktrade: KKTradeClient = _state(app, "kktrade")
 
         # 并发探，且每项都封顶 3.5s：/api/health 被桌面壳按 6s 超时读取，
         # kktrade 的默认 15s 业务超时若直接套在这里，网关半死不活时引擎会被误杀重启。
         market_res, th_res, state_res = await asyncio.gather(
-            asyncio.wait_for(fqgate.health(), timeout=3.0),
+            asyncio.wait_for(kkdate.health(), timeout=3.0),
             asyncio.wait_for(kktrade.health(), timeout=3.0),
             asyncio.wait_for(kktrade.client_state(), timeout=3.5),
             return_exceptions=True,
@@ -1317,7 +1281,7 @@ def create_app() -> FastAPI:
             # 构建指纹（版权哨兵）：与源码同源的固定串，用于甄别同源复制
             "build_fp": BUILD_FINGERPRINT_ENGINE,
             "market": {"online": market_ok, "error": market_err,
-                       "base_url": fqgate.base_url, "provider": "kkdate"},
+                       "base_url": kkdate.base_url, "provider": "kkdate"},
             "trader": {
                 "online": trader_ok, "error": trader_err,
                 "provider": "kktrade", "base_url": kktrade.cfg.base_url,
@@ -1330,7 +1294,7 @@ def create_app() -> FastAPI:
             "local_trader": dict(_state(app, "local_trader")),
             "local_fqgate": {**dict(_state(app, "local_fqgate")),
                              "process_running": market_ok},
-            "kkdate": {"online": market_ok, "base_url": fqgate.base_url},
+            "kkdate": {"online": market_ok, "base_url": kkdate.base_url},
             "kktrade": {"online": trader_ok, "base_url": kktrade.cfg.base_url,
                         "channel_state": channel_state},
             "risk": _state(app, "risk").summary(),
@@ -1353,88 +1317,40 @@ def create_app() -> FastAPI:
         registry: ChannelRegistry = _state(app, "channel_registry")
         channels = await registry.probe_all(force=force)
         settings = _state(app, "settings")
-        fqgate_trade = _state(app, "fqgate_trade")
+        kktrade_trade = _state(app, "kktrade_trade")
         for ch in channels:
             # 启用前置：缺令牌 / allow_live 未开 / PreGate 未就绪 都算 blocker，
             # 界面据此把「切通道」按钮点亮或拦住，而不是靠人记配置项
-            ch["enablement"] = _channel_enablement(settings, fqgate_trade, ch)
+            ch["enablement"] = _channel_enablement(settings, kktrade_trade, ch)
         return {"ok": True, "channels": channels}
 
     @app.get("/api/channel/account")
     async def channel_account(channel: str = "kktrade") -> dict[str, Any]:
-        """实盘资金账户同步（只读）：把券商端的资金/持仓快照回读给客户端。
+        """实盘资金账户同步（只读）：把 kktrade 的资金/持仓快照回读给客户端。
 
-        fqgate 走 FQGate 的 /v2/trade/summary——字段已带溯源（*Source）与
-        partial 标记，未登录时快照本身也有 loggedIn=false，原样透传即可，
-        是否可交易由渠道页的 enablement 判断，这里只负责如实同步。
-        guling 走受控端 balance（available_cash / cash），映射成同一套
-        availableAmount 字段，前端两种通道用同一个卡片展示，口径一致。
+        ``/v2/trade/summary`` 字段已带溯源（*Source）与 partial 标记，未登录时
+        快照本身也有 loggedIn=false，原样透传即可；是否可交易由渠道页的
+        enablement 判断，这里只负责如实同步。
         """
-        code_channel = (channel or "kktrade").strip().lower()
+        code_channel = _normalize_channel(channel)
         client = _read_client(app, code_channel)
-        summary = getattr(client, "summary", None)
-        if summary is not None:
-            result = await summary()
-            data = result.data if isinstance(result.data, dict) else {}
-            return {
-                "ok": bool(result.ok),
-                "channel": code_channel,
-                "message": (result.message or result.code or "") if not result.ok else "",
-                "account": data,
-            }
-        balance = getattr(client, "balance", None)
-        if balance is not None:
-            result = await balance()
-            data = result.data if isinstance(result.data, dict) else {}
-            cash = data.get("available_cash")
-            if cash is None:
-                cash = data.get("cash")
-
-            def _pick(*names: str) -> Any:
-                for n in names:
-                    if data.get(n) is not None:
-                        return data.get(n)
-                return None
-
-            account: dict[str, Any] = {
-                "availableAmount": cash if isinstance(cash, (int, float)) else None,
-                "cash": data.get("cash"),
-                "loggedIn": bool(result.ok),
-                "totalAsset": _pick("totalAsset", "total_asset", "totalAssets"),
-                "marketValue": _pick("marketValue", "market_value"),
-                "source": "guling.balance",
-            }
-
-            # 持仓：受控端 position 查询与 balance 分两个方法，持仓读不到就留空数组，
-            # 前端会显示"持仓 0 只"来自 positionRowCount，而不是编造行。
-            position = getattr(client, "position", None)
-            if position is not None and result.ok:
-                try:
-                    pos_res = await position()
-                    rows = _rows_of(pos_res.data)
-                    account["positions"] = [_norm_guling_position(r) for r in rows]
-                    account["positionRowCount"] = len(account["positions"])
-                except Exception as exc:  # 查询失败不影响资金快照
-                    logger.warning("[CHANNEL] %s 持仓查询失败：%s", code_channel, exc)
-                    account["positions"] = []
-                    account["positionRowCount"] = 0
-
-            return {
-                "ok": bool(result.ok) and account["availableAmount"] is not None,
-                "channel": code_channel,
-                "message": (result.message or result.code or "") if not result.ok else "",
-                "account": account,
-            }
-        raise HTTPException(status_code=422, detail=f"通道 {code_channel} 不支持账户资金同步")
+        result = await getattr(client, "summary")()
+        data = result.data if isinstance(result.data, dict) else {}
+        return {
+            "ok": bool(result.ok),
+            "channel": code_channel,
+            "message": (result.message or result.code or "") if not result.ok else "",
+            "account": data,
+        }
 
     @app.get("/api/trade-config")
     async def get_trade_config() -> dict[str, Any]:
         """实盘发包开关当前值（含是否被 env 显式钉住）。"""
         _state(app, "settings")
-        fqgate_trade = _state(app, "fqgate_trade")
+        kktrade_trade = _state(app, "kktrade_trade")
         return {
             "ok": True,
-            "allowLive": bool(getattr(fqgate_trade.cfg, "allow_live", False)),
+            "allowLive": bool(getattr(kktrade_trade.cfg, "allow_live", False)),
             "envOverride": os.environ.get("QD_KKTRADE_ALLOW_LIVE") is not None,
         }
 
@@ -1451,8 +1367,8 @@ def create_app() -> FastAPI:
             if not hmac.compare_digest(provided, expected):
                 raise HTTPException(status_code=401, detail="invalid local token")
         settings = _state(app, "settings")
-        fqgate_trade = _state(app, "fqgate_trade")
-        fqgate_trade.cfg.allow_live = req.allowLive
+        kktrade_trade = _state(app, "kktrade_trade")
+        kktrade_trade.cfg.allow_live = req.allowLive
         _save_trade_config(settings, {"allow_live": req.allowLive, "updated_at": time.time()})
         write_audit(_state(app, "settings").data_dir / "quant_desk.sqlite3",
                     actor="standalone", action="trade_config.allow_live",
@@ -1499,27 +1415,12 @@ def create_app() -> FastAPI:
         data = await _gateway_status()
         return {"ok": True, **data, "deprecated": True}
 
-    @app.post("/api/local-fqgate/launch")
-    async def local_fqgate_launch(request: Request) -> dict[str, Any]:
-        """2.0.1 起不再由客户端拉起 FQGate；保留路径给出明确迁移提示。"""
-        expected = os.environ.get("KK_LOCAL_TOKEN")
-        if expected:
-            provided = request.headers.get("X-KK-Local-Token", "")
-            if not hmac.compare_digest(provided, expected):
-                raise HTTPException(status_code=401, detail="invalid local token")
-        return {
-            "ok": False, "launched": False, "running": False,
-            "reason": "deprecated",
-            "message": "2.0.1 起行情由 kkdate 负责、实盘由 kktrade 负责；"
-                       "请启动这两个网关，客户端不再拉起 FQGate。",
-        }
-
     @app.get("/api/risk/overview")
     async def risk_overview(request: Request,
                             channel: str = "kktrade") -> dict[str, Any]:
         """风险三指标：集中度 / 今日盈亏 / 日内额度。
 
-        三项出自同一份持仓快照（按 ``channel`` 取数：默认 fqgate / KKTrade，可传其他已注册通道），
+        三项出自同一份持仓快照（按 ``channel`` 取数：统一 kktrade），
         行情只取一次。行情不可用时今日盈亏返回 ``value=None`` + 原因——绝不写 0，
         界面据此显示「不可用」而不是「今天没亏」。
         """
@@ -1568,7 +1469,7 @@ def create_app() -> FastAPI:
         if rows:
             market: MarketService = _state(app, "market")
             try:
-                # 必须走 quote_snapshots：它会把 FQGate 的 data.records /
+                # 必须走 quote_snapshots：它会把 kkdate 的 data.records /
                 # 字段编号（5/6/10）归一成 symbol/price/prev_close。
                 # 直接解析原始响应，会得到「行情在线但没有持仓报价」。
                 snaps = await market.quote_snapshots(
@@ -1975,7 +1876,7 @@ def create_app() -> FastAPI:
                            "（32 只标的回撤改善 +5.39pp t=3.68；超额收益 -1.06pp 不显著），"
                            "且不输出买卖方向。不可作投资依据。")}
 
-    # --- 账户与委托（经 relay 调 guling-trader） ------------------------------
+    # --- 账户与委托（统一 kktrade） -----------------------------------------
 
     async def _query(fn) -> dict[str, Any]:
         """统一查询出口：离线→503，超时→504（超时=结果不可知，绝不静默重试）。"""
@@ -2005,18 +1906,14 @@ def create_app() -> FastAPI:
 
     @app.get("/api/trader/watchlist")
     async def trader_watchlist(channel: str = "kktrade") -> dict[str, Any]:
-        # fqgate 侧自选股属于行情账号（明确 unsupported），传 channel 就能看到真实原因，
-        # 而不是继续拿 relay 的自选股冒充
-        return await _query(_read_client(app, channel).watchlist)
+                return await _query(_read_client(app, channel).watchlist)
 
     @app.get("/api/trader/accounts")
     async def trader_accounts(channel: str = "kktrade") -> dict[str, Any]:
-        # fqgate 的 list_accounts 走插件交易通道的账户查询
         return await _query(_read_client(app, channel).list_accounts)
 
     @app.get("/api/trader/settlement")
     async def trader_settlement(date_range: str = "", channel: str = "kktrade") -> dict[str, Any]:
-        # fqgate 侧 settlement 明确不支持（返回 failed + 原因），不做隐式兜底
         return await _query(lambda: _read_client(app, channel).settlement(date_range))
 
     @app.post("/api/trader/query-order")
@@ -2029,25 +1926,7 @@ def create_app() -> FastAPI:
 
     @app.get("/api/trader/tools")
     async def trader_tools(channel: str = "kktrade") -> dict[str, Any]:
-        # fqgate 有自己的工具清单（只读查询命令 + 写操作），传 channel 才能看到对应后端能力
         return await _query(_read_client(app, channel).tools)
-
-    @app.post("/api/trader/call")
-    async def trader_call(payload: dict[str, Any]) -> dict[str, Any]:
-        """透传只读方法（白名单限制，禁止由此路径下单）。"""
-        method = str(payload.get("method", "")).strip()
-        params = payload.get("params") or {}
-        if not isinstance(params, dict):
-            raise HTTPException(400, "params 必须是对象")
-        if method not in READONLY_METHODS:
-            raise HTTPException(403, f"只允许只读方法：{sorted(READONLY_METHODS)}")
-        try:
-            result = await _state(app, "trader").call(method, params)
-        except TraderOffline as exc:
-            raise HTTPException(503, str(exc)) from exc
-        except TraderTimeout as exc:
-            raise HTTPException(504, str(exc)) from exc
-        return result.as_dict()
 
     # --- 下单 / 撤单（强制过风控闸门） ---------------------------------------
 
@@ -2074,9 +1953,9 @@ def create_app() -> FastAPI:
                    f"advice={req.advice_id or '-'} {req.side} {req.stock_no} x{req.amount}")
             raise HTTPException(decision.status, decision.to_detail())
 
-        # 通道解析：默认 guling 与既有行为完全一致；fqgate 走插件交易并强制契约校验
+        # 通道解析：统一 kktrade 并强制契约校验；历史通道键映射为读取别名
         registry: ChannelRegistry = _state(app, "channel_registry")
-        code_channel = (req.channel or "kktrade").strip().lower()
+        code_channel = _normalize_channel(req.channel)
         entry = registry.get(code_channel)
         if entry is None:
             _audit("order_blocked_unknown_channel",
@@ -2088,7 +1967,7 @@ def create_app() -> FastAPI:
         coid = (req.client_order_id or "").strip() or new_client_order_id()
 
         if entry.spec.code in CONTRACT_GATE_ENFORCED:
-            # fqgate 通道硬约束：插件交易只支持限价单，必须带价（fqgate_trade.py:452-473）
+            # kktrade 通道硬约束：只支持限价单，必须带价
             otype = (req.order_type or "").strip().upper()
             if otype not in ("LIMIT", ""):
                 _audit("order_blocked_unsupported_type",
@@ -2097,7 +1976,7 @@ def create_app() -> FastAPI:
                 raise HTTPException(400, {
                     "code": "unsupported_order_type",
                     "message": f"通道 {code_channel} 只支持限价单（LIMIT），收到 {otype}；"
-                               f"IOC 等市价类指令请走 guling 通道",
+                               f"IOC 等市价类指令暂不支持",
                     "violations": [f"order_type_not_supported: {otype}"],
                 })
             if req.price is None:
@@ -2130,8 +2009,7 @@ def create_app() -> FastAPI:
                     "violations": verdict.violations,
                 })
 
-        trader: TraderClient = _state(app, "trader")
-        client: Any = (_state(app, "fqgate_trade") if code_channel == "kktrade" else trader)
+        client: KKTradeClient = _state(app, "kktrade_trade")
         # W2-4：发单前抓一份该标的的仓位快照，回执才能算"这笔让仓位变了多少"。
         # 抓不到不算错——回执会明说"缺发单前快照，算不出持仓变化"。
         position_before: dict[str, Any] | None = None
@@ -2144,8 +2022,7 @@ def create_app() -> FastAPI:
         fn = client.buy if req.side == "buy" else client.sell
         try:
             result = await fn(req.stock_no, req.amount, req.price,
-                              order_type=("LIMIT" if code_channel == "kktrade"
-                                          else req.order_type),
+                              order_type="LIMIT",
                               client_order_id=coid,
                               device_id=req.device_id)
         except TraderOffline as exc:
@@ -2198,8 +2075,8 @@ def create_app() -> FastAPI:
         - 本端点：策略自动信号，没有建议记录，改用 ``X-Channel-Token`` 共享令牌鉴权。
 
         **闸门一个都不少**：令牌未配置（``QD_CHANNEL_TOKEN`` 为空）直接 503（fail-closed）；
-        通道只开 ``fqgate``；只允许限价单且必须带价；RiskGate 在 ``FQGateTradeClient._order``
-        内执行（`app.state.fqgate_trade` 已注入 ``risk``）。
+        通道只开 ``kktrade``；只允许限价单且必须带价；RiskGate 在 ``KKTradeClient._order``
+        内执行（``app.state.kktrade_trade`` 已注入 ``risk``）。
         """
         settings = _state(app, "settings")
         decision = check_channel_order_access(
@@ -2220,10 +2097,10 @@ def create_app() -> FastAPI:
                    f"channel={req.channel} {req.side} {req.stock_no} x{req.amount}")
             raise HTTPException(decision.status, decision.to_detail())
 
-        client: KKTradeClient = _state(app, "fqgate_trade")
+        client: KKTradeClient = _state(app, "kktrade_trade")
         coid = (req.client_order_id or "").strip() or new_client_order_id()
         # 契约校验（F3 修复）：不再只对外报 contract_gate_ready，下单前真跑一遍该通道契约。
-        # price / amount 按通道要求的类型喂（fqgate 要 ASCII 十进制字符串）。
+        # price / amount 按通道要求的类型喂（kktrade 要 ASCII 十进制字符串）。
         registry: ChannelRegistry | None = getattr(app.state, "channel_registry", None)
         entry = registry.get(req.channel) if registry is not None else None
         if entry is not None:
@@ -2278,12 +2155,12 @@ def create_app() -> FastAPI:
         """撤单（按通道分支）。
 
         撤单是**减小敞口**，因此不像下单那样要求 advice；但通道契约必须先过：
-        fqgate 撤单必带 ``security{market,code}``（`fqgate_trade.py:519-543`），
-        缺了宁可 400，也不猜代码——猜错市场码会撤到别的票上。
+        kktrade 撤单必带 ``security{market,code}``，缺了宁可 400，也不猜代码——
+        猜错市场码会撤到别的票上。
         """
         settings = _state(app, "settings")
         registry: ChannelRegistry = _state(app, "channel_registry")
-        code_channel = (req.channel or "kktrade").strip().lower()
+        code_channel = _normalize_channel(req.channel)
         entry = registry.get(code_channel)
         if entry is None:
             raise HTTPException(400, f"未知通道 {req.channel!r}；可用："
@@ -2312,20 +2189,10 @@ def create_app() -> FastAPI:
                 "violations": verdict.violations,
             })
 
-        if code_channel == "kktrade":
-            client: KKTradeClient = _state(app, "fqgate_trade")
-            result = await client.cancel(req.entrust_no,
-                                        client_order_id=req.client_order_id,
-                                        device_id=req.device_id, security=security)
-        else:
-            try:
-                result = await _state(app, "trader").cancel(
-                    req.entrust_no, client_order_id=req.client_order_id,
-                    device_id=req.device_id)
-            except TraderOffline as exc:
-                raise HTTPException(503, str(exc)) from exc
-            except TraderTimeout as exc:
-                raise HTTPException(504, str(exc)) from exc
+        client: KKTradeClient = _state(app, "kktrade_trade")
+        result = await client.cancel(req.entrust_no,
+                                    client_order_id=req.client_order_id,
+                                    device_id=req.device_id, security=security)
         data = result.as_dict()
         data["channel"] = code_channel
         _audit("order_cancelled" if result.ok else "order_cancel_rejected",
@@ -2333,7 +2200,7 @@ def create_app() -> FastAPI:
                f"cid={req.client_order_id or '-'} code={data.get('code') or '-'}")
         if result.ok and (req.client_order_id or "").strip():
             # 只有带原单 coid 的撤单才能关联到 Java 账本里的委托行（不能生成新 coid），
-            # 否则 fqgate 会新造一个 clientRequestId，补传时匹配不到原单、反而像幽灵单。
+            # 否则 kktrade 会新造一个 clientRequestId，补传时匹配不到原单、反而像幽灵单。
             _enqueue_sync_order(
                 app, owner=owner, client_order_id=req.client_order_id.strip(),
                 symbol=(req.code or "").strip(), side="", qty=0, price=None,
@@ -2350,7 +2217,7 @@ def create_app() -> FastAPI:
         撤单是减少风险敞口，不是新增。
         """
         try:
-            result = await _state(app, "trader").confirm_external_cancel(
+            result = await _state(app, "kktrade_trade").confirm_external_cancel(
                 req.confirmation_token, entrust_no=req.entrust_no,
                 client_order_id=req.client_order_id, device_id=req.device_id)
         except TraderOffline as exc:
@@ -2363,7 +2230,7 @@ def create_app() -> FastAPI:
     async def switch_account(req: SwitchAccountRequest) -> dict[str, Any]:
         """切换当前操作的资金账号（多账户受控端）。不过风控闸门。"""
         try:
-            result = await _state(app, "trader").switch_account(
+            result = await _state(app, "kktrade_trade").switch_account(
                 req.slot, device_id=req.device_id)
         except TraderOffline as exc:
             raise HTTPException(503, str(exc)) from exc
@@ -2386,7 +2253,7 @@ def create_app() -> FastAPI:
 
     @app.post("/api/accounts")
     async def account_create(req: dict[str, Any]) -> dict[str, Any]:
-        """添加账户。slot 对应 guling-trader 的账号序号。"""
+        """添加账户。slot 对应本机执行账户序号。"""
         try:
             account = Account(
                 slot=int(req["slot"]),
@@ -2426,7 +2293,7 @@ def create_app() -> FastAPI:
         """安全切换账户：检查在飞委托和待确认建议后才切换。"""
         try:
             result = await _state(app, "accounts").switch(
-                slot, _state(app, "trader"), _state(app, "advice"))
+                slot, _state(app, "kktrade_trade"), _state(app, "advice"))
         except SwitchBlockedError as exc:
             raise HTTPException(409, str(exc)) from exc
         except TraderOffline as exc:
@@ -2455,7 +2322,7 @@ def create_app() -> FastAPI:
 
     @app.get("/api/run/channels")
     async def run_channels() -> dict[str, Any]:
-        """实盘通道白名单（fqgate/guling）+ 就绪探测，供启动弹窗渲染。"""
+        """实盘通道白名单（仅 kktrade）+ 就绪探测，供启动弹窗渲染。"""
         manager: RunManager = _state(app, "runs")
         items: list[dict[str, Any]] = []
         for code in sorted(LIVE_CHANNELS):
@@ -2707,10 +2574,8 @@ def create_app() -> FastAPI:
     @app.post("/api/emergency/all-close")
     async def emergency_all_close(channel: str = "kktrade",
                                   price_source: str | None = None) -> dict[str, Any]:
-        """一键全平。
-
-        ``channel=fqgate`` 时必须转限价单：取不到最新价的标的会**跳过并计入 no_price**，
-        绝不凭猜的价格发单。默认 ``guling`` 行为与原来完全一致（IOC + 空价）。
+        """一键全平（kktrade 限价单）：取不到最新价的标的会**跳过并计入 no_price**，
+        绝不凭猜的价格发单。
         """
         client = _read_client(app, channel)
         return await _run_emergency(

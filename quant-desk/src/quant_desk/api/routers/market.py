@@ -1,6 +1,6 @@
 """行情直连路由（P2 拆分：从 ``api/app.py`` 抽出）。
 
-只做行情取数与 FQGate 会话，不含 AI 推理（``/api/ai/*``）与运行时端点
+只做行情取数与 kkdate 会话，不含 AI 推理（``/api/ai/*``）与运行时端点
 （``/api/runtime/endpoints``）——后者与 app.state.execution_status / kkdate
 base_url 强耦合，仍留在 app.py。抽离原则：只搬路由，不改行为。
 """
@@ -11,7 +11,7 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from ...clients import FQGateUnavailable, KKDateClient, MarketService, MarketUnavailable
+from ...clients import KKDateUnavailable, KKDateClient, MarketService, MarketUnavailable
 
 router = APIRouter()
 
@@ -100,21 +100,21 @@ def _state(request: Request, key: str) -> Any:
 
 @router.get("/api/market/health")
 async def market_health(request: Request) -> dict[str, Any]:
-    """行情健康是状态查询，不是失败：FQGate 不可达时返回 online=false 而不是 500。
+    """行情健康是状态查询，不是失败：kkdate 不可达时返回 online=false 而不是 500。
 
     红线条：界面必须能说「行情不可用」。抛 500 只会让前端拿到一句
     Internal Server Error，既分不清是引擎挂了还是行情源没启动，
     也容易让调用方回退到演示数据。
     """
-    fqgate: KKDateClient = _state(request, "fqgate")
+    kkdate: KKDateClient = _state(request, "kkdate")
     try:
-        data = await fqgate.health()
-    except FQGateUnavailable as exc:
-        return {"online": False, "error": str(exc), "base_url": fqgate.base_url}
+        data = await kkdate.health()
+    except KKDateUnavailable as exc:
+        return {"online": False, "error": str(exc), "base_url": kkdate.base_url}
     if not isinstance(data, dict):
         data = {"raw": data}
     data.setdefault("online", True)
-    data.setdefault("base_url", fqgate.base_url)
+    data.setdefault("base_url", kkdate.base_url)
     return data
 
 
@@ -238,10 +238,10 @@ async def market_intraday(req: SecurityRequest, request: Request) -> dict[str, A
 
 @router.post("/api/market/trading-days")
 async def market_trading_days(req: TradingDaysRequest, request: Request) -> dict[str, Any]:
-    fqgate: KKDateClient = _state(request, "fqgate")
+    kkdate: KKDateClient = _state(request, "kkdate")
     try:
-        return await fqgate.trading_days(req.start_date, req.end_date)
-    except FQGateUnavailable as exc:
+        return await kkdate.trading_days(req.start_date, req.end_date)
+    except KKDateUnavailable as exc:
         raise HTTPException(503, str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
@@ -249,10 +249,10 @@ async def market_trading_days(req: TradingDaysRequest, request: Request) -> dict
 
 @router.post("/api/market/search-symbols")
 async def market_search_symbols(req: SearchSymbolsRequest, request: Request) -> dict[str, Any]:
-    fqgate: KKDateClient = _state(request, "fqgate")
+    kkdate: KKDateClient = _state(request, "kkdate")
     try:
-        return await fqgate.search_symbols(req.pattern, req.need_market)
-    except FQGateUnavailable as exc:
+        return await kkdate.search_symbols(req.pattern, req.need_market)
+    except KKDateUnavailable as exc:
         raise HTTPException(503, str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
@@ -260,14 +260,14 @@ async def market_search_symbols(req: SearchSymbolsRequest, request: Request) -> 
 
 @router.post("/api/market/complete-code")
 async def market_complete_code(req: CompleteCodeRequest, request: Request) -> dict[str, Any]:
-    fqgate: KKDateClient = _state(request, "fqgate")
+    kkdate: KKDateClient = _state(request, "kkdate")
     try:
         if req.codes is not None:
-            return await fqgate.complete_codes(req.codes)
+            return await kkdate.complete_codes(req.codes)
         if req.code is None:
             raise HTTPException(400, "code 或 codes 必须提供其一")
-        return await fqgate.complete_code(req.code)
-    except FQGateUnavailable as exc:
+        return await kkdate.complete_code(req.code)
+    except KKDateUnavailable as exc:
         raise HTTPException(503, str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
@@ -275,10 +275,10 @@ async def market_complete_code(req: CompleteCodeRequest, request: Request) -> di
 
 @router.post("/api/market/stock-cn")
 async def market_stock_cn(req: CatalogPageRequest, request: Request) -> dict[str, Any]:
-    fqgate: KKDateClient = _state(request, "fqgate")
+    kkdate: KKDateClient = _state(request, "kkdate")
     try:
-        return await fqgate.stock_cn(req.limit, req.offset)
-    except FQGateUnavailable as exc:
+        return await kkdate.stock_cn(req.limit, req.offset)
+    except KKDateUnavailable as exc:
         raise HTTPException(503, str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
@@ -293,7 +293,7 @@ async def market_identity(req: IdentityRequest, request: Request) -> dict[str, A
     桌面端的登录在云端完成，能把用户名告诉本机引擎的地方只有登录回调这一处，
     所以这里只做登记，不做认证——写进来的账号在 kkdate 侧标记为「自报」。
     """
-    kkdate: KKDateClient = _state(request, "fqgate")
+    kkdate: KKDateClient = _state(request, "kkdate")
     account = req.account.strip()
     # 只报账号时不动已换来的令牌；退出登录（account 为空）才连令牌一起清。
     kkdate.set_session(account=account, token=req.token or (None if account else ""))
@@ -302,44 +302,44 @@ async def market_identity(req: IdentityRequest, request: Request) -> dict[str, A
 
 @router.post("/api/market/login")
 async def market_login(req: LoginRequest, request: Request) -> dict[str, Any]:
-    fqgate: KKDateClient = _state(request, "fqgate")
+    kkdate: KKDateClient = _state(request, "kkdate")
     try:
-        return await fqgate.login(req.username, req.password)
-    except FQGateUnavailable as exc:
+        return await kkdate.login(req.username, req.password)
+    except KKDateUnavailable as exc:
         raise HTTPException(503, str(exc)) from exc
 
 
 @router.post("/api/market/cached-login")
 async def market_cached_login(req: CachedLoginRequest, request: Request) -> dict[str, Any]:
-    fqgate: KKDateClient = _state(request, "fqgate")
+    kkdate: KKDateClient = _state(request, "kkdate")
     try:
-        return await fqgate.cached_login(req.client_path)
-    except FQGateUnavailable as exc:
+        return await kkdate.cached_login(req.client_path)
+    except KKDateUnavailable as exc:
         raise HTTPException(503, str(exc)) from exc
 
 
 @router.post("/api/market/qr/begin")
 async def market_qr_begin(request: Request) -> dict[str, Any]:
-    fqgate: KKDateClient = _state(request, "fqgate")
+    kkdate: KKDateClient = _state(request, "kkdate")
     try:
-        return await fqgate.qr_begin()
-    except FQGateUnavailable as exc:
+        return await kkdate.qr_begin()
+    except KKDateUnavailable as exc:
         raise HTTPException(503, str(exc)) from exc
 
 
 @router.post("/api/market/qr/poll")
 async def market_qr_poll(req: QrPollRequest, request: Request) -> dict[str, Any]:
-    fqgate: KKDateClient = _state(request, "fqgate")
+    kkdate: KKDateClient = _state(request, "kkdate")
     try:
-        return await fqgate.qr_poll(req.flow_id)
-    except FQGateUnavailable as exc:
+        return await kkdate.qr_poll(req.flow_id)
+    except KKDateUnavailable as exc:
         raise HTTPException(503, str(exc)) from exc
 
 
 @router.delete("/api/market/session")
 async def market_logout(request: Request) -> dict[str, Any]:
-    fqgate: KKDateClient = _state(request, "fqgate")
+    kkdate: KKDateClient = _state(request, "kkdate")
     try:
-        return await fqgate.logout()
-    except FQGateUnavailable as exc:
+        return await kkdate.logout()
+    except KKDateUnavailable as exc:
         raise HTTPException(503, str(exc)) from exc

@@ -19,10 +19,10 @@ _AVAILABLE = (STATUS_OK, STATUS_DEGRADED)
 _DERIVED = ("limit.pool", "profile.security")
 
 _ACTIONS = {
-    "absent": "启动 FQGate（本机 127.0.0.1:17281）后重新探测",
-    "auth": "在 FQGate 完成登录/续期后重新探测",
+    "absent": "启动 kkdate（本机 127.0.0.1:8787）后重新探测",
+    "auth": "在 kkdate 确认账号/授权后重新探测",
     "unsupported": "该来源不支持此能力：把策略里的它降为 optional，或改用本地文件导入（P2）",
-    "timeout": "FQGate 无响应：检查进程与端口后重新探测",
+    "timeout": "kkdate 无响应：检查进程与端口后重新探测",
     "empty": "来源连上了但没数据：确认标的/日期范围，稍后重试",
     "error": "来源报错：查看「设置 → 数据能力」里的错误详情",
     "unknown": "尚未探测：到「设置 → 数据能力」点一次刷新",
@@ -114,7 +114,7 @@ def check_manifest(manifest: dict[str, Any], matrix: list[dict[str, Any]], *,
                 "capability": cap_id,
                 "status": status,
                 "message": "回测取不到实时日线，将使用离线样例/本地缓存（非真实行情）",
-                "action": "要真实行情请先启动 FQGate 再回测",
+                "action": "要真实行情请先启动 kkdate 再回测",
             })
         checks.append({
             "capability": cap_id,

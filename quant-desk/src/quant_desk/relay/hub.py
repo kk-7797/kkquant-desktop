@@ -2,12 +2,12 @@
 
 为什么需要它
 ------------
-guling-trader 是**出向 WS 客户端**（连云端 relay 被云端调用），本机没有入向接口，
-所以 Octop / Web 工作台都调不动它。本模块在本机起一个极简 relay，让 guling-trader
-连上来，本工程再反向对它发 RPC——**零改动 guling-trader 源码**，只需在它的
+历史受控端是**出向 WS 客户端**（连云端 relay 被云端调用），本机没有入向接口，
+所以 Octop / Web 工作台都调不动它。本模块在本机起一个极简 relay，让受控端
+连上来，本工程再反向对它发 RPC——**零改动受控端源码**，只需在它的
 ``config.json`` 里把 ``ws_endpoint`` 填成 ``127.0.0.1:18788``。
 
-协议（与 guling-trader 源码逐条对齐）
+协议（与历史受控端契约逐条对齐）
 ------------------------------------
 握手（trader → relay）::
 
@@ -40,7 +40,7 @@ from typing import Any
 
 logger = logging.getLogger(__name__)
 
-# guling-trader dispatcher_constants.METHOD_WHITELIST —— 本工程不得越权调用
+# 历史受控端 METHOD_WHITELIST —— 本工程不得越权调用
 METHOD_WHITELIST = frozenset({
     "tools/list", "balance", "position", "orders_active", "orders_filled",
     "settlement", "watchlist", "list_accounts", "buy", "sell", "cancel",
@@ -57,7 +57,7 @@ READONLY_METHODS = frozenset({
 
 
 class TraderOffline(RuntimeError):
-    """没有任何 guling-trader 受控端在线。"""
+    """没有任何历史受控端在线。"""
 
 
 class TraderTimeout(RuntimeError):
@@ -66,7 +66,7 @@ class TraderTimeout(RuntimeError):
 
 @dataclass
 class TraderSession:
-    """一个在线的 guling-trader 受控端。"""
+    """一个在线的历史受控端。"""
 
     device_id: str
     ws: Any                      # fastapi.WebSocket（避免强类型依赖，便于单测）
@@ -178,11 +178,11 @@ class TraderHub:
         ``submitted_unconfirmed``，此时唯一安全动作是用同一 client_order_id 原样重发。
         """
         if method not in METHOD_WHITELIST:
-            raise ValueError(f"方法 '{method}' 不在 guling-trader 白名单内")
+            raise ValueError(f"方法 '{method}' 不在白名单内")
         session = self.session(device_id)
         if session is None:
             raise TraderOffline(
-                "没有在线的 guling-trader 受控端。请启动 guling-trader 并把配置里的 "
+                "没有在线的历史受控端。请检查中继配置里的 "
                 "ws_endpoint 设为 127.0.0.1:18788")
 
         rpc_id = uuid.uuid4().hex[:16]

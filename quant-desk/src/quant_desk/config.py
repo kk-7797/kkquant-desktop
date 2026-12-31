@@ -36,19 +36,11 @@ def _env_bool(key: str, default: bool) -> bool:
 
 
 @dataclass
-class FQGateConfig:
-    """行情数据源：FQGate 本机网关。"""
-
-    base_url: str = field(default_factory=lambda: _env("QD_FQGATE_URL", "http://127.0.0.1:17281"))
-    timeout_secs: float = field(default_factory=lambda: _env_float("QD_FQGATE_TIMEOUT", 6.0))
-
-
-@dataclass
 class KKDateConfig:
     """行情数据源：kkdate 本机行情网关（默认 8787）。
 
     kkdate 只负责取数，不提供交易、目录、逐笔等扩展接口；客户端需要把
-    「网关有什么」如实暴露给用户，不能悄悄回退到 FQGate。
+    「网关有什么」如实暴露给用户，不能悄悄回退到其它行情源。
     """
 
     base_url: str = field(default_factory=lambda: _env(
@@ -85,21 +77,15 @@ class KKTradeConfig:
 
 @dataclass
 class RelayConfig:
-    """内嵌 mini-relay：guling-trader 作为 WS 客户端连进来，本工程再反向调用它。
+    """内嵌事件中继：本机进程间的 WS 事件与配对配置。
 
-    relay 与工作台 API **共用同一个端口**（默认 18788）——单进程单端口，少一个
-    要记的号码、少一处防火墙/跨域配置。因此 guling-trader 的 ``ws_endpoint``
-    应填 ``127.0.0.1:18788``，其 ``_normalize_endpoint`` 会自动补全成
-    ``ws://127.0.0.1:18788/api/trader-tunnel``。
-
-    若确有隔离需要（如只把 relay 暴露给本机另一个网段），可改 ``QD_RELAY_PORT``
-    并用第二个 uvicorn 实例单独挂 ``quant_desk.relay.ws_router``。
+    中继与工作台 API **共用同一个端口**（默认 18788）——单进程单端口，少一个
+    要记的号码、少一处防火墙/跨域配置。
     """
 
     host: str = field(default_factory=lambda: _env("QD_RELAY_HOST", "127.0.0.1"))
     port: int = field(default_factory=lambda: _env_int("QD_RELAY_PORT", 18788))
-    # 单个 RPC 等待上限。guling-trader 侧 CALL_TIMEOUT_SECS=25，这里必须更大，
-    # 否则 relay 会先于受控端放弃，把「结果不可知」误报成「未提交」。
+    # 单个 RPC 等待上限；必须大于上游超时，避免把「结果不可知」误报成「未提交」。
     call_timeout_secs: float = field(default_factory=lambda: _env_float("QD_RPC_TIMEOUT", 30.0))
     # 配对码有效期（秒）
     pair_code_ttl_secs: int = field(default_factory=lambda: _env_int("QD_PAIR_TTL", 300))
@@ -109,7 +95,7 @@ class RelayConfig:
 class RiskConfig:
     """风控闸门：下单前的最后一道人工可控护栏。
 
-    默认**全关**（与 guling-trader 的 signal_risk 一致），但 dry_run 默认 True——
+    默认**全关**，但 dry_run 默认 True——
     首次接真实柜台时，宁可只审计不下单。
     """
 
@@ -183,9 +169,7 @@ class DataConfig:
 
 @dataclass
 class Settings:
-    # 历史字段名保留为 ``fqgate``，语义已切到 kkdate：避免一次性改动所有读取点，
-    # 新代码统一用下面的 ``kkdate`` 属性。
-    fqgate: KKDateConfig = field(default_factory=KKDateConfig)
+    kkdate: KKDateConfig = field(default_factory=KKDateConfig)
     kktrade: KKTradeConfig = field(default_factory=KKTradeConfig)
     relay: RelayConfig = field(default_factory=RelayConfig)
     risk: RiskConfig = field(default_factory=RiskConfig)
@@ -196,8 +180,13 @@ class Settings:
         "QD_DATA_DIR", str(Path.home() / ".quant-desk"))))
 
     @property
-    def kkdate(self) -> KKDateConfig:
-        return self.fqgate
+    def fqgate(self) -> KKDateConfig:
+        """兼容旧读取点：语义就是 kkdate 配置。"""
+        return self.kkdate
+
+    @fqgate.setter
+    def fqgate(self, value: KKDateConfig) -> None:
+        self.kkdate = value
 
     def ensure_dirs(self) -> Settings:
         self.data_dir.mkdir(parents=True, exist_ok=True)

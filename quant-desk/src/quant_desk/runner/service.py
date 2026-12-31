@@ -29,7 +29,7 @@ class RunService:
         self._mgr = RunManager(
             store=RunStore(kernel.db_path),
             strategy_service=kernel.strategy(),
-            market=None, paper_account=None, fqgate_trade=None, trader=None,
+            market=None, paper_account=None, kktrade_trade=None, trader=None,
             registry=None, advice=kernel.advice(),
             data_store=kernel.data_store(), bridge=self._bridge)
 

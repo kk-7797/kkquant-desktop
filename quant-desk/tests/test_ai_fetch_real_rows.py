@@ -1,9 +1,9 @@
 """quant_desk.ai.train.fetch_real_rows 测试 —— 真实日线取数路径。
 
-不依赖 FQGate 进程，也不真正发网络请求：用 monkeypatch 把
-``quant_desk.clients.fqgate.FQGateClient`` 换成桩客户端，覆盖三种结局：
+不依赖 kkdate 进程，也不真正发网络请求：用 monkeypatch 把
+``quant_desk.clients.kkdate.KKDateClient`` 换成桩客户端，覆盖三种结局：
 - 成功：klines 返回非空列表 → 原样返回，且 market/code 正确拆分、count/interval 透传、正常 aclose
-- FQGate 不可用（抛 FQGateUnavailable）→ 返回 None（不向上抛，交由调用方回退合成数据）
+- kkdate 不可用（抛 KKDateUnavailable）→ 返回 None（不向上抛，交由调用方回退合成数据）
 - 返回空列表 → 返回 None
 
 依赖 torch：train.py 顶层经 models 依赖 torch，缺失时整文件跳过（与 test_ai_train 一致）。
@@ -17,7 +17,7 @@ import pytest
 torch = pytest.importorskip("torch")
 
 from quant_desk.ai import train as train_mod
-from quant_desk.clients.fqgate import FQGateUnavailable
+from quant_desk.clients.kkdate import KKDateUnavailable
 
 
 class _StubFQGateClient:
@@ -41,7 +41,7 @@ class _StubFQGateClient:
 
 def _patch_client(monkeypatch, **stub_kwargs):
     stub = _StubFQGateClient(**stub_kwargs)
-    monkeypatch.setattr("quant_desk.clients.fqgate.FQGateClient", lambda: stub)
+    monkeypatch.setattr("quant_desk.clients.kkdate.KKDateClient", lambda: stub)
     return stub
 
 
@@ -63,7 +63,7 @@ def test_fetch_real_rows_success(monkeypatch):
 
 
 def test_fetch_real_rows_unavailable_returns_none(monkeypatch):
-    stub = _patch_client(monkeypatch, error=FQGateUnavailable("网关未启动"))
+    stub = _patch_client(monkeypatch, error=KKDateUnavailable("网关未启动"))
     rows = asyncio.run(train_mod.fetch_real_rows("USHA600000"))
     assert rows is None
     # 异常发生在 klines，未走到 aclose

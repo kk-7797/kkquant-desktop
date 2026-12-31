@@ -105,7 +105,7 @@ class SyncOutboxStore:
         client_order_id: str,
         payload: dict[str, Any],
         event_type: str = EVENT_ORDER_PLACED,
-        channel: str = "guling",
+        channel: str = "kktrade",
         owner_scope: str = "GUEST",
         owner_id: str = "",
         op: str | None = None,

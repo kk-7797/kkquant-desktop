@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from types import SimpleNamespace
 from typing import Any
 
-from ..clients.fqgate import FQGateUnavailable
+from ..clients.kkdate import KKDateUnavailable
 from ..clients.market import MarketUnavailable
 from .llm_client import LlmCompletion, LlmError, ToolCallRequest
 
@@ -60,13 +60,14 @@ class LocalAgentPorts:
             count=int(payload.get("count") or 0))
 
     async def _op_gate_health(self, payload: dict[str, Any]) -> tuple[bool, str]:
-        gate = getattr(self._agent.market, "fqgate", None)
+        gate = getattr(self._agent.market, "kkdate", None) or getattr(
+            self._agent.market, "fqgate", None)
         if gate is None:
             return False, "行情网关客户端未注入"
         try:
             await gate.health()
             return True, ""
-        except FQGateUnavailable as exc:
+        except KKDateUnavailable as exc:
             return False, str(exc)
         except Exception as exc:  # 防御：探测本身异常也按离线处理，但要带上原因
             return False, str(exc)
